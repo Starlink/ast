@@ -132,6 +132,7 @@ static void test_native_isa_end_object( int *status );
 static void test_source_text_key( int *status );
 static void test_write_whole_cmpmap_name( int *status );
 static void test_read_constant_dimensions( int *status );
+static void test_jyear_equinox( int *status );
 #endif
 
 
@@ -306,6 +307,7 @@ int main(void){
    test_source_text_key( status );
    test_write_whole_cmpmap_name( status );
    test_read_constant_dimensions( status );
+   test_jyear_equinox( status );
 #endif
 
    astEnd;
@@ -5657,6 +5659,43 @@ void test_read_constant_dimensions( int *status ){
       }
       if( obj ) obj = astAnnul( obj );
    }
+}
+
+void test_jyear_equinox( int *status ){
+/* An equinox given as {value: 2000.0, format: jyear} must come back as
+   epoch 2000. GetTime() has to prepend the "J" that the TimeFrame needs,
+   and its guard tested the format string rather than the value; since
+   "jyear" itself starts with a "j" the prefix was never added and the bare
+   number was read as an MJD, giving epoch 1864 - wrong by the best part of
+   two degrees of precession, with nothing reported. */
+   AstFrameSet *fs;
+   AstYamlChan *ch;
+   double equinox;
+
+   if( *status != SAI__OK )
+      return;
+
+   ch = astYamlChan( NULL, NULL, " " );
+   astSet( ch, "SourceFile=%s/fixtures/programs/testyamlchan/"
+           "fk5_jyear_equinox.asdf", fixture_dir() );
+   fs = (AstFrameSet *) astRead( ch );
+   ch = astAnnul( ch );
+   if( !fs ) {
+      stopit( 373, status );
+      return;
+   }
+
+   equinox = astGetD( fs, "Equinox" );
+   fs = astAnnul( fs );
+
+   if( fabs( equinox - 2000.0 ) > 1.0E-6 ){
+      if( *status == SAI__OK )
+         printf( "Equinox: got %.10g expected 2000\n", equinox );
+      stopit( 374, status );
+   }
+
+   if( *status != SAI__OK )
+      printf( "jyear equinox regression test failed\n" );
 }
 
 #endif /* YAML_BACKEND */

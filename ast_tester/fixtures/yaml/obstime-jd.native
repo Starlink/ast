@@ -1,10 +1,10 @@
  Begin FrameSet 	# Set of inter-related coordinate systems
     ID = " " 	# Object identification string
  IsA Object 	# AST Object
-#   Title = "FK4 equatorial coordinates; mean equinox B1950.0; epoch B8531.48233" 	# Title of coordinate system
+#   Title = "FK4 equatorial coordinates; mean equinox B1950.0; epoch B1960.49872" 	# Title of coordinate system
 #   Naxes = 2 	# Number of coordinate axes
 #   Domain = "SKY" 	# Coordinate system domain
-#   Epoch = 8531.3415468857311 	# Julian epoch of observation
+#   Epoch = 1960.4987226387004 	# Besselian epoch of observation
 #   Lbl1 = "Right ascension" 	# Label for axis 1
 #   Lbl2 = "Declination" 	# Label for axis 2
 #   System = "FK4" 	# Coordinate system type
@@ -42,10 +42,10 @@
        End Frame
     Frm2 = 	# Frame number 2
        Begin SkyFrame 	# Description of celestial coordinate system
-#         Title = "FK4 equatorial coordinates; mean equinox B1950.0; epoch B8531.48233" 	# Title of coordinate system
+#         Title = "FK4 equatorial coordinates; mean equinox B1950.0; epoch B1960.49872" 	# Title of coordinate system
           Naxes = 2 	# Number of coordinate axes
 #         Domain = "SKY" 	# Coordinate system domain
-          Epoch = 8531.3415468857311 	# Julian epoch of observation
+          Epoch = 1960.4987226387004 	# Besselian epoch of observation
 #         Lbl1 = "Right ascension" 	# Label for axis 1
 #         Lbl2 = "Declination" 	# Label for axis 2
           System = "FK4" 	# Coordinate system type

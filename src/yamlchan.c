@@ -589,6 +589,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        array. A value of thousands of millions made the read allocate
 *        and fill that much memory, and a value of zero made a PermMap
 *        with no inputs.
+*     23-DEC-2026 (K. Glotfelty):
+*        GetTime: test the value, not the format, for the prefix a
+*        TimeFrame needs, so that byear, jyear and jd times given as bare
+*        numbers are no longer read as an MJD.
 *class--
 */
 
@@ -5821,19 +5825,19 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
    required by the TimeFrame. */
    if( format ) {
       if( !strcmp( format, "byear" ) &&
-          strncasecmp( format, "B", 1 ) ){
+          strncasecmp( value, "B", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "B%s", value );
          value = vbuf;
       } else if( !strcmp( format, "jyear" ) &&
-                 strncasecmp( format, "J", 1 ) ){
+                 strncasecmp( value, "J", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "J%s", value );
          value = vbuf;
       } else if( !strcmp( format, "jd" ) &&
-                 strncasecmp( format, "JD", 2 ) ){
+                 strncasecmp( value, "JD", 2 ) ){
          snprintf( vbuf, sizeof( vbuf ), "JD %s", value );
          value = vbuf;
       } else if( !strcmp( format, "mjd" ) &&
-                 strncasecmp( format, "MJD", 2 ) ){
+                 strncasecmp( value, "MJD", 3 ) ){
          snprintf( vbuf, sizeof( vbuf ), "MJD %s", value );
          value = vbuf;
       }
