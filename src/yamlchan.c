@@ -593,6 +593,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        GetTime: test the value, not the format, for the prefix a
 *        TimeFrame needs, so that byear, jyear and jd times given as bare
 *        numbers are no longer read as an MJD.
+*        ReadPoly: refuse an ortho_polynomial whose basis is not Chebyshev,
+*        rather than reading it as a ChebyMap.
 *class--
 */
 
@@ -9811,6 +9813,7 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
    AstMapping *pm;
    AstWinMap *wm;
    char rowname[30];
+   const char *polytype;
    double *cof_ptr;
    double *coeff_f;
    double *domain;
@@ -9842,6 +9845,21 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 
 /* Check inherited status */
    if( !astOK ) return result;
+
+/* An ortho_polynomial names its basis in the mandatory "polynomial_type"
+   field, which may be "chebyshev", "legendre" or "hermite". Only Chebyshev
+   is supported (astChebyMap below), so check rather than assume: the other
+   two bases have entirely different basis functions, so reading one as a
+   Chebyshev would give a plausible but wrong Mapping. A missing field is
+   taken as Chebyshev so that files which omit it are unaffected. */
+   if( isortho ) {
+      polytype = Get0C( km, "polynomial_type", 1, "chebyshev", status );
+      if( astOK && polytype && strcasecmp( polytype, "chebyshev" ) ) {
+         astError( AST__BYAML, "astRead(YamlChan): The '%s' polynomial_type "
+                   "of an ASDF ortho_polynomial is not supported by AST "
+                   "(only 'chebyshev' is).", status, polytype );
+      }
+   }
 
 /* The coefficients array may be stored in a vector-valued Quantity or in an
    NDarray or in an array of arrays. None of these are primitive and so
