@@ -635,9 +635,10 @@ Rust port of AST, whose YamlChan is held to the same files.
   configure time when AST is built with libyaml, with `yaml_corpus_negative`
   (a one-space change to a dump is rejected).
 - The corpus found that `healpix` and `healpix_polar` projections and the
-  `barycentricmeanecliptic` reference frame are refused, that a time given
-  as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
-  README lists them, and the rows keep what the library does.
+  `barycentricmeanecliptic` reference frame were refused, and that a time given
+  as a number in the `byear`, `jyear` or `jd` format was read as an MJD; these
+  are fixed.  The README lists what the reader still does not do as the
+  document says, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
   `.ast` file below `fixtures/` (1072 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with

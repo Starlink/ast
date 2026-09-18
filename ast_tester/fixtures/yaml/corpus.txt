@@ -84,9 +84,9 @@ frame-barycentricmeanecliptic kind=object
 frame-ecliptic kind=object
 frame2d kind=object
 obstime-iso kind=object
-obstime-byear kind=object               # value read as an MJD
-obstime-jyear kind=object               # value read as an MJD
-obstime-jd kind=object                  # value read as an MJD
+obstime-byear kind=object
+obstime-jyear kind=object
+obstime-jd kind=object
 obstime-mjd kind=object
 
 # Forms of value.

@@ -93,9 +93,6 @@ The error files are compared exactly.
 These rows record what the C library does where it does not do what the document says.
 They are kept as captured, and the Rust port follows them.
 
-- `obstime-byear`, `obstime-jyear` and `obstime-jd` give the time as a number with a `format`, and each number is read as an MJD: `GetTime` decides whether to prefix the value with `B`, `J` or `JD` by testing the format name rather than the value, and the format name always starts with the letters tested.
-  `obstime-mjd` is read correctly only because the number is an MJD; `obstime-iso` is read correctly.
-  The frame rows therefore give their times with the prefix in the value and no `format`, as `time_equinox` does.
 - `value-ndarray-nodata` is refused, as the reader takes only ndarrays whose data are inline.
 - `ortho-polynomial-1d-window` loses its domain: when a WinMap is needed, `ReadPoly` builds the ChebyMap over [-1, 1] and then builds the WinMap from the window to the same [-1, 1], rather than from the domain, so the WinMap maps [-1, 1] onto [0, 2].
 
