@@ -411,6 +411,9 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        NormalPoints: initialise the centre of the largest longitude gap.
 *        Compare the astUnformat character count with the string length as
 *        unsigned values.
+*     22-DEC-2026 (EMB):
+*         Added astFreeSkyFrameGlobals to annul the cached TDB and LAST
+*         TimeFrames when a thread exits.
 *class--
 */
 
@@ -949,6 +952,18 @@ astMAKE_INITGLOBALS(SkyFrame) {
    globals->GetTitle_Buff2[ 0 ] = 0;
    globals->TDBFrame = NULL;
    globals->LASTFrame = NULL;
+}
+
+/* Create the function that frees the per-thread resources held in the
+   global data for this module when the owning thread exits: annul the
+   TimeFrames cached for computing local apparent sidereal time. */
+astMAKE_FREEGLOBALS(SkyFrame) {
+   if( globals->TDBFrame ) {
+      globals->TDBFrame = astAnnul( globals->TDBFrame );
+   }
+   if( globals->LASTFrame ) {
+      globals->LASTFrame = astAnnul( globals->LASTFrame );
+   }
 }
 
 /* Define macros for accessing each item of thread specific global data. */
