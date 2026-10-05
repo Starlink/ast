@@ -315,6 +315,15 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It checks the cell that holds each of 20 sky positions at six orders from 0 to 27, many of them on a cell boundary, on a meridian where the HEALPix projections used by the Moc class are cut, or at a pole.
   It checks the cells of the Mocs of 65 Circles, including Circles centred on such positions, Circles that cover more than half the sky and Mocs with a MaxOrder of zero, and of the Mocs of 12 Polygons.
   It checks that string and JSON MOCs written by cds-moc are read correctly, and that AST writes a string MOC with spaces between its cells.
+- testthreadexit (conditional on pthreads) — a thread's thread-specific data,
+  which includes its copy of every class vtab, is released when the thread
+  exits, while Objects it created stay usable after being unlocked and handed
+  to another thread. Also checks that the resources classes keep for each
+  thread (cached helper Objects, returned-string buffers, the memory cache)
+  are released at exit, and that a thread can read a FITS header with an MJD
+  value after another thread has used the FitsChan class first. Its leak
+  checks need LeakSanitizer, which the CMake build enables for this test on
+  Linux only.
 
 **Optional manual stress test:**
 - testhuge_c
