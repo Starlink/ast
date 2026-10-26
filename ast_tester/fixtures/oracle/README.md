@@ -93,6 +93,9 @@ image the iteration need not converge, and a default 1..1000 range over a
 256-pixel image produced round-trip errors above 100 pixels that said nothing
 about the library.  The same mappings round-trip cleanly over their own grid.
 
+Any other `.ast` dump can declare its domain in its leading comments, with one line `# oracle-bounds: lo hi` for each input axis, in order.
+Without them it is sampled over 1..1000 on every axis.
+
 A native dump under `simplify/` carries no domain, so by default each of its inputs takes either sign with a magnitude spread logarithmically from 1e-3 to 1e3.
 An angle-based Mapping is then sampled within its principal range as well as far outside it, and a linear one over many scales.
 A fixture that is defined, or is the identity, only over some other range is given that range in `transform_oracle_domains.txt`, keyed on its `.map`, with a comment saying why.

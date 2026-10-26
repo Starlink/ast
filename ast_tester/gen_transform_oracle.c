@@ -129,6 +129,36 @@ static void head_bounds( const char *root, const char *relpath,
     if ( !astOK ) astClearStatus;
 }
 
+/* Fill lo[]/hi[] from the "# oracle-bounds: lo hi" lines in the leading
+   comment block of a .ast fixture, one line per input axis in axis order.
+
+   Returns 1 if the block supplies all naxis pairs, else 0. */
+static int frameset_comment_bounds( const char *root, const char *relpath,
+                                    int naxis, double *lo, double *hi ) {
+    static const char tag[] = "# oracle-bounds:";
+    char path[1024];
+    snprintf( path, sizeof path, "%s/%s", root, relpath );
+    FILE *fp = fopen( path, "r" );
+    if ( !fp ) return 0;
+    char line[256];
+    int a = 0;
+    double l, h;
+    while ( a < naxis && fgets( line, (int) sizeof line, fp ) &&
+            line[0] == '#' ) {
+        if ( strncmp( line, tag, sizeof tag - 1 ) ) continue;
+        if ( sscanf( line + sizeof tag - 1, "%lf %lf", &l, &h ) != 2 ) continue;
+        lo[a] = l;
+        hi[a] = h;
+        a++;
+    }
+    fclose( fp );
+    if ( a > 0 && a < naxis ) {
+        fprintf( stderr, "%s: expected %d oracle-bounds lines, found %d\n",
+                 relpath, naxis, a );
+    }
+    return a == naxis;
+}
+
 /* Sampling-domain kind for a fixture, chosen from its file extension. */
 enum { DOM_NATIVE, DOM_HEAD, DOM_FRAMESET };
 
@@ -282,16 +312,16 @@ static Domain *find_domain( Domain *doms, int ndom, const char *relpath ) {
 }
 
 /* Fill lo[]/hi[] for naxis input axes of a FITS header or FrameSet dump.
-   FITS headers use their pixel grid (NAXISj).  FrameSet dumps (.ast) have
-   a GRID base frame but carry no NAXIS, so they take the grid of the header
-   they were read from where it can be found, or a default positive pixel
-   range.  Sampling outside a map's valid domain merely yields AST__BAD,
-   which the golden comparison records and matches faithfully. */
+   FITS headers use their pixel grid (NAXISj).  FrameSet dumps (.ast) carry
+   no NAXIS, so they take the bounds given in their leading comments, or the
+   grid of the header they were read from where it can be found, or a default
+   positive pixel range.  Sampling outside a map's valid domain merely yields
+   AST__BAD, which the golden comparison records and matches faithfully. */
 static void axis_bounds( const char *root, const char *relpath, int kind,
                          int naxis, double *lo, double *hi ) {
     if ( kind == DOM_HEAD ) {
         head_bounds( root, relpath, naxis, lo, hi );
-    } else {
+    } else if ( !frameset_comment_bounds( root, relpath, naxis, lo, hi ) ) {
 /* A fixture under wcsconv/framesets/ is the dump of the object read from one
    wcsconv input, and its name is that input's filename with each "." replaced by
    "-".  Recover the input and take its pixel grid, so the mapping is sampled over
