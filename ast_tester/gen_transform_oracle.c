@@ -99,25 +99,6 @@ static int file_exists( const char *root, const char *relpath ) {
     return 0;
 }
 
-/* Return 1 if any line of <root>/<relpath> contains needle. */
-static int file_contains( const char *root, const char *relpath,
-                          const char *needle ) {
-    char path[1024];
-    if ( snprintf( path, sizeof path, "%s/%s", root, relpath ) >=
-         (int) sizeof path ) {
-        return 0;
-    }
-    FILE *fp = fopen( path, "r" );
-    if ( !fp ) return 0;
-    int found = 0;
-    char line[1024];
-    while ( fgets( line, (int) sizeof line, fp ) ) {
-        if ( strstr( line, needle ) ) { found = 1; break; }
-    }
-    fclose( fp );
-    return found;
-}
-
 /* Fill lo[]/hi[] for the naxis input axes of a FITS-header fixture from
    its NAXISj keywords; axes with no NAXISj (degenerate or extra WCS axes)
    fall back to a small [1,2] range. */

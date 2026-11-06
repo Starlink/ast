@@ -3302,6 +3302,10 @@ static int PatternCheck( int val, int check, int **list, int *list_len, int *sta
    return result;
 }
 
+/* CmpMap->Rate was disabled in 7aec7a75edd64a52b8f8ddc3cab578de4043dabf
+ * so this function is warned as unused; keep it for now in case it is
+ * still worth investigating but mark as deliberately unused. */
+static double Rate( AstMapping *this, double *at, int ax1, int ax2, int *status ) __attribute__((unused));
 static double Rate( AstMapping *this, double *at, int ax1, int ax2, int *status ){
 /*
 *  Name:

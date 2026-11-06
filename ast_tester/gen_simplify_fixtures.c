@@ -1624,7 +1624,12 @@ static void gen_selectormap_fixtures(const char *dir) {
 
 /* ===== DssMap fixtures ===== */
 
-static void gen_dssmap_fixtures(const char *dir) {
+/* Marked unused for now, per the note that the current code cannot produce
+ * DssMap via the public interface.  Kept for reference in case the generator
+ * is reinstated either via API improvements or by moving it to compile
+ * against the protected API. */
+static void gen_dssmap_fixtures(const char *dir) __attribute__((unused));
+static void gen_dssmap_fixtures(const char *dir){
     printf("DssMap fixtures:\n");
 
     /* dssmap-07: non-inverted DssMap absorbs preceding WinMap.
@@ -4838,7 +4843,11 @@ int main(void) {
     gen_pcdmap_extra_fixtures(dir);
     gen_win_extra_cascade_fixtures(dir);
     /* DssMap: skipped — protected constructor, and DSS FitsChan encoding
-       no longer creates DssMap objects (decomposes to WcsMap pipeline). */
+       no longer creates DssMap objects (decomposes to WcsMap pipeline).
+
+       However, this is still tested via the contributed fixture
+       dssmap_winmap_absorb.
+       */
 
     gen_lsst_scenario_fixture(dir);
     gen_defunc_fixtures(dir);
