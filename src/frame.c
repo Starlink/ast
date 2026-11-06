@@ -16039,7 +16039,7 @@ AstPointSet *astNormalPoints_( AstFrame *this, AstPointSet *in,
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
-AstFrame *PickAxesId_( AstFrame *, int, const int[], AstMapping **, int * );
+AstFrame *astPickAxesId_( AstFrame *, int, const int[], AstMapping **, int * );
 AstFrame *astFrameId_( int, const char *, ... );
 const char *astFormatId_( AstFrame *, int, double, int * );
 int astUnformatId_( AstFrame *, int, const char *, double *, int * );

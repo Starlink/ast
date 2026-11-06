@@ -32223,6 +32223,13 @@ AstKeyMap *astGetGrfContext_( AstPlot *this, int *status ) {
    corresponding protected version of the function, but with "Id"
    appended to the name. */
 
+/* Public Interface Function Prototypes. */
+/* ------------------------------------- */
+/* The following functions have public prototypes only (i.e. no
+   protected prototypes), so we must provide local prototypes for use
+   within this module. */
+AstPlot *astPlotId_( void *, const float [4], const double [4], const char *, ... );
+
 /* Special interface function implementations. */
 /* ------------------------------------------- */
 AstPlot *astPlotId_( void *frame_void, const float graphbox[4],

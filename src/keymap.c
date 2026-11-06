@@ -553,6 +553,10 @@ static int class_init = 0;         /* Virtual function table initialised? */
    protected prototypes), so we must provide local prototypes for use
    within this module. */
 AstKeyMap *astKeyMapId_( const char *, ... );
+int astMapGet0AId_( AstKeyMap *, const char *, AstObject **, int * );
+int astMapGet1AId_( AstKeyMap *, const char *, int, int *, AstObject **, int * );
+void astMapPut1AId_( AstKeyMap *, const char *, int, AstObject *const [], const char *, int * );
+int astMapGetElemAId_( AstKeyMap *, const char *, int, AstObject **, int * );
 
 /* Prototypes for Private Member Functions. */
 /* ======================================== */

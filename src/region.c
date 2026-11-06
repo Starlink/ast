@@ -14405,6 +14405,7 @@ MAKE_MASK4_(UB,unsigned char)
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
+AstRegion *astMapRegionId_( AstRegion *, AstMapping *, AstFrame *, int * );
 
 /* Special interface function implementations. */
 /* ------------------------------------------- */
