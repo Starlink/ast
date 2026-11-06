@@ -18022,7 +18022,7 @@ f     - YB( 4 ) = REAL (Returned) - Returned holding the y coordinate of
    const char *class;      /* Object class */
    const char *method;     /* Current method */
    int ifun;               /* Index into grf function list */
-   void (* wrapper)();     /* Wrapper function for C Grf routine*/
+   void (* wrapper)( void );     /* Wrapper function for C Grf routine*/
 
 /* Check the global error status. */
    if ( !astOK ) return;

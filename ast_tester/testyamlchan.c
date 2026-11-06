@@ -115,7 +115,7 @@ static double angDiff( double a, double b ){
    return d;
 }
 
-int main(){
+int main( void ){
 
    int status_value;
    int *status = &status_value;
