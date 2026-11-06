@@ -1422,8 +1422,11 @@ void test_earthlocation( int *status ){
    fs2 = astRead( ch );
    astAnnul( ch );
 
-   if( !fs2 )
-      stopit( 95, status ); astAnnul( fs ); return; /* LCOV_EXCL_LINE */
+   if( !fs2 ) {
+      stopit( 95, status ); /* LCOV_EXCL_LINE */
+      astAnnul( fs ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
 
 
 /* The recovered frame should be an AZEL SkyFrame that still carries the
@@ -1461,8 +1464,11 @@ void test_yamlchan_dump( int *status ){
    ch2 = astFromString( dump );
    dump = astFree( dump );
 
-   if( !ch2 )
-      stopit( 100, status ); astAnnul( ch ); return; /* LCOV_EXCL_LINE */
+   if( !ch2 ) {
+      stopit( 100, status ); /* LCOV_EXCL_LINE */
+      astAnnul( ch ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
 
    if( !astIsAYamlChan( ch2 ) )
       stopit( 101, status ); /* LCOV_EXCL_LINE */

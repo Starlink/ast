@@ -108,63 +108,79 @@ static void generalChecks( int *status ) {
    lbnd[(1)-1] = 0.0e0;
    lbnd[(2)-1] = AST__BAD;
    ubnd[(1)-1] = AST__BAD;
-   ubnd[(2)-1] = 0.0e0; frm1 = (void *)astFrame( 2, " "); reg1 = (void *)astInterval( frm1, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(2)-1] = 0.0e0;
+   frm1 = (void *)astFrame( 2, " ");
+   reg1 = (void *)astInterval( frm1, lbnd, ubnd, AST__NULL, " ");
    astGetRegionBounds( reg1, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  0.0e0 ) stopit( status, "General 1" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 2" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 3" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 2" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 3" );
    if( ubnd[(2)-1]  !=  0.0e0 ) stopit( status, "General 4" );
    p1[(1)-1] = 0.0e0;
    p1[(2)-1] = 0.0e0;
-   p2[(1)-1] = 1.0e0; reg2 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
+   p2[(1)-1] = 1.0e0;
+   reg2 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
    astGetRegionBounds( reg2, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  -1.0e0 ) stopit( status, "General 5" );
    if( lbnd[(2)-1]  !=  -1.0e0 ) stopit( status, "General 6" );
    if( ubnd[(1)-1]  !=  1.0e0 ) stopit( status, "General 7" );
    if( ubnd[(2)-1]  !=  1.0e0 ) stopit( status, "General 8" );
    astGetRegionDisc(reg2, centre, &radius);
-   if( fabs( centre[(1 )-1] )  >  1.0e-5 )       stopit( status, "General 8a" );
-   if( fabs( centre[(2 )-1] )  >  1.0e-5 )       stopit( status, "General 8b" );
-   if( fabs( radius - 1.0e0 )  >  1.0e-5  )       stopit( status, "General 8c" ); reg3 = (void *)astCmpRegion( reg1, reg2, AST__OR, " ");
+   if( fabs( centre[(1 )-1] )  >  1.0e-5 ) stopit( status, "General 8a" );
+   if( fabs( centre[(2 )-1] )  >  1.0e-5 ) stopit( status, "General 8b" );
+   if( fabs( radius - 1.0e0 )  >  1.0e-5  ) stopit( status, "General 8c" );
+
+   reg3 = (void *)astCmpRegion( reg1, reg2, AST__OR, " ");
    astGetRegionBounds( reg3, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  -1.0e0 ) stopit( status, "General 9" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 10" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 11" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 10" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 11" );
    if( ubnd[(2)-1]  !=  1.0e0 ) stopit( status, "General 12" );
    lbnd[(1)-1] = -1.0e0;
-   ubnd[(1)-1] = 1.0e0; frm2 = (void *)astFrame( 1, " "); reg4 = (void *)astInterval( frm2, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(1)-1] = 1.0e0;
+   frm2 = (void *)astFrame( 1, " ");
+   reg4 = (void *)astInterval( frm2, lbnd, ubnd, AST__NULL, " ");
    astGetRegionBounds( reg4, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  -1.0e0 ) stopit( status, "General 13" );
-   if( ubnd[(1)-1]  !=  1.0e0 ) stopit( status,  "General 14" ); reg5 = (void *)astPrism( reg3, reg4, " ");
+   if( ubnd[(1)-1]  !=  1.0e0 ) stopit( status,  "General 14" );
+
+   reg5 = (void *)astPrism( reg3, reg4, " ");
    astGetRegionBounds( reg5, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  -1.0e0 ) stopit( status, "General 15" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 16" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 17" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 16" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 17" );
    if( ubnd[(2)-1]  !=  1.0e0 ) stopit( status, "General 18" );
    if( lbnd[(3)-1]  !=  -1.0e0 ) stopit( status, "General 19" );
    if( ubnd[(3)-1]  !=  1.0e0 ) stopit( status,  "General 20" );
-   astNegate( reg2); reg3 = (void *)astCmpRegion( reg1, reg2, AST__OR, " ");
+   astNegate( reg2);
+   reg3 = (void *)astCmpRegion( reg1, reg2, AST__OR, " ");
    astGetRegionBounds( reg3, lbnd, ubnd);
-   if( lbnd[(1)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 21" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 22" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 23" );
-   if( ubnd[(2)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 24" ); reg5 = (void *)astPrism( reg3, reg4, " ");
+   if( lbnd[(1)-1]  >  0.99*-1.7e308 ) stopit( status, "General 21" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 22" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 23" );
+   if( ubnd[(2)-1]  <  0.99*1.7e308 ) stopit( status, "General 24" );
+
+   reg5 = (void *)astPrism( reg3, reg4, " ");
    astGetRegionBounds( reg5, lbnd, ubnd);
-   if( lbnd[(1)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 25" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 26" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 27" );
-   if( ubnd[(2)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 28" );
+   if( lbnd[(1)-1]  >  0.99*-1.7e308 ) stopit( status, "General 25" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 26" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 27" );
+   if( ubnd[(2)-1]  <  0.99*1.7e308 ) stopit( status, "General 28" );
    if( lbnd[(3)-1]  !=  -1.0e0 ) stopit( status, "General 29" );
-   if( ubnd[(3)-1]  !=  1.0e0 ) stopit( status,  "General 30" ); reg3 = (void *)astCmpRegion( reg1, reg2, AST__AND, " ");
+   if( ubnd[(3)-1]  !=  1.0e0 ) stopit( status,  "General 30" );
+
+   reg3 = (void *)astCmpRegion( reg1, reg2, AST__AND, " ");
    astGetRegionBounds( reg3, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  0.0e0 ) stopit( status, "General 31" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 32" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 33" );
-   if( ubnd[(2)-1]  !=  0.0e0 ) stopit( status, "General 34" ); reg5 = (void *)astPrism( reg3, reg4, " ");
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 32" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 33" );
+   if( ubnd[(2)-1]  !=  0.0e0 ) stopit( status, "General 34" );
+
+   reg5 = (void *)astPrism( reg3, reg4, " ");
    astGetRegionBounds( reg5, lbnd, ubnd);
    if( lbnd[(1)-1]  !=  0.0e0 ) stopit( status, "General 35" );
-   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status,                                               "General 36" );
-   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status,                                               "General 37" );
+   if( lbnd[(2)-1]  >  0.99*-1.7e308 ) stopit( status, "General 36" );
+   if( ubnd[(1)-1]  <  0.99*1.7e308 ) stopit( status, "General 37" );
    if( ubnd[(2)-1]  !=  0.0e0 ) stopit( status, "General 38" );
    if( lbnd[(3)-1]  !=  -1.0e0 ) stopit( status, "General 39" );
    if( ubnd[(3)-1]  !=  1.0e0 ) stopit( status,  "General 40" );
@@ -188,19 +204,29 @@ static void checkInterval( int *status ) {
    double xin[9], yin[9], xout[9], yout[9], point[3];
 
    if( *status != 0 ) return;
-   astBegin; frm1 = (void *)astSkyFrame( " "); frm2 = (void *)astSpecFrame( "Unit=Angstrom"); frm3 = (void *)astCmpFrame( frm1, frm2, " ");
-   if( strcmp( astGetC(frm1, "InternalUnit(1)"), "rad" ) != 0 )    stopit( status, "InternalUnit 1" );
-   if( strcmp( astGetC(frm1, "InternalUnit(2)"), "rad" ) != 0 )    stopit( status, "InternalUnit 2" );
-   if( strcmp( astGetC(frm2, "InternalUnit(1)"), "Angstrom" ) != 0 )    stopit( status, "InternalUnit 3" );
-   if( strcmp( astGetC(frm3, "InternalUnit(1)"), "rad" ) != 0 )    stopit( status, "InternalUnit 4" );
-   if( strcmp( astGetC(frm3, "InternalUnit(2)"), "rad" ) != 0 )    stopit( status, "InternalUnit 5" );
-   if( strcmp( astGetC(frm3, "InternalUnit(3)"), "Angstrom" ) != 0 )    stopit( status, "InternalUnit 6" );
+   astBegin;
+   frm1 = (void *)astSkyFrame( " ");
+   frm2 = (void *)astSpecFrame( "Unit=Angstrom");
+   frm3 = (void *)astCmpFrame( frm1, frm2, " ");
+   if( strcmp( astGetC(frm1, "InternalUnit(1)"), "rad" ) != 0 )
+      stopit( status, "InternalUnit 1" );
+   if( strcmp( astGetC(frm1, "InternalUnit(2)"), "rad" ) != 0 )
+      stopit( status, "InternalUnit 2" );
+   if( strcmp( astGetC(frm2, "InternalUnit(1)"), "Angstrom" ) != 0 )
+      stopit( status, "InternalUnit 3" );
+   if( strcmp( astGetC(frm3, "InternalUnit(1)"), "rad" ) != 0 )
+      stopit( status, "InternalUnit 4" );
+   if( strcmp( astGetC(frm3, "InternalUnit(2)"), "rad" ) != 0 )
+      stopit( status, "InternalUnit 5" );
+   if( strcmp( astGetC(frm3, "InternalUnit(3)"), "Angstrom" ) != 0 )
+      stopit( status, "InternalUnit 6" );
    lbnd[(1 )-1] = AST__BAD;
    lbnd[(2 )-1] = AST__BAD;
    lbnd[(3 )-1] = 5000.0;
    ubnd[(1 )-1] = AST__BAD;
    ubnd[(2 )-1] = AST__BAD;
-   ubnd[(3 )-1] = 6000.0; int1 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(3 )-1] = 6000.0;
+   int1 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
    checkdump( int1, "checkdump int1", status );
    p[(1)-1][(1)-1] = 0.0;
    p[(2)-1][(1)-1] = 0.0;
@@ -301,7 +327,8 @@ static void checkInterval( int *status ) {
    lbnd[(3 )-1] = 6000.0;
    ubnd[(1 )-1] = AST__BAD;
    ubnd[(2 )-1] = AST__BAD;
-   ubnd[(3 )-1] = 5000.0; int2 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(3 )-1] = 5000.0;
+   int2 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
    checkdump( int2, "checkdump int2", status );
    p[(1)-1][(1)-1] = 0.0;
    p[(2)-1][(1)-1] = 0.0;
@@ -350,8 +377,10 @@ static void checkInterval( int *status ) {
    if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] ) stopit( status, "Interval B 9b" );
    if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] ) stopit( status, "Interval B 9c" );
    if( q[(1)-1][(5)-1]  !=  p[(1)-1][(5)-1] ) stopit( status, "Interval B 10" );
-   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] ) stopit( status, "Interval B 10b" );
-   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] ) stopit( status, "Interval B 10c" );
+   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] )
+      stopit( status, "Interval B 10b" );
+   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] )
+      stopit( status, "Interval B 10c" );
    astSet( int2, "closed=0,negated=1");
    astTranN( int2, 5, 3, 5, (const double *)p,  1 , 3, 5, (double *)q);
    if( q[(1)-1][(1)-1]  !=  AST__BAD ) stopit( status, "Interval B 11" );
@@ -381,17 +410,22 @@ static void checkInterval( int *status ) {
    if( q[(2)-1][(3)-1]  !=  AST__BAD) stopit( status, "Interval B 18b" );
    if( q[(3)-1][(3)-1]  !=  AST__BAD) stopit( status, "Interval B 18c" );
    if( q[(1)-1][(4)-1]  !=  p[(1)-1][(4)-1] ) stopit( status, "Interval B 19" );
-   if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] ) stopit( status, "Interval B 19b" );
-   if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] ) stopit( status, "Interval B 19c" );
+   if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] )
+      stopit( status, "Interval B 19b" );
+   if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] )
+      stopit( status, "Interval B 19c" );
    if( q[(1)-1][(5)-1]  !=  p[(1)-1][(5)-1] ) stopit( status, "Interval B 11" );
-   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] ) stopit( status, "Interval B 11b" );
-   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] ) stopit( status, "Interval B 11c" );
+   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] )
+      stopit( status, "Interval B 11b" );
+   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] )
+      stopit( status, "Interval B 11c" );
    lbnd[(1 )-1] = AST__BAD;
    lbnd[(2 )-1] = AST__BAD;
    lbnd[(3 )-1] = 5000.0;
    ubnd[(1 )-1] = 0.5;
    ubnd[(2 )-1] = AST__BAD;
-   ubnd[(3 )-1] = AST__BAD; int3 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(3 )-1] = AST__BAD;
+   int3 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
    checkdump( int3, "checkdump int3", status );
    p[(1)-1][(1)-1] = 0.0;
    p[(2)-1][(1)-1] = 0.0;
@@ -439,8 +473,10 @@ static void checkInterval( int *status ) {
    if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] ) stopit( status, "Interval C 9b" );
    if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] ) stopit( status, "Interval C 9c" );
    if( q[(1)-1][(5)-1]  !=  p[(1)-1][(5)-1] ) stopit( status, "Interval C 10" );
-   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] ) stopit( status, "Interval C 10b" );
-   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] ) stopit( status, "Interval C 10c" );
+   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] )
+      stopit( status, "Interval C 10b" );
+   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] )
+      stopit( status, "Interval C 10c" );
    astSet( int3, "closed=0,negated=0");
    astTranN( int3, 5, 3, 5, (const double *)p,  1 , 3, 5, (double *)q);
    if( q[(1)-1][(1)-1]  !=  AST__BAD ) stopit( status, "Interval C 11" );
@@ -470,59 +506,72 @@ static void checkInterval( int *status ) {
    if( q[(2)-1][(3)-1]  !=  AST__BAD) stopit( status, "Interval C 18b" );
    if( q[(3)-1][(3)-1]  !=  AST__BAD) stopit( status, "Interval C 18c" );
    if( q[(1)-1][(4)-1]  !=  p[(1)-1][(4)-1] ) stopit( status, "Interval C 19" );
-   if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] ) stopit( status, "Interval C 19b" );
-   if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] ) stopit( status, "Interval C 19c" );
+   if( q[(2)-1][(4)-1]  !=  p[(2)-1][(4)-1] )
+      stopit( status, "Interval C 19b" );
+   if( q[(3)-1][(4)-1]  !=  p[(3)-1][(4)-1] )
+      stopit( status, "Interval C 19c" );
    if( q[(1)-1][(5)-1]  !=  p[(1)-1][(5)-1] ) stopit( status, "Interval C 11" );
-   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] ) stopit( status, "Interval C 11b" );
-   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] ) stopit( status, "Interval C 11c" );
+   if( q[(2)-1][(5)-1]  !=  p[(2)-1][(5)-1] )
+      stopit( status, "Interval C 11b" );
+   if( q[(3)-1][(5)-1]  !=  p[(3)-1][(5)-1] )
+      stopit( status, "Interval C 11c" );
    lbnd[(1 )-1] = AST__BAD;
    lbnd[(2 )-1] = 0.0;
    lbnd[(3 )-1] = AST__BAD;
    ubnd[(1 )-1] = AST__BAD;
    ubnd[(2 )-1] = -1.0;
    ubnd[(3 )-1] = 6000.0;
-   astSetI( int3, "Negated",  0); int4 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
-   if( astOverlap( int3, int4)  !=  4 )    stopit( status, "Interval overlap 1" );
+   astSetI( int3, "Negated",  0);
+   int4 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
+   if( astOverlap( int3, int4)  !=  4 ) stopit( status, "Interval overlap 1" );
    astNegate( int3);
-   if( astOverlap( int3, int4)  !=  4 )    stopit( status, "Interval overlap 2" );
+   if( astOverlap( int3, int4)  !=  4 ) stopit( status, "Interval overlap 2" );
    astNegate( int4);
-   if( astOverlap( int3, int4)  !=  4 )    stopit( status, "Interval overlap 3" );
+   if( astOverlap( int3, int4)  !=  4 ) stopit( status, "Interval overlap 3" );
    astNegate( int3);
-   if( astOverlap( int3, int4)  !=  4 )    stopit( status, "Interval overlap 4" );
+   if( astOverlap( int3, int4)  !=  4 ) stopit( status, "Interval overlap 4" );
    lbnd[(1 )-1] = 0.6;
    lbnd[(2 )-1] = 0.0;
    lbnd[(3 )-1] = AST__BAD;
    ubnd[(1 )-1] = AST__BAD;
    ubnd[(2 )-1] = -1.0;
-   ubnd[(3 )-1] = 6000.0; int4 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
-   if( astOverlap( int3, int4)  !=  1 )    stopit( status, "Interval overlap 5" );
+   ubnd[(3 )-1] = 6000.0;
+   int4 = (void *)astInterval( frm3, lbnd, ubnd, AST__NULL, " ");
+   if( astOverlap( int3, int4)  !=  1 ) stopit( status, "Interval overlap 5" );
    astNegate( int3);
-   if( astOverlap( int3, int4)  !=  3 )    stopit( status, "Interval overlap 6" );
+   if( astOverlap( int3, int4)  !=  3 ) stopit( status, "Interval overlap 6" );
    astNegate( int4);
-   if( astOverlap( int3, int4)  !=  4 )    stopit( status, "Interval overlap 7" );
+   if( astOverlap( int3, int4)  !=  4 ) stopit( status, "Interval overlap 7" );
    astNegate( int3);
-   if( astOverlap( int3, int4)  !=  2 )    stopit( status, "Interval overlap 8" ); int4 = (void *)astCopy( int3);
-   if( astOverlap( int3, int4)  !=  5 )    stopit( status, "Interval overlap 9" );
+   if( astOverlap( int3, int4)  !=  2 ) stopit( status, "Interval overlap 8" );
+
+   int4 = (void *)astCopy( int3);
+   if( astOverlap( int3, int4)  !=  5 ) stopit( status, "Interval overlap 9" );
    astNegate( int4);
-   if( astOverlap( int3, int4)  !=  6 )    stopit( status, "Interval overlap 10" );
+   if( astOverlap( int3, int4)  !=  6 ) stopit( status, "Interval overlap 10" );
 //   Changing the number of axes in the Interval.
    frm1 = (void *)astFrame( 2, "Domain=A");
    lbnd[(1)-1] = 0.0;
    lbnd[(2)-1] = 0.0;
    ubnd[(1)-1] = 0.01;
-   ubnd[(2)-1] = 0.01; unc = (void *)astBox( frm1, 0, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(2)-1] = 0.01;
+   unc = (void *)astBox( frm1, 0, lbnd, ubnd, AST__NULL, " ");
    lbnd[(1)-1] = -2.0;
    lbnd[(2)-1] = 0.5;
    ubnd[(1)-1] = 0.0;
-   ubnd[(2)-1] = AST__BAD; int1 = (void *)astInterval( frm1, lbnd, ubnd, unc, " ");
+   ubnd[(2)-1] = AST__BAD;
+   int1 = (void *)astInterval( frm1, lbnd, ubnd, unc, " ");
    outperm[(1)-1] = 2;
    outperm[(2)-1] = -1;
    outperm[(3)-1] = 1;
    inperm[(1)-1] = 3;
-   inperm[(2)-1] = 1; pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){0.0e0,0.0e0,0.0e0,0.0e0,0.0e0,0.0e0}, " "); frm2 = (void *)astFrame( 3, "Domain=B"); reg = (void *)astMapRegion( int1, pm, frm2);
-   if(  !  astIsAInterval( reg) ) stopit( status,                                            "Int: perm check 1" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 2" );
-   if( astGetI( reg, "naxes")  !=  3 ) stopit( status,                                            "Int: perm check 3" );
+   inperm[(2)-1] = 1;
+   pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){0.0e0,0.0e0,0.0e0,0.0e0,0.0e0,0.0e0}, " ");
+   frm2 = (void *)astFrame( 3, "Domain=B");
+   reg = (void *)astMapRegion( int1, pm, frm2);
+   if(  !  astIsAInterval( reg) ) stopit( status, "Int: perm check 1" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 2" );
+   if( astGetI( reg, "naxes")  !=  3 ) stopit( status, "Int: perm check 3" );
    in[(1)-1][(1)-1] = 0.0;
    in[(2)-1][(1)-1] = 0.0;
    in[(3)-1][(1)-1] = -0.5;
@@ -552,10 +601,13 @@ static void checkInterval( int *status ) {
    outperm[(2)-1] = -1;
    outperm[(3)-1] = 1;
    inperm[(1)-1] = 3;
-   inperm[(2)-1] = 1; pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){1.5e0,1.5e0,1.5e0,1.5e0,1.5e0,1.5e0}, " "); frm2 = (void *)astFrame( 3, "Domain=B"); reg = (void *)astMapRegion( int1, pm, frm2);
-   if(  !  astIsAInterval( reg) ) stopit( status,                                            "Int: perm check 4" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 5" );
-   if( astGetI( reg, "naxes")  !=  3 ) stopit( status,                                            "Int: perm check 6" );
+   inperm[(2)-1] = 1;
+   pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){1.5e0,1.5e0,1.5e0,1.5e0,1.5e0,1.5e0}, " ");
+   frm2 = (void *)astFrame( 3, "Domain=B");
+   reg = (void *)astMapRegion( int1, pm, frm2);
+   if(  !  astIsAInterval( reg) ) stopit( status, "Int: perm check 4" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 5" );
+   if( astGetI( reg, "naxes")  !=  3 ) stopit( status, "Int: perm check 6" );
    in[(1)-1][(1)-1] = 20.0;
    in[(2)-1][(1)-1] =  0.0;
    in[(3)-1][(1)-1] = -0.5;
@@ -582,12 +634,13 @@ static void checkInterval( int *status ) {
    if( out[(2)-1][(4)-1]  !=  in[(2)-1][(4)-1]) stopit( status, "Int: pc 23");
    if( out[(3)-1][(4)-1]  !=  in[(3)-1][(4)-1]) stopit( status, "Int: pc 24");
    astNegate( int1);
-   astSet( int1, "closed=0"); reg = (void *)astMapRegion( int1, pm, frm2);
+   astSet( int1, "closed=0");
+   reg = (void *)astMapRegion( int1, pm, frm2);
    astNegate( int1);
    astSet( int1, "closed=1");
-   if(  !  astIsAInterval( reg) ) stopit( status,                                            "Int: perm check 7" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 8" );
-   if( astGetI( reg, "naxes")  !=  3 ) stopit( status,                                            "Int: perm check 9" );
+   if(  !  astIsAInterval( reg) ) stopit( status, "Int: perm check 7" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 8" );
+   if( astGetI( reg, "naxes")  !=  3 ) stopit( status, "Int: perm check 9" );
    in[(1)-1][(1)-1] = 20.0;
    in[(2)-1][(1)-1] =  0.0;
    in[(3)-1][(1)-1] = -0.5;
@@ -612,27 +665,34 @@ static void checkInterval( int *status ) {
    if( out[(3)-1][(3)-1]  !=  in[(3)-1][(3)-1]) stopit( status, "Int: pc 33");
    if( out[(1)-1][(4)-1]  !=  AST__BAD ) stopit( status, "Int: pc 34");
    if( out[(2)-1][(4)-1]  !=  AST__BAD ) stopit( status, "Int: pc 35");
-   if( out[(3)-1][(4)-1]  !=  AST__BAD ) stopit( status, "Int: pc 36"); frm1 = (void *)astFrame( 3, "Domain=A");
+   if( out[(3)-1][(4)-1]  !=  AST__BAD ) stopit( status, "Int: pc 36");
+
+   frm1 = (void *)astFrame( 3, "Domain=A");
    lbnd[(1)-1] = 0.0;
    lbnd[(2)-1] = 0.0;
    lbnd[(3)-1] = 0.0;
    ubnd[(1)-1] = 0.01;
    ubnd[(2)-1] = 0.01;
-   ubnd[(3)-1] = 0.01; unc = (void *)astBox( frm1, 0, lbnd, ubnd, AST__NULL, " ");
+   ubnd[(3)-1] = 0.01;
+   unc = (void *)astBox( frm1, 0, lbnd, ubnd, AST__NULL, " ");
    lbnd[(1)-1] = 0.5;
    lbnd[(2)-1] = -1.0;
    lbnd[(3)-1] = -2.0;
    ubnd[(1)-1] = AST__BAD;
    ubnd[(2)-1] = AST__BAD;
-   ubnd[(3)-1] = 0.0; int1 = (void *)astInterval( frm1, lbnd, ubnd, unc, " ");
+   ubnd[(3)-1] = 0.0;
+   int1 = (void *)astInterval( frm1, lbnd, ubnd, unc, " ");
    outperm[(1)-1] = 1;
    outperm[(2)-1] = 3;
    inperm[(1)-1] = 1;
    inperm[(2)-1] = -1;
-   inperm[(3)-1] = 2; pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " "); frm2 = (void *)astFrame( 2, "Domain=B"); reg = (void *)astMapRegion( int1, pm, frm2);
-   if(  !  astIsAInterval( reg) ) stopit( status,                                            "Int: perm check 10" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 11" );
-   if( astGetI( reg, "naxes")  !=  2 ) stopit( status,                                            "Int: perm check 12" );
+   inperm[(3)-1] = 2;
+   pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " ");
+   frm2 = (void *)astFrame( 2, "Domain=B");
+   reg = (void *)astMapRegion( int1, pm, frm2);
+   if(  !  astIsAInterval( reg) ) stopit( status, "Int: perm check 10" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 11" );
+   if( astGetI( reg, "naxes")  !=  2 ) stopit( status, "Int: perm check 12" );
    xin[(1 )-1] = 0.4;
    yin[(1 )-1] = -1.0;
    xin[(2 )-1] = 1.0;
@@ -657,16 +717,20 @@ static void checkInterval( int *status ) {
    if( xout[(5 )-1]  !=  xin[(5 )-1] ) stopit( status, "Int: pc 45");
    if( yout[(5 )-1]  !=  yin[(5 )-1] ) stopit( status, "Int: pc 46");
    if( xout[(6 )-1]  !=  xin[(6 )-1] ) stopit( status, "Int: pc 47");
-   if( yout[(6 )-1]  !=  yin[(6 )-1] ) stopit( status, "Int: pc 48"); pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){-2.0e0,-2.0e0,-2.0e0,-2.0e0,-2.0e0,-2.0e0}, " "); reg = (void *)astMapRegion( int1, pm, frm2);
-   if(  !  astIsANullRegion( reg) ) stopit( status,                                            "Int: perm check 13" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 14" );
-   if( astGetI( reg, "naxes")  !=  2 ) stopit( status,                                            "Int: perm check 15" );
-   if( astGetI( reg, "negated") ) stopit( status,                                            "Int: perm check 16" );
-   astNegate( int1); reg = (void *)astMapRegion( int1, pm, frm2);
-   if(  !  astIsANullRegion( reg) ) stopit( status,                                            "Int: perm check 17" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Int: perm check 18" );
-   if( astGetI( reg, "naxes")  !=  2 ) stopit( status,                                            "Int: perm check 19" );
-   if(  ! astGetI( reg, "negated") ) stopit( status,                                            "Int: perm check 20" );
+   if( yout[(6 )-1]  !=  yin[(6 )-1] ) stopit( status, "Int: pc 48");
+
+   pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){-2.0e0,-2.0e0,-2.0e0,-2.0e0,-2.0e0,-2.0e0}, " ");
+   reg = (void *)astMapRegion( int1, pm, frm2);
+   if(  !  astIsANullRegion( reg) ) stopit( status, "Int: perm check 13" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 14" );
+   if( astGetI( reg, "naxes")  !=  2 ) stopit( status, "Int: perm check 15" );
+   if( astGetI( reg, "negated") ) stopit( status, "Int: perm check 16" );
+   astNegate( int1);
+   reg = (void *)astMapRegion( int1, pm, frm2);
+   if(  !  astIsANullRegion( reg) ) stopit( status, "Int: perm check 17" );
+   if( hasframeset( reg, status ) ) stopit( status, "Int: perm check 18" );
+   if( astGetI( reg, "naxes")  !=  2 ) stopit( status, "Int: perm check 19" );
+   if(  ! astGetI( reg, "negated") ) stopit( status, "Int: perm check 20" );
    astEnd;
    if( *status != 0 ) printf("%s\n", "Interval tests failed");
 }
@@ -684,10 +748,12 @@ static void checkPolygon( int *status ) {
 
    if( *status != 0 ) return;
    astBegin;
-   pi = acos( -1.0e0 ); frm = (void *)astSkyFrame( " ");
+   pi = acos( -1.0e0 );
+   frm = (void *)astSkyFrame( " ");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.5*pi;
-   p2[(1)-1] = 0.01; unc = (void *)astCircle( frm, 1, p1, p2, AST__NULL, " ");
+   p2[(1)-1] = 0.01;
+   unc = (void *)astCircle( frm, 1, p1, p2, AST__NULL, " ");
    p[(1)-1][(1)-1] = 0.0;
    p[(2)-1][(1)-1] = 0.0;
    p[(1)-1][(2)-1] = 1.0;
@@ -697,7 +763,8 @@ static void checkPolygon( int *status ) {
    p[(1)-1][(4)-1] = 0.25*pi;
    p[(2)-1][(4)-1] = 0.0;
    p[(1)-1][(5)-1] = 0.25*pi;
-   p[(2)-1][(5)-1] = 0.25*pi; pol1 = (void *)astPolygon( frm, 5, 5, (double *)p, unc, "closed=0");
+   p[(2)-1][(5)-1] = 0.25*pi;
+   pol1 = (void *)astPolygon( frm, 5, 5, (double *)p, unc, "closed=0");
    checkdump( pol1, "checkdump pol1", status );
    p[(1)-1][(1)-1] = 0.0;
    p[(2)-1][(1)-1] = 0.0;
@@ -764,13 +831,17 @@ static void checkPolygon( int *status ) {
    if(  !  hasframeset( pol1, status ) ) {
    stopit( status, "pol1 does not have FrameSet" );
 }
-   astSetI( pol1, "meshsize", 30); pol2 = (void *)astSimplify( pol1);
+   astSetI( pol1, "meshsize", 30);
+   pol2 = (void *)astSimplify( pol1);
    if( hasframeset( pol2, status ) ) {
    stopit( status, "pol2 has FrameSet" );
-} frm = (void *)astSkyFrame( " ");
+}
+
+frm = (void *)astSkyFrame( " ");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.5*pi;
-   p2[(1)-1] = 0.01; unc = (void *)astCircle( frm, 1, p1, p2, AST__NULL, " ");
+   p2[(1)-1] = 0.01;
+   unc = (void *)astCircle( frm, 1, p1, p2, AST__NULL, " ");
    p[(1)-1][(1)-1] = 1.5*pi;
    p[(2)-1][(1)-1] = 0.4*pi;
    p[(1)-1][(2)-1] = pi;
@@ -778,7 +849,8 @@ static void checkPolygon( int *status ) {
    p[(1)-1][(3)-1] = 0.5*pi;
    p[(2)-1][(3)-1] = 0.4*pi;
    p[(1)-1][(4)-1] = 0.0;
-   p[(2)-1][(4)-1] = 0.4*pi; pol1 = (void *)astPolygon( frm, 4, 5, (double *)p, unc, " ");
+   p[(2)-1][(4)-1] = 0.4*pi;
+   pol1 = (void *)astPolygon( frm, 4, 5, (double *)p, unc, " ");
    xin[(1)-1] = 0.0;
    yin[(1)-1] = 0.5*pi;
    astTran2( pol1, 1, xin, yin,  1 , xout, yout);
@@ -786,21 +858,33 @@ static void checkPolygon( int *status ) {
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Poly 22" );
    astGetRegionBounds( pol1, lbnd, ubnd);
    if( fabs( lbnd[(1)-1] )  >  1.0E-10 ) stopit( status, "Poly 23" );
-   if( fabs( lbnd[(2)-1] - 1.25663708 )  >  1.0E-6 )           stopit( status, "Poly 24" );
-   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )           stopit( status, "Poly 25" );
-   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )           stopit( status, "Poly 26" );
+   if( fabs( lbnd[(2)-1] - 1.25663708 )  >  1.0E-6 )
+      stopit( status, "Poly 24" );
+   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )
+      stopit( status, "Poly 25" );
+   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )
+      stopit( status, "Poly 26" );
    astGetRegionDisc(pol1, centre, &radius);
-   if( fabs( centre[(2 )-1] - 0.5*pi )  >  1.0e-6 )       stopit( status, "Poly 26A" );
-   if( fabs( radius - 0.1*pi )  >  1.0e-6  )       stopit( status, "Poly 26B" ); f2 = (void *)astSpecFrame( "Unit=Angstrom");
+   if( fabs( centre[(2 )-1] - 0.5*pi )  >  1.0e-6 )
+      stopit( status, "Poly 26A" );
+   if( fabs( radius - 0.1*pi )  >  1.0e-6  ) stopit( status, "Poly 26B" );
+
+   f2 = (void *)astSpecFrame( "Unit=Angstrom");
    lbnd[(1 )-1] = 5000.0;
-   ubnd[(1 )-1] = 6000.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r3 = (void *)astPrism( pol1, r2, " "); r4 = (void *)astSimplify( r3);
+   ubnd[(1 )-1] = 6000.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r3 = (void *)astPrism( pol1, r2, " ");
+   r4 = (void *)astSimplify( r3);
    astGetRegionBounds( r4, lbnd, ubnd);
    if( fabs( lbnd[(1)-1] )  >  1.0E-10 ) stopit( status, "Poly 27" );
-   if( fabs( lbnd[(2)-1] - 1.25663708 )  >  1.0E-6 )           stopit( status, "Poly 28" );
-   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )           stopit( status, "Poly 29" );
-   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )           stopit( status, "Poly 30" );
-   if( fabs( lbnd[(3)-1] - 5000.0 )  >  1.0E-10 )           stopit( status, "Poly 31" );
-   if( fabs( ubnd[(3)-1] - 6000.0 )  >  1.0E-6 )           stopit( status, "Poly 32" );
+   if( fabs( lbnd[(2)-1] - 1.25663708 )  >  1.0E-6 )
+      stopit( status, "Poly 28" );
+   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )
+      stopit( status, "Poly 29" );
+   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )
+      stopit( status, "Poly 30" );
+   if( fabs( lbnd[(3)-1] - 5000.0 )  >  1.0E-10 ) stopit( status, "Poly 31" );
+   if( fabs( ubnd[(3)-1] - 6000.0 )  >  1.0E-6 ) stopit( status, "Poly 32" );
    astEnd;
    if( *status != 0 ) printf("%s\n", "Polygon tests failed");
 }
@@ -846,32 +930,39 @@ static void checkBox( int *status ) {
    strcpy(cards[7], "CDELT1  = 0.6");
    strcpy(cards[8], "CDELT2  = 0.6");
    if( *status  !=  0 ) return;
-   astBegin; fc = (void *)astFitsChan( NULL, NULL, " ");
+   astBegin;
+   fc = (void *)astFitsChan( NULL, NULL, " ");
    for (i = 1; i <= 9; i++) {
    astPutFits( fc, cards[i-1],  0);
 }
-   astClear( fc, "card"); fs = (void *)astRead( fc); frm1 = (void *)astGetFrame( fs, AST__CURRENT);
+   astClear( fc, "card");
+   fs = (void *)astRead( fc);
+   frm1 = (void *)astGetFrame( fs, AST__CURRENT);
    astSetI( frm1, "digits(1)", 12);
    p1[(1 )-1] = 1.25;
    p1[(2 )-1] = 0.75;
    p2[(1 )-1] = 1.5;
-   p2[(2 )-1] = 0.5; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
+   p2[(2 )-1] = 0.5;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
    checkdump( box1, "checkdump box1", status );
-   if( strcmp( astGetC(box1, "system"), "ICRS" ) != 0 )        stopit( status, "box1 system is not ICRS" );
+   if( strcmp( astGetC(box1, "system"), "ICRS" ) != 0 )
+      stopit( status, "box1 system is not ICRS" );
    astSetC( box1, "system", "galactic");
    perm[(1)-1]=2;
    perm[(2)-1]=1;
-   astPermAxes( box1, perm); box3 = (void *)astCopy( box1);
+   astPermAxes( box1, perm);
+   box3 = (void *)astCopy( box1);
    yin[(1)-1] = (float) 2.82175432250852;
    xin[(1)-1] = (float) -0.0269096590283195;
    yin[(2)-1] = (float) 2.70798275154741;
    xin[(2)-1] = (float) 0.2467384819891;
    astTran2( box1, 2, xin, yin,  1 , xout, yout);
-   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-6 )       stopit( status, "error 1" );
-   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-7 )       stopit( status, "error 2" );
+   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-6 ) stopit( status, "error 1" );
+   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-7 )
+      stopit( status, "error 2" );
    if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "error 3" );
    if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4" );
-   if(  !  astGetI( box3, "Adaptive") )      stopit( status, "error 4a" );
+   if(  !  astGetI( box3, "Adaptive") ) stopit( status, "error 4a" );
    astSetI( box3, "Adaptive",  0);
    astSetC( box3, "system", "icrs");
    yin[(1)-1] = (float) 2.82175432250852;
@@ -879,8 +970,9 @@ static void checkBox( int *status ) {
    yin[(2)-1] = (float) 2.70798275154741;
    xin[(2)-1] = (float) 0.2467384819891;
    astTran2( box3, 2, xin, yin,  1 , xout, yout);
-   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-8 )       stopit( status, "error 1" );
-   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-8 )       stopit( status, "error 2" );
+   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-8 ) stopit( status, "error 1" );
+   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-8 )
+      stopit( status, "error 2" );
    if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4b" );
    if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4c" );
    astClear( box3, "system");
@@ -889,14 +981,22 @@ static void checkBox( int *status ) {
    yin[(2)-1] = (float) 2.70798275154741;
    xin[(2)-1] = (float) 0.2467384819891;
    astTran2( box3, 2, xin, yin,  1 , xout, yout);
-   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-8 )       stopit( status, "error 1" );
-   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-8 )       stopit( status, "error 2" );
+   if( fabs( yout[(1)-1]-2.82175422 )  >  1.0E-8 ) stopit( status, "error 1" );
+   if( fabs( xout[(1)-1]+0.0269096587 )  >  1.0E-8 )
+      stopit( status, "error 2" );
    if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4d" );
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4e" ); box2 = (void *)astSimplify( box1);
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "error 4e" );
+
+   box2 = (void *)astSimplify( box1);
    astSetC( box1, "system", "icrs");
-   astPermAxes( box1, perm); t1 = (void *)astFormat( frm1, 1, 0.25e0);
-   astAnnul( frm1); t2 = (void *)astFormat( box1, 1, 0.25e0);
-   if( strcmp(t1, t2) != 0 ) stopit( status,       "ast_format is different for frm1 and box1" ); i = astUnformat( box1, 1, t2, &v2);
+   astPermAxes( box1, perm);
+   t1 = (void *)astFormat( frm1, 1, 0.25e0);
+   astAnnul( frm1);
+   t2 = (void *)astFormat( box1, 1, 0.25e0);
+   if( strcmp(t1, t2) != 0 )
+      stopit( status, "ast_format is different for frm1 and box1" );
+
+   i = astUnformat( box1, 1, t2, &v2);
    if( fabs( v2 - 0.25 )  >  1.0E-10 ) {
    stopit( status, "ast_unformat failed for box1" );
 }
@@ -1028,11 +1128,14 @@ static void checkBox( int *status ) {
    if( yout[(9 )-1]  !=  1.0 ) stopit( status, "error E18" );
    astClear( box1, "Negated");
    astClear( box1, "Closed");
-   astAddFrame( fs, AST__CURRENT, astUnitMap(2," "),                   box1); map1 = (void *)astGetMapping( fs, AST__CURRENT, AST__CURRENT);
-   if(  ! astIsARegion( map1) )         stopit( status, "map1 is not a Region" );
+   astAddFrame( fs, AST__CURRENT, astUnitMap(2," "), box1);
+   map1 = (void *)astGetMapping( fs, AST__CURRENT, AST__CURRENT);
+   if(  ! astIsARegion( map1) ) stopit( status, "map1 is not a Region" );
    astSetI( fs, "Negated",  1);
-   if( astGetI( box1, "Negated") )           stopit( status,           "FrameSet Negated attribute reflected in box1" );
-   astClear( fs, "Negated"); map1 = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
+   if( astGetI( box1, "Negated") )
+      stopit( status, "FrameSet Negated attribute reflected in box1" );
+   astClear( fs, "Negated");
+   map1 = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
    astTran2( map1, 9, xin, yin,  0 , xout, yout);
    if( xout[(1 )-1]  ==  AST__BAD ) stopit( status, "error F1" );
    if( yout[(1 )-1]  ==  AST__BAD ) stopit( status, "error F2" );
@@ -1053,8 +1156,8 @@ static void checkBox( int *status ) {
    if( xout[(9 )-1]  !=  AST__BAD ) stopit( status, "error F17" );
    if( yout[(9 )-1]  !=  AST__BAD ) stopit( status, "error F18" );
    astTran2( map1, 9, xout, yout,  1 , xout, yout);
-   if( fabs( xout[(1 )-1] - 1.25 )  >  1.0e-7 ) stopit( status,                                                  "error G1" );
-   if( fabs( yout[(1 )-1] - 0.75 )  >  1.0e-7 ) stopit( status,                                                  "error G2" );
+   if( fabs( xout[(1 )-1] - 1.25 )  >  1.0e-7 ) stopit( status, "error G1" );
+   if( fabs( yout[(1 )-1] - 0.75 )  >  1.0e-7 ) stopit( status, "error G2" );
    if( xout[(6 )-1]  !=  AST__BAD ) stopit( status, "error G11" );
    if( yout[(6 )-1]  !=  AST__BAD ) stopit( status, "error G12" );
    if( xout[(7 )-1]  !=  AST__BAD ) stopit( status, "error G13" );
@@ -1062,9 +1165,13 @@ static void checkBox( int *status ) {
    if( xout[(8 )-1]  !=  AST__BAD ) stopit( status, "error G15" );
    if( yout[(8 )-1]  !=  AST__BAD ) stopit( status, "error G16" );
    if( xout[(9 )-1]  !=  AST__BAD ) stopit( status, "error G17" );
-   if( yout[(9 )-1]  !=  AST__BAD ) stopit( status, "error G18" ); frm2 = (void *)astSpecFrame( "Unit=Angstrom");
+   if( yout[(9 )-1]  !=  AST__BAD ) stopit( status, "error G18" );
+
+   frm2 = (void *)astSpecFrame( "Unit=Angstrom");
    p1[(1 )-1] = 1000.0;
-   p2[(1 )-1] = 1100.0; box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " "); frm3 = (void *)astCmpFrame( box1, box2, " ");
+   p2[(1 )-1] = 1100.0;
+   box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
+   frm3 = (void *)astCmpFrame( box1, box2, " ");
    perm[(1)-1]=2;
    perm[(2)-1]=3;
    perm[(3)-1]=1;
@@ -1084,19 +1191,26 @@ static void checkBox( int *status ) {
    in[(2)-1][(4)-1] = 4000000.0;
    in[(3)-1][(4)-1] = 2.70798275154741;
    astTranN( frm3, 4, 3, 4, (const double *)in,  1 , 3, 4, (double *)out);
-   if( fabs( out[(1)-1][(1)-1]+0.0269096587 )  >  1.0E-8 )       stopit( status, "error H1" );
-   if( fabs( out[(2)-1][(1)-1]-2997924.5 )  >  1.0E-1 )       stopit( status, "error H2" );
-   if( fabs( out[(3)-1][(1)-1]-2.82175422 )  >  1.0E-6 )       stopit( status, "error H3" );
+   if( fabs( out[(1)-1][(1)-1]+0.0269096587 )  >  1.0E-8 )
+      stopit( status, "error H1" );
+   if( fabs( out[(2)-1][(1)-1]-2997924.5 )  >  1.0E-1 )
+      stopit( status, "error H2" );
+   if( fabs( out[(3)-1][(1)-1]-2.82175422 )  >  1.0E-6 )
+      stopit( status, "error H3" );
    if( out[(1)-1][(2)-1]  !=  AST__BAD ) stopit( status, "error H4" );
-   if( fabs( out[(2)-1][(2)-1]-2997924.5 )  >  1.0E-1 )       stopit( status, "error H5" );
+   if( fabs( out[(2)-1][(2)-1]-2997924.5 )  >  1.0E-1 )
+      stopit( status, "error H5" );
    if( out[(3)-1][(2)-1]  !=  AST__BAD ) stopit( status, "error H6" );
-   if( fabs( out[(1)-1][(3)-1]+0.0269096587 )  >  1.0E-8 )       stopit( status, "error H7" );
+   if( fabs( out[(1)-1][(3)-1]+0.0269096587 )  >  1.0E-8 )
+      stopit( status, "error H7" );
    if( out[(2)-1][(3)-1]  !=  AST__BAD ) stopit( status, "error H8" );
-   if( fabs( out[(3)-1][(3)-1]-2.82175422 )  >  1.0E-6 )       stopit( status, "error H9" );
+   if( fabs( out[(3)-1][(3)-1]-2.82175422 )  >  1.0E-6 )
+      stopit( status, "error H9" );
    if( out[(1)-1][(4)-1]  !=  AST__BAD ) stopit( status, "error H10" );
    if( out[(2)-1][(4)-1]  !=  AST__BAD ) stopit( status, "error H11" );
    if( out[(3)-1][(4)-1]  !=  AST__BAD ) stopit( status, "error H12" );
-   if(  !  astGetI( frm3, "closed(1)") )    stopit( status, "compound frame region is not closed" );
+   if(  !  astGetI( frm3, "closed(1)") )
+      stopit( status, "compound frame region is not closed" );
 //  Testing astMapRegion
       frm1 = (void *)astFrame( 3, "Domain=A");
    p1[(1)-1] = 100;
@@ -1104,7 +1218,9 @@ static void checkBox( int *status ) {
    p1[(3)-1] = 300;
    p2[(1)-1] = 0;
    p2[(2)-1] = 400;
-   p2[(3)-1] = 250; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " "); frm2 = (void *)astFrame( 3, "Domain=B");
+   p2[(3)-1] = 250;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
+   frm2 = (void *)astFrame( 3, "Domain=B");
    matrix[(1)-1] = 2.0;
    matrix[(2)-1] = 0.0;
    matrix[(3)-1] = 0.0;
@@ -1113,7 +1229,9 @@ static void checkBox( int *status ) {
    matrix[(6)-1] = 0.0;
    matrix[(7)-1] = 0.0;
    matrix[(8)-1] = 0.0;
-   matrix[(9)-1] = 6.0; map2 = (void *)astMatrixMap( 3, 3, 0, matrix, " "); box2 = (void *)astMapRegion( box1, map2, frm2);
+   matrix[(9)-1] = 6.0;
+   map2 = (void *)astMatrixMap( 3, 3, 0, matrix, " ");
+   box2 = (void *)astMapRegion( box1, map2, frm2);
    if( strcmp( astGetC(box2, "Domain"), "B" ) != 0 ) {
    stopit( status, "ast_mapregion1: Box2 domain is not B" );
 }
@@ -1128,28 +1246,41 @@ static void checkBox( int *status ) {
    matrix[(6)-1] = 0.0;
    matrix[(7)-1] = 0.0;
    matrix[(8)-1] = 0.0;
-   matrix[(9)-1] = 6.0; map2 = (void *)astMatrixMap( 3, 3, 0, matrix, " "); box2 = (void *)astMapRegion( box1, map2, frm2);
+   matrix[(9)-1] = 6.0;
+   map2 = (void *)astMatrixMap( 3, 3, 0, matrix, " ");
+   box2 = (void *)astMapRegion( box1, map2, frm2);
    if( strcmp( astGetC(box2, "Domain"), "B" ) != 0 ) {
    stopit( status, "ast_mapregion3: Box2 domain is not B" );
 }
    if( hasframeset( box2, status ) ) {
    stopit( status, "ast_mapregion4: Box2 has FrameSet" );
 }
-   checkdump( box2, "checkdump box2", status ); frm1 = (void *)astFrame( 1, "Domain=A");
+   checkdump( box2, "checkdump box2", status );
+   frm1 = (void *)astFrame( 1, "Domain=A");
    p1[(1)-1] = 100;
-   p2[(1)-1] = 0; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " "); frm2 = (void *)astFrame( 1, "Domain=B"); map2 = (void *)astZoomMap( 1, 2.0e0, " "); box2 = (void *)astMapRegion( box1, map2, frm2);
+   p2[(1)-1] = 0;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
+   frm2 = (void *)astFrame( 1, "Domain=B");
+   map2 = (void *)astZoomMap( 1, 2.0e0, " ");
+   box2 = (void *)astMapRegion( box1, map2, frm2);
    if( strcmp( astGetC(box2, "Domain"), "B" ) != 0 ) {
    stopit( status, "ast_mapregion5: Box2 domain is not B" );
 }
    if( hasframeset( box2, status ) ) {
    stopit( status, "ast_mapregion6: Box2 has FrameSet (B)" );
-} frm1 = (void *)astSkyFrame( " ");
+}
+
+frm1 = (void *)astSkyFrame( " ");
    p1[(1)-1] = 0;
    p1[(2)-1] = 0;
    p2[(1)-1] = 0.001;
-   p2[(2)-1] = 0.001; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " "); frm2 = (void *)astCopy( frm1);
+   p2[(2)-1] = 0.001;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
+   frm2 = (void *)astCopy( frm1);
    astSetD( frm2, "skyref(1)", 0.0005e0);
-   astSetC( frm2, "skyrefis", "origin"); fs = (void *)astConvert( frm1, frm2, " "); box2 = (void *)astMapRegion( box1, fs, frm2);
+   astSetC( frm2, "skyrefis", "origin");
+   fs = (void *)astConvert( frm1, frm2, " ");
+   box2 = (void *)astMapRegion( box1, fs, frm2);
    if( hasframeset( box2, status ) ) {
    stopit( status, "ast_mapregion7: Box2 has FrameSet (C)" );
 }
@@ -1166,19 +1297,26 @@ static void checkBox( int *status ) {
    xin[(6 )-1] = 6.2817853;
    yin[(6 )-1] = 0.0;
    astTran2( box2, 6, xin, yin,  1 , xout, yout);
-   if( fabs( xout[(1 )-1] - xin[(1 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I1" );
-   if( fabs( yout[(1 )-1] - yin[(1 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I2" );
+   if( fabs( xout[(1 )-1] - xin[(1 )-1] )  >  1.0e-10 )
+      stopit( status, "error I1" );
+   if( fabs( yout[(1 )-1] - yin[(1 )-1] )  >  1.0e-10 )
+      stopit( status, "error I2" );
    if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "error I3" );
    if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "error I4" );
    if( xout[(5)-1]  !=  AST__BAD ) stopit( status, "error I5" );
    if( yout[(5)-1]  !=  AST__BAD ) stopit( status, "error I6" );
    if( xout[(3)-1]  !=  AST__BAD ) stopit( status, "error I7" );
    if( yout[(3)-1]  !=  AST__BAD ) stopit( status, "error I8" );
-   if( fabs( xout[(4 )-1] - xin[(4 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I9" );
-   if( fabs( yout[(4 )-1] - yin[(4 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I10" );
-   if( fabs( xout[(6 )-1] - xin[(6 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I11" );
-   if( fabs( yout[(6 )-1] - yin[(6 )-1] )  >  1.0e-10 ) stopit( status,                                                  "error I12" );
-   astSetC( box2, "skyrefis", "pole"); box2 = (void *)astSimplify( box2);
+   if( fabs( xout[(4 )-1] - xin[(4 )-1] )  >  1.0e-10 )
+      stopit( status, "error I9" );
+   if( fabs( yout[(4 )-1] - yin[(4 )-1] )  >  1.0e-10 )
+      stopit( status, "error I10" );
+   if( fabs( xout[(6 )-1] - xin[(6 )-1] )  >  1.0e-10 )
+      stopit( status, "error I11" );
+   if( fabs( yout[(6 )-1] - yin[(6 )-1] )  >  1.0e-10 )
+      stopit( status, "error I12" );
+   astSetC( box2, "skyrefis", "pole");
+   box2 = (void *)astSimplify( box2);
    if( hasframeset( box2, status ) ) {
    stopit( status, "ast_mapregion8: Box2 has " "FrameSet (B)" );
 }
@@ -1189,7 +1327,10 @@ static void checkBox( int *status ) {
    p1[(3)-1] = 300;
    p2[(1)-1] = 0;
    p2[(2)-1] = 400;
-   p2[(3)-1] = 250; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, "closed=1"); frm2 = (void *)astFrame( 3, "Domain=B"); box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, "closed=0");
+   p2[(3)-1] = 250;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, "closed=1");
+   frm2 = (void *)astFrame( 3, "Domain=B");
+   box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, "closed=0");
    if( astOverlap( box1, box2)  !=  0 ) {
    stopit( status, "ast_overlap A: result should be zero" );
 }
@@ -1205,7 +1346,8 @@ static void checkBox( int *status ) {
    p1[(3)-1] = 300;
    p2[(1)-1] = -100;
    p2[(2)-1] = 600;
-   p2[(3)-1] = 400; box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
+   p2[(3)-1] = 400;
+   box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
    if( astOverlap( box1, box2)  !=  2 ) {
    printf("Result is %d\n", astOverlap( box1, box2));
    stopit( status, "ast_overlap D: result should be 2" );
@@ -1219,7 +1361,8 @@ static void checkBox( int *status ) {
    p1[(3)-1] = 300;
    p2[(1)-1] = 201;
    p2[(2)-1] = 400;
-   p2[(3)-1] = 250; box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
+   p2[(3)-1] = 250;
+   box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
    if( astOverlap( box1, box2)  !=  1 ) {
    stopit( status, "ast_overlap F: result should be 1" );
 }
@@ -1231,7 +1374,8 @@ static void checkBox( int *status ) {
    p1[(3)-1] = 300;
    p2[(1)-1] = 50;
    p2[(2)-1] = 400;
-   p2[(3)-1] = 250; box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
+   p2[(3)-1] = 250;
+   box2 = (void *)astBox( frm2, 0, p1, p2, AST__NULL, " ");
    if( astOverlap( box1, box2)  !=  4 ) {
    stopit( status, "ast_overlap H: result should be 4" );
 }
@@ -1243,7 +1387,8 @@ static void checkBox( int *status ) {
    p1[(1)-1] = 1.0;
    p1[(2)-1] = 1.0;
    p2[(1)-1] = 3.1;
-   p2[(2)-1] = 4.1; box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
+   p2[(2)-1] = 4.1;
+   box1 = (void *)astBox( frm1, 0, p1, p2, AST__NULL, " ");
    lbnd_in[(1)-1] = 1;
    lbnd_in[(2)-1] = 1;
    ubnd_in[(1)-1] = 5;
@@ -1252,7 +1397,9 @@ static void checkBox( int *status ) {
    for (j = 1; j <= 5; j++) {
    rin[i-1][j-1]=1.0;
 }
-} res = astMaskF( box1, AST__NULL,  0 , 2, lbnd_in, ubnd_in,                 (float *)rin, VAL__BADR);
+}
+
+res = astMaskF( box1, AST__NULL,  0 , 2, lbnd_in, ubnd_in, (float *)rin, VAL__BADR);
    if( res  !=  13 ) {
    printf("Res is %d\n", res);
    stopit( status, "res should be 13" );
@@ -1278,15 +1425,18 @@ static void checkBox( int *status ) {
    strcpy(cards[6-1], "CRVAL2  = 0.0");
    strcpy(cards[7-1], "   ");
    strcpy(cards[8-1], "CDELT1  = 1.6");
-   strcpy(cards[9-1], "CDELT2  = 1.6"); fc = (void *)astFitsChan( NULL, NULL, " ");
+   strcpy(cards[9-1], "CDELT2  = 1.6");
+   fc = (void *)astFitsChan( NULL, NULL, " ");
    for (i = 1; i <= 9; i++) {
    astPutFits( fc, cards[i-1],  0);
 }
-   astClear( fc, "card"); fs = (void *)astRead( fc);
+   astClear( fc, "card");
+   fs = (void *)astRead( fc);
    p1[(1 )-1] = 0.13089969;
    p1[(2 )-1] = 0.17453293;
    p2[(1 )-1] = -0.13089971;
-   p2[(2 )-1] = -0.17453293; box1 = (void *)astBox( fs, 0, p1, p2, AST__NULL, " ");
+   p2[(2 )-1] = -0.17453293;
+   box1 = (void *)astBox( fs, 0, p1, p2, AST__NULL, " ");
    for (i = 1; i <= 50; i++) {
    for (j = 1; j <= 50; j++) {
    image[i-1][j-1]=1.0;
@@ -1297,7 +1447,8 @@ static void checkBox( int *status ) {
    ubnd_in[(1)-1] = 50;
    ubnd_in[(2)-1] = 50;
    astNegate( box1);
-   astInvert( fs); res = astMaskF( box1, fs,  0 , 2, lbnd_in, ubnd_in,                 (float *)image, VAL__BADR);
+   astInvert( fs);
+   res = astMaskF( box1, fs,  0 , 2, lbnd_in, ubnd_in, (float *)image, VAL__BADR);
    if( res  !=  522 ) {
    printf("Res is %d\n", res);
    stopit( status, "res should be 522" );
@@ -1322,19 +1473,24 @@ static void checkBox( int *status ) {
    frm1 = (void *)astFrame( 2, "Domain=A");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
-   p2[(1)-1] = 0.01; unc = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
+   p2[(1)-1] = 0.01;
+   unc = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
    p1[(1)-1] = -1.0;
    p1[(2)-1] = 1.0;
    p2[(1)-1] = -2.0;
-   p2[(2)-1] = 1.5; box1 = (void *)astBox( frm1, 0, p1, p2, unc, " ");
+   p2[(2)-1] = 1.5;
+   box1 = (void *)astBox( frm1, 0, p1, p2, unc, " ");
    outperm[(1)-1] = 2;
    outperm[(2)-1] = -1;
    outperm[(3)-1] = 1;
    inperm[(1)-1] = 3;
-   inperm[(2)-1] = 1; pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){0.0e0,0.0e0,0.0e0,0.0e0,0.0e0,0.0e0}, " "); frm2 = (void *)astFrame( 3, "Domain=B"); reg = (void *)astMapRegion( box1, pm, frm2);
-   if(  !  astIsABox( reg) ) stopit( status,                                            "Box: perm check 1" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Box: perm check 2" );
-   if( astGetI( reg, "naxes")  !=  3 ) stopit( status,                                            "Box: perm check 3" );
+   inperm[(2)-1] = 1;
+   pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){0.0e0,0.0e0,0.0e0,0.0e0,0.0e0,0.0e0}, " ");
+   frm2 = (void *)astFrame( 3, "Domain=B");
+   reg = (void *)astMapRegion( box1, pm, frm2);
+   if(  !  astIsABox( reg) ) stopit( status, "Box: perm check 1" );
+   if( hasframeset( reg, status ) ) stopit( status, "Box: perm check 2" );
+   if( astGetI( reg, "naxes")  !=  3 ) stopit( status, "Box: perm check 3" );
    in[(1)-1][(1)-1] = 0.0;
    in[(2)-1][(1)-1] = 0.0;
    in[(3)-1][(1)-1] = 0.0;
@@ -1364,10 +1520,13 @@ static void checkBox( int *status ) {
    outperm[(2)-1] = -1;
    outperm[(3)-1] = 1;
    inperm[(1)-1] = 3;
-   inperm[(2)-1] = 1; pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " "); frm2 = (void *)astFrame( 3, "Domain=B"); reg = (void *)astMapRegion( box1, pm, frm2);
-   if(  !  astIsABox( reg) ) stopit( status,                                            "Box: perm check 4" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Box: perm check 5" );
-   if( astGetI( reg, "naxes")  !=  3 ) stopit( status,                                            "Box: perm check 6" );
+   inperm[(2)-1] = 1;
+   pm = (void *)astPermMap( 2, inperm, 3, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " ");
+   frm2 = (void *)astFrame( 3, "Domain=B");
+   reg = (void *)astMapRegion( box1, pm, frm2);
+   if(  !  astIsABox( reg) ) stopit( status, "Box: perm check 4" );
+   if( hasframeset( reg, status ) ) stopit( status, "Box: perm check 5" );
+   if( astGetI( reg, "naxes")  !=  3 ) stopit( status, "Box: perm check 6" );
    in[(1)-1][(1)-1] = 0.0;
    in[(2)-1][(1)-1] = 0.0;
    in[(3)-1][(1)-1] = 0.0;
@@ -1395,10 +1554,13 @@ static void checkBox( int *status ) {
    if( out[(3)-1][(4)-1]  !=  AST__BAD ) stopit( status, "box: pc 19");
    outperm[(1)-1] = 1;
    inperm[(1)-1] = 1;
-   inperm[(2)-1] = -1; pm = (void *)astPermMap( 2, inperm, 1, outperm, (const double[]){1.4e0,1.4e0,1.4e0,1.4e0,1.4e0,1.4e0}, " "); frm2 = (void *)astFrame( 1, "Domain=B"); reg = (void *)astMapRegion( box1, pm, frm2);
-   if(  !  astIsABox( reg) ) stopit( status,                                            "Box: perm check 7" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Box: perm check 8" );
-   if( astGetI( reg, "naxes")  !=  1 ) stopit( status,                                            "Box: perm check 9" );
+   inperm[(2)-1] = -1;
+   pm = (void *)astPermMap( 2, inperm, 1, outperm, (const double[]){1.4e0,1.4e0,1.4e0,1.4e0,1.4e0,1.4e0}, " ");
+   frm2 = (void *)astFrame( 1, "Domain=B");
+   reg = (void *)astMapRegion( box1, pm, frm2);
+   if(  !  astIsABox( reg) ) stopit( status, "Box: perm check 7" );
+   if( hasframeset( reg, status ) ) stopit( status, "Box: perm check 8" );
+   if( astGetI( reg, "naxes")  !=  1 ) stopit( status, "Box: perm check 9" );
    xin[(1 )-1] = -2.5;
    xin[(2 )-1] = -1.9;
    xin[(3 )-1] = 0.0;
@@ -1410,10 +1572,13 @@ static void checkBox( int *status ) {
    if( xout[(4 )-1]  !=  AST__BAD ) stopit( status, "box: pc 23");
    outperm[(1)-1] = 1;
    inperm[(1)-1] = 1;
-   inperm[(2)-1] = -1; pm = (void *)astPermMap( 2, inperm, 1, outperm, (const double[]){1.6e0,1.6e0,1.6e0,1.6e0,1.6e0,1.6e0}, " "); frm2 = (void *)astFrame( 1, "Domain=B"); reg = (void *)astMapRegion( box1, pm, frm2);
-   if(  !  astIsANullRegion( reg) ) stopit( status,                                            "Box: perm check 10" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Box: perm check 11" );
-   if( astGetI( reg, "naxes")  !=  1 ) stopit( status,                                            "Box: perm check 12" );
+   inperm[(2)-1] = -1;
+   pm = (void *)astPermMap( 2, inperm, 1, outperm, (const double[]){1.6e0,1.6e0,1.6e0,1.6e0,1.6e0,1.6e0}, " ");
+   frm2 = (void *)astFrame( 1, "Domain=B");
+   reg = (void *)astMapRegion( box1, pm, frm2);
+   if(  !  astIsANullRegion( reg) ) stopit( status, "Box: perm check 10" );
+   if( hasframeset( reg, status ) ) stopit( status, "Box: perm check 11" );
+   if( astGetI( reg, "naxes")  !=  1 ) stopit( status, "Box: perm check 12" );
    xin[(1 )-1] = -2.5;
    xin[(2 )-1] = -1.9;
    xin[(3 )-1] = 0.0;
@@ -1422,21 +1587,27 @@ static void checkBox( int *status ) {
    if( xout[(1 )-1]  !=  AST__BAD ) stopit( status, "box: pc 24");
    if( xout[(2 )-1]  !=  AST__BAD ) stopit( status, "box: pc 25");
    if( xout[(3 )-1]  !=  AST__BAD ) stopit( status, "box: pc 26");
-   if( xout[(4 )-1]  !=  AST__BAD ) stopit( status, "box: pc 27"); frm1 = (void *)astFrame( 3, "Domain=A");
+   if( xout[(4 )-1]  !=  AST__BAD ) stopit( status, "box: pc 27");
+
+   frm1 = (void *)astFrame( 3, "Domain=A");
    p1[(1)-1] = 0.5;
    p1[(2)-1] = -1.0;
    p1[(3)-1] = -2.0;
    p2[(1)-1] = 30.0;
    p2[(2)-1] = 5.0;
-   p2[(3)-1] = 0.0; box1 = (void *)astBox( frm1, 1, p1, p2, AST__NULL, " ");
+   p2[(3)-1] = 0.0;
+   box1 = (void *)astBox( frm1, 1, p1, p2, AST__NULL, " ");
    outperm[(1)-1] = 1;
    outperm[(2)-1] = 3;
    inperm[(1)-1] = 1;
    inperm[(2)-1] = -1;
-   inperm[(3)-1] = 2; pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " "); frm2 = (void *)astFrame( 2, "Domain=B"); reg = (void *)astMapRegion( box1, pm, frm2);
-   if(  !  astIsABox( reg) ) stopit( status,                                            "Box: perm check 13" );
-   if( hasframeset( reg, status ) ) stopit( status,                                            "Box: perm check 14" );
-   if( astGetI( reg, "naxes")  !=  2 ) stopit( status,                                            "Box: perm check 15" );
+   inperm[(3)-1] = 2;
+   pm = (void *)astPermMap( 3, inperm, 2, outperm, (const double[]){1.0e0,1.0e0,1.0e0,1.0e0,1.0e0,1.0e0}, " ");
+   frm2 = (void *)astFrame( 2, "Domain=B");
+   reg = (void *)astMapRegion( box1, pm, frm2);
+   if(  !  astIsABox( reg) ) stopit( status, "Box: perm check 13" );
+   if( hasframeset( reg, status ) ) stopit( status, "Box: perm check 14" );
+   if( astGetI( reg, "naxes")  !=  2 ) stopit( status, "Box: perm check 15" );
    xin[(1 )-1] = 0.4;
    yin[(1 )-1] = -1.0;
    xin[(2 )-1] = 1.0;
@@ -1470,18 +1641,23 @@ static void checkBox( int *status ) {
    strcpy(cards[6-1], "CRVAL2  = 0.0");
    strcpy(cards[7-1], "CROTA1  = 30.0");
    strcpy(cards[8-1], "CDELT1  = -0.00001");
-   strcpy(cards[9-1], "CDELT2  = 0.00001"); fc = (void *)astFitsChan( NULL, NULL, " ");
+   strcpy(cards[9-1], "CDELT2  = 0.00001");
+   fc = (void *)astFitsChan( NULL, NULL, " ");
    for (i = 1; i <= 9; i++) {
    astPutFits( fc, cards[i-1],  0);
 }
-   astClear( fc, "card"); fs = (void *)astRead( fc); bfrm = (void *)astGetFrame( fs, AST__BASE);
+   astClear( fc, "card");
+   fs = (void *)astRead( fc);
+   bfrm = (void *)astGetFrame( fs, AST__BASE);
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
-   p2[(1)-1] = 0.1; unc = (void *)astCircle( bfrm, 1, p1, p2, AST__NULL, " ");
+   p2[(1)-1] = 0.1;
+   unc = (void *)astCircle( bfrm, 1, p1, p2, AST__NULL, " ");
    p1[(1 )-1] = 100.0;
    p1[(2 )-1] = 150.0;
    p2[(1 )-1] = 150.0;
-   p2[(2 )-1] = 170.0; box1 = (void *)astBox( bfrm, 0, p1, p2, AST__NULL, " ");
+   p2[(2 )-1] = 170.0;
+   box1 = (void *)astBox( bfrm, 0, p1, p2, AST__NULL, " ");
    astGetRegionMesh( box1,  0 , 250, 2, &npoint, (double *) grid );
    if( npoint  !=  176 ) {
    printf("%d\n", npoint);
@@ -1496,15 +1672,19 @@ static void checkBox( int *status ) {
 }
 }
    astGetRegionMesh( box1,  1 , 250, 2, &npoint, (double *) grid );
-   if( npoint  !=  198 )    stopit( status, "Box: Error mesh 4" );
+   if( npoint  !=  198 ) stopit( status, "Box: Error mesh 4" );
    if( *status  !=  0 ) goto label_991;
    for (i = 1; i <= npoint; i++) {
    if( grid[(1)-1][(i)-1]  !=  50.0e0  &&  grid[(1)-1][(i)-1]  !=  150.0e0  &&        grid[(2)-1][(i)-1]  !=  130.0e0  &&  grid[(2)-1][(i)-1]  !=  170.0e0 ) {
    stopit( status, "Box: Error mesh 5" );
 }
-} cfrm = (void *)astGetFrame( fs, AST__CURRENT); map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT); reg1 = (void *)astMapRegion( box1, map, cfrm);
-   if( hasframeset( reg1, status ) ) stopit( status,                                            "Box: poly simp 1" );
-   if(  !  astIsAPolygon( reg1) ) stopit( status,                                            "Box: poly simp 2" );
+}
+
+cfrm = (void *)astGetFrame( fs, AST__CURRENT);
+map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
+reg1 = (void *)astMapRegion( box1, map, cfrm);
+   if( hasframeset( reg1, status ) ) stopit( status, "Box: poly simp 1" );
+   if(  !  astIsAPolygon( reg1) ) stopit( status, "Box: poly simp 2" );
    label_991: ;
    astEnd;
    if( *status != 0 ) printf("%s\n", "Box tests failed");
@@ -1859,8 +2039,10 @@ static void checkIntervalPointListMerge( int *status ) {
    is nowhere near a point, so a Prism of it and a PointList must not
    simplify to a PointList: the Prism holds every (x, y, z) with x in 0..10,
    y >= 0 and z in {3, 4}, and a PointList holds only its points. */
-   lbnd[ 0 ] = 0.0; ubnd[ 0 ] = 10.0;
-   lbnd[ 1 ] = 0.0; ubnd[ 1 ] = AST__BAD;
+   lbnd[ 0 ] = 0.0;
+   ubnd[ 0 ] = 10.0;
+   lbnd[ 1 ] = 0.0;
+   ubnd[ 1 ] = AST__BAD;
    iv = astInterval( f2, lbnd, ubnd, NULL, " " );
    prism = astPrism( iv, pl, " " );
    simp = astSimplify( prism );
@@ -1877,8 +2059,10 @@ static void checkIntervalPointListMerge( int *status ) {
 /* An Interval with zero width on every axis is a point, and a Prism of it
    and a PointList is the PointList with the point's axis values attached to
    every member. */
-   lbnd[ 0 ] = 5.0; ubnd[ 0 ] = 5.0;
-   lbnd[ 1 ] = 0.0; ubnd[ 1 ] = 0.0;
+   lbnd[ 0 ] = 5.0;
+   ubnd[ 0 ] = 5.0;
+   lbnd[ 1 ] = 0.0;
+   ubnd[ 1 ] = 0.0;
    iv = astInterval( f2, lbnd, ubnd, NULL, " " );
    prism = astPrism( iv, pl, " " );
    simp = astSimplify( prism );
@@ -1970,13 +2154,13 @@ static void checkPointList( int *status ) {
    reg = (AstRegion *) astPointList( frm, 2, 1, 3, pnts, unc, " " );
    checkdump( reg, "checkdump reg", status );
    if( astOverlap( reg, reg)  !=  5 ) {
-   stopit( status,                "PointList: self is not identical with self" );
+   stopit( status, "PointList: self is not identical with self" );
 }
    reg2 = (AstRegion *) astCopy( reg );
    astNegate( reg2);
    checkdump( reg2, "checkdump reg2", status );
    if( astOverlap( reg, reg2)  !=  6 ) {
-   stopit( status,                "PointList: overlap with self-exclusion" );
+   stopit( status, "PointList: overlap with self-exclusion" );
 }
    xin[(1 )-1] = 1.0;
    xin[(2 )-1] = 1.05;
@@ -2083,34 +2267,50 @@ static void checkCircle( int *status ) {
    for (i = 1; i <= 8; i++) {
    astPutFits( fc, cards[i-1],  0);
 }
-   astClear( fc, "card"); fs = (void *)astRead( fc); frm1 = (void *)astGetFrame( fs, AST__CURRENT);
+   astClear( fc, "card");
+   fs = (void *)astRead( fc);
+   frm1 = (void *)astGetFrame( fs, AST__CURRENT);
    p1[(1 )-1] = 0.0;
    p1[(2 )-1] = 1.0;
-   p2[(1 )-1] = 0.01; cir1 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
+   p2[(1 )-1] = 0.01;
+   cir1 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
    astGetRegionBounds( cir1, lbnd, ubnd);
-   if( fabs(lbnd[(1)-1]-(-0.01850666061475259))  >  1.0E-6 )    stopit( status, "Circle: Error AA1" );
-   if( fabs(lbnd[(2)-1]-(0.9900000002235173))  >  1.0E-6 )    stopit( status, "Circle: Error AA2" );
-   if( fabs(ubnd[(1)-1]-(0.01850666061475276))  >  1.0E-6 )    stopit( status, "Circle: Error AA3" );
-   if( fabs(ubnd[(2)-1]-(1.009994987166073))  >  1.0E-6 )    stopit( status, "Circle: Error AA4" );
+   if( fabs(lbnd[(1)-1]-(-0.01850666061475259))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA1" );
+   if( fabs(lbnd[(2)-1]-(0.9900000002235173))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA2" );
+   if( fabs(ubnd[(1)-1]-(0.01850666061475276))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA3" );
+   if( fabs(ubnd[(2)-1]-(1.009994987166073))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA4" );
    astGetRegionDisc(cir1, centre, &radius);
-   if( fabs( centre[(1 )-1] - p1[(1 )-1] )  >  1.0e-6 )       stopit( status, "Circle: Error AA5" );
-   if( fabs( centre[(2 )-1] - p1[(2 )-1] )  >  1.0e-6 )       stopit( status, "Circle: Error AA6" );
-   if( fabs( radius - p2[(1 )-1] )  >  1.0e-6  )       stopit( status, "Circle: Error AA7" );
+   if( fabs( centre[(1 )-1] - p1[(1 )-1] )  >  1.0e-6 )
+      stopit( status, "Circle: Error AA5" );
+   if( fabs( centre[(2 )-1] - p1[(2 )-1] )  >  1.0e-6 )
+      stopit( status, "Circle: Error AA6" );
+   if( fabs( radius - p2[(1 )-1] )  >  1.0e-6  )
+      stopit( status, "Circle: Error AA7" );
    p1[(1 )-1] = 0.0;
    p1[(2 )-1] = 1.57;
-   p2[(1 )-1] = 0.01; cir1 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
+   p2[(1 )-1] = 0.01;
+   cir1 = (void *)astCircle( frm1, 1, p1, p2, AST__NULL, " ");
    astGetRegionBounds( cir1, lbnd, ubnd);
-   if( fabs(lbnd[(1)-1]-(0.0))  >  1.0E-6 )    stopit( status, "Circle: Error AA5" );
-   if( fabs(lbnd[(2)-1]-(1.560000052675599))  >  1.0E-6 )    stopit( status, "Circle: Error AA6" );
-   if( fabs(ubnd[(1)-1]-(6.283185307179586))  >  1.0E-6 )    stopit( status, "Circle: Error AA7" );
-   if( fabs(ubnd[(2)-1]-(1.5707963267948966))  >  1.0E-6 )    stopit( status, "Circle: Error AA8" );
+   if( fabs(lbnd[(1)-1]-(0.0))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA5" );
+   if( fabs(lbnd[(2)-1]-(1.560000052675599))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA6" );
+   if( fabs(ubnd[(1)-1]-(6.283185307179586))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA7" );
+   if( fabs(ubnd[(2)-1]-(1.5707963267948966))  >  1.0E-6 )
+      stopit( status, "Circle: Error AA8" );
    astGetRegionMesh( cir1,  1 , 0, 0, &npoint, NULL );
-   if( npoint  !=  200 )    stopit( status, "Circle: Error mesh 1" );
+   if( npoint  !=  200 ) stopit( status, "Circle: Error mesh 1" );
    astGetRegionMesh( cir1,  1 , 250, 3, &npoint, (double *) mesh );
    for (i = 1; i <= npoint; i++) {
    p2[(1)-1] = mesh[(1)-1][(i)-1];
    p2[(2)-1] = mesh[(2)-1][(i)-1];
-   if( fabs( astDistance( frm1, p1, p2) - 0.01 )  >        1.0E-6 ) stopit( status, "Circle: Error mesh 2" );
+   if( fabs( astDistance( frm1, p1, p2) - 0.01 )  > 1.0E-6 )
+      stopit( status, "Circle: Error mesh 2" );
 }
    astGetRegionMesh( cir1,  0 , 250, 3, &npoint, (double *) mesh );
    if( npoint  !=  201 ) {
@@ -2120,13 +2320,16 @@ static void checkCircle( int *status ) {
    for (i = 1; i <= npoint; i++) {
    p2[(1)-1] = mesh[(1)-1][(i)-1];
    p2[(2)-1] = mesh[(2)-1][(i)-1];
-   if( astDistance( frm1, p1, p2)  >  0.01 )       stopit( status, "Circle: Error mesh 4" );
+   if( astDistance( frm1, p1, p2)  >  0.01 )
+      stopit( status, "Circle: Error mesh 4" );
 }
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.3962634;
    p2[(1 )-1] = 0.8;
-   p2[(2 )-1] = 0.8; cir1 = (void *)astCircle( frm1, 0, p1, p2, AST__NULL, " ");
-   checkdump( (AstObject *) cir1, "checkdump cir1", status ); rad = astDistance( cir1, p1, p2 );
+   p2[(2 )-1] = 0.8;
+   cir1 = (void *)astCircle( frm1, 0, p1, p2, AST__NULL, " ");
+   checkdump( (AstObject *) cir1, "checkdump cir1", status );
+   rad = astDistance( cir1, p1, p2 );
    astOffset( frm1, p1, p2, rad*0.999, p3);
    xin[(1)-1] = p3[(1)-1];
    yin[(1)-1] = p3[(2)-1];
@@ -2136,8 +2339,8 @@ static void checkCircle( int *status ) {
    astTran2( cir1, 2, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Circle: Error 1" );
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Circle: Error 2" );
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Circle: Error 3" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Circle: Error 4" );
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 3" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 4" );
    xin[(1)-1] = 0.0;
    yin[(1)-1] = 1.5707963;
    astTran2( cir1, 1, xin, yin,  1 , xout, yout);
@@ -2154,18 +2357,22 @@ static void checkCircle( int *status ) {
    astTran2( cir1, 2, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Circle: Error 5" );
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Circle: Error 6" );
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                          "Circle: Error 7" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                          "Circle: Error 8" );
-   astSetC( cir1, "system", "galactic"); cir1 = (void *)astSimplify( cir1);
-   if(  !  hasframeset( cir1,status ) ) stopit( status,                  "Circle: error 9" );
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 7" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 8" );
+   astSetC( cir1, "system", "galactic");
+   cir1 = (void *)astSimplify( cir1);
+   if(  !  hasframeset( cir1,status ) ) stopit( status, "Circle: error 9" );
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-6;
-   pp2[(2 )-1] = 1.0e-6; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   pp2[(2 )-1] = 1.0e-6;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.3962634;
    p2[(1 )-1] = 1.2218;
-   p2[(2 )-1] = 1.3963; cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " "); rad = astDistance( cir1, p1, p2 );
+   p2[(2 )-1] = 1.3963;
+   cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   rad = astDistance( cir1, p1, p2 );
    astOffset( frm1, p1, p2, rad*0.999, p3);
    xin[(1)-1] = p3[(1)-1];
    yin[(1)-1] = p3[(2)-1];
@@ -2175,8 +2382,8 @@ static void checkCircle( int *status ) {
    astTran2( cir1, 2, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Circle: Error 1b");
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Circle: Error 2b");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Circle: Error 3b" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Circle: Error 4b" );
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 3b" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 4b" );
    p2[(1)-1]=0.0;
    p2[(2)-1]=0.0;
    astOffset( frm1, p1, p2, rad*0.999, p3);
@@ -2188,48 +2395,67 @@ static void checkCircle( int *status ) {
    astTran2( cir1, 2, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Circle: Error 5b");
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Circle: Error 6b");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                          "Circle: Error 7b" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                          "Circle: Error 8b" ); cir2 = (void *)astCopy( cir1);
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 7b" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Circle: Error 8b" );
+
+   cir2 = (void *)astCopy( cir1);
    astSetC( cir2, "system", "galactic");
-   checkdump( (AstObject *) cir2, "checkdump cir2", status ); cir2 = (void *)astSimplify( cir2);
-   if( hasframeset( (AstObject *) cir2,status ) ) stopit( status,                  "Circle: error 9b" );
-   if( astOverlap( cir1, cir2)  !=  5 ) stopit(status,                                          "Circle: Error 10" );
-   if( astOverlap( cir2, cir1)  !=  5 ) stopit(status,                                          "Circle: Error 11" );
+   checkdump( (AstObject *) cir2, "checkdump cir2", status );
+   cir2 = (void *)astSimplify( cir2);
+   if( hasframeset( (AstObject *) cir2,status ) )
+      stopit( status, "Circle: error 9b" );
+   if( astOverlap( cir1, cir2)  !=  5 ) stopit(status, "Circle: Error 10" );
+   if( astOverlap( cir2, cir1)  !=  5 ) stopit(status, "Circle: Error 11" );
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.3964;
    p2[(1 )-1] = 1.2218;
-   p2[(2 )-1] = 1.3963; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status,                                          "Circle: Error 12" );
-   if( astOverlap( cir2, cir1)  !=  4 ) stopit(status,                                          "Circle: Error 13" );
+   p2[(2 )-1] = 1.3963;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status, "Circle: Error 12" );
+   if( astOverlap( cir2, cir1)  !=  4 ) stopit(status, "Circle: Error 13" );
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.3962634;
    p2[(1 )-1] = 1.221731;
-   p2[(2 )-1] = 1.396268; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  3 ) stopit(status,                                          "Circle: Error 14" );
-   if( astOverlap( cir2, cir1)  !=  2 ) stopit(status,                                          "Circle: Error 15" );
+   p2[(2 )-1] = 1.396268;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  3 ) stopit(status, "Circle: Error 14" );
+   if( astOverlap( cir2, cir1)  !=  2 ) stopit(status, "Circle: Error 15" );
    p1[(1 )-1] = 0.8;
    p1[(2 )-1] = 1.0;
    p2[(1 )-1] = 0.88;
-   p2[(2 )-1] = 1.05; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status,                                          "Circle: Error 16" );
+   p2[(2 )-1] = 1.05;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status, "Circle: Error 16" );
    p1[(1 )-1] = 0.8;
    p1[(2 )-1] = 1.5707963;
-   p2[(1 )-1] = 0.1; cir2 = (void *)astCircle( frm1, 1, p1, p2, unc, " ");
+   p2[(1 )-1] = 0.1;
+   cir2 = (void *)astCircle( frm1, 1, p1, p2, unc, " ");
    astGetRegionBounds( cir2, lbnd, ubnd);
-   if( lbnd[(1)-1]  !=  0.0e0 ) stopit( status,                                      "Circle: Error 16a"  );
-   if( fabs( lbnd[(2)-1] - 1.47079625 )  >  1.0E-6 ) stopit( status,                                      "Circle: Error 16b"  );
-   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 ) stopit( status,                                      "Circle: Error 16c"  );
-   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 ) stopit( status,                                      "Circle: Error 16d"  ); frm1 = (void *)astFrame(2,"domain=aa");
+   if( lbnd[(1)-1]  !=  0.0e0 ) stopit( status, "Circle: Error 16a"  );
+   if( fabs( lbnd[(2)-1] - 1.47079625 )  >  1.0E-6 )
+      stopit( status, "Circle: Error 16b"  );
+   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )
+      stopit( status, "Circle: Error 16c"  );
+   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )
+      stopit( status, "Circle: Error 16d"  );
+
+   frm1 = (void *)astFrame(2,"domain=aa");
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-6;
-   pp2[(2 )-1] = 1.0e-6; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   pp2[(2 )-1] = 1.0e-6;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.3962634;
    p2[(1 )-1] = 1.2218;
-   p2[(2 )-1] = 1.3963; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  0 ) stopit(status,                                          "Circle: Error 17" );
-   if( astOverlap( cir2, cir1)  !=  0 ) stopit(status,                                          "Circle: Error 18" ); f1 = (void *)astSkyFrame( " "); f2 = (void *)astFrame( 2, " "); f3 = (void *)astCmpFrame( f1, f2, " ");
+   p2[(2 )-1] = 1.3963;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  0 ) stopit(status, "Circle: Error 17" );
+   if( astOverlap( cir2, cir1)  !=  0 ) stopit(status, "Circle: Error 18" );
+
+   f1 = (void *)astSkyFrame( " ");
+   f2 = (void *)astFrame( 2, " ");
+   f3 = (void *)astCmpFrame( f1, f2, " ");
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 1.0;
    p1[(3 )-1] = 3.0;
@@ -2237,8 +2463,9 @@ static void checkCircle( int *status ) {
    p2[(1 )-1] = 1.01;
    p2[(2 )-1] = 1.02;
    p2[(3 )-1] = 3.01;
-   p2[(4 )-1] = 3.01; cir2 = (void *)astCircle( f3, 0, p1, p2, AST__NULL, " ");
-   if( astOverlap( cir2, cir2)  !=  5 ) stopit(status,                                          "Circle: Error 18b" );
+   p2[(4 )-1] = 3.01;
+   cir2 = (void *)astCircle( f3, 0, p1, p2, AST__NULL, " ");
+   if( astOverlap( cir2, cir2)  !=  5 ) stopit(status, "Circle: Error 18b" );
 //  Test 3D spheres
    frm1 = (void *)astFrame( 3, " ");
    pp1[(1 )-1] = 0.0;
@@ -2246,14 +2473,17 @@ static void checkCircle( int *status ) {
    pp1[(3 )-1] = 0.0;
    pp2[(1 )-1] = 1.0E-6;
    pp2[(2 )-1] = 2.0E-6;
-   pp2[(3 )-1] = 2.0E-6; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   pp2[(3 )-1] = 2.0E-6;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 2.0;
    p1[(3 )-1] = 3.0;
    p2[(1 )-1] = 0.0;
    p2[(2 )-1] = -1.0;
-   p2[(3 )-1] = -2.0; cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   checkdump( (AstObject *) cir1, "checkdump sph1", status ); rad = astDistance( cir1, p1, p2 );
+   p2[(3 )-1] = -2.0;
+   cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   checkdump( (AstObject *) cir1, "checkdump sph1", status );
+   rad = astDistance( cir1, p1, p2 );
    astOffset( frm1, p1, p2, rad*0.999, p3);
    in[(1)-1][(1)-1] = p3[(1)-1];
    in[(2)-1][(1)-1] = p3[(2)-1];
@@ -2263,12 +2493,15 @@ static void checkCircle( int *status ) {
    in[(2)-1][(2)-1] = p3[(2)-1];
    in[(3)-1][(2)-1] = p3[(3)-1];
    astTranN( cir1, 2, 3, 2, (const double *)in,  1 , 3, 2, (double *)out);
-   if( out[(1)-1][(1)-1]  !=  in[(1)-1][(1)-1] ) stopit( status,                                         "Sphere: Error 1" );
-   if( out[(2)-1][(1)-1]  !=  in[(2)-1][(1)-1] ) stopit( status,                                         "Sphere: Error 2" );
-   if( out[(3)-1][(1)-1]  !=  in[(3)-1][(1)-1] ) stopit( status,                                         "Sphere: Error 2z");
-   if( out[(1)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                         "Sphere: Error 3" );
-   if( out[(2)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                         "Sphere: Error 4" );
-   if( out[(3)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                         "Sphere: Error 4z" );
+   if( out[(1)-1][(1)-1]  !=  in[(1)-1][(1)-1] )
+      stopit( status, "Sphere: Error 1" );
+   if( out[(2)-1][(1)-1]  !=  in[(2)-1][(1)-1] )
+      stopit( status, "Sphere: Error 2" );
+   if( out[(3)-1][(1)-1]  !=  in[(3)-1][(1)-1] )
+      stopit( status, "Sphere: Error 2z");
+   if( out[(1)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 3" );
+   if( out[(2)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 4" );
+   if( out[(3)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 4z" );
    p2[(1)-1]=0.0;
    p2[(2)-1]=0.0;
    p2[(3)-1]=0.0;
@@ -2281,48 +2514,56 @@ static void checkCircle( int *status ) {
    in[(2)-1][(2)-1] = p3[(2)-1];
    in[(3)-1][(2)-1] = p3[(3)-1];
    astTranN( cir1, 2, 3, 2, (const double *)in,  1 , 3, 2, (double *)out);
-   if( out[(1)-1][(1)-1]  !=  in[(1)-1][(1)-1] ) stopit( status,                                          "Sphere: Error 5" );
-   if( out[(2)-1][(1)-1]  !=  in[(2)-1][(1)-1] ) stopit( status,                                          "Sphere: Error 6" );
-   if( out[(3)-1][(1)-1]  !=  in[(3)-1][(1)-1] ) stopit( status,                                          "Sphere: Error 6z");
-   if( out[(1)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                          "Sphere: Error 7" );
-   if( out[(2)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                          "Sphere: Error 8" );
-   if( out[(3)-1][(2)-1]  !=  AST__BAD ) stopit( status,                                          "Sphere: Error 8z" );
-   if( astOverlap( cir1, cir1)  !=  5 ) stopit(status,                                          "Sphere: Error 10" );
+   if( out[(1)-1][(1)-1]  !=  in[(1)-1][(1)-1] )
+      stopit( status, "Sphere: Error 5" );
+   if( out[(2)-1][(1)-1]  !=  in[(2)-1][(1)-1] )
+      stopit( status, "Sphere: Error 6" );
+   if( out[(3)-1][(1)-1]  !=  in[(3)-1][(1)-1] )
+      stopit( status, "Sphere: Error 6z");
+   if( out[(1)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 7" );
+   if( out[(2)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 8" );
+   if( out[(3)-1][(2)-1]  !=  AST__BAD ) stopit( status, "Sphere: Error 8z" );
+   if( astOverlap( cir1, cir1)  !=  5 ) stopit(status, "Sphere: Error 10" );
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 2.0;
    p1[(3 )-1] = 3.0;
    p2[(1 )-1] = 0.5;
    p2[(2 )-1] = 0.0;
-   p2[(3 )-1] = -1.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   p2[(3 )-1] = -1.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
    checkdump( cir2, "checkdump sph2", status );
-   if( astOverlap( cir2, cir1)  !=  2 ) stopit(status,                                          "Sphere: Error 11" );
-   if( astOverlap( cir1, cir2)  !=  3 ) stopit(status,                                          "Sphere: Error 12" );
+   if( astOverlap( cir2, cir1)  !=  2 ) stopit(status, "Sphere: Error 11" );
+   if( astOverlap( cir1, cir2)  !=  3 ) stopit(status, "Sphere: Error 12" );
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 0.0;
    p1[(3 )-1] = 3.0;
    p2[(1 )-1] = 0.0;
    p2[(2 )-1] = -1.0;
-   p2[(3 )-1] = -2.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status,                                          "Sphere: Error 13" );
+   p2[(3 )-1] = -2.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status, "Sphere: Error 13" );
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 102.0;
    p1[(3 )-1] = 3.0;
    p2[(1 )-1] = 0.0;
    p2[(2 )-1] = 99.0;
-   p2[(3 )-1] = -2.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status,                                          "Sphere: Error 14" );
+   p2[(3 )-1] = -2.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status, "Sphere: Error 14" );
    p1[(1 )-1] = 0.0;
    p1[(2 )-1] = 0.0;
    p1[(3 )-1] = 0.0;
    p2[(1 )-1] = 0.0;
    p2[(2 )-1] = 0.0;
-   p2[(3 )-1] = 1.0; cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   p2[(3 )-1] = 1.0;
+   cir1 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
    p1[(1 )-1] = 2.0000001;
    p1[(2 )-1] = 0.0;
    p1[(3 )-1] = 0.0;
    p2[(1 )-1] = 2.000001;
    p2[(2 )-1] = 1.0;
-   p2[(3 )-1] = 0.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   p2[(3 )-1] = 0.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
    if( astOverlap( cir1, cir2)  !=  4 ) {
    printf("%d should be 4\n", astOverlap( cir1, cir2) );
    stopit(status, "Sphere: Error 15" );
@@ -2332,11 +2573,14 @@ static void checkCircle( int *status ) {
    p1[(3 )-1] = 0.0;
    p2[(1 )-1] = 2.000001;
    p2[(2 )-1] = 1.0;
-   p2[(3 )-1] = 0.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status,                                          "Sphere: Error 16" ); cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   p2[(3 )-1] = 0.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  4 ) stopit(status, "Sphere: Error 16" );
+
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
    astSetI( cir1, "Closed",  0);
    astSetI( cir2, "Closed",  0);
-   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status,                                          "Sphere: Error 17" );
+   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status, "Sphere: Error 17" );
    astClear( cir1, "Closed");
    astClear( cir2, "Closed");
    p1[(1 )-1] = 2.000004;
@@ -2344,8 +2588,9 @@ static void checkCircle( int *status ) {
    p1[(3 )-1] = 0.0;
    p2[(1 )-1] = 2.000004;
    p2[(2 )-1] = 1.0;
-   p2[(3 )-1] = 0.0; cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
-   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status,                                          "Sphere: Error 18" );
+   p2[(3 )-1] = 0.0;
+   cir2 = (void *)astCircle( frm1, 0, p1, p2, unc, " ");
+   if( astOverlap( cir1, cir2)  !=  1 ) stopit(status, "Sphere: Error 18" );
    astEnd;
    if( *status != 0 ) printf("%s\n", "Circle tests failed");
 }
@@ -2382,7 +2627,9 @@ static void checkEllipse( int *status ) {
    strcpy(cards[8], "CDELT1  = 0.6");
    strcpy(cards[9], "CDELT2  = 0.6");
    if( *status != 0 ) return;
-   astBegin; f1 = (void *)astSkyFrame( "system=fk4"); f3 = (void *)astCmpFrame( astPickAxes( f1, 1, (const int[]) { 1 }, &map),                   astSpecFrame( "system=wave,unit=um"),                   " ");
+   astBegin;
+   f1 = (void *)astSkyFrame( "system=fk4");
+   f3 = (void *)astCmpFrame( astPickAxes( f1, 1, (const int[]) { 1 }, &map), astSpecFrame( "system=wave,unit=um"), " ");
    perm[(1)-1]=2;
    perm[(2)-1]=1;
    astPermAxes( f3, perm);
@@ -2391,7 +2638,8 @@ static void checkEllipse( int *status ) {
    p2[(1)-1] = 0.001;
    p2[(2)-1] = 0.001;
    p3[(1)-1] = -0.001;
-   p3[(2)-1] = 0.001; ell1 = (void *)astEllipse( f3, 0, p1, p2, p3, AST__NULL, " ");
+   p3[(2)-1] = 0.001;
+   ell1 = (void *)astEllipse( f3, 0, p1, p2, p3, AST__NULL, " ");
    xin[(1)-1] = 0.0;
    yin[(1)-1] = 0.00141421;
    xin[(2)-1] = 0.0;
@@ -2403,31 +2651,42 @@ static void checkEllipse( int *status ) {
    astTran2( ell1, 4, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Ellipse: Cmp 1");
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Ellipse: Cmp 2");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Cmp 3" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Cmp 4" );
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Cmp 3" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Cmp 4" );
    if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status, "Ellipse: Cmp 5");
    if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status, "Ellipse: Cmp 6");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Cmp 7" );
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Cmp 8" );
-   checkdump( (AstObject *) ell1, "checkdump ell1 cmp", status ); ell2 = (void *)astSimplify( ell1);
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Cmp 7" );
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Cmp 8" );
+   checkdump( (AstObject *) ell1, "checkdump ell1 cmp", status );
+   ell2 = (void *)astSimplify( ell1);
    checkdump( (AstObject *) ell2, "checkdump ell2 cmp", status );
-   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status,                                          "ellipse: Error 5 cmp" ); fc = (void *)astFitsChan( NULL, NULL, " ");
+   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status, "ellipse: Error 5 cmp" );
+
+   fc = (void *)astFitsChan( NULL, NULL, " ");
    for (i = 1; i <= 10; i++) {
    astPutFits( fc, cards[i-1],  0);
 }
-   astClear( fc, "card"); fs = (void *)astRead( fc); frm1 = (void *)astGetFrame( fs, AST__CURRENT);
+   astClear( fc, "card");
+   fs = (void *)astRead( fc);
+   frm1 = (void *)astGetFrame( fs, AST__CURRENT);
    p1[(1 )-1] = 1.2217305;
    p1[(2 )-1] = 1.570796;
    p2[(1 )-1] = 0.9;
    p2[(2 )-1] = 1.470796;
    p3[(1 )-1] = 2.9217305;
-   p3[(2 )-1] = 1.370796; ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, AST__NULL, " ");
+   p3[(2 )-1] = 1.370796;
+   ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, AST__NULL, " ");
    checkdump( (AstObject *) ell1, "checkdump ell1", status );
    astGetRegionBounds( ell1, lbnd, ubnd);
-   if( fabs( lbnd[(1)-1] )  >  1.0E-10 ) stopit( status,                                               "Error b1" );
-   if( fabs( lbnd[(2)-1] - 1.19059777 )  >  1.0E-6 )           stopit( status, "Error b2" );
-   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )           stopit( status, "Error b3" );
-   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )           stopit( status, "Error b4" ); rad = astDistance( ell1, p1, p2 );
+   if( fabs( lbnd[(1)-1] )  >  1.0E-10 ) stopit( status, "Error b1" );
+   if( fabs( lbnd[(2)-1] - 1.19059777 )  >  1.0E-6 )
+      stopit( status, "Error b2" );
+   if( fabs( ubnd[(1)-1] - 6.28318531 )  >  1.0E-6 )
+      stopit( status, "Error b3" );
+   if( fabs( ubnd[(2)-1] - 1.57079633 )  >  1.0E-6 )
+      stopit( status, "Error b4" );
+
+   rad = astDistance( ell1, p1, p2 );
    astOffset( frm1, p1, p2, rad*0.999, p4);
    xin[(1)-1] = p4[(1)-1];
    yin[(1)-1] = p4[(2)-1];
@@ -2437,8 +2696,8 @@ static void checkEllipse( int *status ) {
    astTran2( ell1, 2, xin, yin,  1 , xout, yout);
    if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Ellipse: Error 1");
    if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Ellipse: Error 2");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 3" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 4" );
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 3" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 4" );
    astOffset( frm1, p1, p2, -rad*0.999, p4);
    xin[(1)-1] = p4[(1)-1];
    yin[(1)-1] = p4[(2)-1];
@@ -2446,10 +2705,12 @@ static void checkEllipse( int *status ) {
    xin[(2)-1] = p4[(1)-1];
    yin[(2)-1] = p4[(2)-1];
    astTran2( ell1, 2, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                         "Ellipse: Error 1b");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                         "Ellipse: Error 2b");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 3b" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 4b" ); rad = astDistance( ell1, p1, p3 );
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Ellipse: Error 1b");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Ellipse: Error 2b");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 3b" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 4b" );
+
+   rad = astDistance( ell1, p1, p3 );
    astOffset( frm1, p1, p3, rad*0.999, p4);
    xin[(1)-1] = p4[(1)-1];
    yin[(1)-1] = p4[(2)-1];
@@ -2457,10 +2718,10 @@ static void checkEllipse( int *status ) {
    xin[(2)-1] = p4[(1)-1];
    yin[(2)-1] = p4[(2)-1];
    astTran2( ell1, 2, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                         "Ellipse: Error 1c");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                         "Ellipse: Error 2c");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 3c" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 4c" );
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Ellipse: Error 1c");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Ellipse: Error 2c");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 3c" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 4c" );
    astOffset( frm1, p1, p3, -rad*0.999, p4);
    xin[(1)-1] = p4[(1)-1];
    yin[(1)-1] = p4[(2)-1];
@@ -2468,15 +2729,17 @@ static void checkEllipse( int *status ) {
    xin[(2)-1] = p4[(1)-1];
    yin[(2)-1] = p4[(2)-1];
    astTran2( ell1, 2, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                         "Ellipse: Error 1d");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                         "Ellipse: Error 2d");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 3d" );
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                         "Ellipse: Error 4d" ); ell2 = (void *)astCopy( ell1);
-   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status,                                          "ellipse: Error 5" );
-   if( astOverlap( ell2, ell1)  !=  5 ) stopit(status,                                          "ellipse: Error 6" );
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "Ellipse: Error 1d");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "Ellipse: Error 2d");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 3d" );
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "Ellipse: Error 4d" );
+
+   ell2 = (void *)astCopy( ell1);
+   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status, "ellipse: Error 5" );
+   if( astOverlap( ell2, ell1)  !=  5 ) stopit(status, "ellipse: Error 6" );
    astSet( ell2, "system=galactic");
-   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status,                                          "ellipse: Error 7" );
-   if( astOverlap( ell2, ell1)  !=  5 ) stopit(status,                                          "ellipse: Error 8" );
+   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status, "ellipse: Error 7" );
+   if( astOverlap( ell2, ell1)  !=  5 ) stopit(status, "ellipse: Error 8" );
    xin[(1)-1] = p1[(1 )-1];
    yin[(1)-1] = p1[(2 )-1];
    xin[(2)-1] = p2[(1 )-1];
@@ -2489,7 +2752,9 @@ static void checkEllipse( int *status ) {
    q2[(1)-1] = xout[(2)-1];
    q2[(2)-1] = yout[(2)-1];
    q3[(1)-1] = xout[(3)-1];
-   q3[(2)-1] = yout[(3)-1]; frm1 = (void *)astGetFrame( fs, AST__BASE); rad = astDistance( frm1, q1, q2 );
+   q3[(2)-1] = yout[(3)-1];
+   frm1 = (void *)astGetFrame( fs, AST__BASE);
+   rad = astDistance( frm1, q1, q2 );
    astOffset( frm1, q1, q2, rad*1.95, q1b);
    q2b[(1 )-1] = q2[(1 )-1]  + ( q1b[(1 )-1] - q1[(1 )-1] );
    q2b[(2 )-1] = q2[(2 )-1]  + ( q1b[(2 )-1] - q1[(2 )-1] );
@@ -2507,13 +2772,16 @@ static void checkEllipse( int *status ) {
    p2b[(1 )-1] = xin[(2)-1];
    p2b[(2 )-1] = yin[(2)-1];
    p3b[(1 )-1] = xin[(3)-1];
-   p3b[(2 )-1] = yin[(3)-1]; frm1 = (void *)astGetFrame( fs, AST__CURRENT);
+   p3b[(2 )-1] = yin[(3)-1];
+   frm1 = (void *)astGetFrame( fs, AST__CURRENT);
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-7;
-   pp2[(2 )-1] = 1.0e-7; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " "); ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
-   if( astOverlap( ell2, ell1)  !=  4 ) stopit(status,                                          "ellipse: Error 9" );
-   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status,                                          "ellipse: Error 10" );
+   pp2[(2 )-1] = 1.0e-7;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
+   if( astOverlap( ell2, ell1)  !=  4 ) stopit(status, "ellipse: Error 9" );
+   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status, "ellipse: Error 10" );
    astOffset( frm1, q1, q2, rad*2.05, q1b);
    q2b[(1 )-1] = q2[(1 )-1]  + ( q1b[(1 )-1] - q1[(1 )-1] );
    q2b[(2 )-1] = q2[(2 )-1]  + ( q1b[(2 )-1] - q1[(2 )-1] );
@@ -2531,79 +2799,105 @@ static void checkEllipse( int *status ) {
    p2b[(1 )-1] = xin[(2)-1];
    p2b[(2 )-1] = yin[(2)-1];
    p3b[(1 )-1] = xin[(3)-1];
-   p3b[(2 )-1] = yin[(3)-1]; frm1 = (void *)astGetFrame( fs, AST__CURRENT);
+   p3b[(2 )-1] = yin[(3)-1];
+   frm1 = (void *)astGetFrame( fs, AST__CURRENT);
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-7;
-   pp2[(2 )-1] = 1.0e-7; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " "); ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
-   if( astOverlap( ell2, ell1)  !=  1 ) stopit(status,                                          "ellipse: Error 11" );
-   if( astOverlap( ell1, ell2)  !=  1 ) stopit(status,                                          "ellipse: Error 12" );
+   pp2[(2 )-1] = 1.0e-7;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
+   if( astOverlap( ell2, ell1)  !=  1 ) stopit(status, "ellipse: Error 11" );
+   if( astOverlap( ell1, ell2)  !=  1 ) stopit(status, "ellipse: Error 12" );
    p1b[(1 )-1] = p1[(1 )-1];
    p1b[(2 )-1] = p1[(2 )-1];
    p2b[(1 )-1] = p2[(1 )-1];
    p2b[(2 )-1] = 0.9*p2[(2 )-1] + 0.1*p1[(2 )-1];
    p3b[(1 )-1] = p3[(1 )-1];
-   p3b[(2 )-1] = 0.9*p3[(2 )-1] + 0.1*p1[(2 )-1]; ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
-   if( astOverlap( ell2, ell1)  !=  2 ) stopit(status,                                          "ellipse: Error 13" );
-   if( astOverlap( ell1, ell2)  !=  3 ) stopit(status,                                          "ellipse: Error 14" ); frm1 = (void *)astFrame( 2, " ");
+   p3b[(2 )-1] = 0.9*p3[(2 )-1] + 0.1*p1[(2 )-1];
+   ell2 = (void *)astEllipse( frm1, 0, p1b, p2b, p3b, unc, " ");
+   if( astOverlap( ell2, ell1)  !=  2 ) stopit(status, "ellipse: Error 13" );
+   if( astOverlap( ell1, ell2)  !=  3 ) stopit(status, "ellipse: Error 14" );
+
+   frm1 = (void *)astFrame( 2, " ");
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-7;
-   pp2[(2 )-1] = 1.0e-7; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   pp2[(2 )-1] = 1.0e-7;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
    p1[(1)-1]=0.0;
    p1[(2)-1]=0.0;
    p2[(1)-1]=1.0;
    p2[(2)-1]=0.0;
    p3[(1)-1]=0.0;
-   p3[(2)-1]=0.5; ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, unc, " ");
+   p3[(2)-1]=0.5;
+   ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, unc, " ");
    matrix[(1)-1] = 1.73;
    matrix[(2)-1] = 0.5003;
    matrix[(3)-1] = -1.0006;
-   matrix[(4)-1] = 0.866; mm = (void *)astMatrixMap( 2, 2, 0, matrix, " "); ell2 = (void *)astMapRegion( ell1, mm, frm1);
+   matrix[(4)-1] = 0.866;
+   mm = (void *)astMatrixMap( 2, 2, 0, matrix, " ");
+   ell2 = (void *)astMapRegion( ell1, mm, frm1);
    checkdump( (AstObject *) ell2, "checkdump ell2", status );
-   if( hasframeset( (AstObject *) ell2, status ) ) stopit( status,                  "Ellipse: error 15" );
-   astInvert( mm); ell3 = (void *)astMapRegion( ell2, mm, frm1);
-   if( hasframeset( (AstObject *) ell3,status ) ) stopit( status,                  "Ellipse: error 16" );
-   if( astOverlap( ell1, ell3)  !=  5 ) stopit(status,                                          "ellipse: Error 17" ); frm1 = (void *)astFrame( 2, " ");
+   if( hasframeset( (AstObject *) ell2, status ) )
+      stopit( status, "Ellipse: error 15" );
+   astInvert( mm);
+   ell3 = (void *)astMapRegion( ell2, mm, frm1);
+   if( hasframeset( (AstObject *) ell3,status ) )
+      stopit( status, "Ellipse: error 16" );
+   if( astOverlap( ell1, ell3)  !=  5 ) stopit(status, "ellipse: Error 17" );
+
+   frm1 = (void *)astFrame( 2, " ");
    pp1[(1 )-1] = 0.0;
    pp1[(2 )-1] = 0.0;
    pp2[(1 )-1] = 1.0e-7;
-   pp2[(2 )-1] = 1.0e-7; unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
+   pp2[(2 )-1] = 1.0e-7;
+   unc = (void *)astBox( frm1, 0, pp1, pp2, AST__NULL, " ");
    p1[(1)-1]=0.0;
    p1[(2)-1]=0.0;
    p2[(1)-1]=1.0;
    p2[(2)-1]=0.0;
    p3[(1)-1]=0.0;
-   p3[(2)-1]=1.0; ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, unc, " "); reg = (void *)astSimplify( ell1);
-   if(  !  astIsACircle( reg) ) stopit(status,                                          "ellipse: Error 18" ); ell1 = (void *)astCircle( frm1, 0, p1, p2, AST__NULL, " ");
-   if( astOverlap( reg, ell1)  !=  5 ) stopit(status,                                          "Ellipse: Error 19" ); frm1 = (void *)astSkyFrame( " ");
+   p3[(2)-1]=1.0;
+   ell1 = (void *)astEllipse( frm1, 0, p1, p2, p3, unc, " ");
+   reg = (void *)astSimplify( ell1);
+   if(  !  astIsACircle( reg) ) stopit(status, "ellipse: Error 18" );
+
+   ell1 = (void *)astCircle( frm1, 0, p1, p2, AST__NULL, " ");
+   if( astOverlap( reg, ell1)  !=  5 ) stopit(status, "Ellipse: Error 19" );
+
+   frm1 = (void *)astSkyFrame( " ");
    p1[(1)-1]=0.0e0;
    p1[(2)-1]=0.0e0;
    p2[(1)-1]=0.01e0;
    p2[(2)-1]=0.01e0;
    p3[(1)-1]=0.0e0;
-   p3[(2)-1]=0.0e0; ell1 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
+   p3[(2)-1]=0.0e0;
+   ell1 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
    p1[(1)-1]=-0.015e0;
    p1[(2)-1]=0.0e0;
    p2[(1)-1]=0.01e0;
    p2[(2)-1]=0.01e0;
    p3[(1)-1]=0.0e0;
-   p3[(2)-1]=0.0e0; ell2 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
-   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status,                                          "Ellipse: Error 20" );
+   p3[(2)-1]=0.0e0;
+   ell2 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
+   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status, "Ellipse: Error 20" );
    p1[(1)-1]=6.2681853e0;
    p1[(2)-1]=0.0e0;
    p2[(1)-1]=0.01e0;
    p2[(2)-1]=0.01e0;
    p3[(1)-1]=0.0e0;
-   p3[(2)-1]=0.0e0; ell2 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
-   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status,                                          "Ellipse: Error 21" );
+   p3[(2)-1]=0.0e0;
+   ell2 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
+   if( astOverlap( ell1, ell2)  !=  4 ) stopit(status, "Ellipse: Error 21" );
    p1[(1)-1]=-0.015e0;
    p1[(2)-1]=0.0e0;
    p2[(1)-1]=0.01e0;
    p2[(2)-1]=0.01e0;
    p3[(1)-1]=0.0e0;
-   p3[(2)-1]=0.0e0; ell1 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
-   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status,                                          "Ellipse: Error 22" );
+   p3[(2)-1]=0.0e0;
+   ell1 = (void *)astEllipse( frm1, 1, p1, p2, p3, AST__NULL, " ");
+   if( astOverlap( ell1, ell2)  !=  5 ) stopit(status, "Ellipse: Error 22" );
    astEnd;
    if( *status != 0 ) printf("%s\n", "Ellipse tests failed");
 }
@@ -2622,7 +2916,11 @@ static void checkNullRegion( int *status ) {
    double p1[4],p2[4],rin[5][5];
 
    if( *status != 0 ) return;
-   astBegin; f1 = astSkyFrame( " " ); f2 = astFrame( 2, " " ); f3 = astCmpFrame( f1, f2, " " ); nr = (AstRegion *) astNullRegion( f3, AST__NULL, " " );
+   astBegin;
+   f1 = astSkyFrame( " " );
+   f2 = astFrame( 2, " " );
+   f3 = astCmpFrame( f1, f2, " " );
+   nr = (AstRegion *) astNullRegion( f3, AST__NULL, " " );
    checkdump( (AstObject *) nr, "checkdump NullRegion:nr", status );
    p1[(1 )-1] = 1.0;
    p1[(2 )-1] = 1.0;
@@ -2631,20 +2929,22 @@ static void checkNullRegion( int *status ) {
    p2[(1 )-1] = 1.01;
    p2[(2 )-1] = 1.02;
    p2[(3 )-1] = 3.01;
-   p2[(4 )-1] = 3.01; cir = astCircle( nr, 0, p1, p2, AST__NULL, " " );
+   p2[(4 )-1] = 3.01;
+   cir = astCircle( nr, 0, p1, p2, AST__NULL, " " );
    checkdump( (AstObject *) cir, "checkdump NullRegion:cir", status );
-   if( astOverlap( cir, nr)  !=  1 ) stopit(status,                                          "NullRegion: Error 1" );
-   if( astOverlap( nr, cir)  !=  1 ) stopit(status,                                          "NullRegion: Error 2" );
-   if( astOverlap( nr, nr)  !=  5 ) stopit(status,                                          "NullRegion: Error 3" );
+   if( astOverlap( cir, nr)  !=  1 ) stopit(status, "NullRegion: Error 1" );
+   if( astOverlap( nr, cir)  !=  1 ) stopit(status, "NullRegion: Error 2" );
+   if( astOverlap( nr, nr)  !=  5 ) stopit(status, "NullRegion: Error 3" );
    astNegate( nr);
-   if( astOverlap( cir, nr)  !=  2 ) stopit(status,                                          "NullRegion: Error 4" );
-   if( astOverlap( nr, cir)  !=  3 ) stopit(status,                                          "NullRegion: Error 5" );
-   if( astOverlap( nr, nr)  !=  5 ) stopit(status,                                          "NullRegion: Error 6" );
+   if( astOverlap( cir, nr)  !=  2 ) stopit(status, "NullRegion: Error 4" );
+   if( astOverlap( nr, cir)  !=  3 ) stopit(status, "NullRegion: Error 5" );
+   if( astOverlap( nr, nr)  !=  5 ) stopit(status, "NullRegion: Error 6" );
    astSet( nr, "system(1)=FK4");
    nr2 = (AstRegion *) astSimplify( nr );
    astSet( nr2, "system(1)=ICRS");
    nr = (AstRegion *) astSimplify( nr2 );
-   if( hasframeset( (AstObject *) nr, status ) ) stopit( status,                                          "NullRegion: error 7" );
+   if( hasframeset( (AstObject *) nr, status ) )
+      stopit( status, "NullRegion: error 7" );
    lbnd_in8[0] = 1;
    lbnd_in8[1] = 1;
    ubnd_in8[(1)-1] = 5;
@@ -2700,17 +3000,24 @@ static void checkCmpRegion( int *status ) {
    double p1[2],p2[2],xout[4],yout[4],xin[4],yin[4],                 centre[2], radius;
 
    if( *status != 0 ) return;
-   astBegin; f1 = (void *)astSkyFrame( "system=fk5");
+   astBegin;
+   f1 = (void *)astSkyFrame( "system=fk5");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 1.0E-4;
-   p2[(2)-1] = 1.0E-4; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " "); f2 = (void *)astSkyFrame( "system=galactic");
+   p2[(2)-1] = 1.0E-4;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   f2 = (void *)astSkyFrame( "system=galactic");
    p1[(1)-1] = 1.68166715892457;
    p1[(2)-1] = -1.050436507472;
    p2[(1)-1] = 1.68140254777194;
-   p2[(2)-1] = -1.05048840003467; r2 = (void *)astCircle( f2, 0, p1, p2, AST__NULL, " ");
-   if( astOverlap( r1, r2)  !=  4 ) stopit(status,                                        "CmpRegion: Error 0" ); cr = (void *)astCmpRegion( r1, r2, AST__AND, " "); cr = (void *)astCopy( cr);
-   if( astOverlap( cr, cr)  !=  5 ) stopit(status,                                        "CmpRegion: Error 1" );
+   p2[(2)-1] = -1.05048840003467;
+   r2 = (void *)astCircle( f2, 0, p1, p2, AST__NULL, " ");
+   if( astOverlap( r1, r2)  !=  4 ) stopit(status, "CmpRegion: Error 0" );
+
+   cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
+   cr = (void *)astCopy( cr);
+   if( astOverlap( cr, cr)  !=  5 ) stopit(status, "CmpRegion: Error 1" );
    xin[(1 )-1] = 0.5E-4;
    xin[(2 )-1] = 1.5E-4;
    xin[(3 )-1] = -0.5E-4;
@@ -2720,23 +3027,25 @@ static void checkCmpRegion( int *status ) {
    yin[(3 )-1] = -0.5E-4;
    yin[(4 )-1] = -1.1E-4;
    astTran2( cr, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                    "CmpRegion: AND Error 1x");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                    "CmpRegion: AND Error 1y");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 2x");
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 2y");
-   if( xout[(3)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 3x");
-   if( yout[(3)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 3y");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 4x");
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion: AND Error 4y"); cr = (void *)astCmpRegion( r1, r2, AST__OR, " ");
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "CmpRegion: AND Error 1x");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "CmpRegion: AND Error 1y");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 2x");
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 2y");
+   if( xout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 3x");
+   if( yout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 3y");
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 4x");
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: AND Error 4y");
+
+   cr = (void *)astCmpRegion( r1, r2, AST__OR, " ");
    astTran2( cr, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                     "CmpRegion: OR Error 1x");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                     "CmpRegion: OR Error 1y");
-   if( xout[(2)-1]  !=  xin[(2)-1] ) stopit( status,                                     "CmpRegion: OR Error 2x");
-   if( yout[(2)-1]  !=  yin[(2)-1] ) stopit( status,                                     "CmpRegion: OR Error 2y");
-   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status,                                     "CmpRegion: OR Error 3x");
-   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status,                                     "CmpRegion: OR Error 3y");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                     "CmpRegion: OR Error 4x");
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                     "CmpRegion: OR Error 4y");
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "CmpRegion: OR Error 1x");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "CmpRegion: OR Error 1y");
+   if( xout[(2)-1]  !=  xin[(2)-1] ) stopit( status, "CmpRegion: OR Error 2x");
+   if( yout[(2)-1]  !=  yin[(2)-1] ) stopit( status, "CmpRegion: OR Error 2y");
+   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status, "CmpRegion: OR Error 3x");
+   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status, "CmpRegion: OR Error 3y");
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: OR Error 4x");
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: OR Error 4y");
    astGetRegionDisc(cr, centre, &radius);
 /* astGetRegionDisc fits a disc to a subsampled (~200 point) mesh of the
    region boundary, so the fitted centre and radius are sensitive at the
@@ -2746,68 +3055,108 @@ static void checkCmpRegion( int *status ) {
    original's 1e-9/1e-8 tolerances hold for the autoconf Starlink build but
    not for this (more aggressively optimised) CMake build, so they are
    relaxed to 1e-7 here. */
-   if( fabs( centre[(1 )-1] - 5.3625e-5 )  >  1.0e-7 )       stopit( status, "CmpRegion: Disc error 1" );
-   if( fabs( centre[(2 )-1] - 5.1030e-5 )  >  1.0e-7 )       stopit( status, "CmpRegion: Disc error 2" );
-   if( fabs( radius - 2.1543e-4 )  >  1.0e-7  )       stopit( status, "CmpRegion: Disc error 3" );
-   astNegate( r2); cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
+   if( fabs( centre[(1 )-1] - 5.3625e-5 )  >  1.0e-7 )
+      stopit( status, "CmpRegion: Disc error 1" );
+   if( fabs( centre[(2 )-1] - 5.1030e-5 )  >  1.0e-7 )
+      stopit( status, "CmpRegion: Disc error 2" );
+   if( fabs( radius - 2.1543e-4 )  >  1.0e-7  )
+      stopit( status, "CmpRegion: Disc error 3" );
+   astNegate( r2);
+   cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
    astTran2( cr, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 1x");
-   if( yout[(1)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 1y");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 2x");
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 2y");
-   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status,                                   "CmpRegion: ANDb Error 3x");
-   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status,                                   "CmpRegion: ANDb Error 3y");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 4x");
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDb Error 4y");
-   astNegate( r1); cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
+   if( xout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 1x");
+   if( yout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 1y");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 2x");
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 2y");
+   if( xout[(3)-1]  !=  xin[(3)-1] )
+      stopit( status, "CmpRegion: ANDb Error 3x");
+   if( yout[(3)-1]  !=  yin[(3)-1] )
+      stopit( status, "CmpRegion: ANDb Error 3y");
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 4x");
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDb Error 4y");
+   astNegate( r1);
+   cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
    astTran2( cr, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 1x");
-   if( yout[(1)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 1y");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 2x");
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 2y");
-   if( xout[(3)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 3x");
-   if( yout[(3)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDc Error 3y");
-   if( xout[(4)-1]  !=  xin[(4)-1] ) stopit( status,                                   "CmpRegion: ANDc Error 4x");
-   if( yout[(4)-1]  !=  yin[(4)-1] ) stopit( status,                                   "CmpRegion: ANDc Error 4y"); cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
+   if( xout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 1x");
+   if( yout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 1y");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 2x");
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 2y");
+   if( xout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 3x");
+   if( yout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDc Error 3y");
+   if( xout[(4)-1]  !=  xin[(4)-1] )
+      stopit( status, "CmpRegion: ANDc Error 4x");
+   if( yout[(4)-1]  !=  yin[(4)-1] )
+      stopit( status, "CmpRegion: ANDc Error 4y");
+
+   cr = (void *)astCmpRegion( r1, r2, AST__AND, " ");
    astNegate( cr);
    astTran2( cr, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 1x");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 1y");
-   if( xout[(2)-1]  !=  xin[(2)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 2x");
-   if( yout[(2)-1]  !=  yin[(2)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 2y");
-   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 3x");
-   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status,                                   "CmpRegion: ANDd Error 3y");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDd Error 4x");
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                   "CmpRegion: ANDd Error 4y"); cr2 = (void *)astCmpRegion( r2, r1, AST__AND, " "); fs = (void *)astConvert( cr, cr2, " ");
-   if( fs  ==  AST__NULL ) stopit( status,                                    "CmpRegion: Error 5"); map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT); frm = (void *)astGetFrame( fs, AST__CURRENT); cr3 = (void *)astMapRegion( cr, map, frm);
-   if( astOverlap( cr3, cr2)  !=  6 ) stopit(status,                                        "CmpRegion: Error 6" ); cr = (void *)astCopy( cr);
-   checkdump( cr, "checkdump CmpRegion: cr", status ); cr2 = (void *)astCopy( cr);
-   astNegate( cr2); cr3 = (void *)astCmpRegion( cr2, cr, AST__OR, " "); cr3 = (void *)astSimplify( cr3);
+   if( xout[(1)-1]  !=  xin[(1)-1] )
+      stopit( status, "CmpRegion: ANDd Error 1x");
+   if( yout[(1)-1]  !=  yin[(1)-1] )
+      stopit( status, "CmpRegion: ANDd Error 1y");
+   if( xout[(2)-1]  !=  xin[(2)-1] )
+      stopit( status, "CmpRegion: ANDd Error 2x");
+   if( yout[(2)-1]  !=  yin[(2)-1] )
+      stopit( status, "CmpRegion: ANDd Error 2y");
+   if( xout[(3)-1]  !=  xin[(3)-1] )
+      stopit( status, "CmpRegion: ANDd Error 3x");
+   if( yout[(3)-1]  !=  yin[(3)-1] )
+      stopit( status, "CmpRegion: ANDd Error 3y");
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDd Error 4x");
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion: ANDd Error 4y");
+
+   cr2 = (void *)astCmpRegion( r2, r1, AST__AND, " ");
+   fs = (void *)astConvert( cr, cr2, " ");
+   if( fs  ==  AST__NULL ) stopit( status, "CmpRegion: Error 5");
+
+   map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
+   frm = (void *)astGetFrame( fs, AST__CURRENT);
+   cr3 = (void *)astMapRegion( cr, map, frm);
+   if( astOverlap( cr3, cr2)  !=  6 ) stopit(status, "CmpRegion: Error 6" );
+
+   cr = (void *)astCopy( cr);
+   checkdump( cr, "checkdump CmpRegion: cr", status );
+   cr2 = (void *)astCopy( cr);
+   astNegate( cr2);
+   cr3 = (void *)astCmpRegion( cr2, cr, AST__OR, " ");
+   cr3 = (void *)astSimplify( cr3);
    if(  !  astIsANullRegion( cr3) ) {
    stopit(status, "CmpRegion: Error 7" );
    } else if(  !  astGetI( cr3, "negated") ) {
    stopit(status, "CmpRegion: Error 8" );
-} cr3 = (void *)astCmpRegion( cr2, cr, AST__AND, " "); cr3 = (void *)astSimplify( cr3);
+}
+
+cr3 = (void *)astCmpRegion( cr2, cr, AST__AND, " ");
+cr3 = (void *)astSimplify( cr3);
    if(  !  astIsANullRegion( cr3) ) {
    stopit(status, "CmpRegion: Error 9" );
    } else if( astGetI( cr3, "negated") ) {
    stopit(status, "CmpRegion: Error 10" );
-} f1 = (void *)astFrame( 2, " ");
+}
+
+f1 = (void *)astFrame( 2, " ");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 1.0;
-   p2[(2)-1] = 1.0; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   p2[(2)-1] = 1.0;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
    p1[(1)-1] = -1.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 0.0;
-   p2[(2)-1] = 0.0; r2 = (void *)astCircle( f1, 0, p1, p2, AST__NULL, " ");
+   p2[(2)-1] = 0.0;
+   r2 = (void *)astCircle( f1, 0, p1, p2, AST__NULL, " ");
    p1[(1)-1] = 1.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 0.0;
-   p2[(2)-1] = 0.0; r3 = (void *)astCircle( f1, 0, p1, p2, AST__NULL, " "); cr = (void *)astCmpRegion( r2, r3, AST__OR, " ");
+   p2[(2)-1] = 0.0;
+   r3 = (void *)astCircle( f1, 0, p1, p2, AST__NULL, " ");
+   cr = (void *)astCmpRegion( r2, r3, AST__OR, " ");
    checkdump( cr, "checkdump CmpRegion: cr", status );
-   astNegate( cr); cr2 = (void *)astCmpRegion( cr, r1, AST__AND, " ");
-   checkdump( cr2, "checkdump CmpRegion: cr2", status ); cr2 = (void *)astSimplify( cr2);
+   astNegate( cr);
+   cr2 = (void *)astCmpRegion( cr, r1, AST__AND, " ");
+   checkdump( cr2, "checkdump CmpRegion: cr2", status );
+   cr2 = (void *)astSimplify( cr2);
    xin[(1 )-1] = 0.0;
    xin[(2 )-1] = 0.2;
    xin[(3 )-1] = 0.5;
@@ -2817,24 +3166,25 @@ static void checkCmpRegion( int *status ) {
    yin[(3 )-1] = 0.5;
    yin[(4 )-1] = 0.5;
    astTran2( cr2, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status,                                    "CmpRegion:Error 11");
-   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status,                                    "CmpRegion:Error 12");
-   if( xout[(2)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 13");
-   if( yout[(2)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 14");
-   if( xout[(3)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 15");
-   if( yout[(3)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 16");
-   if( xout[(4)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 17");
-   if( yout[(4)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 18");
-   astNegate( cr2); cr2 = (void *)astSimplify( cr2);
+   if( xout[(1)-1]  !=  xin[(1)-1] ) stopit( status, "CmpRegion:Error 11");
+   if( yout[(1)-1]  !=  yin[(1)-1] ) stopit( status, "CmpRegion:Error 12");
+   if( xout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 13");
+   if( yout[(2)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 14");
+   if( xout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 15");
+   if( yout[(3)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 16");
+   if( xout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 17");
+   if( yout[(4)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 18");
+   astNegate( cr2);
+   cr2 = (void *)astSimplify( cr2);
    astTran2( cr2, 4, xin, yin,  1 , xout, yout);
-   if( xout[(1)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 19");
-   if( yout[(1)-1]  !=  AST__BAD ) stopit( status,                                    "CmpRegion:Error 20");
-   if( xout[(2)-1]  !=  xin[(2)-1] ) stopit( status,                                    "CmpRegion:Error 21");
-   if( yout[(2)-1]  !=  yin[(2)-1] ) stopit( status,                                    "CmpRegion:Error 22");
-   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status,                                    "CmpRegion:Error 23");
-   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status,                                    "CmpRegion:Error 24");
-   if( xout[(4)-1]  !=  xin[(4)-1] ) stopit( status,                                    "CmpRegion:Error 25");
-   if( yout[(4)-1]  !=  yin[(4)-1] ) stopit( status,                                    "CmpRegion:Error 26");
+   if( xout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 19");
+   if( yout[(1)-1]  !=  AST__BAD ) stopit( status, "CmpRegion:Error 20");
+   if( xout[(2)-1]  !=  xin[(2)-1] ) stopit( status, "CmpRegion:Error 21");
+   if( yout[(2)-1]  !=  yin[(2)-1] ) stopit( status, "CmpRegion:Error 22");
+   if( xout[(3)-1]  !=  xin[(3)-1] ) stopit( status, "CmpRegion:Error 23");
+   if( yout[(3)-1]  !=  yin[(3)-1] ) stopit( status, "CmpRegion:Error 24");
+   if( xout[(4)-1]  !=  xin[(4)-1] ) stopit( status, "CmpRegion:Error 25");
+   if( yout[(4)-1]  !=  yin[(4)-1] ) stopit( status, "CmpRegion:Error 26");
    astEnd;
    if( *status != 0 ) printf("%s\n", "CmpRegion tests failed");
 }
@@ -2882,82 +3232,121 @@ static void checkPrism( int *status ) {
    double lbnd[5],ubnd[5],p1[5],p2[5];
 
    if( *status != 0 ) return;
-   astBegin; f1 = (void *)astSkyFrame( "system=fk5");
+   astBegin;
+   f1 = (void *)astSkyFrame( "system=fk5");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 1.0E-4;
-   p2[(2)-1] = 1.0E-4; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " "); f2 = (void *)astSpecFrame( "Unit=Angstrom");
+   p2[(2)-1] = 1.0E-4;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   f2 = (void *)astSpecFrame( "Unit=Angstrom");
    lbnd[(1 )-1] = 5000.0;
-   ubnd[(1 )-1] = 6000.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r3 = (void *)astPrism( r1, r2, " ");
+   ubnd[(1 )-1] = 6000.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r3 = (void *)astPrism( r1, r2, " ");
    checkdump( r3, "checkdump Prism 1", status );
-   if( astOverlap( r3, r3)  !=  5 ) stopit( status,                                                    "Prism 1" ); r4 = (void *)astSimplify( r3);
-   if(  !  astIsABox( r4) ) stopit( status,                                                    "Prism 1b" );
+   if( astOverlap( r3, r3)  !=  5 ) stopit( status, "Prism 1" );
+
+   r4 = (void *)astSimplify( r3);
+   if(  !  astIsABox( r4) ) stopit( status, "Prism 1b" );
    if( hasframeset( r4, status ) ) stopit( status, "Prism 1c" );
-   if( astOverlap( r3, r4)  !=  5 ) stopit( status,                                                    "Prism 1d" );
+   if( astOverlap( r3, r4)  !=  5 ) stopit( status, "Prism 1d" );
    lbnd[(1 )-1] = 5500.0;
-   ubnd[(1 )-1] = 5800.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  3 ) stopit( status,                                                    "Prism 2" );
+   ubnd[(1 )-1] = 5800.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  3 ) stopit( status, "Prism 2" );
    if( astOverlap( r4, r3)  !=  2 ) {
    printf("%d should be 2\n", astOverlap( r4, r3) );
    stopit( status, "Prism 3" );
 }
    lbnd[(1 )-1] = 5500.0;
-   ubnd[(1 )-1] = 6500.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  4 ) stopit( status,                                                    "Prism 4" );
-   if( astOverlap( r4, r3)  !=  4 ) stopit( status,                                                    "Prism 5" );
+   ubnd[(1 )-1] = 6500.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  4 ) stopit( status, "Prism 4" );
+   if( astOverlap( r4, r3)  !=  4 ) stopit( status, "Prism 5" );
    lbnd[(1 )-1] = 6500.0;
-   ubnd[(1 )-1] = 7500.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  1 ) stopit( status,                                                    "Prism 6" );
-   if( astOverlap( r4, r3)  !=  1 ) stopit( status,                                                    "Prism 7" ); r4 = (void *)astCopy( r3);
+   ubnd[(1 )-1] = 7500.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  1 ) stopit( status, "Prism 6" );
+   if( astOverlap( r4, r3)  !=  1 ) stopit( status, "Prism 7" );
+
+   r4 = (void *)astCopy( r3);
    astNegate( r4);
-   if( astOverlap( r4, r3)  !=  6 ) stopit( status,                                                    "Prism 8" );
+   if( astOverlap( r4, r3)  !=  6 ) stopit( status, "Prism 8" );
    p1[(1)-1] = 2.0E-4;
    p1[(2)-1] = 2.0E-4;
    p2[(1)-1] = 1.1E-4;
-   p2[(2)-1] = 1.0E-4; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   p2[(2)-1] = 1.0E-4;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
    lbnd[(1 )-1] = 5000.0;
-   ubnd[(1 )-1] = 6000.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  1 ) stopit( status,                                                    "Prism 9" );
+   ubnd[(1 )-1] = 6000.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  1 ) stopit( status, "Prism 9" );
    p1[(1)-1] = 2.0E-4;
    p1[(2)-1] = 2.0E-4;
    p2[(1)-1] = 1.0E-4;
-   p2[(2)-1] = 1.0E-4; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  4 ) stopit( status,                                                    "Prism 10" );
+   p2[(2)-1] = 1.0E-4;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  4 ) stopit( status, "Prism 10" );
    astSetI( r3, "Closed",  0);
    astSetI( r4, "Closed",  0);
-   if( astOverlap( r3, r4)  !=  1 ) stopit( status,                                                    "Prism 11" ); f1 = (void *)astSkyFrame( "system=fk5");
+   if( astOverlap( r3, r4)  !=  1 ) stopit( status, "Prism 11" );
+
+   f1 = (void *)astSkyFrame( "system=fk5");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = 0.0;
    p2[(1)-1] = 1.0E-4;
-   p2[(2)-1] = 1.0E-4; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " "); f2 = (void *)astSpecFrame( "System=Wavelen,Unit=Angstrom");
+   p2[(2)-1] = 1.0E-4;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   f2 = (void *)astSpecFrame( "System=Wavelen,Unit=Angstrom");
    lbnd[(1 )-1] = 5000.0;
-   ubnd[(1 )-1] = AST__BAD; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r3 = (void *)astPrism( r1, r2, " ");
+   ubnd[(1 )-1] = AST__BAD;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r3 = (void *)astPrism( r1, r2, " ");
    lbnd[(1 )-1] = 6000.0;
-   ubnd[(1 )-1] = AST__BAD; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
+   ubnd[(1 )-1] = AST__BAD;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
    astSetC( r3, "system(1)", "galactic");
-   if( astOverlap( r3, r4)  !=  3 ) stopit( status,                                                    "Prism 12" );
+   if( astOverlap( r3, r4)  !=  3 ) stopit( status, "Prism 12" );
    ubnd[(1 )-1] = 6000.0;
-   lbnd[(1 )-1] = AST__BAD; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
-   if( astOverlap( r3, r4)  !=  4 ) stopit( status,                                                    "Prism 13" );
+   lbnd[(1 )-1] = AST__BAD;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
+   if( astOverlap( r3, r4)  !=  4 ) stopit( status, "Prism 13" );
    ubnd[(1 )-1] = 5000.0;
-   lbnd[(1 )-1] = AST__BAD; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r4 = (void *)astPrism( r1, r2, " ");
+   lbnd[(1 )-1] = AST__BAD;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r4 = (void *)astPrism( r1, r2, " ");
    astSetC( r4, "system(3)", "freq");
-   if( astOverlap( r3, r4)  !=  4 ) stopit( status,                                                    "Prism 14" );
+   if( astOverlap( r3, r4)  !=  4 ) stopit( status, "Prism 14" );
    astSetI( r4, "closed",  0);
-   if( astOverlap( r3, r4)  !=  1 ) stopit( status,                                                    "Prism 15" ); f1 = (void *)astSkyFrame( "system=fk5");
+   if( astOverlap( r3, r4)  !=  1 ) stopit( status, "Prism 15" );
+
+   f1 = (void *)astSkyFrame( "system=fk5");
    p1[(1)-1] = 0.0;
    p1[(2)-1] = -1.57;
    p2[(1)-1] = 0.8;
-   p2[(2)-1] = -1.5; r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " "); f2 = (void *)astSpecFrame( "Unit=Angstrom");
+   p2[(2)-1] = -1.5;
+   r1 = (void *)astBox( f1, 0, p1, p2, AST__NULL, " ");
+   f2 = (void *)astSpecFrame( "Unit=Angstrom");
    lbnd[(1 )-1] = 5000.0;
-   ubnd[(1 )-1] = 6000.0; r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " "); r3 = (void *)astPrism( r1, r2, " "); r4 = (void *)astSimplify( r3);
+   ubnd[(1 )-1] = 6000.0;
+   r2 = (void *)astInterval( f2, lbnd, ubnd, AST__NULL, " ");
+   r3 = (void *)astPrism( r1, r2, " ");
+   r4 = (void *)astSimplify( r3);
    astGetRegionBounds( r4, lbnd, ubnd);
-   if( fabs( lbnd[(1)-1] + 0.8e0 )  >  1.0E-6 ) stopit( status,                                               "Prism 16" );
-   if( fabs( lbnd[(2)-1] + 1.64e0 )  >  1.0E-6 )           stopit( status, "Prism 17" );
-   if( fabs( ubnd[(1)-1] - 0.8e0 )  >  1.0E-6 )           stopit( status, "Prism 18" );
-   if( fabs( ubnd[(2)-1] + 1.5 )  >  1.0E-6 )           stopit( status, "Prism 19" );
-   if( fabs( lbnd[(3)-1] - 5000.0 )  >  1.0E-10 )           stopit( status, "Prism 20" );
-   if( fabs( ubnd[(3)-1] - 6000.0 )  >  1.0E-6 )           stopit( status, "Prism 21" );
+   if( fabs( lbnd[(1)-1] + 0.8e0 )  >  1.0E-6 ) stopit( status, "Prism 16" );
+   if( fabs( lbnd[(2)-1] + 1.64e0 )  >  1.0E-6 ) stopit( status, "Prism 17" );
+   if( fabs( ubnd[(1)-1] - 0.8e0 )  >  1.0E-6 ) stopit( status, "Prism 18" );
+   if( fabs( ubnd[(2)-1] + 1.5 )  >  1.0E-6 ) stopit( status, "Prism 19" );
+   if( fabs( lbnd[(3)-1] - 5000.0 )  >  1.0E-10 ) stopit( status, "Prism 20" );
+   if( fabs( ubnd[(3)-1] - 6000.0 )  >  1.0E-6 ) stopit( status, "Prism 21" );
    astEnd;
    if( *status != 0 ) printf("%s\n", "Prism tests failed");
 }
@@ -2971,9 +3360,12 @@ static void checkRemoveRegions( int *status ) {
    double cen[2], ixin[2], iyin[2], gxin[2], gyin[2],                 xout[2], yout[2];
    double rad[1];
    if( *status  !=  0 ) return;
-   astBegin; sf1 = astSkyFrame( "System=ICRS");
+   astBegin;
+   sf1 = astSkyFrame( "System=ICRS");
    cen[(1)-1] = 0.0;
-   cen[(2)-1] = 0.0; rad[0] = 0.001e0; reg = (AstRegion *) astCircle( sf1, 1, cen, rad, AST__NULL, " " );
+   cen[(2)-1] = 0.0;
+   rad[0] = 0.001e0;
+   reg = (AstRegion *) astCircle( sf1, 1, cen, rad, AST__NULL, " " );
    ixin[(1)-1] = 0.0;
    iyin[(1)-1] = 0.0;
    ixin[(2)-1] = 0.01;
@@ -2987,9 +3379,15 @@ static void checkRemoveRegions( int *status ) {
    printf("%g %g\n", xout[(2)-1], ixin[(2)-1]);
    printf("%g %g\n", yout[(2)-1], iyin[(2)-1]);
    stopit( status, "RemoveRegions test 3 failed" );
-} sf2 = astSkyFrame( "System=Galactic"); fs = (AstFrameSet *) astConvert( sf1, sf2, " ");
-   astTran2( fs, 2, ixin, iyin,  1 , gxin, gyin); fs2 = (AstFrameSet *) astFrameSet( sf2, " " );
-   astAddFrame( fs2, AST__BASE, astUnitMap( 2, " "),                   sf2); fs = (void *)astConvert( fs2, reg, " "); map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
+}
+
+sf2 = astSkyFrame( "System=Galactic");
+fs = (AstFrameSet *) astConvert( sf1, sf2, " ");
+   astTran2( fs, 2, ixin, iyin,  1 , gxin, gyin);
+   fs2 = (AstFrameSet *) astFrameSet( sf2, " " );
+   astAddFrame( fs2, AST__BASE, astUnitMap( 2, " "), sf2);
+   fs = (void *)astConvert( fs2, reg, " ");
+   map = (void *)astGetMapping( fs, AST__BASE, AST__CURRENT);
    astTran2( map, 2, gxin, gyin,  1 , xout, yout);
    if( xout[(1)-1]  ==  AST__BAD  ||  yout[(1)-1]  ==  AST__BAD ) {
    stopit( status, "RemoveRegions test 4 failed" );
@@ -2999,7 +3397,10 @@ static void checkRemoveRegions( int *status ) {
    printf("%g %g\n", xout[(2)-1], ixin[(2)-1]);
    printf("%g %g\n", yout[(2)-1], iyin[(2)-1]);
    stopit( status, "RemoveRegions test 6 failed" );
-} fs2 = (AstFrameSet *) astRemoveRegions( fs ); map = (void *)astGetMapping( fs2, AST__BASE, AST__CURRENT);
+}
+
+fs2 = (AstFrameSet *) astRemoveRegions( fs );
+map = (void *)astGetMapping( fs2, AST__BASE, AST__CURRENT);
    astTran2( map, 2, gxin, gyin,  1 , xout, yout);
    if( xout[(1)-1]  ==  AST__BAD  ||  yout[(1)-1]  ==  AST__BAD ) {
    stopit( status, "RemoveRegions test 7 failed" );
@@ -3067,7 +3468,8 @@ static void checkConvex( int *status ) {
    array[1-1 + (4-1)*nx] = 1.0;
    array[1-1 + (6-1)*nx] = 1.0;
    array[2-1 + (6-1)*nx] = 1.0;
-   array[6-1 + (6-1)*nx] = 1.0; poly = (void *)astConvexF( 1.0f, AST__EQ, array, lbnd, ubnd,  0);
+   array[6-1 + (6-1)*nx] = 1.0;
+   poly = (void *)astConvexF( 1.0f, AST__EQ, array, lbnd, ubnd,  0);
    astGetRegionPoints( poly, 10, 2, &npoint, (double *) points );
    if( npoint  !=  7 ) stopit( status, "Convex 1" );
    if( points[(1)-1][(1)-1]  !=  -3) stopit( status, "Convex 2" );
@@ -3079,11 +3481,11 @@ static void checkConvex( int *status ) {
    if( points[(1)-1][(4)-1]  !=  -10) stopit( status, "Convex 8" );
    if( points[(2)-1][(4)-1]  !=  8) stopit( status, "Convex 9" );
    if( points[(1)-1][(5)-1]  !=  -10) stopit( status, "Convex 10" );
-   if( points[(2)-1][(5)-1]  !=   6) stopit( status, "Convex 11" );
-   if( points[(1)-1][(6)-1]  !=   -9) stopit( status, "Convex 12" );
-   if( points[(2)-1][(6)-1]  !=   5) stopit( status, "Convex 13" );
-   if( points[(1)-1][(7)-1]  !=   -5) stopit( status, "Convex 14" );
-   if( points[(2)-1][(7)-1]  !=   3) stopit( status, "Convex 15" );
+   if( points[(2)-1][(5)-1]  != 6) stopit( status, "Convex 11" );
+   if( points[(1)-1][(6)-1]  != -9) stopit( status, "Convex 12" );
+   if( points[(2)-1][(6)-1]  != 5) stopit( status, "Convex 13" );
+   if( points[(1)-1][(7)-1]  != -5) stopit( status, "Convex 14" );
+   if( points[(2)-1][(7)-1]  != 3) stopit( status, "Convex 15" );
    astEnd;
 }
 
@@ -3101,9 +3503,15 @@ static void checkPrismOverlapFallback( int *status ) {
 
    if( *status != 0 ) return;
    astBegin;
-   m[ 0 ] = cos( a ); m[ 1 ] = 0.0; m[ 2 ] = -sin( a );
-   m[ 3 ] = 0.0;      m[ 4 ] = 1.0; m[ 5 ] = 0.0;
-   m[ 6 ] = sin( a ); m[ 7 ] = 0.0; m[ 8 ] = cos( a );
+   m[ 0 ] = cos( a );
+   m[ 1 ] = 0.0;
+   m[ 2 ] = -sin( a );
+   m[ 3 ] = 0.0;
+   m[ 4 ] = 1.0;
+   m[ 5 ] = 0.0;
+   m[ 6 ] = sin( a );
+   m[ 7 ] = 0.0;
+   m[ 8 ] = cos( a );
    f1 = astFrame( 1, " " );
    f2 = astFrame( 2, " " );
    f3 = astFrame( 3, " " );
@@ -3113,8 +3521,10 @@ static void checkPrismOverlapFallback( int *status ) {
    box = (AstRegion *) astBox( f3, 1, lbnd, ubnd, NULL, " " );
    rot = (AstMapping *) astMatrixMap( 3, 3, 0, m, " " );
    rbox = astMapRegion( box, rot, f3 );
-   if( astOverlap( prism, rbox ) != 2 ) stopit( status, "Prism overlap fallback 1" );
-   if( astOverlap( rbox, prism ) != 3 ) stopit( status, "Prism overlap fallback 2" );
+   if( astOverlap( prism, rbox ) != 2 )
+      stopit( status, "Prism overlap fallback 1" );
+   if( astOverlap( rbox, prism ) != 3 )
+      stopit( status, "Prism overlap fallback 2" );
    astEnd;
 }
 
@@ -3133,11 +3543,13 @@ static void checkNonAdaptiveSettingCase( int *status ) {
    astSetI( box, "Adaptive", 0 );
    astSetC( box, "Label(1)", "Mixed Case" );
    text = astGetC( box, "Label(1)" );
-   if( !text || strcmp( text, "Mixed Case" ) ) stopit( status, "Non-adaptive setting case 1" );
+   if( !text || strcmp( text, "Mixed Case" ) )
+      stopit( status, "Non-adaptive setting case 1" );
    fs = astGetRegionFrameSet( box );
    bfrm = astGetFrame( fs, AST__BASE );
    text = astGetC( bfrm, "Label(1)" );
-   if( !text || strcmp( text, "Mixed Case" ) ) stopit( status, "Non-adaptive setting case 2" );
+   if( !text || strcmp( text, "Mixed Case" ) )
+      stopit( status, "Non-adaptive setting case 2" );
    astEnd;
 }
 
@@ -3158,7 +3570,8 @@ static void checkPointListMaskOutside( int *status ) {
 
    for( i = 0; i < 60; i++ ) buf[ i ] = 7.0;
    n = astMask8D( pl, NULL, 1, 2, lbnd, ubnd, buf, -1.0 );
-   if( n != 1 || buf[ 4 ] != -1.0 ) stopit( status, "PointList mask outside 1" );
+   if( n != 1 || buf[ 4 ] != -1.0 )
+      stopit( status, "PointList mask outside 1" );
    for( i = 9; i < 60; i++ ) {
       if( buf[ i ] != 7.0 ) stopit( status, "PointList mask outside 2" );
    }
@@ -3167,7 +3580,8 @@ static void checkPointListMaskOutside( int *status ) {
    n = astMask8D( pl, NULL, 0, 2, lbnd, ubnd, buf, -1.0 );
    nset = 0;
    for( i = 0; i < 9; i++ ) if( buf[ i ] == -1.0 ) nset++;
-   if( n != 8 || nset != 8 || buf[ 4 ] != 7.0 ) stopit( status, "PointList mask outside 3" );
+   if( n != 8 || nset != 8 || buf[ 4 ] != 7.0 )
+      stopit( status, "PointList mask outside 3" );
    for( i = 9; i < 60; i++ ) {
       if( buf[ i ] != 7.0 ) stopit( status, "PointList mask outside 4" );
    }
@@ -3188,7 +3602,8 @@ static void checkBoxTransformAfterBounds( int *status ) {
    astTran2( a, 1, &x, &y, 1, &xo, &yo );
    if( xo == AST__BAD ) stopit( status, "Box transform after bounds 1" );
    astGetRegionBounds( a, lb, ub );
-   if( lb[ 1 ] != 5.0 || ub[ 1 ] != 5.0 ) stopit( status, "Box transform after bounds 2" );
+   if( lb[ 1 ] != 5.0 || ub[ 1 ] != 5.0 )
+      stopit( status, "Box transform after bounds 2" );
 
    b = (AstRegion *) astBox( astFrame( 2, " " ), 1, l, u, NULL, " " );
    astGetRegionBounds( b, lb, ub );
@@ -3242,24 +3657,30 @@ static void checkPolygonMaskLargeLobe( int *status ) {
 
 /* Vertices wound so that the UN-NEGATED interior is the large lobe.  (The
    reverse order would select the small square as the interior.) */
-   verts[0][0] = ra0 - half;  verts[1][0] = dec0 - half;
-   verts[0][1] = ra0 + half;  verts[1][1] = dec0 - half;
-   verts[0][2] = ra0 + half;  verts[1][2] = dec0 + half;
-   verts[0][3] = ra0 - half;  verts[1][3] = dec0 + half;
+   verts[0][0] = ra0 - half;
+   verts[1][0] = dec0 - half;
+   verts[0][1] = ra0 + half;
+   verts[1][1] = dec0 - half;
+   verts[0][2] = ra0 + half;
+   verts[1][2] = dec0 + half;
+   verts[0][3] = ra0 - half;
+   verts[1][3] = dec0 + half;
    poly = astPolygon( frm, 4, 4, (const double *)verts, AST__NULL, " " );
 
 /* Guard: confirm the setup really does have the large lobe as its interior,
    using astTranN (interior points are returned unchanged; exterior points
    are set to AST__BAD).  The square's centre must be OUTSIDE, and a far
    point must be INSIDE. */
-   pin[0] = ra0;  pin[1] = dec0;
+   pin[0] = ra0;
+   pin[1] = dec0;
    astTranN( poly, 1, 2, 1, (const double *)pin, 1, 2, 1, (double *)pout );
    if( pout[0] != AST__BAD ) {
       stopit( status, "setup: square centre is not outside the region "
                       "(vertex winding selected the small lobe)" );
    }
 
-   pin[0] = fra;  pin[1] = fdec;
+   pin[0] = fra;
+   pin[1] = fdec;
    astTranN( poly, 1, 2, 1, (const double *)pin, 1, 2, 1, (double *)pout );
    if( pout[0] == AST__BAD ) {
       stopit( status, "setup: far point is not inside the large lobe" );
@@ -3272,17 +3693,23 @@ static void checkPolygonMaskLargeLobe( int *status ) {
 /* Mapping from sky coordinates (the region's Frame) to the pixel grid, as
    required by astMask.  The sky window [sky_lo,sky_hi] maps to the pixel
    window [0,g] on each axis. */
-   sky_lo[0] = fra - span;   sky_lo[1] = fdec - span;
-   sky_hi[0] = fra + span;   sky_hi[1] = fdec + span;
-   pix_lo[0] = 0.0;          pix_lo[1] = 0.0;
-   pix_hi[0] = (double) g;   pix_hi[1] = (double) g;
+   sky_lo[0] = fra - span;
+   sky_lo[1] = fdec - span;
+   sky_hi[0] = fra + span;
+   sky_hi[1] = fdec + span;
+   pix_lo[0] = 0.0;
+   pix_lo[1] = 0.0;
+   pix_hi[0] = (double) g;
+   pix_hi[1] = (double) g;
    sky2pix = astWinMap( 2, sky_lo, sky_hi, pix_lo, pix_hi, " " );
 
 /* Every pixel centre in this grid is inside the region (it is a small patch
    far from the boundary, entirely within the large lobe).  So masking with
    inside=1 should set every pixel. */
-   lbnd[0] = 0;  lbnd[1] = 0;
-   ubnd[0] = g;  ubnd[1] = g;
+   lbnd[0] = 0;
+   lbnd[1] = 0;
+   ubnd[0] = g;
+   ubnd[1] = g;
    npix = ( g + 1 ) * ( g + 1 );
    data = astMalloc( sizeof( int ) * (size_t) npix );
    if( astOK ) {
