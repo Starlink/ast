@@ -89,19 +89,23 @@ static void report_colliding_plus_spread(const char *label, int ncoll,
     km = astAnnul(km);
 }
 
-static void report(const char *label, int sizeguess, int nkey,
-                   const char *fmt) {
-    AstKeyMap *km = astKeyMap(" ");
-    if (sizeguess > 0) astSetI(km, "SizeGuess", sizeguess);
-    for (int i = 0; i < nkey; i++) {
-        char key[64];
-        sprintf(key, fmt, i);
-        astMapPut0I(km, key, i, NULL);
-    }
-    printf("%-28s sizeguess=%-8d nkey=%-6d MapSz=%d\n",
-           label, sizeguess, nkey, mapsz_of(km));
-    km = astAnnul(km);
-}
+/* A macro so that fmt reaches snprintf as a string,
+ * appeasing -Wformat-nonliteral */
+#define report(label, sizeguess, nkey, fmt) \
+    do { \
+        AstKeyMap *km_ = astKeyMap(" "); \
+        if ((sizeguess) > 0) { \
+            astSetI(km_, "SizeGuess", (sizeguess)); \
+        } \
+        for (int i_ = 0; i_ < (nkey); i_++) { \
+            char key_[64]; \
+            snprintf(key_, sizeof(key_), fmt, i_); \
+            astMapPut0I(km_, key_, i_, NULL); \
+        } \
+        printf("%-28s sizeguess=%-8d nkey=%-6d MapSz=%d\n", \
+               (label), (sizeguess), (nkey), mapsz_of(km_)); \
+        km_ = astAnnul(km_); \
+    } while (0)
 
 int main(void) {
     astBegin;
