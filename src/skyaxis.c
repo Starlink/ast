@@ -4214,11 +4214,7 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
 *-
 */
 
-/* Local Constants: */
-#define FMT_LEN 50               /* Length of format buffer */
-
 /* Local Variables: */
-   char fmtbuf[ FMT_LEN + 1 ];   /* Buffer for C format specification */
    char fmtsep;                  /* Format field separator character */
    char last_sep;                /* Previous separator character */
    char sep;                     /* Separator character */
@@ -4408,19 +4404,19 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
 
 /* If we identified a suitable sequence of characters above, we will
    now read them as a number. To prevent any subsequent characters
-   being included as part of this number, the field width must be
-   restricted to the length of the sequence we found. Write a format
-   specification to read a double with this field width, followed by
-   optional white space, and to return the total number of characters
-   read. */
+   being included as part of this number, only the sequence we found
+   is read. If successful, also count any white space that follows,
+   and increment the string pointer to the next significant
+   character. */
          nread = 0;
          if ( match ) {
-            (void) sprintf( fmtbuf, "%%%dlf %%n", n );
-
-/* Use this format specification to read the field value. If
-   successful, increment the string pointer to the next significant
-   character. */
-            if ( 1 == astSscanf( s, fmtbuf, field + ifield, &nread ) ) s += nread;
+            nread = astChrReadDouble( s, n, field + ifield );
+            if ( nread ) {
+               while ( isspace( (int) s[ nread ] ) ) {
+                  nread++;
+               }
+               s += nread;
+            }
          }
 
 /* Note the total number of characters read up to the end of the
@@ -4634,16 +4630,11 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
                                       "%*[0123456789]%n", &n ) ) && n ) {
 
 /* If there are none (this shouldn't happen), the field is
-   valid. Otherwise, construct a format specification to read these
-   digits as a floating point number. */
-                     (void) sprintf( fmtbuf, "%%%dlf", n );
-
-/* Read the digits and compare the result with 60.0. Report an error
-   and quit if necessary, limiting the string length in the error
-   message to include just the significant characters in the value
-   read. */
-                     if ( ( 1 == astSscanf( field_start[ ifield ], fmtbuf,
-                                         &testval ) )
+   valid. Otherwise, read these digits as a floating point number and
+   compare the result with 60.0. Report an error and quit if
+   necessary, limiting the string length in the error message to
+   include just the significant characters in the value read. */
+                     if ( astChrReadDouble( field_start[ ifield ], n, &testval )
                           && ( testval >= 60.0 ) ) {
                         nchar = nc - ( string_start - string );
                         for ( i = len = 0; i < nchar; i++ ) {
@@ -4686,9 +4677,6 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
 
 /* Return the number of characters read. */
    return nc;
-
-/* Undefine macros local to this function. */
-#undef FMT_LEN
 }
 
 /* Functions which access class attributes. */

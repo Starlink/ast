@@ -414,7 +414,6 @@ typedef struct AstFitsChanGlobals {
    char FormatKey_Buff[ 40 ];
    char FitsGetCom_Sval[ AST__FITSCHAN_FITSCARDLEN + 1 ];
    const char *IsSpectral_Ret;
-   char Match_Fmt[ 10 ];
    const char *Match_Template;
    int *Match_PA;
    int *Match_PB;

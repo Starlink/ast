@@ -177,6 +177,10 @@
 *        astAppendStringf.
 *     22-APR-2026 (EMB):
 *        Fix undefined behavior with pointer arithmetic in astChrSplit.
+*     09-NOV-2026 (EMB):
+*        Add astChrReadDouble and astChrReadInt protected functions.  These
+*        replace various previous instances of equivalent code, without
+*        having to build sscanf format strings dynamically.
 *     11-NOV-2026 (TIMJ):
 *        astMalloc, astCalloc, astRealloc and astGrow now report an error
 *        if the total size requested, including the memory header, cannot
@@ -199,6 +203,13 @@
 
 /* The maximum number of fields within a format string allowed by astSscanf. */
 #define VMAXFLD 20
+
+/* The size of the local buffer used by astChrReadDouble and astChrReadInt.
+   Longer strings are copied into allocated memory instead.
+
+   In practice these buffers are used to read numeric values so this size
+   is unlikely to be surpassed. */
+#define CHRREAD_BUFLEN 64
 
 /* The maximum number of nested astBeginPM/astEndPM contexts. */
 #define PM_STACK_MAXSIZE 20
@@ -561,6 +572,7 @@ static size_t SizeOfMemory( int * );
 static char *CheckTempStart( const char *, const char *, const char *, char *, int *, int *, int *, int *, int *, int *, int *, int * );
 static char *ChrMatcher( const char *, const char *, const char *, const char *, const char *[], int, int, int, char ***, int *, const char **, int * );
 static char *ChrSuber( const char *, const char *, const char *[], int, int, char ***, int *, const char **, int * );
+static char *ChrReadCopy( const char *, int, char *, size_t, int * );
 
 #ifdef MEM_DEBUG
 static void Issue( Memory *, int * );
@@ -1697,6 +1709,219 @@ int astChrMatchN_( const char *str1, const char *str2, size_t n, int *status ) {
 
 /* Return the result. */
    return match;
+}
+
+static char *ChrReadCopy( const char *str, int nc, char *buf, size_t buflen,
+                          int *status ) {
+/*
+*  Name:
+*     ChrReadCopy
+
+*  Purpose:
+*     Copy the leading characters of a string to be read.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     char *ChrReadCopy( const char *str, int nc, char *buf, size_t buflen,
+*                        int *status )
+
+*  Description:
+*     This function copies at most "nc" characters from the start of a
+*     string into a null-terminated string, stopping earlier at the end of
+*     the supplied string. It is used by astChrReadDouble and
+*     astChrReadInt. The copy is made in the supplied buffer if it is
+*     large enough, and in newly allocated memory otherwise.
+
+*  Parameters:
+*     str
+*        Pointer to the string to copy.
+*     nc
+*        The maximum number of characters to copy.
+*     buf
+*        Pointer to a buffer to use for the copy if it is large enough.
+*     buflen
+*        The size of "buf".
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A pointer to the copy. This is "buf" if the copy fits in it, and
+*     otherwise newly allocated memory that should be freed using astFree
+*     when no longer needed.
+
+*  Notes:
+*     - A NULL pointer is returned if this function is invoked with the
+*     global error status set or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   char *result;                 /* Pointer to the copy */
+   int len;                      /* Number of characters to copy */
+
+/* Check the global error status. */
+   if( !astOK ) {
+      return NULL;
+   }
+
+/* Find the number of characters to copy. */
+   len = 0;
+   while( len < nc && str[ len ] ) {
+      len++;
+   }
+
+/* Copy them into the supplied buffer if there is room, or into newly
+   allocated memory otherwise, and terminate the copy. */
+   if( (size_t) len < buflen ) {
+      result = buf;
+   } else {
+      result = astMalloc( (size_t) len + 1 );
+   }
+   if( result ) {
+      memcpy( result, str, (size_t) len );
+      result[ len ] = 0;
+   }
+
+/* Return the result. */
+   return result;
+}
+
+int astChrReadDouble_( const char *str, int nc, double *value, int *status ) {
+/*
+*+
+*  Name:
+*     astChrReadDouble
+
+*  Purpose:
+*     Read a double value from the leading characters of a string.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "memory.h"
+*     int astChrReadDouble( const char *str, int nc, double *value )
+
+*  Description:
+*     This function reads a double value from the first "nc" characters
+*     of the supplied string, ignoring any characters that follow them.
+*     The result is the same as that of an sscanf "%<nc>lf" conversion,
+*     which would otherwise need a format constructed at run time.
+
+*  Parameters:
+*     str
+*        Pointer to the string containing the value.
+*     nc
+*        The maximum number of characters to read. Reading stops earlier
+*        at the end of the string.
+*     value
+*        Pointer to a double in which to return the value read. It is
+*        left unchanged if no value can be read.
+
+*  Returned Value:
+*     astChrReadDouble()
+*        The number of characters read, including any leading white
+*        space, or zero if no value could be read.
+
+*  Notes:
+*     - A value of zero is returned if this function is invoked with the
+*     global error status set or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   char *copy;                   /* Copy of the characters to read */
+   char buf[ CHRREAD_BUFLEN ];   /* Local buffer for short copies */
+   int nread;                    /* Number of characters read */
+
+/* Check the global error status. */
+   if( !astOK ) {
+      return 0;
+   }
+
+/* Copy the characters to a null-terminated string and read the value
+   from it. */
+   nread = 0;
+   copy = ChrReadCopy( str, nc, buf, sizeof( buf ), status );
+   if( copy && ( 1 != astSscanf( copy, "%lf%n", value, &nread ) ) ) {
+      nread = 0;
+   }
+   if( copy != buf ) {
+      copy = astFree( copy );
+   }
+
+/* Return the result. */
+   return nread;
+}
+
+int astChrReadInt_( const char *str, int nc, int *value, int *status ) {
+/*
+*+
+*  Name:
+*     astChrReadInt
+
+*  Purpose:
+*     Read an integer value from the leading characters of a string.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "memory.h"
+*     int astChrReadInt( const char *str, int nc, int *value )
+
+*  Description:
+*     This function reads an integer value from the first "nc"
+*     characters of the supplied string, ignoring any characters that
+*     follow them. The result is the same as that of an sscanf "%<nc>d"
+*     conversion, which would otherwise need a format constructed at run
+*     time.
+
+*  Parameters:
+*     str
+*        Pointer to the string containing the value.
+*     nc
+*        The maximum number of characters to read. Reading stops earlier
+*        at the end of the string.
+*     value
+*        Pointer to an int in which to return the value read. It is left
+*        unchanged if no value can be read.
+
+*  Returned Value:
+*     astChrReadInt()
+*        The number of characters read, including any leading white
+*        space, or zero if no value could be read.
+
+*  Notes:
+*     - A value of zero is returned if this function is invoked with the
+*     global error status set or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   char *copy;                   /* Copy of the characters to read */
+   char buf[ CHRREAD_BUFLEN ];   /* Local buffer for short copies */
+   int nread;                    /* Number of characters read */
+
+/* Check the global error status. */
+   if( !astOK ) {
+      return 0;
+   }
+
+/* Copy the characters to a null-terminated string and read the value
+   from it. */
+   nread = 0;
+   copy = ChrReadCopy( str, nc, buf, sizeof( buf ), status );
+   if( copy && ( 1 != astSscanf( copy, "%d%n", value, &nread ) ) ) {
+      nread = 0;
+   }
+   if( copy != buf ) {
+      copy = astFree( copy );
+   }
+
+/* Return the result. */
+   return nread;
 }
 
 void astChrRemoveBlanks_( char *text ) {
@@ -4674,11 +4899,22 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 
 /* Use the native sscanf with the modified format string. Note, we cannot
    use vsscanf because it is not ANSI C. Instead, we list the pointers
-   explicitly. */
+   explicitly.
+
+   The format is the caller's, so it cannot be a string literal here: so
+   -Wformat-nonliteral is suppressed for this call and the one below.
+   Except where HAVE_NONANSI_SSCANF is set, astSscanf is sscanf itself. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
             ret = sscanf( str, newfor, ptr[0], ptr[1], ptr[2], ptr[3],
                           ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                           ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                           ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 /* Now look through the original format string for conversions specifiers.
    If any %n conversions are found which are preceded by a space, then
@@ -4753,10 +4989,17 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 /* If the format string should not trigger any known problems, use sscanf
    directly. */
       } else if( astOK ) {
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
          ret = sscanf( str, fmt, ptr[0], ptr[1], ptr[2], ptr[3],
                        ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                        ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                        ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
       }
    }
 

@@ -379,9 +379,8 @@ static int SpaceId( const char *, int * );
 static int Write( AstChannel *, AstObject *, int * );
 static int WriteRegion( AstStcsChan *, AstRegion *, AstKeyMap *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
+static void FormatValue( const char *, AstKeyMap *, int, int, double, char *, size_t, int * );
 static void FreeContext( WordContext *, int * );
-static void FormatValue( char *, size_t, const char *, double, int * );
-static void GetFmt( const char *, AstKeyMap *, int, int, char *, int * );
 static void MapPut0C( AstKeyMap *, const char *, const char *, const char *, int, int * );
 static void MapPut0D( AstKeyMap *, const char *, double, double, int, int * );
 static void SetUnc( AstRegion *, AstRegion *, AstFrame *, int, double, double *, int, int * );
@@ -850,6 +849,146 @@ static char *ContextFragment( WordContext *con, char **buf, int *status ){
    return *buf;
 }
 
+static void FormatValue( const char *key, AstKeyMap *props, int i,
+                         int defdigs, double value, char *buf, size_t buflen,
+                         int *status ){
+/*
+*  Name:
+*     FormatValue
+
+*  Purpose:
+*     Format a numerical STC-S property value.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "stcschan.h"
+*     void FormatValue( const char *key, AstKeyMap *props, int i,
+*                       int defdigs, double value, char *buf,
+*                       size_t buflen, int *status )
+
+*  Class Membership:
+*     StcsChan member function
+
+*  Description:
+*     This function formats a value using the same number of digits as
+*     the named property in the supplied KeyMap. If the property is not
+*     found, the supplied default number of digits is used instead.
+
+*  Parameters:
+*     key
+*        The key name associated with the property.
+*     props
+*        Pointer to a KeyMap containing the STC-S properties.
+*     i
+*        For vector values, this is the index of the vector element to be
+*        checked. Should be zero for scalar values. If "i" is greater
+*        than the number of values in the vector, then the number of digits
+*        in the first element is used.
+*     defdigs
+*        The number of digits to use if the KeyMap does not contain an
+*        entry with the supplied key.
+*     value
+*        The value to format.
+*     buf
+*        Pointer to a string in which to return the formatted value.
+*     buflen
+*        The size of "buf", including room for the terminating null.
+*     status
+*        Pointer to the inherited status variable.
+
+*/
+
+/* Local Variables: */
+   const char *dot;       /* Pointer to decimal point */
+   const char *p;         /* Pointer to next character */
+   const char *word;      /* Property value */
+   int after0;            /* Digits after the decimal point in first word */
+   int after;             /* Digits after the decimal point in current word */
+   int before0;           /* Digits before the decimal point in first word */
+   int before;            /* Digits before the decimal point in current word */
+   int exp0;              /* Was an exponent found in first word? */
+   int exp;               /* Was an exponent found in current word? */
+   int j;                 /* Index of current word */
+
+/* Return an empty string if an error occurs. */
+   buf[ 0 ] = 0;
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Initialise. */
+   exp = 1;
+   before = defdigs;
+   after = 0;
+   exp0 = 0;
+   before0 = 0;
+   after0 = 0;
+
+/* If the KeyMap contains the required property... */
+   if( astMapGet0C( props, key, &word ) ) {
+
+/* Skip over the words in the string. */
+      p = word;
+      for( j = 0; j <= i; j++ ) {
+
+/* Find the next space or terminating null at the end of the current word.
+   Also count the number of digits before and after the decimal point and
+   see if the word includes an exponent. */
+         exp = 0;
+         before = 0;
+         after = 0;
+         dot = NULL;
+
+         while( *p != 0 && *p != ' ' ) {
+            if( ! exp ) {
+               if( isdigit( *p ) ) {
+                  if( dot ) {
+                     after++;
+                  } else {
+                     before++;
+                  }
+
+               } else if( *p == '.' ) {
+                  dot = p;
+
+               } else if( *p == 'e' || *p == 'E' ) {
+                  exp = 1;
+               }
+            }
+            p++;
+         }
+
+/* Note the values for the first word. */
+         if( j == 0 ) {
+            exp0 = exp;
+            before0 = before;
+            after0 = after;
+         }
+
+/* Find the following non-space marking the start of the next word,
+   or the terminating null. */
+         while( *p != 0 && *p == ' ' ) p++;
+
+/* If we find the terminating null before we have found the i'th word,
+   break out of the loop using the first word instead of the i'th word. */
+         if( *p == 0 ) {
+            exp = exp0;
+            before = before0;
+            after = after0;
+            break;
+         }
+      }
+   }
+
+   if( exp ) {
+      snprintf( buf, buflen, "%.*g", before + after, value );
+   } else {
+      snprintf( buf, buflen, "%.*f", after, value );
+   }
+}
+
 static void FreeContext( WordContext *con, int *status ){
 /*
 *  Name:
@@ -1019,200 +1158,6 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    return result;
 
 }
-
-static void FormatValue( char *buf, size_t len, const char *fmt, double value,
-                         int *status ){
-/*
-*  Name:
-*     FormatValue
-
-*  Purpose:
-*     Format a numerical STC-S property value.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "stcschan.h"
-*     void FormatValue( char *buf, size_t len, const char *fmt, double value,
-*                       int *status )
-
-*  Class Membership:
-*     StcsChan member function
-
-*  Description:
-*     This function formats the supplied value using a format specifier
-*     created by GetFmt. If the result does not fit in the supplied
-*     buffer, which happens if the specifier asks for a great many digits
-*     or the value is very large and is formatted without an exponent, the
-*     value is instead formatted with the number of significant digits
-*     that a double can hold.
-
-*  Parameters:
-*     buf
-*        Pointer to the buffer in which to return the formatted value.
-*     len
-*        The length of the buffer, including room for the terminating
-*        null.
-*     fmt
-*        The format specifier.
-*     value
-*        The value to format.
-*     status
-*        Pointer to the inherited status variable.
-
-*/
-
-/* Check the global error status. */
-   if ( !astOK ) return;
-
-/* Format the value, and see how much room the whole result needs. */
-   if( (size_t) snprintf( buf, len, fmt, value ) >= len ) {
-      snprintf( buf, len, "%.*g", AST__DBL_DIG, value );
-   }
-}
-
-static void GetFmt( const char *key, AstKeyMap *props, int i, int defdigs,
-                    char *fmt, int *status ){
-/*
-*  Name:
-*     GetFmt
-
-*  Purpose:
-*     Decide how many digits to use when formatting a numerical STC-S
-*     property value.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "stcschan.h"
-*     void GetFmt( const char *key, AstKeyMap *props, int i,
-*                  int defdigs, char *fmt, int *status )
-
-*  Class Membership:
-*     StcsChan member function
-
-*  Description:
-*     This function locates the named property in the supplied KeyMap. If
-*     it is found, a printf format specifier is generated that matches
-*     the value is determined and returned. Otherwise, a default format
-*     specified based on the supplied default number of digits is returned.
-
-*  Parameters:
-*     key
-*        The key name associated with the property.
-*     km
-*        Pointer to a KeyMap containing the STC-S properties.
-*     i
-*        For vector values, this is the index of the vector element to be
-*        checked. Should be zero for scalar values. If "i" is greater
-*        than the number of values in the vector, then the number of digits
-*        in the first element is found and returned.
-*     defdigs
-*        The value to return if the KeyMap does not contain an entry with
-*        the supplied key.
-*     fmt
-*        Pointer to a string in which to return the format specifier.
-*     status
-*        Pointer to the inherited status variable.
-
-*/
-
-/* Local Variables: */
-   const char *dot;       /* Pointer to decimal point */
-   const char *p;         /* Pointer to next character */
-   const char *word;      /* Property value */
-   int after0;            /* Digits after the decimal point in first word */
-   int after;             /* Digits after the decimal point in current word */
-   int before0;           /* Digits before the decimal point in first word */
-   int before;            /* Digits before the decimal point in current word */
-   int exp0;              /* Was an exponent found in first word? */
-   int exp;               /* Was an exponent found in current word? */
-   int j;                 /* Index of current word */
-
-/* The largest number of digits that can be asked for. */
-#define MAXDIGS 99999
-
-/* Check the global error status. */
-   if ( !astOK ) return;
-
-/* Initialise. */
-   exp = 1;
-   before = defdigs;
-   after = 0;
-   exp0 = 0;
-   before0 = 0;
-   after0 = 0;
-
-/* If the KeyMap contains the required property... */
-   if( astMapGet0C( props, key, &word ) ) {
-
-/* Skip over the words in the string. */
-      p = word;
-      for( j = 0; j <= i; j++ ) {
-
-/* Find the next space or terminating null at the end of the current word.
-   Also count the number of digits before and after the decimal point and
-   see if the word includes an exponent. */
-         exp = 0;
-         before = 0;
-         after = 0;
-         dot = NULL;
-
-         while( *p != 0 && *p != ' ' ) {
-            if( ! exp ) {
-               if( isdigit( *p ) ) {
-                  if( dot ) {
-                     after++;
-                  } else {
-                     before++;
-                  }
-
-               } else if( *p == '.' ) {
-                  dot = p;
-
-               } else if( *p == 'e' || *p == 'E' ) {
-                  exp = 1;
-               }
-            }
-            p++;
-         }
-
-/* Note the values for the first word. */
-         if( j == 0 ) {
-            exp0 = exp;
-            before0 = before;
-            after0 = after;
-         }
-
-/* Find the following non-space marking the start of the next word,
-   or the terminating null. */
-         while( *p != 0 && *p == ' ' ) p++;
-
-/* If we find the terminating null before we have found the i'th word,
-   break out of the loop using the first word instead of the i'th word. */
-         if( *p == 0 ) {
-            exp = exp0;
-            before = before0;
-            after = after0;
-            break;
-         }
-      }
-   }
-
-/* The buffer for the format specifier has room for a precision of five
-   digits. */
-   if( before > MAXDIGS ) before = MAXDIGS;
-   if( after > MAXDIGS - before ) after = MAXDIGS - before;
-
-   if( exp ) {
-      sprintf( fmt, "%%.%dg", before + after );
-   } else {
-      sprintf( fmt, "%%.%df", after );
-   }
-}
-#undef MAXDIGS
 
 static int GetIndent( AstChannel *this, int *status ) {
 /*
@@ -1494,7 +1439,6 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
    AstRegion **reg_list;   /* Array of component Regioon pointers */
    char *prop;             /* Formatted property string */
    char buf[ 100 ];        /* Buffer for formatted values */
-   char fmt[ 10 ];         /* Buffer for format specifier */
    double *p;              /* Pointer to next axis value */
    double *points;         /* Pointer to array of Region axis values */
    double a;               /* Circle or ellipse radius */
@@ -1559,8 +1503,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
       nc = 0;
       for( i = 0; i < nspace; i++ ) {
          if( centre[ i ] != AST__BAD ) {
-            GetFmt( "CENTRE", spprops, i, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, scale*centre[ i ], status );
+            FormatValue( "CENTRE", spprops, i, defdigs, scale*centre[ i ],
+                         buf, sizeof( buf ), status );
             prop = astAppendString( prop, &nc, buf );
             prop = astAppendString( prop, &nc, " " );
 
@@ -1582,8 +1526,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
 
 /* Scale, format and store the radius. */
       if( a != AST__BAD ) {
-         GetFmt( "RADIUS", spprops, 0, defdigs, fmt, status );
-         FormatValue( buf, sizeof( buf ), fmt, scale*a, status );
+         FormatValue( "RADIUS", spprops, 0, defdigs, scale*a,
+                      buf, sizeof( buf ), status );
          astMapPut0C( spprops, "RADIUS", buf, NULL );
       } else {
          ok = 0;
@@ -1611,8 +1555,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
             ok = 0;
             break;
          } else {
-            GetFmt( "LOLIMIT", spprops, i, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, scale*lbnd[ i ], status );
+            FormatValue( "LOLIMIT", spprops, i, defdigs, scale*lbnd[ i ],
+                         buf, sizeof( buf ), status );
             prop = astAppendString( prop, &nc, buf );
             prop = astAppendString( prop, &nc, " " );
          }
@@ -1635,8 +1579,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
             ok = 0;
             break;
          } else {
-            GetFmt( "HILIMIT", spprops, i, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, scale*ubnd[ i ], status );
+            FormatValue( "HILIMIT", spprops, i, defdigs, scale*ubnd[ i ],
+                         buf, sizeof( buf ), status );
             prop = astAppendString( prop, &nc, buf );
             prop = astAppendString( prop, &nc, " " );
          }
@@ -1663,8 +1607,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
       nc = 0;
       for( i = 0; i < nspace; i++ ) {
          if( centre[ i ] != AST__BAD ) {
-            GetFmt( "CENTRE", spprops, i, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, scale*centre[ i ], status );
+            FormatValue( "CENTRE", spprops, i, defdigs, scale*centre[ i ],
+                         buf, sizeof( buf ), status );
             prop = astAppendString( prop, &nc, buf );
             prop = astAppendString( prop, &nc, " " );
 
@@ -1686,12 +1630,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
 
 /* Scale, format and store the two radii. */
       if( a != AST__BAD && b != AST__BAD && angle != AST__BAD ) {
-         GetFmt( "RADIUS1", spprops, 0, defdigs, fmt, status );
-         FormatValue( buf, sizeof( buf ), fmt, scale*a, status );
+         FormatValue( "RADIUS1", spprops, 0, defdigs, scale*a,
+                      buf, sizeof( buf ), status );
          astMapPut0C( spprops, "RADIUS1", buf, NULL );
 
-         GetFmt( "RADIUS2", spprops, 0, defdigs, fmt, status );
-         FormatValue( buf, sizeof( buf ), fmt, scale*b, status );
+         FormatValue( "RADIUS2", spprops, 0, defdigs, scale*b,
+                      buf, sizeof( buf ), status );
          astMapPut0C( spprops, "RADIUS2", buf, NULL );
 
 /* Convert the angle to degrees in the direction required by STC-S,
@@ -1707,8 +1651,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          while( angle < 0.0 ) angle += 360.0;
          while( angle >= 360.0 ) angle -= 360.0;
 
-         GetFmt( "POSANGLE", spprops, 0, defdigs, fmt, status );
-         FormatValue( buf, sizeof( buf ), fmt, angle, status );
+         FormatValue( "POSANGLE", spprops, 0, defdigs, angle,
+                      buf, sizeof( buf ), status );
          astMapPut0C( spprops, "POSANGLE", buf, NULL );
 
       } else {
@@ -1731,13 +1675,13 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
 /* Create a string holding the formatted vertex axis values, scaling
    to the required units. Use the Frame's Digits attribute to specify
    how many digits to use when formatting the axis values. */
-      GetFmt( "VERTICES", spprops, 0, defdigs, fmt, status );
       nc = 0;
       for( j = 0; j < np; j++ ) {
          p = points + j;
          for( i = 0; i < nspace; i++ ) {
             if( *p != AST__BAD ) {
-               FormatValue( buf, sizeof( buf ), fmt, scale*(*p), status );
+               FormatValue( "VERTICES", spprops, 0, defdigs, scale*(*p),
+                            buf, sizeof( buf ), status );
                prop = astAppendString( prop, &nc, buf );
                prop = astAppendString( prop, &nc, " " );
                p += np;
@@ -1783,8 +1727,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          nc = 0;
          for( i = 0; i < nspace; i++ ) {
             if( centre[ i ] != AST__BAD ) {
-               GetFmt( "POSITION", spprops, i, defdigs, fmt, status );
-               FormatValue( buf, sizeof( buf ), fmt, scale*centre[ i ], status );
+               FormatValue( "POSITION", spprops, i, defdigs, scale*centre[ i ],
+                            buf, sizeof( buf ), status );
                prop = astAppendString( prop, &nc, buf );
                prop = astAppendString( prop, &nc, " " );
 
@@ -6539,7 +6483,6 @@ static int WriteRegion( AstStcsChan *this, AstRegion *reg, AstKeyMap *props,
    char *prop;             /* Formatted property string */
    char *unit1;            /* Pointer to string holding first axis unit */
    char buf[ 100 ];        /* Buffer for formatted values */
-   char fmt[ 10 ];         /* Buffer for format specifier */
    const char *class;      /* Class name */
    const char *dom;        /* Domain name */
    const char *dopdef;     /* DopplerDef value */
@@ -6894,8 +6837,8 @@ static int WriteRegion( AstStcsChan *this, AstRegion *reg, AstKeyMap *props,
    same precision as any existing Error property value. */
             error = 0.5*( ubnd[ 0 ] - lbnd[ 0 ] );
             defdigs = astGetDigits( unca );
-            GetFmt( "ERROR", spprops, 0, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, error, status );
+            FormatValue( "ERROR", spprops, 0, defdigs, error,
+                         buf, sizeof( buf ), status );
             astMapPut0C( spprops, "ERROR", buf, NULL );
             astMapPut1D( spprops, "DERROR", 1, &error, NULL );
 
@@ -7236,8 +7179,8 @@ static int WriteRegion( AstStcsChan *this, AstRegion *reg, AstKeyMap *props,
                         error = astDistance( spfrm, pcen, p1 );
                      }
 
-                     GetFmt( "ERROR", spprops, i, defdigs, fmt, status );
-                     FormatValue( buf, sizeof( buf ), fmt, scale*error, status );
+                     FormatValue( "ERROR", spprops, i, defdigs, scale*error,
+                                  buf, sizeof( buf ), status );
                      prop = astAppendString( prop, &nc, buf );
                      prop = astAppendString( prop, &nc, " " );
 
@@ -7465,8 +7408,8 @@ static int WriteRegion( AstStcsChan *this, AstRegion *reg, AstKeyMap *props,
    same precision as any existing Error property value. */
             error = 0.5*( ubnd[ 0 ] - lbnd[ 0 ] );
             defdigs = astGetDigits( spfrm );
-            GetFmt( "ERROR", spprops, 0, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, error, status );
+            FormatValue( "ERROR", spprops, 0, defdigs, error,
+                         buf, sizeof( buf ), status );
             astMapPut0C( spprops, "ERROR", buf, NULL );
             astMapPut1D( spprops, "DERROR", 1, &error, NULL );
 
@@ -7687,8 +7630,8 @@ static int WriteRegion( AstStcsChan *this, AstRegion *reg, AstKeyMap *props,
    same precision as any existing Error property value. */
             error = 0.5*( ubnd[ 0 ] - lbnd[ 0 ] );
             defdigs = astGetDigits( spfrm );
-            GetFmt( "ERROR", spprops, 0, defdigs, fmt, status );
-            FormatValue( buf, sizeof( buf ), fmt, error, status );
+            FormatValue( "ERROR", spprops, 0, defdigs, error,
+                         buf, sizeof( buf ), status );
             astMapPut0C( spprops, "ERROR", buf, NULL );
             astMapPut1D( spprops, "DERROR", 1, &error, NULL );
 

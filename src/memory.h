@@ -239,6 +239,10 @@ void *astRealloc_( void *, size_t, int * );
 void *astStore_( void *, const void *, size_t, int * );
 size_t astChrLen_( const char *, int * );
 double astChr2Double_( const char *, int * );
+#if defined(astCLASS)            /* Protected */
+int astChrReadDouble_( const char *, int, double *, int * );
+int astChrReadInt_( const char *, int, int *, int * );
+#endif
 void astRemoveLeadingBlanks_( char *, int * );
 char *astAppendString_( char *, int *, const char *, int * );
 char *astAppendStringf_( char *, int *, const char *, ... )__attribute__((format(printf,3,4)));
@@ -310,6 +314,8 @@ void astEndPM_( int * );
 #define astStringList(nline) astERROR_INVOKE(astStringList_(nline,STATUS_PTR))
 #define astFreeStringList(list) astERROR_INVOKE(astFreeStringList_(list,STATUS_PTR))
 #define astAppendStringList(list,text) astERROR_INVOKE(astAppendStringList_(list,text,STATUS_PTR))
+#define astChrReadDouble(str,nc,value) astERROR_INVOKE(astChrReadDouble_(str,nc,value,STATUS_PTR))
+#define astChrReadInt(str,nc,value) astERROR_INVOKE(astChrReadInt_(str,nc,value,STATUS_PTR))
 #endif
 
 #ifdef HAVE_NONANSI_SSCANF

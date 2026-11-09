@@ -2083,7 +2083,6 @@ static int int_dig;
    globals->FormatKey_Buff[ 0 ] = 0; \
    globals->FitsGetCom_Sval[ 0 ] = 0; \
    globals->IsSpectral_Ret = NULL; \
-   globals->Match_Fmt[ 0 ] = 0; \
    globals->Match_Template = NULL; \
    globals->Match_PA = 0; \
    globals->Match_PB = 0; \
@@ -2114,7 +2113,6 @@ astMAKE_INITGLOBALS(FitsChan)
 #define formatkey_buff astGLOBAL(FitsChan,FormatKey_Buff)
 #define fitsgetcom_sval astGLOBAL(FitsChan,FitsGetCom_Sval)
 #define isspectral_ret astGLOBAL(FitsChan,IsSpectral_Ret)
-#define match_fmt astGLOBAL(FitsChan,Match_Fmt)
 #define match_template astGLOBAL(FitsChan,Match_Template)
 #define match_pa astGLOBAL(FitsChan,Match_PA)
 #define match_pb astGLOBAL(FitsChan,Match_PB)
@@ -2188,9 +2186,6 @@ static char fitsgetcom_sval[ AST__FITSCHAN_FITSCARDLEN + 1 ];
 
 /* Pointer returned by IsSpectral */
 static const char *isspectral_ret = NULL;
-
-/* Format specifier for reading an integer field in Match */
-static char match_fmt[ 10 ];
 
 /* Pointer to start of template in Match */
 static const char *match_template = NULL;
@@ -23642,8 +23637,7 @@ static int Match( const char *test, const char *temp, int maxfld, int *fields,
    the field and store it in the supplied array (if there is room). */
    if( match && type == 'd' && a > test ){
       if( *nfld < maxfld ){
-         sprintf( match_fmt, "%%%dd", (int) ( a - test ) );
-         astSscanf( test, match_fmt, fields + *nfld );
+         astChrReadInt( test, (int) ( a - test ), fields + *nfld );
       }
       (*nfld)++;
    }
@@ -32307,7 +32301,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    char *start;                   /* Pointer to start of projp term */
    char *watmem;                  /* Pointer to total WAT string */
    char bj;                       /* Besselian/Julian indicator */
-   char format[ 50 ];             /* scanf format string */
+   char key[ 50 ];                /* WAT keyword to search for */
    char keyname[ FITSNAMLEN + 20 ];/* General keyword name + formats */
    char lattype[MXCTYPELEN];      /* CTYPE value for latitude axis */
    char lontype[MXCTYPELEN];      /* CTYPE value for longitude axis */
@@ -33221,11 +33215,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 /* Search the total WAT string for any projp terms. */
             if( watmem ){
                for( iproj = 0; iproj < 10 && astOK; iproj++ ) {
-                  sprintf( format, "projp%d=", iproj );
-                  start = strstr( watmem, format );
+                  sprintf( key, "projp%d=", iproj );
+                  start = strstr( watmem, key );
                   if( start ) {
-                     sprintf( format, "projp%d=%%lf", iproj );
-                     if( astSscanf( start, format, &projp ) ){
+                     if( astSscanf( start + strlen( key ), "%lf", &projp ) ){
                         SetValue( ret, FormatKey( "PV", axlat + 1, iproj, ' ', status ),
                                   (void *) &projp, AST__FLOAT,
                                   "ZPN projection parameter", status );

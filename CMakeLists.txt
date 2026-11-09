@@ -317,21 +317,35 @@ check_c_source_compiles("
     int main() { const char* name = __FUNCTION__; return 0; }
 " HAVE___FUNCTION__)
 
-# Test for the non-ANSI sscanf behaviour
-check_c_source_compiles("
-    #include <stdio.h>
-    #include <stdlib.h>
-    int main() {
-        char foo[] = \" name 1111.1 \";
-        char bar[8];
-        float ff;
-        int nc = 0;
-        sscanf(foo, \" %s %f %n\", bar, &ff, &nc);
-        return (nc != 13) ? 0 : 1;
-    }
-" SSCANF_IS_ANSI)
-if(NOT SSCANF_IS_ANSI)
+# Test for the non-ANSI sscanf behaviour, as configure.ac does: white space
+# before a %n must be skipped before the count is taken, and a %n at the
+# end of the input must still be assigned (which MinGW's sscanf does not
+# do).  The program exits 0 only if sscanf gets both right.
+include(CheckCSourceRuns)
+if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
     set(HAVE_NONANSI_SSCANF 1)
+else()
+    check_c_source_runs("
+        #include <stdio.h>
+        int main(void) {
+            char foo[] = \" name 1111.1 \";
+            char mingw[] = \"system= FK4_NO_E\";
+            char bar[8];
+            float ff;
+            int system = 0;
+            int nc = 0;
+            sscanf(foo, \" %s %f %n\", bar, &ff, &nc);
+            if (nc != 13) {
+                return 1;
+            }
+            nc = 0;
+            sscanf(mingw, \"system= %n%*s %n\", &system, &nc);
+            return (nc != 0) ? 0 : 1;
+        }
+    " HAVE_ANSI_SSCANF)
+    if(NOT HAVE_ANSI_SSCANF)
+        set(HAVE_NONANSI_SSCANF 1)
+    endif()
 endif()
 
 # ============================================================
