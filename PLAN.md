@@ -259,6 +259,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - gen_proj_heads — writes the headers of the projection sweep under fixtures/plot/proj and prints the matching rows of geometry.txt; the headers are committed and this program exists so that they can be regenerated.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
   It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error through the attribute and the constructor options while a dump recording one still loads with the value unset, and that the iterative inverse of a forward-only PolyMap still inverts it.
+  A dump recording a negative NiterInverse or a TolInverse that is not positive and finite also loads, with both treated as unset.
 - testsplinemapedge — SplineMap values on the edges of the area covered by its knots.
   A bilinear and a constant SplineMap with a single knot interval on each axis, and SplineMaps with one interval on one axis and two on the other, must give the exact spline value on every edge and corner, and AST__BAD just outside.
   A SplineMap whose knots are all equal on one axis covers no area and must give AST__BAD rather than NaN.
