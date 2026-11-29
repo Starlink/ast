@@ -57,6 +57,9 @@
  Xb2 = 1
  Yb2 = 1
  IsA Plot
+ Norm1 = 1
+ Norm2 = 1
+ Norm3 = 0
  AxPlX1 = 1
  AxPlY1 = 1
  AxPlZ1 = 2

@@ -4,7 +4,7 @@
 *
 *  Purpose:
 *     Check which encapsulated Plot a plane-suffixed Plot3D attribute
-*     reaches.
+*     reaches, and that the Norm attribute survives a dump.
 *
 *  Description:
 *     A Plot3D holds three 2D Plots, one for each plane of the graphics
@@ -14,6 +14,11 @@
 *     reached through the public interface, so each test sets or clears
 *     an attribute, writes the Plot3D with astToString and reads the
 *     dump to see which Plot's section holds the attribute's card.
+*
+*     The Plot3D's own Norm attribute is checked through a round trip of
+*     the dump: a set component is written, read back set with its value
+*     and compared by astEqual, while an unset or cleared component stays
+*     unset.
 *
 *     Built as C11 because it serialises to Native form.
 */
@@ -160,6 +165,61 @@ static void test_plane_suffixes( void ) {
    astEnd;
 }
 
+/* A set Norm component survives a dump and is read back set with its
+   value; an unset or cleared component stays unset. */
+static void test_norm_round_trip( void ) {
+   float gbox[6] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
+   double bbox[6] = { 0.5, 0.5, 0.5, 10.5, 10.5, 10.5 };
+   AstPlot3D *p;
+   AstPlot3D *copy;
+   char *dump;
+
+   astBegin;
+   p = astPlot3D( astFrame( 3, " " ), gbox, bbox, " " );
+   astSet( p, "Norm(2)=0.5" );
+   dump = astToString( p );
+   copy = astFromString( dump );
+   expect_ok( "Norm(2)=0.5 round trip" );
+   expect_int( "the copy equals the original", astEqual( p, copy ), 1 );
+   expect_int( "Norm(2) is set in the copy", astTest( copy, "Norm(2)" ), 1 );
+   expect_near( "Norm(2) in the copy", astGetD( copy, "Norm(2)" ), 0.5 );
+   expect_int( "Norm(1) is unset in the copy", astTest( copy, "Norm(1)" ), 0 );
+   dump = astFree( dump );
+
+   astSet( p, "Norm(1)=1" );
+   astClear( p, "Norm(1)" );
+   dump = astToString( p );
+   expect_ok( "Norm(1) set and cleared" );
+   expect_int( "no Norm1 card after clearing",
+               strstr( dump, "\n Norm1 =" ) != NULL, 0 );
+   copy = astFromString( dump );
+   expect_ok( "cleared Norm(1) round trip" );
+   expect_int( "Norm(1) is unset in the new copy",
+               astTest( copy, "Norm(1)" ), 0 );
+   expect_int( "Norm(2) is still set in the new copy",
+               astTest( copy, "Norm(2)" ), 1 );
+   dump = astFree( dump );
+   astEnd;
+}
+
+/* astEqual sees Norm: two Plot3Ds alike but for a set Norm component
+   are unequal. */
+static void test_equal_sees_norm( void ) {
+   float gbox[6] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
+   double bbox[6] = { 0.5, 0.5, 0.5, 10.5, 10.5, 10.5 };
+   AstPlot3D *p1;
+   AstPlot3D *p2;
+
+   astBegin;
+   p1 = astPlot3D( astFrame( 3, " " ), gbox, bbox, " " );
+   p2 = astPlot3D( astFrame( 3, " " ), gbox, bbox, " " );
+   expect_int( "alike Plot3Ds are equal", astEqual( p1, p2 ), 1 );
+   astSet( p2, "Norm(3)=0" );
+   expect_int( "a set Norm(3) makes them unequal", astEqual( p1, p2 ), 0 );
+   expect_ok( "astEqual" );
+   astEnd;
+}
+
 int main( void ) {
    astWatch( &status );
 
@@ -167,6 +227,8 @@ int main( void ) {
    astGrf3DLogInit( NULL );
 
    test_plane_suffixes();
+   test_norm_round_trip();
+   test_equal_sees_norm();
 
    astGrfLogClose();
    astGrf3DLogClose();
