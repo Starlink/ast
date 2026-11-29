@@ -89,9 +89,10 @@ The rest:
   `Crv`'s own acceptance bound on lateral deviation is tol/√2 = 0.707 Tol (`Crv_limit = 0.5*tol*tol`), so the gate is set just above it.
 - `sin-galactic` (meridians at ±90°) and `ncp-obl-galactic` (the equator) report coverage gaps: these lines lie exactly on the projection limb, where the Plot can only draw fragments.
   The coverage check gains an exclusion for them.
-- `cop-obl-galactic` has parallels at 60° and 80° but none at 70°, although 46 Tol of it would be visible.
-  The Plot declined to draw a line; why is not yet known.
-  This is an investigation task in the plan, not a design commitment.
+- `cop-obl-galactic` had parallels at 60° and 80° but none at 70°, although 46 Tol of it would be visible.
+  The investigation found two things.
+  The spike's conic headers were not oblique: with theta_a equal to the oblique CRVAL2 of 45 the native pole coincides with the Galactic pole, which the parameters above now avoid.
+  And the omission itself is in tick selection: `FindMajTicks` takes its major values from a sample of the axis values over the plotting area, and a small closed grid line can fall in a hole of that sample, so it gets no tick and no line (recorded as an issue draft in the branch history; it does not occur with the corrected header).
 
 ## Design
 
@@ -105,7 +106,8 @@ Only segments longer than `2*sqrt(Crv_limit)` need the check: a shorter chord ca
 The midpoints are mapped in one batched call to `Crv_map` per `Crv` invocation, alongside the existing points, so the cost is a fraction of the current transformations and zero at the deepest recursion levels where segments are short.
 A midpoint that maps to a bad position counts as a failed check.
 
-The 2018 purpose of the shortcut (no runaway subdivision on jagged Moc boundaries) is unaffected: the shortcut path is unchanged, and the check only rejects chords that are wrong by its own bound.
+The 2018 purpose of the shortcut (no runaway subdivision on jagged Moc boundaries) is preserved: the shortcut path is unchanged, and the check only rejects chords whose midpoint is off the chord or lands near one of its ends.
+A Moc boundary is sampled uniformly per mesh edge, so a chord spanning cells of different orders has a lopsided midpoint and gets one more level of subdivision: a circle of radius 0.3° at order 14 is drawn with about 16% more segments, still as one polyline, while orders 10 and 12 are unchanged.
 The prologue history entry and the `bugfix` news fragment describe the user-visible effect: a grid line is no longer drawn straight across a gap or hole in the projection that is about as wide as the surrounding segments.
 
 Verification of the library change: the two oblique HPX rows and the conventional ZPN row pass the gate; all twenty `cases.txt` rows and the rest of the sweep still pass; the Plot3D log fixtures (`plot3dlog_*`, compared byte for byte) and the SVG text comparisons are rerun, and any fixture whose curves legitimately moved is regenerated with a note in the commit; the Moc outline probe from the #115 review gives the same segment counts.
@@ -231,8 +233,8 @@ Projections and their layout (all confirmed to read and draw in the spike):
 | Zenithal | AZP, SZP, TAN, STG, SIN, ARC, ZPN, ZEA, AIR, NCP, TPN | 400 × 400 px, 0.3°/px, a 120° field centred on the reference point | AZP mu=2, gamma=30; SZP mu=2, phi_c=180, theta_c=60; SIN xi=eta=0; ZPN a conventional polynomial with p0 = 0, p1 = 1 and a small cubic term (as in `wcsconv/inputs/zpn.head`), not the wcslib test polynomial; AIR theta_b=45; TPN PV1_1 = PV2_1 = 1 with cubic terms of 1e-6 |
 | Cylindrical | CYP, CEA, CAR, MER | 800 × 400 px, 0.45°/px, the whole sphere (MER is clipped at the image edges) | CYP mu=1, lambda=1; CEA lambda=1 |
 | Pseudo-cylindrical | SFL, GLS, PAR, MOL, AIT | 800 × 400 px, 0.45°/px | none |
-| Conic | COP, COE, COD, COO | 800 × 400 px, 0.45°/px | theta_a=45, eta=25 |
-| Polyconic and Bonne | PCO, BON | 800 × 400 px, 0.45°/px | BON theta_1=45 |
+| Conic | COP, COE, COD, COO | 800 × 400 px, 0.45°/px | theta_a=25, eta=15 (the reference point of a conic is at native latitude theta_a, so it must differ from the oblique CRVAL2 of 45 or the native pole coincides with the Galactic pole and the oblique header is not oblique) |
+| Polyconic and Bonne | PCO, BON | 800 × 400 px, 0.45°/px | BON theta_1=25, for the same reason |
 | Quad-cube | TSC, CSC, QSC | 800 × 600 px, 0.45°/px | none |
 | HEALPix | HPX, XPH | 800 × 400 px, 0.45°/px (XPH 800 × 800) | HPX default H=4, K=3 |
 
@@ -276,7 +278,7 @@ Documentation:
 5. The `.tap` script runs under `sh` and produces one result per row.
    Autotools cannot be bootstrapped locally; CI's `make check` jobs, including the macOS `-dead_strip_dylibs` job, are the check.
 6. The full ctest suite passes (the known `ast_test` RPATH failure in this environment excepted), including the Plot3D log comparisons after the `Crv` change.
-7. The Moc outline probe from the #115 review gives the same segment counts before and after the `Crv` change.
+7. The Moc outline probe from the #115 review gives the same number of polylines before and after the `Crv` change, and segment counts that grow only where the boundary's cells change order (measured: order 14, radius 0.3°, 11792 to 13638; orders 10 and 12 unchanged).
 
 ## Considered and set aside: wcslib's PGSBOX as an independent tracer
 

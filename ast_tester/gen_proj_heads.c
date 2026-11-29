@@ -67,14 +67,17 @@ static const Proj projs[] = {
    { "PAR", SKY, 0, { NULL } },
    { "MOL", SKY, 0, { NULL } },
    { "AIT", SKY, 0, { NULL } },
-   /* Conic */
-   { "COP", SKY, 0, { "PV2_1   = 45.0", "PV2_2   = 25.0", NULL } },
-   { "COE", SKY, 0, { "PV2_1   = 45.0", "PV2_2   = 25.0", NULL } },
-   { "COD", SKY, 0, { "PV2_1   = 45.0", "PV2_2   = 25.0", NULL } },
-   { "COO", SKY, 0, { "PV2_1   = 45.0", "PV2_2   = 25.0", NULL } },
+   /* Conic.  The reference point of a conic is at native latitude theta_a
+      and of Bonne's projection at theta_1, so these must differ from the
+      oblique CRVAL2 of 45 or the native pole would coincide with the
+      Galactic pole and the oblique header would not be oblique. */
+   { "COP", SKY, 0, { "PV2_1   = 25.0", "PV2_2   = 15.0", NULL } },
+   { "COE", SKY, 0, { "PV2_1   = 25.0", "PV2_2   = 15.0", NULL } },
+   { "COD", SKY, 0, { "PV2_1   = 25.0", "PV2_2   = 15.0", NULL } },
+   { "COO", SKY, 0, { "PV2_1   = 25.0", "PV2_2   = 15.0", NULL } },
    /* Polyconic and Bonne */
    { "PCO", SKY, 0, { NULL } },
-   { "BON", SKY, 0, { "PV2_1   = 45.0", NULL } },
+   { "BON", SKY, 0, { "PV2_1   = 25.0", NULL } },
    /* Quad-cube */
    { "TSC", 800, 600, 0.45, 0, { NULL } },
    { "CSC", 800, 600, 0.45, 0, { NULL } },
