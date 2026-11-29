@@ -33,7 +33,9 @@ rootcorner7 | programs/testplot3d/plot3d-test1.ast | RootCorner=UUU | -1 -1 -1 1
 # Text and markers drawn in the plane given by a non-default Norm.  The input
 # is a plain 3D pixel Frame, so positions are in pixel coordinates.
 norm | plot3d/inputs/frame3d.ast | Norm(1)=1,Norm(2)=1,Norm(3)=0 | 0 0 0 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | text:Hello~3D:78,54,820:0,0,1:BL mark:3:78,54,820/100,60,900 |
-# Per-plane attributes and axis-3 attributes.
+# Per-plane attributes and axis-3 attributes.  Colour_YZ colours the lines of
+# the YZ plane (constant x) and Width_XZ widens those of the XZ plane
+# (constant y); Grid_XY draws the grid lines of the XY plane only.
 planes | programs/testplot3d/plot3d-test1.ast | Grid_XY=1,Colour_YZ=2,Width_XZ=2,Gap(3)=200,Label(3)=Z axis,LabelUp(3)=1 | -1 -1 -1 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | grid |
 # Plot attributes that a Plot3D ignores: the log equals test1.log.
 ignored | programs/testplot3d/plot3d-test1.ast | Edge(1)=right,DrawTitle=1,TitleGap=0.5,Title=ignored | -1 -1 -1 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | grid |

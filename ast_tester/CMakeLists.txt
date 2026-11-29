@@ -908,6 +908,17 @@ ast_add_test(testplot3dlog
 target_include_directories(testplot3dlog PRIVATE "${CMAKE_SOURCE_DIR}/src")
 add_dependencies(testplot3dlog compare_dumps)
 
+# --- Plot3D attribute routing ---
+# Reads the Plot3D's own Native dump to see which encapsulated Plot a
+# plane-suffixed attribute reached.  The logging modules are linked only
+# to satisfy libast's grf and grf3d symbols; nothing is drawn.
+ast_add_test(testplot3dattr
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_log-static>
+)
+target_include_directories(testplot3dattr PRIVATE "${CMAKE_SOURCE_DIR}/src")
+
 function(add_plot3dlog_test)
     cmake_parse_arguments(P ""
         "NAME;INPUT;ATTR;BOX;BBOX;MM;ACTIONS;CAMERA"

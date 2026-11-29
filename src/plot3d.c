@@ -173,6 +173,9 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        ULU or UUU with a tilted sky grid) handed positions from an interior
 *        curve to the next plane, whose grid then failed with "No grid curves
 *        can be drawn".
+*     29-NOV-2026 (TIMJ):
+*        ClearAttrib, GetAttrib, SetAttrib and TestAttrib: route the _XZ and
+*        _YZ attribute suffixes to the Plots they name; they were swapped.
 *class--
 */
 
@@ -2393,9 +2396,9 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -3432,9 +3435,9 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -5828,9 +5831,9 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -6741,9 +6744,9 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
