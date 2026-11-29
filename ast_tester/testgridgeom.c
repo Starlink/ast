@@ -74,7 +74,12 @@
 *     GRIDGEOM_DEBUG prints the clusters found on each axis and the first
 *     uncovered samples of the first line reported.  GRIDGEOM_DROP removes
 *     the longest polyline from the record before the checks, which shows
-*     that check B can see a missing piece of a line.
+*     that check B can see a missing piece of a line.  GRIDGEOM_HOP, set to
+*     "lon0,lat0,lon1,lat1" in degrees of the current Frame, adds a straight
+*     line between those two positions to the record, which shows that
+*     check A fails a chord whose curve leaves the valid region between its
+*     ends (two points on a parallel either side of the invalid cap of a
+*     conic projection, for instance).
 *  Exit Status:
 *     0 if every check that can fail at this level passed; 1 if one failed;
 *     2 if the arguments, the header or AST itself failed.
@@ -232,6 +237,32 @@ static void DropLongest( const char *name, Record *r, double tolg ) {
    for ( p = drop; p < r->npoly; p++ ) r->start[ p ] = r->start[ p + 1 ] - n;
    r->npoly--;
    r->nv -= n;
+}
+
+/* Add a straight line between two current Frame positions, given in degrees
+   as "lon0,lat0,lon1,lat1", to the record (GRIDGEOM_HOP). */
+static void InjectHop( const char *name, AstPlot *plot, const char *spec ) {
+   double w1[ 2 ], w2[ 2 ], gx[ 2 ], gy[ 2 ];
+   float fx[ 2 ], fy[ 2 ];
+   if ( sscanf( spec, "%lf,%lf,%lf,%lf", &w1[ 0 ], &w2[ 0 ], &w1[ 1 ], &w2[ 1 ] ) != 4 ) {
+      fprintf( stderr, "testgridgeom: %s: GRIDGEOM_HOP must be lon0,lat0,lon1,lat1\n", name );
+      return;
+   }
+   w1[ 0 ] *= AST__DD2R;
+   w2[ 0 ] *= AST__DD2R;
+   w1[ 1 ] *= AST__DD2R;
+   w2[ 1 ] *= AST__DD2R;
+   astTran2( plot, 2, w1, w2, 0, gx, gy );
+   if ( gx[ 0 ] == AST__BAD || gx[ 1 ] == AST__BAD ) {
+      printf( "  %s self-test: a GRIDGEOM_HOP end has no graphics position; nothing added\n", name );
+      return;
+   }
+   fx[ 0 ] = (float) gx[ 0 ];
+   fy[ 0 ] = (float) gy[ 0 ];
+   fx[ 1 ] = (float) gx[ 1 ];
+   fy[ 1 ] = (float) gy[ 1 ];
+   RecordLine( NULL, 2, fx, fy );
+   printf( "  %s self-test: added a chord (%.4f,%.4f)-(%.4f,%.4f)\n", name, gx[ 0 ], gy[ 0 ], gx[ 1 ], gy[ 1 ] );
 }
 
 /* Distance from a point to a chord, including its ends. */
@@ -451,9 +482,14 @@ static int CheckResidual( const char *name, AstPlot *plot, AstFrame *frm,
                srt[ nc++ ] = cl[ i ];
             }
          }
-         if ( nc == 0 ) continue;
-         qsort( srt, nc, sizeof( double ), CompareDouble );
-         med = srt[ nc / 2 ];
+/* With no good sub-chord at all the curve leaves the valid region right
+   after each end, and the midpoint is measured to the ends below. */
+         if ( nc > 0 ) {
+            qsort( srt, nc, sizeof( double ), CompareDouble );
+            med = srt[ nc / 2 ];
+         } else {
+            med = 0.0;
+         }
          res[ hyp ] = 1.0e30;
          for ( i = 0; i < NSUB; i++ ) {
             double d;
@@ -489,6 +525,10 @@ static int CheckResidual( const char *name, AstPlot *plot, AstFrame *frm,
          best = 0;
       } else {
          best = ( res[ 0 ] <= res[ 1 ] ) ? 0 : 1;
+      }
+      if ( res[ best ] < 0.0 ) {
+         st->nsing++;
+         continue;
       }
       st->nclass++;
       cls->residual[ s ] = res[ best ];
@@ -1028,6 +1068,7 @@ int main( int argc, char **argv ) {
    frm = astGetFrame( plot, AST__CURRENT );
 
    if ( getenv( "GRIDGEOM_DROP" ) ) DropLongest( name, &rec, st.tolg );
+   if ( getenv( "GRIDGEOM_HOP" ) ) InjectHop( name, plot, getenv( "GRIDGEOM_HOP" ) );
 
    CheckResidual( name, plot, frm, &rec, &cls, &st );
    if ( st.grid && astOK ) CheckCoverage( name, plot, frm, &rec, &cls, &st, gbox );
