@@ -53,6 +53,11 @@ void astGrf3DLogSetScale( double mm_per_world );
    picture) on a page of the given size in pixels. */
 void astGrf3DLogSetSvg( FILE *svgfile, int width, int height );
 
+/* When "erase" is non-zero, each later text drawn into the SVG first
+   blanks its bounding box, projected through the camera, with a black
+   polygon.  Off by default and after astGrf3DLogInit. */
+void astGrf3DLogSetSvgErase( int erase );
+
 /* Place the camera used by the SVG: "screen" zero gives an orthographic
    projection, otherwise a perspective one with the screen at that
    distance from the eye.  Returns 1 on success, 0 if the eye, target

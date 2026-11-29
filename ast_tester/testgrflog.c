@@ -15,6 +15,7 @@
 *     The log is not set: these tests read the SVG only.
 */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,10 @@
 #include "ast.h"
 #include "grf.h"
 #include "grf_log.h"
+
+/* The page in pixels, as set on the SVG below. */
+#define SVG_W 720
+#define SVG_H 540
 
 static int status = 0;
 static int nfail = 0;
@@ -103,6 +108,61 @@ static void test_svg_text_rotation( void ) {
                     "rotate(-2,", 1 );
 }
 
+/* Page pixels from world coordinates, as the module computes them. */
+static int page_x( float wx ) {
+   return (int) round( wx * (float) SVG_W );
+}
+
+static int page_y( float wy ) {
+   return (int) round( (float) SVG_H - wy * (float) SVG_H );
+}
+
+/* Check that "line" is exactly "expected". */
+static void expect_svg( const char *what, const char *line,
+                        const char *expected ) {
+   if( strcmp( line, expected ) != 0 ) {
+      char detail[2200];
+      snprintf( detail, sizeof(detail), "\n   expected: %s\n   got:      %s",
+                expected, line );
+      fail( what, detail );
+   }
+}
+
+/* With erase on, a text first blanks its box: a polygon whose corners
+   are those astGTxExt returns for the same call, in that order, as page
+   pixels, written as the Rust SvgGrf writes it.  An empty text writes
+   nothing, erase off writes no polygon, and astGrfLogInit turns erase
+   off again. */
+static void test_svg_erase( void ) {
+   float xb[4], yb[4];
+   char expected[200];
+
+   astGrfLogSetSvgErase( 1 );
+   expect_int( "GTxExt returns 1",
+               astGTxExt( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f, xb, yb ), 1 );
+   snprintf( expected, sizeof(expected),
+             "<polygon fill=\"black\" points=\"%d,%d %d,%d %d,%d %d,%d \"/>",
+             page_x( xb[0] ), page_y( yb[0] ), page_x( xb[1] ), page_y( yb[1] ),
+             page_x( xb[2] ), page_y( yb[2] ), page_x( xb[3] ), page_y( yb[3] ) );
+   expect_int( "GText with erase returns 1",
+               astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f ), 1 );
+   expect_svg( "erase polygon", next_svg(), expected );
+   expect_contains( "text after the polygon", next_svg(), ">ab</text>", 1 );
+
+   expect_int( "GText empty with erase returns 1",
+               astGText( "", 0.5f, 0.5f, "BL", 0.0f, 1.0f ), 1 );
+   expect_svg( "empty text writes nothing", next_svg(), "" );
+
+   astGrfLogSetSvgErase( 0 );
+   astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f );
+   expect_contains( "no polygon with erase off", next_svg(), "<text ", 1 );
+
+   astGrfLogSetSvgErase( 1 );
+   astGrfLogInit( NULL );
+   astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f );
+   expect_contains( "Init turns erase off", next_svg(), "<text ", 1 );
+}
+
 int main( void ) {
    astWatch( &status );
 
@@ -122,6 +182,7 @@ int main( void ) {
 
    test_svg_text_escaped();
    test_svg_text_rotation();
+   test_svg_erase();
 
    astGrfLogClose();
    expect_contains( "svg closed", next_svg(), "</svg>", 1 );

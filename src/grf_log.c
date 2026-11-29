@@ -29,6 +29,9 @@
 *        Turn SVG text clockwise by atan2(upx, upy) degrees, as SVG's rotate
 *        is clockwise; the sign was reversed and the angle snapped to
 *        5-degree steps.
+*        Blank the box under each SVG text when astGrfLogSetSvgErase asks,
+*        with the box arithmetic of astGTxExt moved into TextBox so that
+*        both use it.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -86,6 +89,7 @@ static FILE *log_fp = NULL;
 static FILE *svg_fp = NULL;
 static int svg_w = 720;
 static int svg_h = 540;
+static int svg_erase = 0;      /* Blank the box under each SVG text? */
 
 /* Attribute state: [GRF__TEXT=0, GRF__LINE=1, GRF__MARK=2] */
 static double attr_style[3]  = { 1.0, 1.0, 1.0 };
@@ -106,6 +110,7 @@ void astGrfLogInit( FILE *logfile ) {
       attr_font[i]   = 1.0;
       attr_colour[i] = 1.0;
    }
+   svg_erase = 0;
 }
 
 void astGrfLogSetSvg( FILE *svgfile, int width, int height ) {
@@ -121,6 +126,10 @@ void astGrfLogSetSvg( FILE *svgfile, int width, int height ) {
          "<rect width=\"100%%\" height=\"100%%\" fill=\"black\"/>\n",
          svg_w, svg_h, svg_w, svg_h );
    }
+}
+
+void astGrfLogSetSvgErase( int erase ) {
+   svg_erase = erase;
 }
 
 void astGrfLogClose( void ) {
@@ -180,9 +189,15 @@ static double ChrHtMM( void ) {
 /* GRF functions. */
 /* ============== */
 
-int astGScales( float *alpha, float *beta ) {
+/* The page scales in mm per world unit along each axis, which astGScales
+   reports and logs. */
+static void PageScales( float *alpha, float *beta ) {
    *alpha = (float)( PAGE_WIDTH_MM  / ( WORLD_X_MAX - WORLD_X_MIN ) );
    *beta  = (float)( PAGE_HEIGHT_MM / ( WORLD_Y_MAX - WORLD_Y_MIN ) );
+}
+
+int astGScales( float *alpha, float *beta ) {
+   PageScales( alpha, beta );
    if( log_fp ) fprintf( log_fp, "GScales alpha=%.3f beta=%.3f\n",
                           *alpha, *beta );
    return 1;
@@ -202,13 +217,96 @@ int astGQch( float *chv, float *chh ) {
    return 1;
 }
 
-int astGTxExt( const char *text, float x, float y, const char *just,
-               float upx, float upy, float *xb, float *yb ) {
+/* The bounding box of "text" drawn at (x, y) with justification "just"
+   and up vector (upx, upy): its four corners in world coordinates,
+   anti-clockwise from the bottom left of the text.  "alpha" and "beta"
+   are the page scales.  Returns 0, reporting an error that names
+   "caller", when the up vector has zero length. */
+static int TextBox( const char *caller, const char *text, float x, float y,
+                    const char *just, float upx, float upy,
+                    float alpha, float beta, float *xb, float *yb ) {
    char lj[2];
-   int i;
-   float alpha, beta;
    float ux, uy, vx, vy, uplen;
    double chr_ht;
+
+   if( just ) {
+      lj[0] = ( just[0] == 'T' || just[0] == 'C' || just[0] == 'B' )
+              ? just[0] : 'C';
+      lj[1] = ( just[1] == 'L' || just[1] == 'C' || just[1] == 'R' )
+              ? just[1] : 'C';
+   } else {
+      lj[0] = 'C';
+      lj[1] = 'C';
+   }
+
+   if( alpha < 0.0f ) upx = -upx;
+   if( beta  < 0.0f ) upy = -upy;
+
+   ux = alpha * upx;
+   uy = beta  * upy;
+
+   uplen = (float)sqrt( (double)( ux*ux + uy*uy ) );
+   if( uplen > 0.0f ) {
+      ux /= uplen;
+      uy /= uplen;
+   } else {
+      astError( AST__GRFER,
+                "%s: Zero length up-vector supplied.", caller );
+      return 0;
+   }
+
+   vx =  uy;
+   vy = -ux;
+
+   chr_ht = ChrHtMM();
+
+   float phys_hu = (float)( 1.0 * chr_ht );
+   float phys_hd = (float)( -0.2 * chr_ht );
+   float phys_w  = (float)( strlen( text ) * chr_ht * 0.6 );
+   float padded_w = phys_w + 0.2f * phys_hu;
+
+   float cx_mm = 0.0f, cy_mm = 0.0f;
+
+   if( lj[0] == 'B' ) {
+      cy_mm = 0.5f * ( phys_hu + phys_hd );
+   } else if( lj[0] == 'T' ) {
+      cy_mm = -0.5f * ( phys_hu - phys_hd );
+   } else if( lj[0] == 'C' ) {
+      cy_mm = 0.5f * phys_hd;
+   }
+
+   if( lj[1] == 'L' ) {
+      cx_mm = 0.5f * padded_w;
+   } else if( lj[1] == 'R' ) {
+      cx_mm = -0.5f * padded_w;
+   }
+
+   float xc = x + ( cx_mm * vx + cy_mm * ux ) / alpha;
+   float yc = y + ( cx_mm * vy + cy_mm * uy ) / beta;
+
+   float half_w_mm = 0.5f * padded_w;
+   float half_h_mm = 0.5f * ( phys_hu - phys_hd );
+
+   float vdx = ( half_w_mm * vx ) / alpha;
+   float vdy = ( half_w_mm * vy ) / beta;
+   float udx = ( half_h_mm * ux ) / alpha;
+   float udy = ( half_h_mm * uy ) / beta;
+
+   xb[0] = xc - vdx - udx;
+   yb[0] = yc - vdy - udy;
+   xb[1] = xc + vdx - udx;
+   yb[1] = yc + vdy - udy;
+   xb[2] = xc + vdx + udx;
+   yb[2] = yc + vdy + udy;
+   xb[3] = xc - vdx + udx;
+   yb[3] = yc - vdy + udy;
+   return 1;
+}
+
+int astGTxExt( const char *text, float x, float y, const char *just,
+               float upx, float upy, float *xb, float *yb ) {
+   int i;
+   float alpha, beta;
 
    for( i = 0; i < 4; i++ ) {
       xb[i] = 0.0f;
@@ -216,78 +314,9 @@ int astGTxExt( const char *text, float x, float y, const char *just,
    }
 
    if( text && text[0] != '\0' ) {
-      if( just ) {
-         lj[0] = ( just[0] == 'T' || just[0] == 'C' || just[0] == 'B' )
-                 ? just[0] : 'C';
-         lj[1] = ( just[1] == 'L' || just[1] == 'C' || just[1] == 'R' )
-                 ? just[1] : 'C';
-      } else {
-         lj[0] = 'C';
-         lj[1] = 'C';
-      }
-
       if( !astGScales( &alpha, &beta ) ) return 0;
-      if( alpha < 0.0f ) upx = -upx;
-      if( beta  < 0.0f ) upy = -upy;
-
-      ux = alpha * upx;
-      uy = beta  * upy;
-
-      uplen = (float)sqrt( (double)( ux*ux + uy*uy ) );
-      if( uplen > 0.0f ) {
-         ux /= uplen;
-         uy /= uplen;
-      } else {
-         astError( AST__GRFER,
-                   "astGTxExt: Zero length up-vector supplied." );
-         return 0;
-      }
-
-      vx =  uy;
-      vy = -ux;
-
-      chr_ht = ChrHtMM();
-
-      float phys_hu = (float)( 1.0 * chr_ht );
-      float phys_hd = (float)( -0.2 * chr_ht );
-      float phys_w  = (float)( strlen( text ) * chr_ht * 0.6 );
-      float padded_w = phys_w + 0.2f * phys_hu;
-
-      float cx_mm = 0.0f, cy_mm = 0.0f;
-
-      if( lj[0] == 'B' ) {
-         cy_mm = 0.5f * ( phys_hu + phys_hd );
-      } else if( lj[0] == 'T' ) {
-         cy_mm = -0.5f * ( phys_hu - phys_hd );
-      } else if( lj[0] == 'C' ) {
-         cy_mm = 0.5f * phys_hd;
-      }
-
-      if( lj[1] == 'L' ) {
-         cx_mm = 0.5f * padded_w;
-      } else if( lj[1] == 'R' ) {
-         cx_mm = -0.5f * padded_w;
-      }
-
-      float xc = x + ( cx_mm * vx + cy_mm * ux ) / alpha;
-      float yc = y + ( cx_mm * vy + cy_mm * uy ) / beta;
-
-      float half_w_mm = 0.5f * padded_w;
-      float half_h_mm = 0.5f * ( phys_hu - phys_hd );
-
-      float vdx = ( half_w_mm * vx ) / alpha;
-      float vdy = ( half_w_mm * vy ) / beta;
-      float udx = ( half_h_mm * ux ) / alpha;
-      float udy = ( half_h_mm * uy ) / beta;
-
-      xb[0] = xc - vdx - udx;
-      yb[0] = yc - vdy - udy;
-      xb[1] = xc + vdx - udx;
-      yb[1] = yc + vdy - udy;
-      xb[2] = xc + vdx + udx;
-      yb[2] = yc + vdy + udy;
-      xb[3] = xc - vdx + udx;
-      yb[3] = yc - vdy + udy;
+      if( !TextBox( "astGTxExt", text, x, y, just, upx, upy, alpha, beta,
+                    xb, yb ) ) return 0;
    }
 
    if( log_fp ) {
@@ -332,6 +361,21 @@ int astGText( const char *text, float x, float y, const char *just,
             case 'B': baseline = "alphabetic"; break;
             default:  baseline = "central";    break;
          }
+      }
+
+/* Blank the text's box first when asked: the corners astGTxExt returns,
+   in that order, as page pixels, in the form the Rust SvgGrf writes. */
+      if( svg_erase ) {
+         float xb[4], yb[4], alpha, beta;
+         int i;
+         PageScales( &alpha, &beta );
+         if( !TextBox( "astGText", text, x, y, just, upx, upy, alpha, beta,
+                       xb, yb ) ) return 0;
+         fputs( "<polygon fill=\"black\" points=\"", svg_fp );
+         for( i = 0; i < 4; i++ ) {
+            fprintf( svg_fp, "%d,%d ", SvgX( xb[i] ), SvgY( yb[i] ) );
+         }
+         fputs( "\"/>\n", svg_fp );
       }
 
       fprintf( svg_fp, "<text x=\"%d\" y=\"%d\" "

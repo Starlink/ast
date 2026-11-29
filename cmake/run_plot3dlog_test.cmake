@@ -16,6 +16,7 @@
 #   MM        : millimetres per world unit (may be empty)
 #   ACTIONS   : space-separated actions
 #   CAMERA    : empty, "auto", or ten numbers
+#   ERASE     : "1" to blank the box under each SVG text (may be empty)
 #   OUT_LOG, OUT_DUMP, OUT_SVG : output files to produce
 #   REF_LOG, REF_DUMP          : reference files
 
@@ -38,6 +39,9 @@ if(DEFINED CAMERA AND NOT CAMERA STREQUAL "")
     list(APPEND _cmd --svg "${OUT_SVG}")
     if(NOT CAMERA STREQUAL "auto")
         list(APPEND _cmd --camera "${CAMERA}")
+    endif()
+    if(DEFINED ERASE AND ERASE STREQUAL "1")
+        list(APPEND _cmd --erase)
     endif()
 endif()
 separate_arguments(_actions UNIX_COMMAND "${ACTIONS}")

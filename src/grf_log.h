@@ -37,6 +37,11 @@
 
 void astGrfLogInit( FILE *logfile );
 void astGrfLogSetSvg( FILE *svgfile, int width, int height );
+
+/* When "erase" is non-zero, each later text drawn into the SVG first
+   blanks its bounding box with a black polygon.  Off by default and
+   after astGrfLogInit. */
+void astGrfLogSetSvgErase( int erase );
 void astGrfLogClose( void );
 
 #endif
