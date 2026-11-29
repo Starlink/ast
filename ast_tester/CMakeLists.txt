@@ -628,6 +628,16 @@ target_link_libraries(gen_keymap_mapsz PRIVATE ${TEST_LIBS})
 target_compile_definitions(gen_keymap_mapsz PRIVATE HAVE_CONFIG_H)
 ast_apply_dev_options(gen_keymap_mapsz)
 
+# gen_proj_heads writes the committed headers of the projection sweep under
+# fixtures/plot/proj and prints the matching rows of fixtures/plot/geometry.txt.
+# It is built so that the sweep can be regenerated, but is not run as a test.
+# It links no AST library, being text only: given one it needs nothing from,
+# a linker that drops unneeded shared libraries (--as-needed, the default on
+# Ubuntu) leaves the whole-archive graphics stubs with nothing to resolve
+# their calls into the library.
+add_executable(gen_proj_heads gen_proj_heads.c)
+ast_apply_dev_options(gen_proj_heads)
+
 # Check the committed fixture still describes this library.  Without this the
 # generator would be the only target here whose output nothing reads: the
 # fixture is written for a port to be held to, and a capture nothing re-checks
