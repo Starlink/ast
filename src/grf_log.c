@@ -26,6 +26,9 @@
 *     29-NOV-2026 (TIMJ):
 *        Escape the text written into the SVG, so that a label holding
 *        "<" or "&" keeps the document well formed.
+*        Turn SVG text clockwise by atan2(upx, upy) degrees, as SVG's rotate
+*        is clockwise; the sign was reversed and the angle snapped to
+*        5-degree steps.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -311,7 +314,10 @@ int astGText( const char *text, float x, float y, const char *just,
       int sx = SvgX( x );
       int sy = SvgY( y );
       int fs = SvgFontSize();
-      double angle = -atan2( (double)upx, (double)upy ) * R2D;
+
+/* The angle to turn the text by, clockwise as SVG rotates on a page whose
+   y axis points down, in whole degrees as grf3d_log.c writes them. */
+      int iangle = (int) round( atan2( (double)upx, (double)upy ) * R2D );
 
       const char *anchor = "middle";
       const char *baseline = "central";
@@ -332,9 +338,7 @@ int astGText( const char *text, float x, float y, const char *just,
                "font-family=\"sans-serif\" font-size=\"%d\" "
                "fill=\"%s\" text-anchor=\"%s\" dominant-baseline=\"%s\"",
                sx, sy, fs, SvgColour(GRF__TEXT), anchor, baseline );
-      if( fabs(angle) > 0.01 ) {
-         int iangle = (int)( angle / 5.0 ) * 5;
-         if( angle < 0 && iangle != (int)angle ) iangle -= 5;
+      if( iangle != 0 ) {
          fprintf( svg_fp, " transform=\"rotate(%d,%d,%d)\"",
                   iangle, sx, sy );
       }

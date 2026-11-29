@@ -79,6 +79,30 @@ static void test_svg_text_escaped( void ) {
                     ">a&lt;b &amp; &quot;c&quot;&gt;d</text>", 1 );
 }
 
+/* Text is turned clockwise by atan2(upx, upy) degrees, since SVG's rotate
+   is clockwise on a page whose y axis points down, in whole degrees. */
+static void test_svg_text_rotation( void ) {
+   astGText( "ab", 0.5f, 0.5f, "CC", 0.0f, 1.0f );
+   expect_contains( "upright text is not rotated", next_svg(),
+                    "transform", 0 );
+
+   astGText( "ab", 0.5f, 0.5f, "CC", -1.0f, 0.0f );
+   expect_contains( "up (-1,0) reads upwards", next_svg(),
+                    " transform=\"rotate(-90,", 1 );
+
+   astGText( "ab", 0.5f, 0.5f, "CC", 1.0f, 0.0f );
+   expect_contains( "up (1,0) reads downwards", next_svg(),
+                    "rotate(90,", 1 );
+
+   astGText( "ab", 0.5f, 0.5f, "CC", 0.5f, 0.866f );
+   expect_contains( "up 30 degrees clockwise", next_svg(),
+                    "rotate(30,", 1 );
+
+   astGText( "ab", 0.5f, 0.5f, "CC", -0.0349f, 0.9994f );
+   expect_contains( "2 degrees anticlockwise, in whole degrees", next_svg(),
+                    "rotate(-2,", 1 );
+}
+
 int main( void ) {
    astWatch( &status );
 
@@ -97,6 +121,7 @@ int main( void ) {
    next_svg();
 
    test_svg_text_escaped();
+   test_svg_text_rotation();
 
    astGrfLogClose();
    expect_contains( "svg closed", next_svg(), "</svg>", 1 );

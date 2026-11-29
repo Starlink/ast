@@ -143,17 +143,17 @@
 <text x="433" y="211" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">100.0</text>
 <text x="505" y="211" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">200.0</text>
 <text x="577" y="211" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">300.0</text>
-<text x="153" y="237" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-85,153,237)">-3.0</text>
-<text x="193" y="310" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-55,193,310)">-2.5</text>
-<text x="274" y="359" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-25,274,359)">-2.0</text>
-<text x="376" y="372" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(0,376,372)">-1.5</text>
-<text x="475" y="348" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(30,475,348)">-1.0</text>
-<text x="546" y="291" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(60,546,291)">-0.5</text>
-<text x="546" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-65,546,140)">0.5</text>
-<text x="475" y="83" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-35,475,83)">1.0</text>
-<text x="376" y="58" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-5,376,58)">1.5</text>
-<text x="274" y="72" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(20,274,72)">2.0</text>
-<text x="193" y="121" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(50,193,121)">2.5</text>
-<text x="153" y="193" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(80,153,193)">3.0</text>
+<text x="153" y="237" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(82,153,237)">-3.0</text>
+<text x="193" y="310" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(53,193,310)">-2.5</text>
+<text x="274" y="359" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(24,274,359)">-2.0</text>
+<text x="376" y="372" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-4,376,372)">-1.5</text>
+<text x="475" y="348" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-33,475,348)">-1.0</text>
+<text x="546" y="291" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-61,546,291)">-0.5</text>
+<text x="546" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(61,546,140)">0.5</text>
+<text x="475" y="83" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(33,475,83)">1.0</text>
+<text x="376" y="58" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(4,376,58)">1.5</text>
+<text x="274" y="72" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-24,274,72)">2.0</text>
+<text x="193" y="121" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-53,193,121)">2.5</text>
+<text x="153" y="193" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-82,153,193)">3.0</text>
 <text x="360" y="28" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">A FITS test</text>
 </svg>

@@ -137,6 +137,6 @@
 <text x="209" y="165" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">1.5</text>
 <text x="209" y="95" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">2.0</text>
 <text x="360" y="503" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">Galactic longitude</text>
-<text x="166" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,166,270)">Galactic latitude</text>
+<text x="166" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,166,270)">Galactic latitude</text>
 <text x="360" y="41" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">A FITS test</text>
 </svg>

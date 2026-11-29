@@ -69,6 +69,6 @@
 <text x="63" y="248" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="end" dominant-baseline="central">3.2</text>
 <text x="63" y="203" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="end" dominant-baseline="central">3.3</text>
 <text x="360" y="386" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">Date/Time (d)</text>
-<text x="17" y="270" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,17,270)">Data up-loaded (GB)</text>
+<text x="17" y="270" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,17,270)">Data up-loaded (GB)</text>
 <text x="360" y="189" font-family="sans-serif" font-size="13" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">A FITS test</text>
 </svg>

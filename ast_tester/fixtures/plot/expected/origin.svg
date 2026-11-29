@@ -91,6 +91,6 @@
 <text x="654" y="126" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="central">10</text>
 <text x="674" y="125" font-family="sans-serif" font-size="12" fill="#ff0000" text-anchor="start" dominant-baseline="central">'</text>
 <text x="360" y="510" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">Right ascension</text>
-<text x="719" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,719,270)">Declination</text>
+<text x="719" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,719,270)">Declination</text>
 <text x="360" y="30" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">A FITS test</text>
 </svg>
