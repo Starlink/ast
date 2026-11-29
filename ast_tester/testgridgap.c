@@ -7,9 +7,16 @@
 *     Draws the grids of Starlink/ast issue 114: Galactic and FK5 over an
 *     HPX image of the whole sky, FK5 over the CHIPASS HPX image, whose
 *     facets are turned through 45 degrees, and FK5 over an Aitoff image
-*     of the whole sky.  Each straight line drawn is recorded through a
-*     Line function registered with astGrfSet and must be a fair drawing
-*     of the curve it stands for:
+*     of the whole sky.  It also draws Galactic and FK5 grids over a
+*     whole-sky HPX image with an oblique reference point, at Galactic
+*     (120, 45), which moves the facet gaps relative to both grids so that
+*     the grid lines cross them at angles and places where the hop across
+*     the gap is about as long as the segments on either side.  Such a hop
+*     passes the tests that compare a segment with its neighbours, and is
+*     only rejected when the segment is checked against the curve itself.
+*     Each straight line drawn is recorded through a Line function
+*     registered with astGrfSet and must be a fair drawing of the curve it
+*     stands for:
 *     - its middle, or a point just round it, is on the sky (some lines run
 *       along the edge of a facet).  A line across the gap between two HPX
 *       facets has none of them on the sky.
@@ -28,9 +35,11 @@
 *     - This is a native C test with no Fortran original.
 *     - Public C API only.  The other graphics functions are those of the
 *       logging GRF module, grf_log.c, as for testgrid.
-*     - The headers are read from fixtures/wcsconv/inputs below $srcdir,
-*       so the grids checked are the ones whose pictures are the hpxsky,
-*       chipass and aitsky references in fixtures/plot/expected.
+*     - The headers are read below $srcdir/fixtures.  The issue 114 images
+*       are in wcsconv/inputs, so the grids checked are the ones whose
+*       pictures are the hpxsky, chipass and aitsky references in
+*       plot/expected; the oblique image is the HPX header of the
+*       projection sweep in plot/proj, which gen_proj_heads writes.
 */
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,18 +50,19 @@
 
 #define MAXLINE 100000
 
-/* A grid to draw: a header below fixtures/wcsconv/inputs and the System of
-   the Plot. */
+/* A grid to draw: a header below fixtures/ and the System of the Plot. */
 typedef struct {
    const char *head;
    const char *system;
 } GridCase;
 
 static const GridCase cases[] = {
-   { "hpx-wholesky.head", "Galactic" },
-   { "hpx-wholesky.head", "FK5" },
-   { "hpx-chipass.head", "FK5" },
-   { "ait-wholesky.head", "FK5" },
+   { "wcsconv/inputs/hpx-wholesky.head", "Galactic" },
+   { "wcsconv/inputs/hpx-wholesky.head", "FK5" },
+   { "wcsconv/inputs/hpx-chipass.head", "FK5" },
+   { "wcsconv/inputs/ait-wholesky.head", "FK5" },
+   { "plot/proj/hpx-oblique.head", "Galactic" },
+   { "plot/proj/hpx-oblique.head", "FK5" },
 };
 
 /* The ends of each straight line drawn, in graphics coordinates. */
@@ -86,8 +96,7 @@ static AstFrameSet *read_header( const char *head, double pbox[ 4 ] ) {
    AstFitsChan *fc;
    AstFrameSet *fs;
 
-   snprintf( path, sizeof( path ), "%s/fixtures/wcsconv/inputs/%s", srcdir,
-             head );
+   snprintf( path, sizeof( path ), "%s/fixtures/%s", srcdir, head );
    fp = fopen( path, "r" );
    if ( !fp ) {
       fprintf( stderr, "testgridgap: cannot open %s\n", path );
