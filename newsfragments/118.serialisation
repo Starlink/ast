@@ -1,0 +1,2 @@
+A Plot3D's Norm attribute now survives writing to and reading from a Channel: a set Norm component is written into the dump and read back set with its value, and astEqual reports two Plot3Ds that differ in Norm as unequal.
+A set Norm was previously written only as a comment, so the Plot3D read back from a dump had the default normal vector.
