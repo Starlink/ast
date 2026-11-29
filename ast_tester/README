@@ -19,6 +19,10 @@ and transform-oracle section headers are relative to that directory:
 * `plot/expected/` contains SVG and PostScript references.  Plot headers,
   attributes, frame attributes, and boxes are recorded in `plot/cases.txt`;
   plot headers refer to their canonical copies under `wcsconv/inputs/`.
+* `plot/geometry.txt` lists the rows of the grid geometry test
+  (`testgridgeom`) and the level at which each may fail; `plot/proj/`
+  holds the generated headers of its projection sweep, regenerated with
+  `gen_proj_heads`.
 * `programs/` contains data used by individual C and Fortran programs.
 
 CMake stages `fixtures/` unchanged below the build-tree `ast_tester/`
