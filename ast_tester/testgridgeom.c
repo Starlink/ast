@@ -13,7 +13,9 @@
 *     aspect ratio of the pixel box.  The Border attribute is then cleared
 *     (the border follows the edge of the valid region, not a grid line), a
 *     Line function is registered with astGrfSet to record every polyline,
-*     and astGrid is called once.
+*     and astGrid is called once.  The Plot's polyline buffer grows without
+*     flushing, so each polyline received is one continuous piece of a
+*     curve between a pen-down and a pen-up.
 *
 *     Check A: every drawn segment lies on a grid line.  Both ends of each
 *     segment at least 0.25 Tol long are mapped into the current Frame.  For
@@ -37,10 +39,42 @@
 *     box.  Crv in plot.c accepts a lateral deviation of up to Tol/sqrt(2),
 *     the largest legitimate residual seen over every projection WcsMap
 *     supports is 0.46 Tol, and a straight line across a gap in the sky
-*     scores from 1 Tol upwards, so KRES is 0.75.
+*     scores from 0.8 Tol upwards, so KRES is 0.75.
 *
-*     LEVEL is gate, residual or report.  Check A fails the test at gate
-*     and residual; at report it is only printed.
+*     Check B: every grid line is drawn where it is visible.  It runs only
+*     when the Plot's Grid attribute is on.  The values found by check A
+*     are clustered into lines on each axis; a cluster is a line when its
+*     own segments within a single polyline add up to at least a couple of
+*     major tick lengths (so tick marks are not lines) and, when the Plot's
+*     Gap for the axis is known and its ticks are linear, when its value is
+*     a multiple of that gap (so an interior-labelling axis is not a line).
+*     Each line is sampled at NCOV values of the other axis over the range
+*     seen in the plotting area, and every sample inside the graphics box
+*     must have a segment of the same line within KCOV Tol of it.  Samples
+*     next to a jump in the mapping, or on a boundary of the projection
+*     where a point just either side of the line maps far apart or off the
+*     valid region (a meridian on a cube-face edge, a line on the limb of an
+*     orthographic projection), are not counted.  Consecutive uncovered
+*     samples form a run; a run longer than KRUN Tol is reported.  KCOV is
+*     2 Tol because the samples are exact and Crv keeps every drawn point
+*     within Tol of the curve, so a line that is drawn always covers its
+*     samples with room to spare; KRUN is 3 Tol because the only break a
+*     correctly drawn line leaves in itself, where it stops at a
+*     discontinuity, is shorter than the segments Crv checks against the
+*     curve, about 1.4 Tol, so a longer run is a real gap.  Finally
+*     every multiple of the gap strictly between the lowest and highest
+*     line on an axis should also be a line: if it is not, and more than a
+*     couple of tick lengths of it would be visible, it is reported missing.
+*
+*     LEVEL is gate, residual or report.  At gate either check fails the
+*     test; at residual only check A does and check B is printed; at report
+*     both are printed only.
+*
+*     Two environment variables help when developing the test.
+*     GRIDGEOM_DEBUG prints the clusters found on each axis and the first
+*     uncovered samples of the first line reported.  GRIDGEOM_DROP removes
+*     the longest polyline from the record before the checks, which shows
+*     that check B can see a missing piece of a line.
 *  Exit Status:
 *     0 if every check that can fail at this level passed; 1 if one failed;
 *     2 if the arguments, the header or AST itself failed.
@@ -56,6 +90,10 @@
 #include <math.h>
 #include "ast.h"
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 /* Sub-samples of the true curve between the ends of a segment. */
 #define NSUB 8
 
@@ -67,6 +105,20 @@
 
 /* Largest acceptable round-trip error of a segment end, in units of Tol. */
 #define RTRIP 0.25
+
+/* Samples along each grid line in check B. */
+#define NCOV 3000
+
+/* A sample is covered by a segment of its line within this, in units of Tol. */
+#define KCOV 2.0
+
+/* A run of uncovered samples longer than this, in units of Tol, is reported. */
+#define KRUN 3.0
+
+/* A cluster is a line when one polyline of its own holds at least the larger
+   of KLINE Tol and KTICK default major tick lengths (0.015 of the plot). */
+#define KLINE 5.0
+#define KTICK 2.5
 
 /* Detail lines printed before the summary. */
 #define MAXDETAIL 12
@@ -87,6 +139,7 @@ typedef struct Classify {
    int nseg;               /* Number of segments */
    int *a;                 /* Index of the first vertex of each segment */
    int *b;                 /* Index of the second vertex */
+   int *poly;              /* Index of the polyline holding the segment */
    int *axis;              /* Constant axis (0 or 1), or -1 if none */
    double *value;          /* Value of that axis on the line */
    double *residual;       /* Residual, or -1 if not classified */
@@ -97,6 +150,7 @@ typedef struct Classify {
 typedef struct Stats {
    double tol;             /* The Plot's Tol attribute */
    double tolg;            /* Tol in graphics coordinates */
+   double linemin;         /* Least own-polyline support of a line */
    int nseg;               /* Segments recorded */
    int nclass;             /* Segments given a line */
    int ntiny;              /* Segments too short to check */
@@ -105,10 +159,28 @@ typedef struct Stats {
    int namb;               /* Segments that fit neither axis clearly */
    int nflag;              /* Segments whose residual exceeds KRES Tol */
    double maxres;          /* Largest residual, in graphics coordinates */
+   int grid;               /* Was the Grid attribute on? */
+   int nlines[ 2 ];        /* Lines found on each axis */
+   int ngap;               /* Lines with an uncovered run over KRUN Tol */
+   double worst;           /* Longest uncovered run, in graphics coordinates */
+   int nmissing;           /* Gap multiples between lines with no line */
    int ndetail;            /* Detail lines printed so far */
 } Stats;
 
+/* A bucket grid over the plotting area for finding nearby segments. */
+typedef struct Buckets {
+   int nx;                 /* Cells across */
+   int ny;                 /* Cells up */
+   double x0;              /* X of the left edge */
+   double y0;              /* Y of the bottom edge */
+   double cell;            /* Cell size */
+   int *count;             /* Segments in each cell */
+   int *first;             /* Index into items of each cell's first segment */
+   int *items;             /* Segment indices, grouped by cell */
+} Buckets;
+
 static Record rec;
+static int debug = 0;
 
 /* Append a polyline to the record.  Registered with astGrfSet. */
 static int RecordLine( AstKeyMap *grfcon, int n, const float *x, const float *y ) {
@@ -119,9 +191,11 @@ static int RecordLine( AstKeyMap *grfcon, int n, const float *x, const float *y 
       rec.npmax = rec.npmax ? 2 * rec.npmax : 256;
       rec.start = realloc( rec.start, sizeof( int ) * rec.npmax );
    }
-   while ( rec.nv + n > rec.nvmax ) rec.nvmax = rec.nvmax ? 2 * rec.nvmax : 4096;
-   rec.x = realloc( rec.x, sizeof( double ) * rec.nvmax );
-   rec.y = realloc( rec.y, sizeof( double ) * rec.nvmax );
+   if ( rec.nv + n > rec.nvmax ) {
+      while ( rec.nv + n > rec.nvmax ) rec.nvmax = rec.nvmax ? 2 * rec.nvmax : 4096;
+      rec.x = realloc( rec.x, sizeof( double ) * rec.nvmax );
+      rec.y = realloc( rec.y, sizeof( double ) * rec.nvmax );
+   }
    if ( !rec.start || !rec.x || !rec.y ) return 0;
    rec.start[ rec.npoly++ ] = rec.nv;
    for ( i = 0; i < n; i++ ) {
@@ -131,6 +205,33 @@ static int RecordLine( AstKeyMap *grfcon, int n, const float *x, const float *y 
    }
    rec.start[ rec.npoly ] = rec.nv;
    return 1;
+}
+
+/* Remove the longest polyline from the record (GRIDGEOM_DROP). */
+static void DropLongest( const char *name, Record *r, double tolg ) {
+   double best = -1.0;
+   int p, k, drop = -1, from, to, n;
+   for ( p = 0; p < r->npoly; p++ ) {
+      double len = 0.0;
+      for ( k = r->start[ p ]; k < r->start[ p + 1 ] - 1; k++ ) {
+         len += hypot( r->x[ k + 1 ] - r->x[ k ], r->y[ k + 1 ] - r->y[ k ] );
+      }
+      if ( len > best ) {
+         best = len;
+         drop = p;
+      }
+   }
+   if ( drop < 0 ) return;
+   from = r->start[ drop ];
+   to = r->start[ drop + 1 ];
+   n = to - from;
+   printf( "  %s self-test: dropping polyline %d (%d vertices, %.1f tol long)\n",
+           name, drop, n, best / tolg );
+   memmove( r->x + from, r->x + to, sizeof( double ) * ( r->nv - to ) );
+   memmove( r->y + from, r->y + to, sizeof( double ) * ( r->nv - to ) );
+   for ( p = drop; p < r->npoly; p++ ) r->start[ p ] = r->start[ p + 1 ] - n;
+   r->npoly--;
+   r->nv -= n;
 }
 
 /* Distance from a point to a chord, including its ends. */
@@ -164,6 +265,10 @@ static AstPlot *SetupPlot( const char *name, const char *head, const char *attr,
    int naxis1 = 100, naxis2 = 100, i;
 
    fc = astFitsChan( NULL, NULL, "%s", fattr );
+   if ( !astOK || !fc ) {
+      fprintf( stderr, "testgridgeom: %s: the FitsChan attributes \"%s\" are not valid\n", name, fattr );
+      return NULL;
+   }
    fp = fopen( head, "r" );
    if ( !fp ) {
       fprintf( stderr, "testgridgeom: %s: cannot open %s\n", name, head );
@@ -237,6 +342,7 @@ static int CheckResidual( const char *name, AstPlot *plot, AstFrame *frm,
    for ( p = 0; p < r->npoly; p++ ) cls->nseg += r->start[ p + 1 ] - r->start[ p ] - 1;
    cls->a = malloc( sizeof( int ) * ( cls->nseg + 1 ) );
    cls->b = malloc( sizeof( int ) * ( cls->nseg + 1 ) );
+   cls->poly = malloc( sizeof( int ) * ( cls->nseg + 1 ) );
    cls->axis = malloc( sizeof( int ) * ( cls->nseg + 1 ) );
    cls->value = malloc( sizeof( double ) * ( cls->nseg + 1 ) );
    cls->residual = malloc( sizeof( double ) * ( cls->nseg + 1 ) );
@@ -246,6 +352,7 @@ static int CheckResidual( const char *name, AstPlot *plot, AstFrame *frm,
       for ( k = r->start[ p ]; k < r->start[ p + 1 ] - 1; k++ ) {
          cls->a[ s ] = k;
          cls->b[ s ] = k + 1;
+         cls->poly[ s ] = p;
          s++;
       }
    }
@@ -425,11 +532,439 @@ static int CheckResidual( const char *name, AstPlot *plot, AstFrame *frm,
    return astOK;
 }
 
+/* Give every segment without a line the line of the nearest segment with
+   one in the same polyline, so that a whole drawn polyline counts towards
+   its line's coverage. */
+static void PropagateLines( Classify *cls ) {
+   int s, q, lo, hi;
+   for ( s = 0; s < cls->nseg; s++ ) {
+      if ( cls->axis[ s ] >= 0 ) continue;
+
+/* Search outwards from the segment until both directions have left its
+   polyline, taking the first classified segment met. */
+      lo = s - 1;
+      hi = s + 1;
+      while ( ( lo >= 0 && cls->poly[ lo ] == cls->poly[ s ] ) ||
+              ( hi < cls->nseg && cls->poly[ hi ] == cls->poly[ s ] ) ) {
+         q = -1;
+         if ( lo >= 0 && cls->poly[ lo ] == cls->poly[ s ] ) {
+            if ( cls->axis[ lo ] >= 0 ) q = lo;
+            lo--;
+         }
+         if ( q < 0 && hi < cls->nseg && cls->poly[ hi ] == cls->poly[ s ] ) {
+            if ( cls->axis[ hi ] >= 0 ) q = hi;
+            hi++;
+         }
+         if ( q >= 0 ) {
+            cls->axis[ s ] = cls->axis[ q ];
+            cls->value[ s ] = cls->value[ q ];
+            break;
+         }
+      }
+   }
+}
+
+/* Sort every segment into the cells its bounding box overlaps. */
+static void BuildBuckets( Buckets *bk, const Record *r, const Classify *cls,
+                          double x0, double y0, double w, double h, double cell ) {
+   int s, ix, iy, lim[ 4 ], total = 0, pass;
+   bk->x0 = x0;
+   bk->y0 = y0;
+   bk->cell = cell;
+   bk->nx = (int) ( w / cell ) + 2;
+   bk->ny = (int) ( h / cell ) + 2;
+   bk->count = calloc( bk->nx * bk->ny + 1, sizeof( int ) );
+   bk->first = calloc( bk->nx * bk->ny + 1, sizeof( int ) );
+   bk->items = NULL;
+   for ( pass = 0; pass < 2; pass++ ) {
+      for ( s = 0; s < cls->nseg; s++ ) {
+         double ax = r->x[ cls->a[ s ] ], ay = r->y[ cls->a[ s ] ];
+         double bx = r->x[ cls->b[ s ] ], by = r->y[ cls->b[ s ] ];
+         lim[ 0 ] = (int) floor( ( fmin( ax, bx ) - x0 ) / cell );
+         lim[ 1 ] = (int) floor( ( fmax( ax, bx ) - x0 ) / cell );
+         lim[ 2 ] = (int) floor( ( fmin( ay, by ) - y0 ) / cell );
+         lim[ 3 ] = (int) floor( ( fmax( ay, by ) - y0 ) / cell );
+         if ( lim[ 0 ] < 0 ) lim[ 0 ] = 0;
+         if ( lim[ 2 ] < 0 ) lim[ 2 ] = 0;
+         if ( lim[ 1 ] >= bk->nx ) lim[ 1 ] = bk->nx - 1;
+         if ( lim[ 3 ] >= bk->ny ) lim[ 3 ] = bk->ny - 1;
+         for ( iy = lim[ 2 ]; iy <= lim[ 3 ]; iy++ ) {
+            for ( ix = lim[ 0 ]; ix <= lim[ 1 ]; ix++ ) {
+               int c = iy * bk->nx + ix;
+               if ( pass == 0 ) {
+                  bk->count[ c ]++;
+                  total++;
+               } else {
+                  bk->items[ bk->first[ c ] + bk->count[ c ]++ ] = s;
+               }
+            }
+         }
+      }
+      if ( pass == 0 ) {
+         int c;
+         for ( c = 1; c <= bk->nx * bk->ny; c++ ) bk->first[ c ] = bk->first[ c - 1 ] + bk->count[ c - 1 ];
+         bk->items = malloc( sizeof( int ) * ( total + 1 ) );
+         memset( bk->count, 0, sizeof( int ) * ( bk->nx * bk->ny + 1 ) );
+      }
+   }
+}
+
+/* Distance from a point to the nearest segment of the given line within
+   "reach" of it, or reach itself if there is none. */
+static double NearestOwn( const Buckets *bk, const Record *r, const Classify *cls,
+                          AstFrame *frm, int axis, double value, double ctol,
+                          double px, double py, double reach ) {
+   double best = reach, d;
+   int ix, iy, lim[ 4 ], q;
+   lim[ 0 ] = (int) floor( ( px - reach - bk->x0 ) / bk->cell );
+   lim[ 1 ] = (int) floor( ( px + reach - bk->x0 ) / bk->cell );
+   lim[ 2 ] = (int) floor( ( py - reach - bk->y0 ) / bk->cell );
+   lim[ 3 ] = (int) floor( ( py + reach - bk->y0 ) / bk->cell );
+   if ( lim[ 0 ] < 0 ) lim[ 0 ] = 0;
+   if ( lim[ 2 ] < 0 ) lim[ 2 ] = 0;
+   if ( lim[ 1 ] >= bk->nx ) lim[ 1 ] = bk->nx - 1;
+   if ( lim[ 3 ] >= bk->ny ) lim[ 3 ] = bk->ny - 1;
+   for ( iy = lim[ 2 ]; iy <= lim[ 3 ]; iy++ ) {
+      for ( ix = lim[ 0 ]; ix <= lim[ 1 ]; ix++ ) {
+         int c = iy * bk->nx + ix;
+         for ( q = bk->first[ c ]; q < bk->first[ c ] + bk->count[ c ]; q++ ) {
+            int s = bk->items[ q ];
+            if ( cls->axis[ s ] != axis ) continue;
+            if ( fabs( astAxDistance( frm, axis + 1, cls->value[ s ], value ) ) > ctol ) continue;
+            d = ChordDist( px, py, r->x[ cls->a[ s ] ], r->y[ cls->a[ s ] ], r->x[ cls->b[ s ] ], r->y[ cls->b[ s ] ] );
+            if ( d < best ) best = d;
+         }
+      }
+   }
+   return best;
+}
+
+/* Is a sample inside the graphics box by a margin of 1.5 Tol? */
+static int Inside( double x, double y, const float gbox[ 4 ], double tolg ) {
+   return x != AST__BAD && y != AST__BAD &&
+          x > gbox[ 0 ] + 1.5 * tolg && x < gbox[ 2 ] - 1.5 * tolg &&
+          y > gbox[ 1 ] + 1.5 * tolg && y < gbox[ 3 ] - 1.5 * tolg;
+}
+
+/* Sample the line "axis = value" at NCOV values of the other axis between lo
+   and hi, mapped to graphics coordinates. */
+static void SampleLine( AstPlot *plot, int axis, double value, double lo, double hi,
+                        double *w1, double *w2, double *gx, double *gy ) {
+   double in[ 2 ];
+   int k;
+   for ( k = 0; k < NCOV; k++ ) {
+      in[ axis ] = value;
+      in[ 1 - axis ] = lo + ( hi - lo ) * ( k + 0.5 ) / NCOV;
+      w1[ k ] = in[ 0 ];
+      w2[ k ] = in[ 1 ];
+   }
+   astTran2( plot, NCOV, w1, w2, 0, gx, gy );
+}
+
+/* Check B.  Needs cls as left by CheckResidual. */
+static int CheckCoverage( const char *name, AstPlot *plot, AstFrame *frm,
+                          const Record *r, Classify *cls, Stats *st,
+                          const float gbox[ 4 ] ) {
+   Buckets bk;
+   double tolg = st->tolg, linemin = st->linemin;
+   double lo[ 2 ], hi[ 2 ];
+   double *w1, *w2, *gx, *gy, *px1, *py1, *px2, *py2, *stp;
+   int *good;
+   int axis, k, s, i, j, p, issky, latax = 0;
+   int dbg_done = 0;
+   char attrib[ 32 ];
+   double in[ 2 ];
+
+   PropagateLines( cls );
+   issky = astIsASkyFrame( frm );
+   if ( issky ) latax = astGetI( frm, "LatAxis" );
+
+/* The range of each axis over the plotting area. */
+   {
+      int ng = 61, n = ng * ng, q = 0;
+      double *bx = malloc( sizeof( double ) * n ), *by = malloc( sizeof( double ) * n );
+      double *a1 = malloc( sizeof( double ) * n ), *a2 = malloc( sizeof( double ) * n );
+      for ( i = 0; i < ng; i++ ) {
+         for ( j = 0; j < ng; j++ ) {
+            bx[ q ] = gbox[ 0 ] + ( gbox[ 2 ] - gbox[ 0 ] ) * i / ( ng - 1.0 );
+            by[ q ] = gbox[ 1 ] + ( gbox[ 3 ] - gbox[ 1 ] ) * j / ( ng - 1.0 );
+            q++;
+         }
+      }
+      astTran2( plot, n, bx, by, 1, a1, a2 );
+      lo[ 0 ] = lo[ 1 ] = 1.0e300;
+      hi[ 0 ] = hi[ 1 ] = -1.0e300;
+      for ( q = 0; q < n; q++ ) {
+         if ( a1[ q ] == AST__BAD || a2[ q ] == AST__BAD ) continue;
+         in[ 0 ] = a1[ q ];
+         in[ 1 ] = a2[ q ];
+         if ( issky ) astNorm( frm, in );
+         if ( in[ 0 ] < lo[ 0 ] ) lo[ 0 ] = in[ 0 ];
+         if ( in[ 0 ] > hi[ 0 ] ) hi[ 0 ] = in[ 0 ];
+         if ( in[ 1 ] < lo[ 1 ] ) lo[ 1 ] = in[ 1 ];
+         if ( in[ 1 ] > hi[ 1 ] ) hi[ 1 ] = in[ 1 ];
+      }
+      if ( issky ) {
+         int lonax = 3 - latax;
+         if ( hi[ lonax - 1 ] - lo[ lonax - 1 ] > M_PI ) {
+            lo[ lonax - 1 ] = 0.0;
+            hi[ lonax - 1 ] = 2 * M_PI;
+         }
+         if ( lo[ latax - 1 ] < -M_PI / 2 ) lo[ latax - 1 ] = -M_PI / 2;
+         if ( hi[ latax - 1 ] > M_PI / 2 ) hi[ latax - 1 ] = M_PI / 2;
+      }
+      free( bx );
+      free( by );
+      free( a1 );
+      free( a2 );
+   }
+
+   BuildBuckets( &bk, r, cls, gbox[ 0 ] - 2 * tolg, gbox[ 1 ] - 2 * tolg,
+                 gbox[ 2 ] - gbox[ 0 ] + 4 * tolg, gbox[ 3 ] - gbox[ 1 ] + 4 * tolg,
+                 fmax( KCOV * tolg, ( gbox[ 2 ] - gbox[ 0 ] ) / 400.0 ) );
+   w1 = malloc( sizeof( double ) * NCOV );
+   w2 = malloc( sizeof( double ) * NCOV );
+   gx = malloc( sizeof( double ) * NCOV );
+   gy = malloc( sizeof( double ) * NCOV );
+   px1 = malloc( sizeof( double ) * NCOV );
+   py1 = malloc( sizeof( double ) * NCOV );
+   px2 = malloc( sizeof( double ) * NCOV );
+   py2 = malloc( sizeof( double ) * NCOV );
+   stp = malloc( sizeof( double ) * NCOV );
+   good = malloc( sizeof( int ) * NCOV );
+
+   for ( axis = 0; axis < 2; axis++ ) {
+      int other = 1 - axis, nvals = 0, nreps = 0;
+      double *vals, *reps, *rlen, *rmax, *own;
+      int *isline, *ci;
+      double span, ctol, gap = 0.0, vmin = 1.0e300, vmax = -1.0e300;
+
+/* Cluster the values of the segments on this axis into lines. */
+      vals = malloc( sizeof( double ) * ( cls->nseg + 1 ) );
+      for ( s = 0; s < cls->nseg; s++ ) if ( cls->axis[ s ] == axis ) vals[ nvals++ ] = cls->value[ s ];
+      if ( nvals == 0 ) {
+         free( vals );
+         continue;
+      }
+      qsort( vals, nvals, sizeof( double ), CompareDouble );
+      span = vals[ nvals - 1 ] - vals[ 0 ];
+      ctol = span > 0.0 ? 1.0e-3 * span : 1.0;
+      reps = malloc( sizeof( double ) * ( nvals + 1 ) );
+      {
+         int first = 0;
+         for ( i = 1; i <= nvals; i++ ) {
+            if ( i == nvals || vals[ i ] - vals[ i - 1 ] > ctol ) {
+               reps[ nreps++ ] = vals[ ( first + i ) / 2 ];
+               first = i;
+            }
+         }
+      }
+      for ( i = 0; i < nreps; i++ ) {
+         for ( j = i + 1; j < nreps; j++ ) {
+            if ( fabs( astAxDistance( frm, axis + 1, reps[ i ], reps[ j ] ) ) < ctol ) {
+               reps[ j ] = reps[ --nreps ];
+               j--;
+            }
+         }
+      }
+
+/* Support of each cluster: total, and the most within one polyline. */
+      rlen = calloc( nreps + 1, sizeof( double ) );
+      rmax = calloc( nreps + 1, sizeof( double ) );
+      isline = calloc( nreps + 1, sizeof( int ) );
+      ci = malloc( sizeof( int ) * ( cls->nseg + 1 ) );
+      own = calloc( r->npoly + 1, sizeof( double ) );
+      for ( s = 0; s < cls->nseg; s++ ) {
+         ci[ s ] = -1;
+         if ( cls->axis[ s ] != axis ) continue;
+         for ( i = 0; i < nreps; i++ ) {
+            if ( fabs( astAxDistance( frm, axis + 1, reps[ i ], cls->value[ s ] ) ) <= ctol ) {
+               ci[ s ] = i;
+               rlen[ i ] += cls->length[ s ];
+               break;
+            }
+         }
+      }
+      for ( i = 0; i < nreps; i++ ) {
+         memset( own, 0, sizeof( double ) * ( r->npoly + 1 ) );
+         for ( s = 0; s < cls->nseg; s++ ) if ( ci[ s ] == i ) own[ cls->poly[ s ] ] += cls->length[ s ];
+         for ( p = 0; p < r->npoly; p++ ) if ( own[ p ] > rmax[ i ] ) rmax[ i ] = own[ p ];
+      }
+
+/* The gap the Plot used, when its ticks on this axis are linear. */
+      sprintf( attrib, "LogTicks(%d)", axis + 1 );
+      if ( !astGetI( plot, attrib ) ) {
+         sprintf( attrib, "Gap(%d)", axis + 1 );
+         gap = astGetD( plot, attrib );
+      }
+
+/* A line has enough support within one polyline and sits at a multiple of
+   the gap. */
+      for ( i = 0; i < nreps; i++ ) {
+         isline[ i ] = rmax[ i ] >= linemin;
+         if ( gap > 0.0 ) {
+            double ratio = reps[ i ] / gap;
+            if ( fabs( ratio - floor( ratio + 0.5 ) ) * gap > ctol ) isline[ i ] = 0;
+         }
+         if ( isline[ i ] ) {
+            st->nlines[ axis ]++;
+            if ( reps[ i ] < vmin ) vmin = reps[ i ];
+            if ( reps[ i ] > vmax ) vmax = reps[ i ];
+         }
+      }
+      if ( debug ) {
+         printf( "  %s debug: axis %d gap=%s clusters:", name, axis + 1,
+                 gap > 0.0 ? astFormat( frm, axis + 1, gap ) : "none" );
+         for ( i = 0; i < nreps; i++ ) {
+            printf( " %s(%.0f/%.0ftol%s)", astFormat( frm, axis + 1, reps[ i ] ),
+                    rlen[ i ] / tolg, rmax[ i ] / tolg, isline[ i ] ? "" : ",tick" );
+         }
+         printf( "\n" );
+      }
+
+/* Every multiple of the gap strictly between the outermost lines should be
+   a line, if enough of it would be visible. */
+      if ( gap > 0.0 && vmax > vmin && !( issky && axis + 1 != latax && vmax - vmin > M_PI ) ) {
+         long n0 = (long) ceil( vmin / gap + 0.5 ), n1 = (long) floor( vmax / gap - 0.5 ), n;
+         if ( n1 - n0 > 400 ) n1 = n0 + 400;
+         for ( n = n0; n <= n1; n++ ) {
+            double val = n * gap, vislen = 0.0;
+            int found = 0, nvis = 0, prev = -1;
+            for ( i = 0; i < nreps; i++ ) {
+               if ( isline[ i ] && fabs( astAxDistance( frm, axis + 1, reps[ i ], val ) ) <= ctol ) {
+                  found = 1;
+                  break;
+               }
+            }
+            if ( found ) continue;
+            SampleLine( plot, axis, val, lo[ other ], hi[ other ], w1, w2, gx, gy );
+            for ( k = 0; k < NCOV; k++ ) {
+               if ( !Inside( gx[ k ], gy[ k ], gbox, tolg ) ) continue;
+               nvis++;
+               if ( prev >= 0 && prev == k - 1 ) vislen += hypot( gx[ k ] - gx[ prev ], gy[ k ] - gy[ prev ] );
+               prev = k;
+            }
+            if ( nvis > 20 && vislen >= linemin ) {
+               st->nmissing++;
+               if ( st->ndetail++ < MAXDETAIL ) {
+                  printf( "  %s line axis %d = %s lies between drawn lines and %.0f tol of it would be visible, but it is not drawn\n",
+                          name, axis + 1, astFormat( frm, axis + 1, val ), vislen / tolg );
+               }
+            }
+         }
+      }
+
+/* Coverage of each line by its own segments. */
+      for ( i = 0; i < nreps; i++ ) {
+         int nunc = 0, nin = 0, njump = 0, nst = 0, inrun = 0;
+         double run = 0.0, lrun = 0.0, lx = 0.0, ly = 0.0, med = 0.0, eps2;
+         if ( !isline[ i ] ) continue;
+         SampleLine( plot, axis, reps[ i ], lo[ other ], hi[ other ], w1, w2, gx, gy );
+         for ( k = 0; k < NCOV; k++ ) good[ k ] = gx[ k ] != AST__BAD && gy[ k ] != AST__BAD;
+         for ( k = 1; k < NCOV; k++ ) {
+            if ( good[ k ] && good[ k - 1 ] ) stp[ nst++ ] = hypot( gx[ k ] - gx[ k - 1 ], gy[ k ] - gy[ k - 1 ] );
+         }
+         if ( nst > 0 ) {
+            qsort( stp, nst, sizeof( double ), CompareDouble );
+            med = stp[ nst / 2 ];
+         }
+
+/* Samples on a boundary of the projection.  With a tiny offset either side
+   of the line, the two points map far apart on a face edge (the Plot drew
+   the line on whichever face its own samples fell) or one of them is bad.
+   With an offset that moves about KCOV Tol, one of them is bad when the
+   line runs along a limb, where the Plot can only draw fragments. */
+         eps2 = ( med > 0.0 ) ? KCOV * tolg * ( ( hi[ other ] - lo[ other ] ) / NCOV ) / med : 0.0;
+         for ( j = 0; j < 2; j++ ) {
+            double eps = ( j == 0 ) ? 1.0e-6 : eps2;
+            if ( eps <= 0.0 ) continue;
+            SampleLine( plot, axis, reps[ i ] - eps, lo[ other ], hi[ other ], px1, py1, px1, py1 );
+            SampleLine( plot, axis, reps[ i ] + eps, lo[ other ], hi[ other ], px2, py2, px2, py2 );
+            for ( k = 0; k < NCOV; k++ ) {
+               if ( !good[ k ] ) continue;
+               if ( px1[ k ] == AST__BAD || px2[ k ] == AST__BAD ||
+                    ( j == 0 && med > 0.0 && hypot( px1[ k ] - px2[ k ], py1[ k ] - py2[ k ] ) > 5.0 * med ) ) {
+                  good[ k ] = 0;
+                  njump++;
+               }
+            }
+         }
+
+         for ( k = 0; k < NCOV; k++ ) {
+            int inside = good[ k ] && Inside( gx[ k ], gy[ k ], gbox, tolg );
+            int jump = inside && med > 0.0 &&
+                       ( ( k > 0 && good[ k - 1 ] && hypot( gx[ k ] - gx[ k - 1 ], gy[ k ] - gy[ k - 1 ] ) > 5.0 * med ) ||
+                         ( k < NCOV - 1 && good[ k + 1 ] && hypot( gx[ k + 1 ] - gx[ k ], gy[ k + 1 ] - gy[ k ] ) > 5.0 * med ) );
+            if ( jump ) {
+               njump++;
+               inside = 0;
+            }
+            if ( inside ) {
+               double dmin = NearestOwn( &bk, r, cls, frm, axis, reps[ i ], ctol, gx[ k ], gy[ k ], 4.0 * KCOV * tolg );
+               nin++;
+               if ( dmin > KCOV * tolg ) {
+                  nunc++;
+                  if ( debug && !dbg_done && nunc <= 6 ) {
+                     printf( "  %s debug: axis %d = %s sample %d at (%.5f,%.5f) [axis %d = %s]: nearest own segment %.2f tol\n",
+                             name, axis + 1, astFormat( frm, axis + 1, reps[ i ] ), k, gx[ k ], gy[ k ],
+                             other + 1, astFormat( frm, other + 1, other == 0 ? w1[ k ] : w2[ k ] ), dmin / tolg );
+                  }
+                  if ( inrun ) run += hypot( gx[ k ] - lx, gy[ k ] - ly );
+                  inrun = 1;
+                  lx = gx[ k ];
+                  ly = gy[ k ];
+                  continue;
+               }
+            }
+            if ( inrun ) {
+               if ( run > lrun ) lrun = run;
+               run = 0.0;
+               inrun = 0;
+            }
+         }
+         if ( inrun && run > lrun ) lrun = run;
+         if ( lrun > KRUN * tolg ) {
+            st->ngap++;
+            if ( debug ) dbg_done = 1;
+            if ( lrun > st->worst ) st->worst = lrun;
+            if ( st->ndetail++ < MAXDETAIL ) {
+               printf( "  %s line axis %d = %s (drawn %.0f tol): %d of %d visible samples uncovered (%d at boundaries skipped), longest run %.1f tol\n",
+                       name, axis + 1, astFormat( frm, axis + 1, reps[ i ] ), rlen[ i ] / tolg, nunc, nin, njump, lrun / tolg );
+            }
+         }
+      }
+
+      free( vals );
+      free( reps );
+      free( rlen );
+      free( rmax );
+      free( isline );
+      free( ci );
+      free( own );
+   }
+
+   free( w1 );
+   free( w2 );
+   free( gx );
+   free( gy );
+   free( px1 );
+   free( py1 );
+   free( px2 );
+   free( py2 );
+   free( stp );
+   free( good );
+   free( bk.count );
+   free( bk.first );
+   free( bk.items );
+   return astOK;
+}
+
 static void PrintSummary( const char *name, const Stats *st ) {
    printf( "%s tol=%g seg=%d class=%d tiny=%d unmapped=%d singular=%d ambig=%d "
-           "maxres=%.2ftol flagged=%d\n",
+           "maxres=%.2ftol flagged=%d | grid=%d lines=%d/%d gaps=%d worst=%.1ftol missing=%d\n",
            name, st->tol, st->nseg, st->nclass, st->ntiny, st->nunmap, st->nsing,
-           st->namb, st->maxres / st->tolg, st->nflag );
+           st->namb, st->maxres / st->tolg, st->nflag, st->grid, st->nlines[ 0 ],
+           st->nlines[ 1 ], st->ngap, st->worst / st->tolg, st->nmissing );
 }
 
 static void Usage( void ) {
@@ -464,6 +999,7 @@ int main( int argc, char **argv ) {
       Usage();
       return 2;
    }
+   debug = getenv( "GRIDGEOM_DEBUG" ) != NULL;
 
    astWatch( &status );
    memset( &rec, 0, sizeof( rec ) );
@@ -486,20 +1022,28 @@ int main( int argc, char **argv ) {
    w = gbox[ 2 ] - gbox[ 0 ];
    h = gbox[ 3 ] - gbox[ 1 ];
    st.tolg = st.tol * ( w > h ? w : h );
+   st.linemin = KLINE * st.tolg;
+   if ( KTICK * 0.015 * ( w > h ? w : h ) > st.linemin ) st.linemin = KTICK * 0.015 * ( w > h ? w : h );
+   st.grid = astGetI( plot, "Grid" );
    frm = astGetFrame( plot, AST__CURRENT );
 
+   if ( getenv( "GRIDGEOM_DROP" ) ) DropLongest( name, &rec, st.tolg );
+
    CheckResidual( name, plot, frm, &rec, &cls, &st );
+   if ( st.grid && astOK ) CheckCoverage( name, plot, frm, &rec, &cls, &st, gbox );
    PrintSummary( name, &st );
    if ( !astOK ) {
       fprintf( stderr, "testgridgeom: %s: AST reported an error while checking the grid\n", name );
       return 2;
    }
    if ( ( level_gate || level_residual ) && st.nflag > 0 ) fail = 1;
+   if ( level_gate && ( st.ngap > 0 || st.nmissing > 0 ) ) fail = 1;
 
    frm = astAnnul( frm );
    plot = astAnnul( plot );
    free( cls.a );
    free( cls.b );
+   free( cls.poly );
    free( cls.axis );
    free( cls.value );
    free( cls.residual );
