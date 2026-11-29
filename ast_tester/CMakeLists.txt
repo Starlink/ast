@@ -894,6 +894,20 @@ ast_add_test(testgridgap
                $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
 )
 
+# testgridgeom checks the geometry of the grid astGrid draws against the
+# Mapping, one ctest per row of fixtures/plot/geometry.txt (added below).  It
+# is built here without the argument-less ctest that ast_add_test would add.
+add_executable(testgridgeom testgridgeom.c)
+target_include_directories(testgridgeom PRIVATE ${TEST_INCLUDES})
+target_link_libraries(testgridgeom PRIVATE ast
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_err-static>
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+    m)
+target_compile_definitions(testgridgeom PRIVATE HAVE_CONFIG_H)
+ast_apply_dev_options(testgridgeom)
+add_dependencies(testgridgeom ast_stage_fixtures)
+
 # --- Initial state of Plot attributes (no graphics library) ---
 ast_add_test(testplotattr
     NO_DEFAULT_GRF_LIBS
