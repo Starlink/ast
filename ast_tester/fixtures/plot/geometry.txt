@@ -121,9 +121,11 @@ ait-oblique-fk5 | plot/proj/ait-oblique.head | Grid=1,System=FK5 |  |  | gate
 cop-galactic | plot/proj/cop.head | Grid=1,System=Galactic |  |  | gate
 cop-fk5 | plot/proj/cop.head | Grid=1,System=FK5 |  |  | gate
 # The Galactic grid of the oblique COP header has parallels at 60 and 80 degrees
-# but not at 70, although part of it is visible: astGrid draws each parallel
-# only over the longitude range spanned by the major longitude ticks. Kept at
-# residual until that is resolved.
+# but none at 70, although the whole 70 degree parallel lies inside the plot (it
+# is a small closed curve about 46 Tol long). astGridLine draws it; astGrid does
+# not, because its major tick values come from a sample of the axis values over
+# the plotting area (FindMajTicks), and that sample has a hole where this small
+# curve falls, so no tick and no line. Kept at residual until that is resolved.
 cop-oblique-galactic | plot/proj/cop-oblique.head | Grid=1,System=Galactic |  |  | residual
 cop-oblique-fk5 | plot/proj/cop-oblique.head | Grid=1,System=FK5 |  |  | gate
 coe-galactic | plot/proj/coe.head | Grid=1,System=Galactic |  |  | gate
