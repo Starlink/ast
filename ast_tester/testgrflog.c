@@ -12,7 +12,8 @@
 *     this module's byte for byte, so the expected strings here pin the
 *     module's output exactly.
 *
-*     The log is not set: these tests read the SVG only.
+*     A log is set as well, to show that blanking the box under a text
+*     adds nothing to it.
 */
 
 #include <math.h>
@@ -33,26 +34,44 @@ static int nfail = 0;
 
 static FILE *svgfp = NULL;
 static long svgpos = 0;
+static FILE *logfp = NULL;
+static long logpos = 0;
 
 static void fail( const char *what, const char *detail ) {
    nfail++;
    printf( "FAIL: %s: %s\n", what, detail );
 }
 
-/* Return the next unread line of the SVG, without its newline, or ""
-   when nothing has been written since the last read. */
-static const char *next_svg( void ) {
+/* Return the next unread line of "fp", without its newline, or "" when
+   nothing has been written since the last read.  "*pos" remembers the
+   read position between calls. */
+static const char *next_line_from( FILE *fp, long *pos ) {
    static char buf[1024];
    buf[0] = '\0';
-   fflush( svgfp );
-   fseek( svgfp, svgpos, SEEK_SET );
-   if( fgets( buf, sizeof(buf), svgfp ) ) {
+   fflush( fp );
+   fseek( fp, *pos, SEEK_SET );
+   if( fgets( buf, sizeof(buf), fp ) ) {
       size_t len = strlen( buf );
       if( len > 0 && buf[len-1] == '\n' ) buf[len-1] = '\0';
    }
-   svgpos = ftell( svgfp );
-   fseek( svgfp, 0, SEEK_END );
+   *pos = ftell( fp );
+   fseek( fp, 0, SEEK_END );
    return buf;
+}
+
+static const char *next_svg( void ) {
+   return next_line_from( svgfp, &svgpos );
+}
+
+static const char *next_log( void ) {
+   return next_line_from( logfp, &logpos );
+}
+
+/* Mark everything written to the log so far as read. */
+static void skip_log( void ) {
+   fflush( logfp );
+   fseek( logfp, 0, SEEK_END );
+   logpos = ftell( logfp );
 }
 
 static void expect_int( const char *what, int got, int expected ) {
@@ -118,8 +137,8 @@ static int page_y( float wy ) {
 }
 
 /* Check that "line" is exactly "expected". */
-static void expect_svg( const char *what, const char *line,
-                        const char *expected ) {
+static void expect_exact( const char *what, const char *line,
+                          const char *expected ) {
    if( strcmp( line, expected ) != 0 ) {
       char detail[2200];
       snprintf( detail, sizeof(detail), "\n   expected: %s\n   got:      %s",
@@ -128,11 +147,25 @@ static void expect_svg( const char *what, const char *line,
    }
 }
 
+/* By default, as the PGPLOT backend does, a text first blanks its box;
+   the later tests turn that off so that they can read the <text> line
+   directly. */
+static void test_svg_erase_default( void ) {
+   skip_log();
+   astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f );
+   expect_contains( "the default blanks the box", next_svg(), "<polygon ", 1 );
+   expect_contains( "then draws the text", next_svg(), "<text ", 1 );
+   expect_exact( "blanking adds nothing to the log", next_log(),
+                 "GText \"ab\" x=0.500 y=0.500 just=BL up=(0.000,1.000)" );
+   expect_exact( "nothing else is logged", next_log(), "" );
+   astGrfLogSetSvgErase( 0 );
+}
+
 /* With erase on, a text first blanks its box: a polygon whose corners
    are those astGTxExt returns for the same call, in that order, as page
    pixels, written as the Rust SvgGrf writes it.  An empty text writes
-   nothing, erase off writes no polygon, and astGrfLogInit turns erase
-   off again. */
+   nothing, erase off writes no polygon, and astGrfLogInit restores the
+   default, which blanks. */
 static void test_svg_erase( void ) {
    float xb[4], yb[4];
    char expected[200];
@@ -144,35 +177,42 @@ static void test_svg_erase( void ) {
              "<polygon fill=\"black\" points=\"%d,%d %d,%d %d,%d %d,%d \"/>",
              page_x( xb[0] ), page_y( yb[0] ), page_x( xb[1] ), page_y( yb[1] ),
              page_x( xb[2] ), page_y( yb[2] ), page_x( xb[3] ), page_y( yb[3] ) );
+   skip_log();
    expect_int( "GText with erase returns 1",
                astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f ), 1 );
-   expect_svg( "erase polygon", next_svg(), expected );
+   expect_exact( "erase polygon", next_svg(), expected );
    expect_contains( "text after the polygon", next_svg(), ">ab</text>", 1 );
+   expect_exact( "erasing adds no log line", next_log(),
+                 "GText \"ab\" x=0.500 y=0.500 just=BL up=(0.000,1.000)" );
+   expect_exact( "nothing else is logged after erasing", next_log(), "" );
 
    expect_int( "GText empty with erase returns 1",
                astGText( "", 0.5f, 0.5f, "BL", 0.0f, 1.0f ), 1 );
-   expect_svg( "empty text writes nothing", next_svg(), "" );
+   expect_exact( "empty text writes nothing", next_svg(), "" );
 
    astGrfLogSetSvgErase( 0 );
    astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f );
    expect_contains( "no polygon with erase off", next_svg(), "<text ", 1 );
 
-   astGrfLogSetSvgErase( 1 );
-   astGrfLogInit( NULL );
+   astGrfLogInit( logfp );
    astGText( "ab", 0.5f, 0.5f, "BL", 0.0f, 1.0f );
-   expect_contains( "Init turns erase off", next_svg(), "<text ", 1 );
+   expect_contains( "Init restores the default, which blanks", next_svg(),
+                    "<polygon ", 1 );
+   expect_contains( "text after the default polygon", next_svg(), "<text ", 1 );
+   astGrfLogSetSvgErase( 0 );
 }
 
 int main( void ) {
    astWatch( &status );
 
    svgfp = tmpfile();
-   if( !svgfp ) {
-      printf( "cannot create a temporary SVG file\n" );
+   logfp = tmpfile();
+   if( !svgfp || !logfp ) {
+      printf( "cannot create a temporary file\n" );
       return 1;
    }
 
-   astGrfLogInit( NULL );
+   astGrfLogInit( logfp );
    astGrfLogSetSvg( svgfp, 720, 540 );
 
    /* Skip the XML declaration, the <svg> element and the background. */
@@ -180,6 +220,7 @@ int main( void ) {
    next_svg();
    next_svg();
 
+   test_svg_erase_default();
    test_svg_text_escaped();
    test_svg_text_rotation();
    test_svg_erase();
@@ -187,6 +228,7 @@ int main( void ) {
    astGrfLogClose();
    expect_contains( "svg closed", next_svg(), "</svg>", 1 );
    fclose( svgfp );
+   fclose( logfp );
 
    if( nfail == 0 ) {
       printf( "All grf_log SVG tests passed\n" );

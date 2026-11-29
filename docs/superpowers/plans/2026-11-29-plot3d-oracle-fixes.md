@@ -10,7 +10,7 @@
 
 **Spec:** the Rust port's design, `starlink-ast-rs/docs/superpowers/specs/2026-11-22-plot3d-design.md` ("Plot3D", the paragraph on the two oracle defects; "Recorded scene, camera and projector"; "SVG, egui and the browser page"), and `docs/superpowers/plans/2026-11-22-grf3d-log.md` in this repository, which the SVG tasks extend.
 
-**Status:** Complete, 2026-11-29, on branch `u/timj/svg-fixes`: Tasks 1 to 6 landed as one commit each. The plot3dlog suite has 28 cases (the plan counted 27). The twenty 2D reference SVGs keep their committed polylines and only their text transforms were regenerated, because the Linux host that ran the plan segments curves differently from the macOS that drew `hpx`, `tsc` and `cobe`. The news fragments are named after pull request #118.
+**Status:** Complete, 2026-11-29, on branch `u/timj/svg-fixes`: Tasks 1 to 6 landed as one commit each. The plot3dlog suite has 28 cases (the plan counted 27). The twenty 2D reference SVGs keep their committed polylines and only their text transforms were regenerated, because the Linux host that ran the plan segments curves differently from the macOS that drew `hpx`, `tsc` and `cobe`. The news fragments are named after pull request #118. After the final review the user asked for the erase polygon to be on by default, as the PGPLOT backend erases under its text: Task 5's setters now turn it off, the test programs take `--no-erase`, the ninth `cases.txt` field is `0` for the `svg_noerase` case (which replaces `svg_erase`), and the twenty 2D and four fixed-camera 3D reference SVGs carry the polygons.
 
 ## Why
 

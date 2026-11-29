@@ -548,6 +548,9 @@ static void test_svg( void ) {
    }
 
    astGrf3DLogSetSvg( svgfp, 720, 540 );
+   /* The texts below are read as bare <text> lines; the default blanking
+      under text is checked in the erase block further down. */
+   astGrf3DLogSetSvgErase( 0 );
    expect_svg( "svg xml header", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" );
    expect_svg( "svg root",
       "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"540\" "
@@ -761,6 +764,14 @@ static void test_svg( void ) {
       astG3DText( "ab", ref, "BL", up, norm );
       next_line();
       expect_contains( "no polygon with erase off", next_svg(), "<text ", 1 );
+      /* Init restores the default, which blanks as the PGPLOT backend does. */
+      astGrf3DLogInit( logfp );
+      astG3DText( "ab", ref, "BL", up, norm );
+      next_line();
+      expect_contains( "Init restores the default, which blanks", next_svg(),
+                       "<polygon ", 1 );
+      expect_contains( "text after the default polygon", next_svg(), "<text ", 1 );
+      astGrf3DLogSetSvgErase( 0 );
    }
 
    /* A perspective camera and a text whose reference point is in the

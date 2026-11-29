@@ -33,9 +33,9 @@
 *     29-NOV-2026 (TIMJ):
 *        Escape the text written into the SVG, so that a label holding
 *        "<" or "&" keeps the document well formed.
-*        Blank the box under each SVG text when astGrf3DLogSetSvgErase
-*        asks, with the box arithmetic of astG3DTxExt moved into TextBox
-*        so that both use it.
+*        Blank the box under each SVG text, as the PGPLOT backend does,
+*        unless astGrf3DLogSetSvgErase( 0 ) says not to, with the box
+*        arithmetic of astG3DTxExt moved into TextBox so that both use it.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -109,7 +109,7 @@ static double mm_per_world = DEFAULT_MM_PER_WORLD;
 static FILE *svg_fp = NULL;
 static int svg_w = 720;
 static int svg_h = 540;
-static int svg_erase = 0;      /* Blank the box under each SVG text? */
+static int svg_erase = 1;      /* Blank the box under each SVG text, as PGPLOT does? */
 static Camera camera = { {0,0,0}, {0,0,0}, {0,0,0},
                          {0,0,0,0,0,0,0,0,0}, 0.0f, 0 };
 static float win_x1 = 0.0f;
@@ -137,7 +137,7 @@ void astGrf3DLogInit( FILE *logfile ) {
       attr_font[i]   = 1.0;
       attr_colour[i] = 1.0;
    }
-   svg_erase = 0;
+   svg_erase = 1;
 }
 
 void astGrf3DLogSetScale( double scale ) {
@@ -591,7 +591,7 @@ static void SvgText( const char *text, const float ref[3], const char *just,
    if( !Projectable( h[0], r[0] ) || !Projectable( h[1], r[1] ) ||
        !Projectable( h[2], r[2] ) ) return;
 
-/* Blank the text's box first when asked: the corners astG3DTxExt returns,
+/* Blank the text's box first unless told not to: the corners astG3DTxExt returns,
    projected through the camera in that order, as page pixels, in the form
    the Rust SvgGrf writes.  A box with an unprojectable corner draws
    nothing at all. */

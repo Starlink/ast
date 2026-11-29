@@ -29,9 +29,9 @@
 *        Turn SVG text clockwise by atan2(upx, upy) degrees, as SVG's rotate
 *        is clockwise; the sign was reversed and the angle snapped to
 *        5-degree steps.
-*        Blank the box under each SVG text when astGrfLogSetSvgErase asks,
-*        with the box arithmetic of astGTxExt moved into TextBox so that
-*        both use it.
+*        Blank the box under each SVG text, as the PGPLOT backend does,
+*        unless astGrfLogSetSvgErase( 0 ) says not to, with the box
+*        arithmetic of astGTxExt moved into TextBox so that both use it.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -89,7 +89,7 @@ static FILE *log_fp = NULL;
 static FILE *svg_fp = NULL;
 static int svg_w = 720;
 static int svg_h = 540;
-static int svg_erase = 0;      /* Blank the box under each SVG text? */
+static int svg_erase = 1;      /* Blank the box under each SVG text, as PGPLOT does? */
 
 /* Attribute state: [GRF__TEXT=0, GRF__LINE=1, GRF__MARK=2] */
 static double attr_style[3]  = { 1.0, 1.0, 1.0 };
@@ -110,7 +110,7 @@ void astGrfLogInit( FILE *logfile ) {
       attr_font[i]   = 1.0;
       attr_colour[i] = 1.0;
    }
-   svg_erase = 0;
+   svg_erase = 1;
 }
 
 void astGrfLogSetSvg( FILE *svgfile, int width, int height ) {
@@ -363,7 +363,7 @@ int astGText( const char *text, float x, float y, const char *just,
          }
       }
 
-/* Blank the text's box first when asked: the corners astGTxExt returns,
+/* Blank the text's box first unless told not to: the corners astGTxExt returns,
    in that order, as page pixels, in the form the Rust SvgGrf writes. */
       if( svg_erase ) {
          float xb[4], yb[4], alpha, beta;

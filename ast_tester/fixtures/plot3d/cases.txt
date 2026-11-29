@@ -15,9 +15,9 @@
 #            "ex ey ez tx ty tz ux uy uz screen" for astGrf3DLogSetCamera after
 #            the auto camera.  With a camera the test also writes
 #            plot3dlog_<name>.svg and checks that it is a complete SVG document.
-#   erase:   "1" to blank the box under each text in the SVG (needs a
-#            camera), blank otherwise.  Erasing is not a graphics call, so
-#            the log is unchanged.
+#   erase:   "0" to draw each text in the SVG without blanking its box
+#            first; blank (the default) blanks it, as the PGPLOT backend
+#            does.  Erasing is not a graphics call, so the log is unchanged.
 test1 | programs/testplot3d/plot3d-test1.ast |  | -1 -1 -1 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | grid | |
 # Each of the eight RootCorner values labels a different set of edges; the
 # number in the name is the corner index (bit 0 = axis 1 upper, bit 1 = axis 2
@@ -79,7 +79,7 @@ svg_rootcorner5 | programs/testplot3d/plot3d-test1.ast | RootCorner=ULU | -1 -1 
 # Text seen from behind (the eye is on the -Z side of a +Z text plane) and
 # upside down (the camera's up vector is -Y), so both getTextAxes flips show.
 svg_behind | plot3d/inputs/frame3d.ast | Norm(1)=0,Norm(2)=0,Norm(3)=1 | 0 0 0 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | text:Behind:70,50,750:0,1,0:BL text:Also:40,30,400:1,0,0:TL grid | 0 0 -10 0 0 0 0 -1 0 0 |
-# The svg_persp picture with the box under each text blanked first, for the
-# eye and for the Rust port's comparison of its erase polygons.  The log is
+# The svg_persp picture without the box under each text blanked, for the eye
+# and for the Rust port's comparison of its erase polygons.  The log is
 # test1.log: erasing is not a graphics call.
-svg_erase | programs/testplot3d/plot3d-test1.ast |  | -1 -1 -1 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | grid | auto | 1
+svg_noerase | programs/testplot3d/plot3d-test1.ast |  | -1 -1 -1 1 1 1 | 0.5 0.5 0.5 155.5 107.5 1640.5 |  | grid | auto | 0

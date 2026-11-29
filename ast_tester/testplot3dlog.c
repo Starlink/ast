@@ -9,7 +9,7 @@
 *  Usage:
 *     testplot3dlog --in FILE [--attr STR] --box "x1 y1 z1 x2 y2 z2"
 *                   --bbox "x1 y1 z1 x2 y2 z2" [--mm N] [--log FILE]
-*                   [--dump FILE] [--svg FILE [W H]] [--erase]
+*                   [--dump FILE] [--svg FILE [W H]] [--no-erase]
 *                   [--camera "ex ey ez tx ty tz ux uy uz screen"]
 *                   --do ACTION [--do ACTION ...]
 *
@@ -24,7 +24,8 @@
 *     in --log.  With --svg the calls are also drawn through a camera:
 *     the auto camera for the graphics box, replaced by --camera when
 *     given, with the page window refitted to the box for that camera.
-*     With --erase each text drawn into the SVG first blanks its box.
+*     Each text drawn into the SVG first blanks its box, as the PGPLOT
+*     backend does, unless --no-erase is given.
 *
 *     Each action writes an "ACTION <name>" line to the log first.
 *     Actions:
@@ -325,7 +326,7 @@ static int do_action( AstPlot3D *plot, const char *action ) {
 static void usage( void ) {
    printf( "Usage: testplot3dlog --in FILE [--attr STR] --box \"x1 y1 z1 x2 y2 z2\"\n"
            "       --bbox \"x1 y1 z1 x2 y2 z2\" [--mm N] [--log FILE] [--dump FILE]\n"
-           "       [--svg FILE [W H]] [--erase]\n"
+           "       [--svg FILE [W H]] [--no-erase]\n"
            "       [--camera \"ex ey ez tx ty tz ux uy uz screen\"]\n"
            "       --do ACTION [--do ACTION ...]\n" );
 }
@@ -337,7 +338,7 @@ int main( int argc, char **argv ) {
    int nact = 0;
    double box[6], bbox[6], mm = 0.0;
    int have_box = 0, have_bbox = 0;
-   int svg_w = 720, svg_h = 540, erase = 0;
+   int svg_w = 720, svg_h = 540, noerase = 0;
    FILE *svgfp = NULL;
    AstObject *input, *copy;
    AstPlot3D *plot;
@@ -373,8 +374,8 @@ int main( int argc, char **argv ) {
          }
       } else if( strcmp( a, "--camera" ) == 0 && i + 1 < argc ) {
          camera = argv[++i];
-      } else if( strcmp( a, "--erase" ) == 0 ) {
-         erase = 1;
+      } else if( strcmp( a, "--no-erase" ) == 0 ) {
+         noerase = 1;
       } else if( strcmp( a, "--do" ) == 0 && i + 1 < argc && nact < 64 ) {
          actions[nact++] = argv[++i];
       } else {
@@ -406,7 +407,7 @@ int main( int argc, char **argv ) {
       float lbnd[3] = { gbox[0], gbox[1], gbox[2] };
       float ubnd[3] = { gbox[3], gbox[4], gbox[5] };
       astGrf3DLogSetSvg( svgfp, svg_w, svg_h );
-      if( erase ) astGrf3DLogSetSvgErase( 1 );
+      if( noerase ) astGrf3DLogSetSvgErase( 0 );
       if( !astGrf3DLogAutoCamera( lbnd, ubnd ) ) return fail( "auto camera failed" );
       if( camera ) {
          double c[10];

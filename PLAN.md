@@ -111,10 +111,12 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   the planes, norm and svg_behind references are regenerated. The logging
   modules' SVG gained what the port's SvgGrf draws: escaped text, 2D text
   turned the right way in whole degrees (the twenty plot/expected SVGs
-  regenerated, transforms only), and an opt-in erase polygon under each text
-  (astGrfLogSetSvgErase, astGrf3DLogSetSvgErase; --erase in testgrid and
-  testplot3dlog; a ninth cases.txt field). testgrflog is the 2D module's SVG
-  unit test. Plan: docs/superpowers/plans/2026-11-29-plot3d-oracle-fixes.md.
+  regenerated), and a black polygon under each text by default, as the
+  PGPLOT backend erases (astGrfLogSetSvgErase( 0 ) and
+  astGrf3DLogSetSvgErase( 0 ) turn it off; --no-erase in testgrid and
+  testplot3dlog; a ninth cases.txt field, "0" for svg_noerase). testgrflog
+  is the 2D module's SVG unit test.
+  Plan: docs/superpowers/plans/2026-11-29-plot3d-oracle-fixes.md.
 
 **New C-only regression tests (no Fortran original):**
 - testplotattr — a newly created Plot reports no attribute as set: ForceExterior
