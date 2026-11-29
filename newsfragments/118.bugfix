@@ -1,0 +1,2 @@
+A Plot3D attribute qualified by a plane suffix, such as "Colour_XZ(Axes)" or "Width_YZ(Border)", now reaches the Plot for the plane it names in astSet, astGet, astTest and astClear.
+The _XZ and _YZ suffixes (and their _ZX and _ZY spellings) were swapped, so Colour_YZ coloured the lines of the XZ plane.

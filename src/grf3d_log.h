@@ -53,6 +53,14 @@ void astGrf3DLogSetScale( double mm_per_world );
    picture) on a page of the given size in pixels. */
 void astGrf3DLogSetSvg( FILE *svgfile, int width, int height );
 
+/* Whether each later text drawn into the SVG first blanks its bounding
+   box, projected through the camera, with a black polygon, as the PGPLOT
+   backend erases the box under its text.  On by default and after
+   astGrf3DLogInit; pass zero to draw text over whatever is there.  While
+   blanking, a text whose box has a corner the camera cannot project is
+   not drawn at all. */
+void astGrf3DLogSetSvgErase( int erase );
+
 /* Place the camera used by the SVG: "screen" zero gives an orthographic
    projection, otherwise a perspective one with the screen at that
    distance from the eye.  Returns 1 on success, 0 if the eye, target

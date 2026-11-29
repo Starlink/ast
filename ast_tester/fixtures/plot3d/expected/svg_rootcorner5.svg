@@ -56,12 +56,19 @@
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="391,36 388,36 391,36 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="332,26 329,26 332,26 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="324,25 307,30 289,36 271,41 252,47 233,53 214,59 193,66 172,72 151,79 129,86 106,93 82,101 58,108 33,116 57,122 82,128 108,134 134,140 161,146 189,153 217,160 246,167 276,174 307,181 338,188 370,196 403,204 437,212 459,200 481,190 501,179 521,169 541,160 559,150 577,141 594,133 611,124 627,116 643,108 658,101 673,93 687,86 658,81 629,76 601,71 573,67 546,62 519,58 493,53 467,49 442,45 418,40 394,36 370,32 347,28 324,25 "/>
+<polygon fill="black" points="302,28 298,29 302,30 305,29 "/>
 <text x="304" y="29" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-17,304,29)">10</text>
+<polygon fill="black" points="225,52 211,56 215,57 229,53 "/>
 <text x="222" y="55" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-17,222,55)">18:30:20</text>
+<polygon fill="black" points="127,83 123,84 127,85 131,83 "/>
 <text x="129" y="84" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-17,129,84)">30</text>
+<polygon fill="black" points="130,141 125,143 130,144 135,142 "/>
 <text x="133" y="142" font-family="sans-serif" font-size="5" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-19,133,142)">06</text>
+<polygon fill="black" points="275,175 266,179 271,180 280,177 "/>
 <text x="278" y="176" font-family="sans-serif" font-size="6" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-23,278,176)">1:04</text>
+<polygon fill="black" points="192,59 165,67 169,68 196,60 "/>
 <text x="183" y="64" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-17,183,64)">Right ascension</text>
+<polygon fill="black" points="218,168 190,162 186,163 213,170 "/>
 <text x="201" y="166" font-family="sans-serif" font-size="5" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(14,201,166)">Declination</text>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="307,30 307,34 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="225,56 225,60 225,56 "/>
@@ -166,13 +173,21 @@
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="325,38 323,38 325,38 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="324,30 323,31 324,30 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="330,266 314,273 299,281 283,289 267,297 250,305 233,314 216,323 198,332 179,341 160,351 141,360 121,370 100,381 79,391 76,374 74,357 71,339 67,321 64,302 61,283 58,264 54,244 51,224 48,203 44,182 40,161 37,139 33,116 58,108 82,101 106,93 129,86 151,79 172,72 193,66 214,59 233,53 252,47 271,41 289,36 307,30 324,25 325,44 325,63 326,81 326,100 326,118 327,135 327,152 327,169 328,186 328,203 329,219 329,235 329,250 330,266 "/>
+<polygon fill="black" points="74,380 66,384 66,381 74,378 "/>
 <text x="74" y="379" font-family="sans-serif" font-size="3" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-26,74,379)">-300</text>
+<polygon fill="black" points="68,345 60,349 60,346 68,342 "/>
 <text x="68" y="343" font-family="sans-serif" font-size="3" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-25,68,343)">-200</text>
+<polygon fill="black" points="62,308 54,312 53,309 61,305 "/>
 <text x="62" y="306" font-family="sans-serif" font-size="3" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-24,62,306)">-100</text>
+<polygon fill="black" points="55,270 53,271 52,268 55,267 "/>
 <text x="55" y="268" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-23,55,268)">0</text>
+<polygon fill="black" points="48,230 42,232 41,229 48,226 "/>
 <text x="48" y="228" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-21,48,228)">100</text>
+<polygon fill="black" points="41,188 34,190 34,187 41,184 "/>
 <text x="41" y="186" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-20,41,186)">200</text>
+<polygon fill="black" points="34,144 27,146 26,143 33,140 "/>
 <text x="33" y="142" font-family="sans-serif" font-size="4" fill="#ff0000" text-anchor="end" dominant-baseline="central" transform="rotate(-18,33,142)">300</text>
+<polygon fill="black" points="41,246 49,291 45,293 37,248 "/>
 <text x="43" y="270" font-family="sans-serif" font-size="5" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(80,43,270)">Radio velocity (USB) (km/s)</text>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="136,141 137,145 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="281,175 282,180 281,175 "/>

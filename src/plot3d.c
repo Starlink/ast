@@ -173,6 +173,12 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        ULU or UUU with a tilted sky grid) handed positions from an interior
 *        curve to the next plane, whose grid then failed with "No grid curves
 *        can be drawn".
+*     29-NOV-2026 (TIMJ):
+*        ClearAttrib, GetAttrib, SetAttrib and TestAttrib: route the _XZ and
+*        _YZ attribute suffixes to the Plots they name; they were swapped.
+*        Dump: write a set Norm component with its set flag, so that it is
+*        read back from a dump; the flag was always zero.
+*        Equal: compare the Norm attribute as well as the encapsulated Plots.
 *class--
 */
 
@@ -2393,9 +2399,9 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -2869,7 +2875,9 @@ static int Equal( AstObject *this_object, AstObject *that_object, int *status ) 
 /* Local Variables: */
    AstPlot3D *that;         /* Pointer to the second Plot3D structure */
    AstPlot3D *this;         /* Pointer to the first Plot3D structure */
+   int axis;                /* Norm component index */
    int result;                /* Result value to return */
+   int set;                 /* Is the Norm component set in "this"? */
 
 /* Initialise. */
    result = 0;
@@ -2889,6 +2897,18 @@ static int Equal( AstObject *this_object, AstObject *that_object, int *status ) 
       result = ( astEqual( this->plotxz, that->plotxz ) &&
                  astEqual( this->plotyz, that->plotyz ) &&
                  astEqual( this->plotxy, that->plotxy ) );
+
+/* Check the Norm attribute: each component must be set in both Plot3Ds or
+   in neither, and a set component must have the same value in both. */
+      for( axis = 0; result && axis < 3; axis++ ) {
+         set = TestNorm( this, axis, status );
+         if( set != TestNorm( that, axis, status ) ) {
+            result = 0;
+         } else if( set && GetNorm( this, axis, status ) !=
+                           GetNorm( that, axis, status ) ) {
+            result = 0;
+         }
+      }
    }
 
 /* If an error occurred, clear the result value. */
@@ -3432,9 +3452,9 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -5828,9 +5848,9 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -6741,9 +6761,9 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
       if( !strcmp( spec, "xy" ) || !strcmp( spec, "yx" ) ) {
          plot = this->plotxy;
       } else if( !strcmp( spec, "xz" ) || !strcmp( spec, "zx" ) ) {
-         plot = this->plotyz;
-      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
          plot = this->plotxz;
+      } else if( !strcmp( spec, "yz" ) || !strcmp( spec, "zy" ) ) {
+         plot = this->plotyz;
       } else {
          plot = NULL;
       }
@@ -7630,10 +7650,11 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 /* Norm. */
 /* ----- */
    for ( axis = 0; axis < 3; axis++ ) {
-      dval = astGetNorm( this, axis );
+      set = TestNorm( this, axis, status );
+      dval = set ? GetNorm( this, axis, status ) : astGetNorm( this, axis );
       helpful = ( dval != -DBL_MAX );
       (void) sprintf( key, "Norm%d", axis + 1 );
-      astWriteDouble( channel, key, 0, helpful, dval, "Text plane normal vector");
+      astWriteDouble( channel, key, set, helpful, dval, "Text plane normal vector");
    }
 
 /* RootCorner. */

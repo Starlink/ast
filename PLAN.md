@@ -30,7 +30,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 12: Grid smoke tests (no PLplot) | **Complete** (21 tests via logging GRF plugin) |
 | Phase 2 Batch 13: Resample / QuadApprox coverage | **Complete** (1 test) |
 | Phase 2 Batch 14: astMask sky-curvature coverage | **Complete** (1 test) |
-| Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (28 tests via logging grf3d plugin) |
+| Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
 ### Test inventory (139 default + 20 conditional PLplot + 1 optional)
@@ -80,8 +80,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   embedded as native serialised strings (read back with astFromString) so the
   test does not depend on the FitsChan class.
 
-**Plot3D coverage (28 default):**
-- Batch 15: testgrf3dlog + testplot3dlog + 26 × plot3dlog_* cases — a logging
+**Plot3D coverage (32 default):**
+- Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
   grf3d plugin (grf3d_log.c) with no PLplot dependency logs every 3D graphics
   call and can draw an SVG through a camera. testgrf3dlog pins the module's
   log formats, attribute handling, text-plane metrics and SVG projection
@@ -102,6 +102,21 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   (the `build-fma` recipe): compare_dumps allows 4 ULP, and a WinMap shift
   computed from a non-exact scale moves by more than that between fused and
   unfused builds. Choose box values with exact coefficients instead.
+- Batch 15 (continued): testplot3dattr + testgrflog + the svg_erase case — the
+  Rust port's review of the oracle found two Plot3D defects it recorded as
+  correct: the _XZ and _YZ attribute suffixes reached each other's Plot, and a
+  set Norm was dumped with its set flag clear so it never read back (and Equal
+  did not compare Norm). Both are fixed; testplot3dattr reads the Plot3D's own
+  dump to see which Plot a suffixed attribute reached and round-trips Norm, and
+  the planes, norm and svg_behind references are regenerated. The logging
+  modules' SVG gained what the port's SvgGrf draws: escaped text, 2D text
+  turned the right way in whole degrees (the twenty plot/expected SVGs
+  regenerated), and a black polygon under each text by default, as the
+  PGPLOT backend erases (astGrfLogSetSvgErase( 0 ) and
+  astGrf3DLogSetSvgErase( 0 ) turn it off; --no-erase in testgrid and
+  testplot3dlog; a ninth cases.txt field, "0" for svg_noerase). testgrflog
+  is the 2D module's SVG unit test.
+  Plan: docs/superpowers/plans/2026-11-29-plot3d-oracle-fixes.md.
 
 **New C-only regression tests (no Fortran original):**
 - testplotattr — a newly created Plot reports no attribute as set: ForceExterior

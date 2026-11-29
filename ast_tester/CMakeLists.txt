@@ -893,6 +893,14 @@ ast_add_test(testgrf3dlog
 )
 target_include_directories(testgrf3dlog PRIVATE "${CMAKE_SOURCE_DIR}/src")
 
+# --- Unit test of the SVG picture of the logging grf module (grf_log.c) ---
+ast_add_test(testgrflog
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+)
+target_include_directories(testgrflog PRIVATE "${CMAKE_SOURCE_DIR}/src")
+
 # --- Plot3D logging tests (no PLplot dependency) ---
 # testplot3dlog draws through the logging grf3d module (grf3d_log.c); each
 # row of fixtures/plot3d/cases.txt compares its call log and Plot3D dump
@@ -908,9 +916,20 @@ ast_add_test(testplot3dlog
 target_include_directories(testplot3dlog PRIVATE "${CMAKE_SOURCE_DIR}/src")
 add_dependencies(testplot3dlog compare_dumps)
 
+# --- Plot3D attribute routing ---
+# Reads the Plot3D's own Native dump to see which encapsulated Plot a
+# plane-suffixed attribute reached.  The logging modules are linked only
+# to satisfy libast's grf and grf3d symbols; nothing is drawn.
+ast_add_test(testplot3dattr
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_log-static>
+)
+target_include_directories(testplot3dattr PRIVATE "${CMAKE_SOURCE_DIR}/src")
+
 function(add_plot3dlog_test)
     cmake_parse_arguments(P ""
-        "NAME;INPUT;ATTR;BOX;BBOX;MM;ACTIONS;CAMERA"
+        "NAME;INPUT;ATTR;BOX;BBOX;MM;ACTIONS;CAMERA;ERASE"
         ""
         ${ARGN})
     if(NOT P_NAME OR NOT P_INPUT OR NOT P_BOX OR NOT P_BBOX OR NOT P_ACTIONS)
@@ -932,6 +951,7 @@ function(add_plot3dlog_test)
             "-DMM=${P_MM}"
             "-DACTIONS=${P_ACTIONS}"
             "-DCAMERA=${P_CAMERA}"
+            "-DERASE=${P_ERASE}"
             -DOUT_LOG=plot3dlog_${P_NAME}.log
             -DOUT_DUMP=plot3dlog_${P_NAME}.dump
             -DOUT_SVG=plot3dlog_${P_NAME}.svg
@@ -945,7 +965,7 @@ function(add_plot3dlog_test)
     endif()
 endfunction()
 
-ast_read_test_data("${AST_FIXTURE_SOURCE_ROOT}/plot3d/cases.txt" _plot3dlog_tests 8)
+ast_read_test_data("${AST_FIXTURE_SOURCE_ROOT}/plot3d/cases.txt" _plot3dlog_tests 9)
 foreach(_entry IN LISTS _plot3dlog_tests)
     string(REPLACE "|" ";" _fields "${_entry}")
     list(GET _fields 0 _name)
@@ -956,9 +976,10 @@ foreach(_entry IN LISTS _plot3dlog_tests)
     list(GET _fields 5 _mm)
     list(GET _fields 6 _actions)
     list(GET _fields 7 _camera)
+    list(GET _fields 8 _erase)
     add_plot3dlog_test(NAME "${_name}" INPUT "${_input}" ATTR "${_attr}"
         BOX "${_box}" BBOX "${_bbox}" MM "${_mm}" ACTIONS "${_actions}"
-        CAMERA "${_camera}")
+        CAMERA "${_camera}" ERASE "${_erase}")
 endforeach()
 
 function(add_grid_test)

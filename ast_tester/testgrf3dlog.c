@@ -548,6 +548,9 @@ static void test_svg( void ) {
    }
 
    astGrf3DLogSetSvg( svgfp, 720, 540 );
+   /* The texts below are read as bare <text> lines; the default blanking
+      under text is checked in the erase block further down. */
+   astGrf3DLogSetSvgErase( 0 );
    expect_svg( "svg xml header", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" );
    expect_svg( "svg root",
       "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"540\" "
@@ -717,6 +720,119 @@ static void test_svg( void ) {
       expect_contains( "upside down: anchor swapped", line, "text-anchor=\"end\"", 1 );
       expect_contains( "upside down: baseline swapped", line, "dominant-baseline=\"hanging\"", 1 );
       expect_contains( "upside down: not rotated", line, "rotate(", 0 );
+   }
+
+   /* Text content is escaped for XML, as the Rust SvgGrf escapes it. */
+   {
+      float eref[3] = { 0.5f, 0.5f, 0.5f };
+      expect_int( "G3DText escaped returns 1",
+                  astG3DText( "a<b & \"c\">d", eref, "BL", up, norm ), 1 );
+      next_line();
+      line = next_svg();
+      expect_contains( "escaped text content", line,
+                       ">a&lt;b &amp; &quot;c&quot;&gt;d</text>", 1 );
+   }
+
+   /* With erase on, the text's box is blanked first: a polygon whose
+      corners are those astG3DTxExt returns, projected in that order.
+      Markers at the corners give the projected pixels to compare with. */
+   {
+      float xb[4], yb[4], zb[4], bl[3];
+      char expected[200];
+      int px[4], py[4], i;
+      expect_int( "G3DTxExt for the erase box returns 1",
+                  astG3DTxExt( "ab", ref, "BL", up, norm, xb, yb, zb, bl ), 1 );
+      next_line();
+      astG3DMark( 4, xb, yb, zb, 1, norm );
+      next_line();
+      for( i = 0; i < 4; i++ ) {
+         line = next_svg();
+         px[i] = svg_attr( line, "cx" );
+         py[i] = svg_attr( line, "cy" );
+      }
+      snprintf( expected, sizeof(expected),
+                "<polygon fill=\"black\" points=\"%d,%d %d,%d %d,%d %d,%d \"/>",
+                px[0], py[0], px[1], py[1], px[2], py[2], px[3], py[3] );
+      astGrf3DLogSetSvgErase( 1 );
+      expect_int( "G3DText with erase returns 1",
+                  astG3DText( "ab", ref, "BL", up, norm ), 1 );
+      expect_line( "G3DText log is unchanged by erase",
+         "G3DText \"ab\" ref=(0.000,0.000,0.000) just=BL up=(0.000,1.000,0.000) norm=(0.000,0.000,1.000)" );
+      expect_svg( "erase polygon", expected );
+      expect_contains( "text after the polygon", next_svg(), ">ab</text>", 1 );
+      astGrf3DLogSetSvgErase( 0 );
+      astG3DText( "ab", ref, "BL", up, norm );
+      next_line();
+      expect_contains( "no polygon with erase off", next_svg(), "<text ", 1 );
+      /* Init restores the default, which blanks as the PGPLOT backend does. */
+      astGrf3DLogInit( logfp );
+      astG3DText( "ab", ref, "BL", up, norm );
+      next_line();
+      expect_contains( "Init restores the default, which blanks", next_svg(),
+                       "<polygon ", 1 );
+      expect_contains( "text after the default polygon", next_svg(), "<text ", 1 );
+      astGrf3DLogSetSvgErase( 0 );
+   }
+
+   /* A perspective camera and a text whose reference point is in the
+      eye's plane: with erase on neither the polygon nor the text is
+      written, as the text alone is not without erase. */
+   {
+      float eyeref[3] = { 0.0f, 0.0f, 10.0f };
+      expect_int( "SetCamera perspective for erase",
+                  astGrf3DLogSetCamera( eye, target, camup, 10.0f ), 1 );
+      astGrf3DLogSetSvgErase( 1 );
+      fflush( svgfp );
+      fseek( svgfp, 0, SEEK_END );
+      before = ftell( svgfp );
+      expect_int( "G3DText in the eye plane returns 1",
+                  astG3DText( "ab", eyeref, "BL", up, norm ), 1 );
+      next_line();
+      fflush( svgfp );
+      fseek( svgfp, 0, SEEK_END );
+      if( ftell( svgfp ) != before ) fail( "unprojectable text with erase", "wrote to the svg" );
+      astGrf3DLogSetSvgErase( 0 );
+   }
+
+   /* A text that can be projected but whose box has a corner in the eye's
+      plane: without erase the text is drawn, with erase nothing is.  The
+      arithmetic is exact in single precision, so the corner lands on the
+      plane on every platform: at 0.5 mm per world unit and a character
+      height of 5 mm (size 1.25), a CC box reaches 0.5 mm below and 3 mm
+      above the reference point along the up vector (0,0,1), so its top is
+      at z = 5 + 2 * ( -0.5 + 3 ) = 10, the eye's z. */
+   {
+      float cref[3] = { 0.0f, 0.0f, 5.0f };
+      float cup[3] = { 0.0f, 0.0f, 1.0f };
+      float cnorm[3] = { 1.0f, 0.0f, 0.0f };
+      float xb[4], yb[4], zb[4], bl[3];
+      astGrf3DLogSetScale( 0.5 );
+      expect_int( "G3DAttr size 1.25", astG3DAttr( GRF__SIZE, 1.25, NULL, GRF__TEXT ), 1 );
+      next_line();
+      expect_int( "G3DTxExt for the corner box returns 1",
+                  astG3DTxExt( "ab", cref, "CC", cup, cnorm, xb, yb, zb, bl ), 1 );
+      next_line();
+      expect_int( "box top is exactly in the eye plane",
+                  zb[2] == 10.0f && zb[3] == 10.0f, 1 );
+      astG3DText( "ab", cref, "CC", cup, cnorm );
+      next_line();
+      expect_contains( "corner text drawn without erase", next_svg(), "<text ", 1 );
+      astGrf3DLogSetSvgErase( 1 );
+      fflush( svgfp );
+      fseek( svgfp, 0, SEEK_END );
+      before = ftell( svgfp );
+      expect_int( "G3DText with a corner in the eye plane returns 1",
+                  astG3DText( "ab", cref, "CC", cup, cnorm ), 1 );
+      next_line();
+      fflush( svgfp );
+      fseek( svgfp, 0, SEEK_END );
+      if( ftell( svgfp ) != before ) fail( "corner in the eye plane with erase", "wrote to the svg" );
+      astGrf3DLogSetSvgErase( 0 );
+      expect_int( "G3DAttr size back to 1", astG3DAttr( GRF__SIZE, 1.0, NULL, GRF__TEXT ), 1 );
+      next_line();
+      astGrf3DLogSetScale( 200.0 );
+      expect_int( "SetCamera orthographic after erase",
+                  astGrf3DLogSetCamera( eye, target, camup, 0.0f ), 1 );
    }
 
    /* Empty text draws nothing. */
