@@ -719,6 +719,17 @@ static void test_svg( void ) {
       expect_contains( "upside down: not rotated", line, "rotate(", 0 );
    }
 
+   /* Text content is escaped for XML, as the Rust SvgGrf escapes it. */
+   {
+      float eref[3] = { 0.5f, 0.5f, 0.5f };
+      expect_int( "G3DText escaped returns 1",
+                  astG3DText( "a<b & \"c\">d", eref, "BL", up, norm ), 1 );
+      next_line();
+      line = next_svg();
+      expect_contains( "escaped text content", line,
+                       ">a&lt;b &amp; &quot;c&quot;&gt;d</text>", 1 );
+   }
+
    /* Empty text draws nothing. */
    fflush( svgfp );
    fseek( svgfp, 0, SEEK_END );

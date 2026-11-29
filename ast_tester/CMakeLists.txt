@@ -893,6 +893,14 @@ ast_add_test(testgrf3dlog
 )
 target_include_directories(testgrf3dlog PRIVATE "${CMAKE_SOURCE_DIR}/src")
 
+# --- Unit test of the SVG picture of the logging grf module (grf_log.c) ---
+ast_add_test(testgrflog
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+)
+target_include_directories(testgrflog PRIVATE "${CMAKE_SOURCE_DIR}/src")
+
 # --- Plot3D logging tests (no PLplot dependency) ---
 # testplot3dlog draws through the logging grf3d module (grf3d_log.c); each
 # row of fixtures/plot3d/cases.txt compares its call log and Plot3D dump

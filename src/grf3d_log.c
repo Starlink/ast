@@ -30,6 +30,9 @@
 *  History:
 *     26-NOV-2026 (TIMJ):
 *        Original version.
+*     29-NOV-2026 (TIMJ):
+*        Escape the text written into the SVG, so that a label holding
+*        "<" or "&" keeps the document well formed.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -467,6 +470,22 @@ static const char *SvgColour( int prim ) {
    return cmap0[idx];
 }
 
+/* Write "text" into the SVG with the characters XML gives a meaning
+   escaped: & as &amp;, < as &lt;, > as &gt; and " as &quot;, as the
+   Rust SvgGrf escapes them. */
+static void SvgEscaped( FILE *fp, const char *text ) {
+   const char *p;
+   for( p = text; *p; p++ ) {
+      switch( *p ) {
+         case '&': fputs( "&amp;", fp ); break;
+         case '<': fputs( "&lt;", fp ); break;
+         case '>': fputs( "&gt;", fp ); break;
+         case '"': fputs( "&quot;", fp ); break;
+         default: fputc( *p, fp ); break;
+      }
+   }
+}
+
 /* The text axes flipped so that the text reads normally from the camera,
    as getTextAxes does in grf3d_plplot.c, with the justification adjusted
    so that the text keeps its place on the screen.  "newjust" receives
@@ -598,7 +617,9 @@ static void SvgText( const char *text, const float ref[3], const char *just,
    if( iangle != 0 ) {
       fprintf( svg_fp, " transform=\"rotate(%d,%d,%d)\"", iangle, sx, sy );
    }
-   fprintf( svg_fp, ">%s</text>\n", text );
+   fputs( ">", svg_fp );
+   SvgEscaped( svg_fp, text );
+   fputs( "</text>\n", svg_fp );
 }
 
 /* The "i"th character (0 or 1) of a justification string for the log:

@@ -23,6 +23,9 @@
 *        Use round() rather than (int)(x+0.5) for rounding, so that the
 *        library uses a single rounding idiom that is correct for
 *        negative values.
+*     29-NOV-2026 (TIMJ):
+*        Escape the text written into the SVG, so that a label holding
+*        "<" or "&" keeps the document well formed.
 
 *  Licence:
 *     This program is free software: you can redistribute it and/or
@@ -146,6 +149,22 @@ static int SvgFontSize( void ) {
    double scale = attr_size[GRF__TEXT];
    if( scale <= 0.0 ) scale = 1.0;
    return (int)round( 14.0 * scale );
+}
+
+/* Write "text" into the SVG with the characters XML gives a meaning
+   escaped: & as &amp;, < as &lt;, > as &gt; and " as &quot;, as the
+   Rust SvgGrf escapes them. */
+static void SvgEscaped( FILE *fp, const char *text ) {
+   const char *p;
+   for( p = text; *p; p++ ) {
+      switch( *p ) {
+         case '&': fputs( "&amp;", fp ); break;
+         case '<': fputs( "&lt;", fp ); break;
+         case '>': fputs( "&gt;", fp ); break;
+         case '"': fputs( "&quot;", fp ); break;
+         default: fputc( *p, fp ); break;
+      }
+   }
 }
 
 /* Helper: current character height in mm, accounting for size scaling. */
@@ -319,7 +338,9 @@ int astGText( const char *text, float x, float y, const char *just,
          fprintf( svg_fp, " transform=\"rotate(%d,%d,%d)\"",
                   iangle, sx, sy );
       }
-      fprintf( svg_fp, ">%s</text>\n", text );
+      fputs( ">", svg_fp );
+      SvgEscaped( svg_fp, text );
+      fputs( "</text>\n", svg_fp );
    }
    return 1;
 }
