@@ -775,11 +775,12 @@ f     - Title: The Plot title drawn using AST_GRID
 *        Crv: only draw a short curve's segment straight if the segment is
 *        short too, so a curve is not drawn across a gap in the sky.
 *     28-NOV-2026 (TIMJ):
-*        Crv: check each accepted segment longer than twice the tolerance
-*        by mapping the curve at its midpoint, which must lie near the
-*        middle of the chord, so that a chord across a gap or hole in the
-*        projection that matches its neighbours in length and direction is
-*        no longer drawn straight.
+*        Crv: check each accepted segment longer than sqrt(2) times the
+*        tolerance (twice the lateral deviation Crv allows) by mapping the
+*        curve at its midpoint, which must lie within that deviation of
+*        the chord and near its middle, so that a chord across a gap or
+*        hole in the projection that matches its neighbours in length and
+*        direction is no longer drawn straight.
 
 *class--
 */
