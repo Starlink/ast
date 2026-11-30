@@ -668,7 +668,7 @@ compare_dumps_selftest_LDADD   = -lm
 # testgrid exercises astGrid using the logging GRF module (libast_grf_log),
 # which replaces the null grf_2.0/3.2/5.6 modules used by the other tests.
 testgrid_SOURCES = testgrid.c
-testgrid_LDADD = @LIBPAL@ @LIBCMINPACK@ \
+testgrid_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast.la \
     $(top_builddir)/libast_grf_log.la \
     $(top_builddir)/libast_grf3d.la \
