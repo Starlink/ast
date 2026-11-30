@@ -38,6 +38,10 @@ tnx | wcsconv/inputs/tnx.head | Grid=1,textlabgap=0.1,border=0 |  | 0.0 0.0 2048
 tsc | wcsconv/inputs/tsc.head | border=1 |  | 1 1 1600 1600 | gate
 zpn | wcsconv/inputs/zpn.head | tol=0.0001 |  | 1 1 200.0 200.0 | gate
 zpx | wcsconv/inputs/zpx.head | Grid=1,style(grid1)=2,size(textlab2)=2 |  |  | gate
+hpxsky-gal | wcsconv/inputs/hpx-wholesky.head | System=Galactic |  |  | gate
+hpxsky-fk5 | wcsconv/inputs/hpx-wholesky.head | System=FK5 |  |  | gate
+chipass-fk5 | wcsconv/inputs/hpx-chipass.head | System=FK5 |  |  | gate
+aitsky-fk5 | wcsconv/inputs/ait-wholesky.head | System=FK5 |  |  | gate
 
 # --- Projection sweep (gen_proj_heads) ---
 azp-galactic | plot/proj/azp.head | Grid=1,System=Galactic |  |  | gate
