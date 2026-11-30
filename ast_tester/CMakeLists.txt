@@ -628,6 +628,16 @@ target_link_libraries(gen_keymap_mapsz PRIVATE ${TEST_LIBS})
 target_compile_definitions(gen_keymap_mapsz PRIVATE HAVE_CONFIG_H)
 ast_apply_dev_options(gen_keymap_mapsz)
 
+# gen_proj_heads writes the committed headers of the projection sweep under
+# fixtures/plot/proj and prints the matching rows of fixtures/plot/geometry.txt.
+# It is built so that the sweep can be regenerated, but is not run as a test.
+# It links no AST library, being text only: given one it needs nothing from,
+# a linker that drops unneeded shared libraries (--as-needed, the default on
+# Ubuntu) leaves the whole-archive graphics stubs with nothing to resolve
+# their calls into the library.
+add_executable(gen_proj_heads gen_proj_heads.c)
+ast_apply_dev_options(gen_proj_heads)
+
 # Check the committed fixture still describes this library.  Without this the
 # generator would be the only target here whose output nothing reads: the
 # fixture is written for a port to be held to, and a capture nothing re-checks
@@ -884,6 +894,20 @@ ast_add_test(testgridgap
                $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
 )
 
+# testgridgeom checks the geometry of the grid astGrid draws against the
+# Mapping, one ctest per row of fixtures/plot/geometry.txt (added below).  It
+# is built here without the argument-less ctest that ast_add_test would add.
+add_executable(testgridgeom testgridgeom.c)
+target_include_directories(testgridgeom PRIVATE ${TEST_INCLUDES})
+target_link_libraries(testgridgeom PRIVATE ast
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_err-static>
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+    m)
+target_compile_definitions(testgridgeom PRIVATE HAVE_CONFIG_H)
+ast_apply_dev_options(testgridgeom)
+add_dependencies(testgridgeom ast_stage_fixtures)
+
 # --- Initial state of Plot attributes (no graphics library) ---
 ast_add_test(testplotattr
     NO_DEFAULT_GRF_LIBS
@@ -1063,6 +1087,59 @@ foreach(_entry IN LISTS _grid_tests)
         list(APPEND _args "SKIP_TEXT_COMPARE")
     endif()
     add_grid_test(${_args})
+endforeach()
+
+# --- Grid geometry tests ---
+# One test per row of fixtures/plot/geometry.txt.  testgridgeom draws the grid
+# and checks every line against the Mapping; the row's level says which of its
+# checks may fail the test.  The program decides pass or fail itself, so it is
+# run directly.
+function(add_gridgeom_test)
+    cmake_parse_arguments(P "" "NAME;HEAD;ATTR;FATTR;BOX;LEVEL" "" ${ARGN})
+    if(NOT P_NAME OR NOT P_HEAD OR NOT P_LEVEL)
+        message(FATAL_ERROR "add_gridgeom_test: NAME, HEAD, LEVEL required")
+    endif()
+    if(NOT DEFINED P_ATTR OR P_ATTR STREQUAL "")
+        set(P_ATTR " ")
+    endif()
+    if(NOT DEFINED P_FATTR OR P_FATTR STREQUAL "")
+        set(P_FATTR " ")
+    endif()
+    ast_require_fixture("plot/geometry.txt" "${P_HEAD}")
+    set(_box_list "")
+    if(DEFINED P_BOX AND NOT P_BOX STREQUAL "")
+        string(REPLACE " " ";" _box_list "${P_BOX}")
+    endif()
+    add_test(NAME gridgeom_${P_NAME}
+        COMMAND testgridgeom ${P_NAME} "fixtures/${P_HEAD}" "${P_ATTR}" "${P_FATTR}"
+                ${P_LEVEL} ${_box_list}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(gridgeom_${P_NAME} PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+endfunction()
+
+ast_read_test_data("${AST_FIXTURE_SOURCE_ROOT}/plot/geometry.txt" _gridgeom_tests 6)
+foreach(_entry IN LISTS _gridgeom_tests)
+    string(REPLACE "|" ";" _fields "${_entry}")
+    list(GET _fields 0 _name)
+    list(GET _fields 1 _head)
+    list(GET _fields 2 _attr)
+    list(GET _fields 3 _fattr)
+    list(GET _fields 4 _box)
+    list(GET _fields 5 _level)
+    set(_args "NAME" "${_name}" "HEAD" "${_head}" "LEVEL" "${_level}")
+    if(NOT _attr STREQUAL "")
+        list(APPEND _args "ATTR" "${_attr}")
+    endif()
+    if(NOT _fattr STREQUAL "")
+        list(APPEND _args "FATTR" "${_fattr}")
+    endif()
+    if(NOT _box STREQUAL "")
+        list(APPEND _args "BOX" "${_box}")
+    endif()
+    add_gridgeom_test(${_args})
 endforeach()
 
 if(PLPLOT_FOUND)

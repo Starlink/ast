@@ -34,6 +34,8 @@ serialisation/c_dssmap.ast
 # come from wcsconv/inputs/ below.
 plot/cases.txt
 plot/expected/*.svg
+plot/geometry.txt
+plot/proj/*.head
 
 # The Plot3D logging tests: their manifest, a 3D Box input, and their
 # reference logs and dumps.  The other inputs come from programs/ and

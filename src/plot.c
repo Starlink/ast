@@ -774,6 +774,13 @@ f     - Title: The Plot title drawn using AST_GRID
 *     28-NOV-2026 (AC):
 *        Crv: only draw a short curve's segment straight if the segment is
 *        short too, so a curve is not drawn across a gap in the sky.
+*     28-NOV-2026 (TIMJ):
+*        Crv: check each accepted segment longer than sqrt(2) times the
+*        tolerance (twice the lateral deviation Crv allows) by mapping the
+*        curve at its midpoint, which must lie within that deviation of
+*        the chord and near its middle, so that a chord across a gap or
+*        hole in the projection that matches its neighbours in length and
+*        direction is no longer drawn straight.
 
 *class--
 */
@@ -2334,6 +2341,7 @@ static void Clip( AstPlot *, int, const double [], const double [], int * );
 static void Copy( const AstObject *, AstObject *, int * );
 static void CopyPlotDefaults( AstPlot *, int, AstPlot *, int, int * );
 static void Crv( AstPlot *this, double *, double *, double *, int, double *, CrvStatics *, const char *, const char *, int * );
+static int CrvChordCheck( double, double, double, double, double, double, double, double );
 static void CrvLine( AstPlot *this, double, double, double, double, const char *, const char *, int * );
 static void Curve( AstPlot *, const double [], const double [], int * );
 static void CurvePlot( AstPlot *, const double *, const double *, int , AstPlotCurveData *, const char *, const char *, int * );
@@ -7635,6 +7643,91 @@ static int Cross( float ax, float ay, float bx, float by,
    return ret;
 }
 
+static int CrvChordCheck( double xa, double ya, double xb, double yb,
+                          double px, double py, double limit2,
+                          double scerr ){
+/*
+*  Name:
+*     CrvChordCheck
+
+*  Purpose:
+*     Check that a point can be the midpoint of a curve drawn as a chord.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "plot.h"
+*     int CrvChordCheck( double xa, double ya, double xb, double yb,
+*                        double px, double py, double limit2,
+*                        double scerr )
+
+*  Class Membership:
+*     Plot member function.
+
+*  Description:
+*     The curve between two tabulated points is to be drawn as the chord
+*     joining them, and (px,py) is the position of the curve midway in
+*     parameter between those points. This function checks that the chord
+*     is a fair representation of the curve there: the point must lie
+*     within the tolerance of the chord, and its projection on to the
+*     chord must fall in the middle part of it. The second condition is
+*     what detects a chord across a gap in the mapping: the curve itself
+*     stops at one side of the gap and resumes at the other, so the point
+*     midway along it in parameter projects on to one end of the chord
+*     rather than its middle.
+
+*  Parameters:
+*     xa, ya
+*        Graphics coordinates at the start of the chord.
+*     xb, yb
+*        Graphics coordinates at the end of the chord.
+*     px, py
+*        Graphics coordinates of the curve midway along the segment.
+*     limit2
+*        The square of the largest acceptable distance from the point to
+*        the chord, in graphics coordinates.
+*     scerr
+*        The largest acceptable ratio between the lengths of the two
+*        halves of the segment. The projection of the point must fall
+*        between 1/(1+scerr) and scerr/(1+scerr) of the way along the
+*        chord.
+
+*  Returned Value:
+*     Non-zero if the chord is acceptable, zero otherwise. A chord of zero
+*     length is always acceptable.
+
+*  Notes:
+*     - This function does not check the inherited status, since it
+*     performs no AST operations.
+*/
+
+/* Local Variables: */
+   double dx;             /* X extent of the chord */
+   double dy;             /* Y extent of the chord */
+   double len2;           /* Squared length of the chord */
+   double qx;             /* X at the projection of the point on the chord */
+   double qy;             /* Y at the projection of the point on the chord */
+   double t;              /* Fractional position of the projection */
+
+/* A chord of zero length has nothing to check. */
+   dx = xb - xa;
+   dy = yb - ya;
+   len2 = dx*dx + dy*dy;
+   if( len2 <= 0.0 ) return 1;
+
+/* Find where the point projects on to the line of the chord, as a fraction
+   of the way from the start to the end. It must fall in the middle part of
+   the chord. */
+   t = ( ( px - xa )*dx + ( py - ya )*dy )/len2;
+   if( t*( 1.0 + scerr ) < 1.0 || ( 1.0 - t )*( 1.0 + scerr ) < 1.0 ) return 0;
+
+/* It must also lie within the tolerance of the chord. */
+   qx = xa + t*dx;
+   qy = ya + t*dy;
+   return ( ( px - qx )*( px - qx ) + ( py - qy )*( py - qy ) <= limit2 );
+}
+
 static void Crv( AstPlot *this, double *d, double *x, double *y, int skipbad,
                  double *box, CrvStatics *pstatics, const char *method,
                  const char *class, int *status ){
@@ -7745,7 +7838,11 @@ static void Crv( AstPlot *this, double *d, double *x, double *y, int skipbad,
 *        than Crv_scerr,then the sub-segments will be sub-divided. Note,
 *        if either axis is mapped logarithmically onto the screen, then
 *        there will naturally be large changes in scale. Crv_scerr should
-*        always be larger than 1.0.
+*        always be larger than 1.0. It also bounds the ratio of the two
+*        halves of a single segment in the check made by CrvChordCheck:
+*        the curve's midpoint in parameter must project between
+*        1/(1+Crv_scerr) and Crv_scerr/(1+Crv_scerr) of the way along the
+*        chord, so a larger Crv_scerr also makes that check more lenient.
 *     Crv_map = void (*)( int n, double *dd, double *xx, double *yy,
 *                         const char *method, const char *class ) (Read)
 *        A pointer to a function which can be called to map "n" distances
@@ -7776,8 +7873,14 @@ static void Crv( AstPlot *this, double *d, double *x, double *y, int skipbad,
    double dl2[ CRV_NSEG ];/* Squred segment lengths */
    double dx[ CRV_NSEG ]; /* X increment along each segment */
    double dy[ CRV_NSEG ]; /* Y increment along each segment */
+   double midd[ CRV_NSEG ];/* Curve distance at the midpoint of each checked segment */
+   double midx[ CRV_NSEG ];/* Graphics X at the midpoint of each checked segment */
+   double midy[ CRV_NSEG ];/* Graphics Y at the midpoint of each checked segment */
    double totlen;         /* Total of all segment lengths */
    int i;                 /* Segment index */
+   int j;                 /* Index of a checked segment */
+   int midi[ CRV_NSEG ];  /* Segment index of each checked midpoint */
+   int nmid;              /* Number of segments checked at their midpoints */
    int seg_ok[ CRV_NSEG ];/* Flags indicating which segments can be drawn */
    int subdivide;         /* Flag indicating if segments can be subdivided */
 
@@ -8054,6 +8157,34 @@ static void Crv( AstPlot *this, double *d, double *x, double *y, int skipbad,
       statics->pdx++;
       statics->pdy++;
 
+   }
+
+/* The tests above accept a segment on the evidence of its neighbours
+   alone, so a chord across a gap in the mapping that happens to match
+   them in length and direction is accepted too. Check every accepted
+   segment long enough for such a chord to be out by more than the
+   tolerance: map the curve at the segment's parameter midpoint and
+   require that point to lie within the tolerance of the chord and near
+   its middle. A segment that fails is treated like one that failed the
+   angle test. */
+   nmid = 0;
+   for( i = 0; i < CRV_NSEG; i++ ){
+      if( seg_ok[ i ] && dl2[ i ] > 4.0*Crv_limit ) {
+         midi[ nmid ] = i;
+         midd[ nmid++ ] = 0.5*( d[ i ] + d[ i + 1 ] );
+      }
+   }
+   if( nmid > 0 ) {
+      Crv_map( nmid, midd, midx, midy, method, class, status GLOBALS_NAME );
+      for( j = 0; j < nmid && astOK; j++ ){
+         i = midi[ j ];
+         if( midx[ j ] == AST__BAD || midy[ j ] == AST__BAD ||
+             !CrvChordCheck( x[ i ], y[ i ], x[ i + 1 ], y[ i + 1 ],
+                             midx[ j ], midy[ j ], Crv_limit, Crv_scerr ) ) {
+            seg_ok[ i ] = 0;
+            if( i > 0 ) seg_ok[ i - 1 ] = 0;
+         }
+      }
    }
 
 /* Do not allow isolated segments to be OK. If a segment is flagged as being

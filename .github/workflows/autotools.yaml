@@ -208,14 +208,17 @@ jobs:
           # The default tarball carries a cut-down fixture set, and the CMake
           # build must read that from DIST_TIER and skip accordingly rather than
           # failing.  Assert the shape before building, so a dist hook that
-          # silently reverted to shipping everything is caught here.
+          # silently reverted to shipping everything is caught here.  The size
+          # ceiling sits between the cut-down tree, about 8 MB with the 24 plot
+          # references and the projection sweep, and the full tree of about
+          # 21 MB, so it trips on the full tree and not on a few more fixtures.
           grep -qx cutdown tarball-cmake/ast_tester/fixtures/DIST_TIER
           test -f tarball-cmake/ast_tester/fixtures/DIST_MANIFEST
           test ! -d tarball-cmake/ast_tester/fixtures/wcsconv/expected
           test ! -d tarball-cmake/ast_tester/fixtures/wcsconv/framesets
           size=$(du -sk tarball-cmake/ast_tester/fixtures | cut -f1)
           echo "fixture tree in tarball: ${size}K"
-          test "$size" -lt 8000 \
+          test "$size" -lt 12000 \
             || { echo "cut-down fixture tree unexpectedly large" >&2; exit 1; }
           cmake -S tarball-cmake -B tarball-cmake/_build \
             -DCMAKE_BUILD_TYPE=Release -DAST_C_STANDARD=11

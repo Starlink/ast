@@ -503,7 +503,8 @@ endif  # NOFORTRAN
 
 TESTS += testhuge.sh
 EXTRA_DIST = testhuge.sh test_keymap_mapsz.sh dist-fixtures.sh \
-    test_wcsconverter.tap test_simplify.tap test_grid.tap test_roundtrip.tap
+    test_wcsconverter.tap test_simplify.tap test_grid.tap test_roundtrip.tap \
+    test_gridgeom.tap
 
 # The CMake suite runs tests this one does not, and it is meant to.  Automake
 # ships a source only if some target names it, so those extra tests' sources
@@ -687,6 +688,21 @@ testgridgap_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast_grf3d.la \
     $(top_builddir)/libast_err.la \
     -lm
+
+# testgridgeom checks the geometry of every grid line against the Mapping,
+# one TAP result per row of fixtures/plot/geometry.txt; gen_proj_heads writes
+# the committed sweep headers under fixtures/plot/proj.
+check_PROGRAMS += testgridgeom gen_proj_heads
+TESTS += test_gridgeom.tap
+testgridgeom_SOURCES = testgridgeom.c
+testgridgeom_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_log.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+# gen_proj_heads is text only and links no AST library, as compare_dumps does.
+gen_proj_heads_SOURCES = gen_proj_heads.c
 
 # roundtrip: read a fixture and write it straight back, which must reproduce it.
 # The only family that can see an attribute lost on load -- the simplify
