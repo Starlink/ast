@@ -30,7 +30,7 @@ programs/
 # the FrameSet oracle use it there too.
 serialisation/c_dssmap.ast
 
-# The 20 grid tests: their manifest and their SVG references.  Their head files
+# The 24 grid tests: their manifest and their SVG references.  Their head files
 # come from wcsconv/inputs/ below.
 plot/cases.txt
 plot/expected/*.svg

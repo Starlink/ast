@@ -668,7 +668,7 @@ compare_dumps_selftest_LDADD   = -lm
 # testgrid exercises astGrid using the logging GRF module (libast_grf_log),
 # which replaces the null grf_2.0/3.2/5.6 modules used by the other tests.
 testgrid_SOURCES = testgrid.c
-testgrid_LDADD = @LIBPAL@ @LIBCMINPACK@ \
+testgrid_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast.la \
     $(top_builddir)/libast_grf_log.la \
     $(top_builddir)/libast_grf3d.la \
@@ -676,6 +676,17 @@ testgrid_LDADD = @LIBPAL@ @LIBCMINPACK@ \
     -lm
 
 TESTS += test_wcsconverter.tap test_simplify.tap test_grid.tap
+
+# testgridgap draws through the logging GRF module, as testgrid does.
+check_PROGRAMS += testgridgap
+TESTS += testgridgap
+testgridgap_SOURCES = testgridgap.c
+testgridgap_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_log.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
 
 # roundtrip: read a fixture and write it straight back, which must reproduce it.
 # The only family that can see an attribute lost on load -- the simplify

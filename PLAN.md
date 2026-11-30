@@ -223,6 +223,11 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testplotcopy — a copy of a Plot must own its graphics context KeyMap: it starts with the original's contents, changes independently, and is released separately.
   It also copies a Plot3D and annuls the original and the copy in either order.
   Releasing the KeyMap twice is a use of freed memory, so that part of the test is only decisive under AddressSanitizer.
+- testgridgap — a grid line that crosses a gap in the sky must not be drawn across it.
+  It draws the grids of issue 114 (Galactic and FK5 over a whole-sky HPX image, FK5 over the rotated CHIPASS HPX image and FK5 over a whole-sky Aitoff image, which are the headers of the hpxsky, chipass and aitsky plot fixtures) through a Line function registered with astGrfSet.
+  Every straight line drawn must have its middle, or a point just round it, on the sky, and the sky distance between its ends by way of its middle must be close to the direct distance.
+  The second check is what catches a line across the seam at the edge of the Aitoff ellipse: that line lies inside the ellipse, so every point on it is on the sky, but its ends are close together on the sky while its middle is far from both.
+  Lines shorter than the length below which the library draws a segment straight whatever lies under it (the square root of half of Tol, as a fraction of the longer side of the graphics box) are not checked, since a gap that narrow may be crossed by design.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
   It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error (through the attribute, the constructor options and a dump), and that the iterative inverse of a forward-only PolyMap still inverts it.
 - testsplinemapedge — SplineMap values on the edges of the area covered by its knots.
