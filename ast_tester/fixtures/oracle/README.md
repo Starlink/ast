@@ -40,10 +40,26 @@ inverse transformation.  These nine have neither, so there is nothing to record:
     simplify/selectormap_inverse_cancel.map
     simplify/selectormap_inverse_cancel_tail.map
 
+Two FITS-header fixtures are dumps of a bare CmpFrame, carrying no Mapping, so
+they have no section in `headers.oracle` either:
+
+    wcsconv/inputs/specflux.head
+    wcsconv/inputs/timeplot.head
+
 Nothing else is skipped.  The generator used to skip any fixture containing an
 IntraMap, because such a fixture names a private transformation function that has
 to be registered before its dump can be read; it now makes the same four
 registrations `simplify.c` does, so those ten fixtures are covered.
+
+The accounting is enforced: each `transform_oracle_*` ctest runs
+`check_transform_oracle` with `--corpus` options naming the directories and
+suffixes its oracle was generated from (`simplify:.map` and `simplify:.simp`,
+`:.head`, `:.ast`), and fails with `NOSECTION <fixture>` for any fixture there
+that has a transform but no section.  Adding a fixture therefore means
+regenerating its oracle, or splicing in the new sections if a wholesale
+regeneration would churn values with another host's rounding.  The scan reads
+the source fixture tree (`--corpus-root`), not the build directory's copy,
+which can hold stale files from an earlier checkout.
 
 ### Sampling domain
 

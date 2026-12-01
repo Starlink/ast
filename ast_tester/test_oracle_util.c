@@ -134,6 +134,37 @@ static void test_load_mapping(void) {
     if (cur) cur = astAnnul(cur);
 }
 
+static void test_scan_tree(void) {
+    const char *root = getenv("ORACLE_TEST_ROOT");
+    if (!root) { fprintf(stderr, "skip test_scan_tree (no ORACLE_TEST_ROOT)\n"); return; }
+    /* The default distribution carries wcsconv/inputs/, so this self-test
+       runs from a tarball too. */
+    int n = -1;
+    char **list = oracle_scan_tree(root, "wcsconv/inputs", ".head", &n);
+    CHECK(list != NULL && n > 0);
+    int found = 0, sorted = 1, suffixed = 1;
+    for (int i = 0; i < n; i++) {
+        if (strcmp(list[i], "wcsconv/inputs/cobe.head") == 0) found = 1;
+        if (i > 0 && strcmp(list[i - 1], list[i]) >= 0) sorted = 0;
+        size_t len = strlen(list[i]);
+        if (len < 5 || strcmp(list[i] + len - 5, ".head") != 0) suffixed = 0;
+    }
+    CHECK(found);
+    CHECK(sorted);
+    CHECK(suffixed);
+    /* The scan is recursive: from the root it finds at least as many. */
+    int nall = -1;
+    char **all = oracle_scan_tree(root, "", ".head", &nall);
+    CHECK(all != NULL && nall >= n);
+    oracle_free_strings(all, nall);
+    oracle_free_strings(list, n);
+    /* A directory that does not exist yields an empty list, not a failure. */
+    int nnone = -1;
+    char **none = oracle_scan_tree(root, "no/such/dir", ".head", &nnone);
+    CHECK(nnone == 0);
+    oracle_free_strings(none, nnone);
+}
+
 int main(void) {
     test_within_tol();
     test_within_tol_wrap();
@@ -141,6 +172,7 @@ int main(void) {
     test_sample_points();
     test_format_parse();
     test_load_mapping();
+    test_scan_tree();
     if (failures) { fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     printf("test_oracle_util: all passed\n");
     return 0;

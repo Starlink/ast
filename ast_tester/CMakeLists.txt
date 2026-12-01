@@ -306,11 +306,20 @@ set(_oracle_overrides
 #
 # The file name and the test name differ for one of them: the oracle file is
 # simplify_fixtures.oracle but the test has always been transform_oracle_simplify.
+# Each check also scans the corpus its oracle was generated from (the same
+# directories and suffixes gen_transform_oracle uses) and fails on any fixture
+# that has a transform but no section, so an oracle cannot silently go stale
+# when fixtures are added.
 foreach(_orc simplify_fixtures headers framesets)
     if(_orc STREQUAL "simplify_fixtures")
         set(_tname "simplify")
+        set(_corpus --corpus "simplify:.map" --corpus "simplify:.simp")
+    elseif(_orc STREQUAL "headers")
+        set(_tname "${_orc}")
+        set(_corpus --corpus ":.head")
     else()
         set(_tname "${_orc}")
+        set(_corpus --corpus ":.ast")
     endif()
     ast_fixture_status("oracle" "oracle/${_orc}.oracle" _orc_ok)
     if(_orc_ok)
@@ -318,7 +327,9 @@ foreach(_orc simplify_fixtures headers framesets)
                  COMMAND check_transform_oracle
                          "${AST_FIXTURE_BINARY_ROOT}"
                          "${AST_FIXTURE_BINARY_ROOT}/oracle/${_orc}.oracle"
-                         "${_oracle_overrides}")
+                         "${_oracle_overrides}"
+                         --corpus-root "${AST_FIXTURE_SOURCE_ROOT}"
+                         ${_corpus})
         if(AST_ENABLE_SANITIZERS)
             set_tests_properties(transform_oracle_${_tname} PROPERTIES
                 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
@@ -327,6 +338,29 @@ foreach(_orc simplify_fixtures headers framesets)
         ast_add_skipped_test(transform_oracle_${_tname})
     endif()
 endforeach()
+
+# The coverage check must be able to fail: point the header oracle at the
+# testcmpmap dumps, which it does not cover, and require a NOSECTION report.
+# programs/testcmpmap ships in the default distribution.
+ast_fixture_status("oracle" "oracle/headers.oracle" _orc_ok)
+if(_orc_ok)
+    add_test(NAME transform_oracle_coverage_negative
+             COMMAND ${CMAKE_COMMAND}
+                 "-DCHECKER=$<TARGET_FILE:check_transform_oracle>"
+                 "-DROOT=${AST_FIXTURE_BINARY_ROOT}"
+                 "-DORACLE=${AST_FIXTURE_BINARY_ROOT}/oracle/headers.oracle"
+                 "-DOVERRIDES=${_oracle_overrides}"
+                 "-DCORPUS_ROOT=${AST_FIXTURE_SOURCE_ROOT}"
+                 "-DCORPUS=programs/testcmpmap:.ast"
+                 "-DEXPECT=NOSECTION programs/testcmpmap/splittest1.ast"
+                 -P "${CMAKE_SOURCE_DIR}/cmake/run_oracle_coverage_negative.cmake")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(transform_oracle_coverage_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(transform_oracle_coverage_negative)
+endif()
 
 # --- Tests using internal headers (#define astCLASS) ---
 ast_add_test(testresimp INTERNAL_HEADERS)

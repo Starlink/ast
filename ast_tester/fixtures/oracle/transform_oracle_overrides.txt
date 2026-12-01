@@ -70,3 +70,26 @@ wcsconv/framesets/tnx-cheb-head.ast   off
 # -march=native and arm64 all fuse.  Only these two rows are skipped; every
 # other row of the inverse section stays pinned.
 simplify/neg_unitnormmap_inv_fwd_diffcentre.map   golden-inv-rows 2,3
+
+# CSC is an approximation: wcslib's quadrilateralized spherical cube forward
+# and inverse are polynomial fits in single precision, and AST's vendored copy
+# and current wcslib agree with each other.  inverse(forward(P)) lands on a sky
+# position about 3e-4 deg from forward(P), which the pixel tolerance absorbs
+# (2e-4 px at 0.45 deg/px) but the alias test cannot: these sweep images span
+# 360 deg in x, wider than the quad-cube's canonical plane, so for pixels in
+# the duplicated part the inverse returns the canonical preimage 800 px away
+# and that preimage forward-maps 3e-4 deg from the original sky.  Three rows of
+# each fixture fail this way; the golden checks still pin both directions.
+plot/proj/csc.head   off
+plot/proj/csc-oblique.head   off
+
+# The same single-precision polynomials make one inverse row of each CSC sweep
+# header depend on multiply-add contraction: row 19, axis 0 is
+# 25.971496582031193 px when the polynomial is evaluated without fused
+# multiply-adds (this repo's -march=nocona build, which generated the section)
+# and 25.971472740173311 px when it is fused (both CI hosts, and a
+# -march=haswell -ffp-contract=fast build here), 2.4e-5 px apart, ten times
+# the golden tolerance.  Every other row of both sections agrees in both
+# builds, so only that row is left uncompared.
+plot/proj/csc.head   golden-inv-rows 19
+plot/proj/csc-oblique.head   golden-inv-rows 19
