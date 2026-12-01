@@ -190,6 +190,22 @@ OFFSET_KINDS = ("lonoff", "latoff")
 WORST_LINES = 5
 
 
+_LOCATION_LINE = re.compile(r"^ERROR \d+ in \w+\(\) at line \d+ of file .*:$")
+
+
+def error_text(exc: BaseException) -> str:
+    """The informative part of an exception's message, on one line.
+
+    wcslib errors arrive through astropy as several lines, the first of
+    which names only the function and source line that failed; the cause
+    follows.  Those location lines are dropped and the rest joined with
+    " / ".  An empty message gives the exception's type name.
+    """
+    lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip()]
+    kept = [ln for ln in lines if not _LOCATION_LINE.match(ln)]
+    return " / ".join(kept) if kept else type(exc).__name__
+
+
 def load_wcs(cards: list[str]) -> tuple[WCS | None, str, list[str]]:
     """Build an astropy WCS from the cards.
 
@@ -203,9 +219,7 @@ def load_wcs(cards: list[str]) -> tuple[WCS | None, str, list[str]]:
             header = fits.Header.fromstring("".join(cards))
             wcs = WCS(header, relax=True)
         except Exception as exc:  # noqa: BLE001 - any failure is a reject
-            text = str(exc).strip().splitlines()
-            message = text[0] if text else type(exc).__name__
-            return None, message, [str(w.message).splitlines()[0] for w in caught]
+            return None, error_text(exc), [str(w.message).splitlines()[0] for w in caught]
     return wcs, "", [str(w.message).splitlines()[0] for w in caught]
 
 
@@ -264,8 +278,7 @@ def inverse_pixels(wcs, world_deg: np.ndarray) -> tuple[np.ndarray, str]:
     except NoConvergence:
         return np.full(world_deg.shape, np.nan), "wcslib inverse did not converge"
     except Exception as exc:  # noqa: BLE001 - report, do not stop the run
-        text = str(exc).strip().splitlines()
-        return np.full(world_deg.shape, np.nan), text[0] if text else type(exc).__name__
+        return np.full(world_deg.shape, np.nan), error_text(exc)
 
 
 def _sky_indices(fixture: Fixture) -> tuple[int | None, int | None]:
@@ -433,8 +446,7 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
     try:
         wcs_out = np.asarray(wcs.all_pix2world(fixture.forward.inputs, 1), dtype=float)
     except Exception as exc:  # noqa: BLE001 - wcslib may refuse at transform time
-        text = str(exc).strip().splitlines()
-        r.note = text[0] if text else type(exc).__name__
+        r.note = error_text(exc)
         r.cls = classify(r, {"WCSLIB_REJECT"})
         return r
     for i, (kind, _unit) in enumerate(fixture.axes):

@@ -372,7 +372,7 @@ endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 set(_wcsdiff_python FALSE)
 if(Python3_Interpreter_FOUND)
-    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -c "import astropy, numpy"
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "import astropy, numpy"
                     RESULT_VARIABLE _wcsdiff_rc OUTPUT_QUIET ERROR_QUIET)
     if(_wcsdiff_rc EQUAL 0)
         set(_wcsdiff_python TRUE)
@@ -382,12 +382,12 @@ ast_fixture_status("oracle" "oracle/headers.oracle" _wcsdiff_oracle_ok)
 ast_fixture_status("oracle" "oracle/wcsdiff-expected.txt" _wcsdiff_expected_ok)
 if(_wcsdiff_python AND _wcsdiff_oracle_ok AND _wcsdiff_expected_ok)
     add_test(NAME wcsdiff
-             COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/wcsdiff.py"
+             COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/wcsdiff.py"
                      --root "${AST_FIXTURE_BINARY_ROOT}"
                      --oracle "${AST_FIXTURE_BINARY_ROOT}/oracle/headers.oracle"
                      --check "${AST_FIXTURE_BINARY_ROOT}/oracle/wcsdiff-expected.txt")
     add_test(NAME wcsdiff_unit
-             COMMAND "${Python3_EXECUTABLE}" -I -m unittest discover
+             COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
                      -s "${CMAKE_CURRENT_SOURCE_DIR}" -p test_wcsdiff.py)
     # A sanitizer runtime that reaches the interpreter (for instance through a
     # preload used to run the C tests) would otherwise fail these on the

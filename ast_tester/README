@@ -136,16 +136,17 @@ inverse pixels and validity masks.  Each header gets one class, in order of
 precedence: `MISSING`, `NOMETA`, `NATIVE`, `WCSLIB_REJECT`, `AXES`, `UNITS`,
 `OFFSET`, `DIFF`, `MASK`, `AGREE`.  It needs numpy and astropy:
 
-    python -I ast_tester/wcsdiff.py --details /tmp/wcsdiff-details
-    python -I ast_tester/wcsdiff.py --write-expected ast_tester/fixtures/oracle/wcsdiff-expected.txt
-    python -I ast_tester/wcsdiff.py --check ast_tester/fixtures/oracle/wcsdiff-expected.txt
+    python -I -B ast_tester/wcsdiff.py --details /tmp/wcsdiff-details
+    python -I -B ast_tester/wcsdiff.py --write-expected ast_tester/fixtures/oracle/wcsdiff-expected.txt
+    python -I -B ast_tester/wcsdiff.py --check ast_tester/fixtures/oracle/wcsdiff-expected.txt
 
 The expectations file holds a row per header with its class, metrics and a
 note.  The note is written by a person after triage and names the cause of
 the divergence, with a pointer into `docs/issues/` where the cause looks like
 a defect; `--write-expected` keeps existing notes.  The `wcsdiff` ctest runs
 `--check` and fails when a header's class differs from the file, and
-`wcsdiff_unit` runs `test_wcsdiff.py`; both are skipped when the Python found
-at configure time cannot import astropy and numpy.  After adding a header
+`wcsdiff_unit` runs `test_wcsdiff.py` (`python -I -B -m unittest discover -s
+ast_tester -p test_wcsdiff.py`); both are skipped when the Python found at
+configure time cannot import astropy and numpy.  After adding a header
 fixture, regenerate or splice its oracle sections, run `--write-expected`,
 and write the note for any new row that is not `AGREE`.

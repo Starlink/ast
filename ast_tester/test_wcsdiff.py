@@ -1,6 +1,7 @@
 """Tests for wcsdiff.py, the AST-against-wcslib differential harness."""
 
 import math
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -37,9 +38,10 @@ class TestParse(unittest.TestCase):
         self.assertIsNone(fx["wcsconv/inputs/b.head"].axes)
 
     def test_read_cards_pads_truncates_and_skips_blank(self):
-        p = Path("/tmp/wcsdiff_cards.head")
-        p.write_text("SIMPLE  =                    T\n\n" + "X" * 90 + "\n")
-        cards = wcsdiff.read_cards(p)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "cards.head"
+            p.write_text("SIMPLE  =                    T\n\n" + "X" * 90 + "\n")
+            cards = wcsdiff.read_cards(p)
         self.assertEqual([len(c) for c in cards], [80, 80])
         self.assertEqual(cards[1], "X" * 80)
 
@@ -61,6 +63,19 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(wcsdiff.classify(r, {"NATIVE", "WCSLIB_REJECT"}), "NATIVE")
         self.assertEqual(wcsdiff.classify(wcsdiff.Result("x"), set()), "AGREE")
         self.assertEqual(wcsdiff.classify(wcsdiff.Result("x", other_rel=1e-8), set()), "DIFF")
+
+    def test_error_text_keeps_informative_lines(self):
+        exc = ValueError(
+            "ERROR 5 in wcsset() at line 2868 of file cextern/wcslib/C/wcs.c:\n"
+            "Invalid parameter value.\n"
+            "ERROR 4 in linset(): Failed to initialize distortion functions.\n"
+            "ERROR 3 in dssset(): Coefficient scale for DSS on axis 1 is zero."
+        )
+        text = wcsdiff.error_text(exc)
+        self.assertNotIn("at line 2868", text)
+        self.assertIn("Invalid parameter value.", text)
+        self.assertIn("Coefficient scale for DSS on axis 1 is zero.", text)
+        self.assertEqual(wcsdiff.error_text(ValueError("")), "ValueError")
 
     def test_missing_fixture_is_a_class(self):
         fx = wcsdiff.parse_oracle(ORACLE)["wcsconv/inputs/b.head"]
@@ -148,13 +163,14 @@ class TestCli(unittest.TestCase):
         self.assertTrue(any("c.head" in p for p in problems))
 
     def test_write_expected_keeps_notes(self):
-        p = Path("/tmp/wcsdiff_expected.txt")
-        p.write_text("# header\na.head | AGREE | 0 | 0 | 0 | 0 | keep me\n")
-        wcsdiff.write_expected([wcsdiff.Result("a.head", cls="DIFF", sky_arcsec=3.0)], p)
-        row = [l for l in p.read_text().splitlines() if l.startswith("a.head")][0]
-        self.assertIn("DIFF", row)
-        self.assertTrue(row.endswith("keep me"))
-        self.assertEqual(wcsdiff.load_expected(p)["a.head"], ("DIFF", "keep me"))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "expected.txt"
+            p.write_text("# header\na.head | AGREE | 0 | 0 | 0 | 0 | keep me\n")
+            wcsdiff.write_expected([wcsdiff.Result("a.head", cls="DIFF", sky_arcsec=3.0)], p)
+            row = [l for l in p.read_text().splitlines() if l.startswith("a.head")][0]
+            self.assertIn("DIFF", row)
+            self.assertTrue(row.endswith("keep me"))
+            self.assertEqual(wcsdiff.load_expected(p)["a.head"], ("DIFF", "keep me"))
 
     def test_format_row(self):
         row = wcsdiff.format_row(wcsdiff.Result("x.head", cls="DIFF", sky_arcsec=1.23456e-5, inv_px=math.inf))

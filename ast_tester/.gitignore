@@ -8,6 +8,7 @@
 /test*
 # The Python unit tests of wcsdiff.py are sources, not built test programs.
 !/test_wcsdiff.py
+__pycache__/
 /wcsconverter
 !/test*.c
 !/test*.f
