@@ -274,18 +274,17 @@ void oracle_free_strings( char **list, int count ) {
 }
 
 /* Is axis "axis" (1-based) of frame a sky longitude (1), latitude (2) or
-   neither (0)?  Asking a non-sky axis raises an AST error, which is cleared
-   and means neither. */
+   neither (0)?  Only a SkyFrame axis has the IsLonAxis and IsLatAxis
+   attributes, so their absence, tested without raising an error, means
+   neither. */
 static int sky_axis_role( AstFrame *frame, int axis ) {
     char attr[32];
     snprintf( attr, sizeof attr, "IsLonAxis(%d)", axis );
-    int lon = astGetI( frame, attr );
-    if ( !astOK ) { astClearStatus; return 0; }
-    if ( lon ) return 1;
+    if ( !astHasAttribute( frame, attr ) ) return 0;
+    if ( astGetI( frame, attr ) ) return 1;
     snprintf( attr, sizeof attr, "IsLatAxis(%d)", axis );
-    int lat = astGetI( frame, attr );
-    if ( !astOK ) { astClearStatus; return 0; }
-    return lat ? 2 : 0;
+    if ( !astHasAttribute( frame, attr ) ) return 0;
+    return astGetI( frame, attr ) ? 2 : 0;
 }
 
 int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen ) {
