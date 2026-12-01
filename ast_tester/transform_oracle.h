@@ -81,8 +81,9 @@ void   oracle_free_strings( char **list, int count );
    Ignored), spec, dsb, time and flux from the Domain of the axis picked on
    its own (SPECTRUM, DSBSPECTRUM, TIME, FLUX), and other for the rest.  The
    unit is rad for sky axes, else the Frame's Unit(i) with spaces written as
-   "_", or "-" when empty.  Writes an empty string and returns 0 for a NULL
-   frame, else returns 1. */
+   "_", or "-" when empty.  Returns 1 when the whole line fits; 0 for a NULL
+   frame (buf is then empty), for a buffer too small for the line (buf holds
+   a terminated prefix) or when memory runs out. */
 int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen );
 void   oracle_format_double( char *buf, size_t buflen, double v );
 double oracle_parse_double( const char *tok, int *ok );

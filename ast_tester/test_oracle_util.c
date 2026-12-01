@@ -193,6 +193,14 @@ static void test_axes_line(void) {
     if (cur) cur = astAnnul(cur);
     /* No frame: nothing written. */
     CHECK(oracle_axes_line(NULL, buf, sizeof buf) == 0 && buf[0] == 0);
+    /* A buffer too small for the line: reported, and the text stays bounded. */
+    char small[16];
+    m = oracle_load_mapping(root, "wcsconv/inputs/cobe.head", &base, &cur);
+    CHECK(m && cur && oracle_axes_line(cur, small, sizeof small) == 0);
+    CHECK(strlen(small) < sizeof small);
+    if (m) m = astAnnul(m);
+    if (base) base = astAnnul(base);
+    if (cur) cur = astAnnul(cur);
 }
 
 int main(void) {

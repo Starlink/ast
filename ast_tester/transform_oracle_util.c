@@ -293,6 +293,7 @@ int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen ) {
     int naxes = astGetI( frame, "Naxes" );
     int lon = 0, lat = 0;
     int *role = calloc( (size_t) naxes + 1, sizeof(int) );
+    if ( !role ) return 0;
     for ( int i = 1; i <= naxes; i++ ) {
         role[i] = sky_axis_role( frame, i );
         if ( role[i] == 1 ) lon = i;
@@ -311,8 +312,13 @@ int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen ) {
         sky = astAnnul( sky );
     }
 
+    /* snprintf keeps the text bounded and terminated; a return value that
+       does not fit means the line was truncated, which is reported so a
+       caller never writes a partial line. */
+    int complete = 1;
     size_t used = (size_t) snprintf( buf, buflen, "# axes:" );
-    for ( int i = 1; i <= naxes && used < buflen; i++ ) {
+    if ( used >= buflen ) complete = 0;
+    for ( int i = 1; i <= naxes && complete; i++ ) {
         const char *kind;
         char unit[128] = "-";
         if ( role[i] ) {
@@ -339,8 +345,10 @@ int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen ) {
                 for ( char *c = unit; *c; c++ ) if ( *c == ' ' ) *c = '_';
             }
         }
-        used += (size_t) snprintf( buf + used, buflen - used, " %s|%s", kind, unit );
+        int n = snprintf( buf + used, buflen - used, " %s|%s", kind, unit );
+        if ( n < 0 || (size_t) n >= buflen - used ) complete = 0;
+        else used += (size_t) n;
     }
     free( role );
-    return 1;
+    return complete;
 }

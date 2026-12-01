@@ -99,9 +99,9 @@ wcsconv/inputs/class-noproj.head | AXES | 0 | 0 | 0 | 0 | CLASS header with RA--
 wcsconv/inputs/class-olddate.head | AGREE | 7.9e-11 | 0 | 4.18e-12 | 0 |
 wcsconv/inputs/class-sfl.head | AGREE | 2.34e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/class-sin.head | AGREE | 9.7e-11 | 0 | 5.72e-12 | 0 |
-wcsconv/inputs/class-spec-hel.head | AGREE | 0 | 1.66e-14 | 5.68e-14 | 0 |
-wcsconv/inputs/class-spec.head | AGREE | 0 | 1.66e-14 | 5.68e-14 | 0 |
-wcsconv/inputs/class-write.head | DIFF | 3.13e-11 | inf | 2.82e+06 | 0 | CLASS encoding: wcslib reads the FREQ axis literally (CRVAL=0 at the reference pixel); AST derives the frequency from RESTFREQ and IMAGFREQ
+wcsconv/inputs/class-spec-hel.head | AGREE | 0 | 8.25e-17 | 5.68e-14 | 0 |
+wcsconv/inputs/class-spec.head | AGREE | 0 | 8.25e-17 | 5.68e-14 | 0 |
+wcsconv/inputs/class-write.head | DIFF | 3.13e-11 | 1 | 2.82e+06 | 0 | CLASS encoding: wcslib reads the FREQ axis literally (CRVAL=0 at the reference pixel); AST derives the frequency from RESTFREQ and IMAGFREQ
 wcsconv/inputs/cname.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
 wcsconv/inputs/cobe.head | AGREE | 4.14e-10 | 0 | 8.53e-14 | 0 |
 wcsconv/inputs/crota-3d.head | AGREE | 7.33e-11 | 0 | 0 | 0 |
@@ -109,7 +109,7 @@ wcsconv/inputs/cube-reorder.head | AGREE | 6.87e-11 | 0 | 4.87e-11 | 0 |
 wcsconv/inputs/date-frac.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/date-short.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/date-z.head | AGREE | 1.1e-10 | 0 | 4.01e-12 | 0 |
-wcsconv/inputs/degen-wcsaxes.head | AGREE | 1.89e-10 | 1.74e-16 | 1.33e-09 | 0 |
+wcsconv/inputs/degen-wcsaxes.head | AGREE | 1.89e-10 | 1.38e-16 | 1.33e-09 | 0 |
 wcsconv/inputs/ecliptic-tan.head | AGREE | 2.89e-10 | 0 | 9.86e-12 | 0 |
 wcsconv/inputs/ener-vel.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/equinox-bj.head | AGREE | 8.8e-11 | 0 | 8.74e-11 | 0 |
@@ -130,7 +130,7 @@ wcsconv/inputs/freq-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code wit
 wcsconv/inputs/galactic-tan.head | AGREE | 1.34e-10 | 0 | 3.89e-12 | 0 |
 wcsconv/inputs/gappt.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/gls.head | DIFF | 8.87 | 0 | 0.246 | 0 | AIPS GLS with CRVAL2=5: AST reads an oblique SFL (the theta_0 shift in SpecTrans is compiled out, 'if( 0 && shifted )'); wcslib's celfix keeps the AIPS semantics; see docs/issues/2026-12-01-gls-reference-latitude.md
-wcsconv/inputs/grism.head | DIFF | 0 | 0.0101 | 50 | 0 | WAVE-GRI: AST's wavelength is CRVAL1 + p*CDELT1 with no CRPIX1 offset (exactly 50 px out); wcslib applies the offset; astSimplify dropping sub-1e-12 shift terms, fixed on pull request 101; see docs/issues/2026-12-01-grism-dispersion.md
+wcsconv/inputs/grism.head | DIFF | 0 | 0.0098 | 50 | 0 | WAVE-GRI: AST's wavelength is CRVAL1 + p*CDELT1 with no CRPIX1 offset (exactly 50 px out); wcslib applies the offset; astSimplify dropping sub-1e-12 shift terms, fixed on pull request 101; see docs/issues/2026-12-01-grism-dispersion.md
 wcsconv/inputs/helioecl.head | AGREE | 6.79e-11 | 0 | 0 | 0 |
 wcsconv/inputs/hpx-chipass.head | AGREE | 1.19e-10 | 0 | 4.55e-13 | 0 |
 wcsconv/inputs/hpx-wholesky.head | AGREE | 2.34e-10 | 0 | 1.82e-12 | 0 |
@@ -148,7 +148,7 @@ wcsconv/inputs/origin.head | AGREE | 2.34e-10 | 0 | 1.41e-11 | 0 |
 wcsconv/inputs/pc-sparse.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/pixel-1d.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/pixel-2d.head | AGREE | 0 | 0 | 0 | 0 |
-wcsconv/inputs/pixel-rotated.head | AGREE | 0 | 2.84e-14 | 2.84e-14 | 0 |
+wcsconv/inputs/pixel-rotated.head | AGREE | 0 | 3.79e-16 | 2.84e-14 | 0 |
 wcsconv/inputs/pixel-shear.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/polco.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
 wcsconv/inputs/polco2.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
@@ -196,10 +196,10 @@ wcsconv/inputs/velo-vel.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code wit
 wcsconv/inputs/vopt-f2w.head | DIFF | 1.83e-10 | 1.3e-09 | 6.65e-07 | 0 | VOPT from a frequency grid: 1.3e-9 relative, last-digit arithmetic in two implementations of the same formula
 wcsconv/inputs/vopt-geo.head | DIFF | 1.6e-10 | 1.3e-09 | 6.65e-07 | 0 | as vopt-f2w.head: 1.3e-9 relative arithmetic noise
 wcsconv/inputs/vopt-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
-wcsconv/inputs/vrad-lsrd.head | AGREE | 1.6e-10 | 1.78e-15 | 4.95e-11 | 0 |
+wcsconv/inputs/vrad-lsrd.head | AGREE | 1.6e-10 | 1.14e-16 | 4.95e-11 | 0 |
 wcsconv/inputs/vrad-v2f.head | DIFF | 0 | 3e-07 | 0.000153 | 0 | VRAD-V2F: 3e-7 relative (0.15 m/s at 512 km/s), not arithmetic noise; see docs/issues/2026-12-01-spectral-conversion-precision.md
 wcsconv/inputs/vrad-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
-wcsconv/inputs/wave-1d.head | AGREE | 0 | 2.07e-16 | 7.39e-13 | 0 |
+wcsconv/inputs/wave-1d.head | AGREE | 0 | 1.76e-16 | 7.39e-13 | 0 |
 wcsconv/inputs/wave-f2w.head | AGREE | 7.53e-11 | 0 | 2.96e-11 | 0 |
 wcsconv/inputs/wave-w2f.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | final-form spectral code whose S- and P-types are inconsistent; AST reads it as a spectral axis, wcslib rejects the header
 wcsconv/inputs/wavn-frq.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes

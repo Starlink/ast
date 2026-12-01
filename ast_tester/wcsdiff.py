@@ -145,7 +145,13 @@ def parse_oracle(text: str) -> dict[str, Fixture]:
         expect_axes = False
         if not line.strip() or line.startswith("#") or current is None:
             continue
-        rows.append([np.nan if tok == BAD else float(tok) for tok in line.split()])
+        tokens = line.split()
+        if len(tokens) != current[1] + current[2]:
+            raise ValueError(
+                f"malformed row in section [{current[0]} dir={current[3]}]: "
+                f"{len(tokens)} values, expected {current[1] + current[2]}"
+            )
+        rows.append([np.nan if tok == BAD else float(tok) for tok in tokens])
     close()
     return fixtures
 
@@ -351,19 +357,32 @@ def compare_forward(r: Result, fixture: Fixture, ast_out: np.ndarray, wcs_out: n
                 continue
             a = ast_out[both, i]
             w = wcs_out[both, i]
-            with np.errstate(over="ignore", invalid="ignore"):
-                axis_rel = np.abs(a - w) / np.maximum(np.abs(w), 1e-300)
+            # Relative to the axis's magnitude over the section, so a value
+            # that is exactly zero on one side (a reference pixel with
+            # CRVAL = 0) is judged against the axis, not against zero.
+            scale = max(float(np.max(np.abs(w))), float(np.max(np.abs(a))), 1e-300)
+            axis_rel = np.abs(a - w) / scale
             rel[both] = np.maximum(rel[both], axis_rel)
             r.other_rel = max(r.other_rel, float(np.max(axis_rel)))
         score = sep / SKY_ARCSEC + rel / OTHER_REL
     inputs = fixture.forward.inputs if fixture.forward is not None else np.zeros((npoint, 0))
-    for p in np.argsort(-score)[:WORST_LINES]:
-        if score[p] > 0:
-            r.worst.append(
-                f"pixel {_fmt(inputs[p])}: ast={_fmt(ast_out[p])} wcslib={_fmt(wcs_out[p])}"
-                f" sep={sep[p]:.3g} arcsec rel={rel[p]:.3g}"
-            )
-    for p in np.flatnonzero(mismatch)[:WORST_LINES]:
+    listed: set[tuple[float, ...]] = set()
+    for p in np.argsort(-score, kind="stable"):
+        pixel = tuple(float(v) for v in inputs[p])
+        if score[p] <= 0 or pixel in listed or len(listed) >= WORST_LINES:
+            continue
+        listed.add(pixel)
+        r.worst.append(
+            f"pixel {_fmt(inputs[p])}: ast={_fmt(ast_out[p])} wcslib={_fmt(wcs_out[p])}"
+            f" sep={sep[p]:.3g} arcsec rel={rel[p]:.3g}"
+        )
+    shown = 0
+    for p in np.flatnonzero(mismatch):
+        pixel = tuple(float(v) for v in inputs[p])
+        if pixel in listed or shown >= WORST_LINES:
+            continue
+        listed.add(pixel)
+        shown += 1
         side = "AST BAD, wcslib valid" if wcs_valid[p] else "AST valid, wcslib NaN"
         r.worst.append(f"pixel {_fmt(inputs[p])}: {side}")
 
@@ -375,6 +394,9 @@ def _inverse_inputs_for_wcslib(fixture: Fixture, cunits: list[str]) -> np.ndarra
         if kind in SKY_KINDS:
             world[:, i] = np.degrees(world[:, i])
         else:
+            # convert_other_axes has already converted this axis the other
+            # way, so the units are known to be compatible here; None is
+            # unreachable and the AST values are kept only for safety.
             converted = to_oracle_units(world[:, i], unit, cunits[i])
             if converted is not None:
                 world[:, i] = converted
@@ -420,13 +442,17 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
         r.cls = classify(r, {"MISSING"})
         return r
     cards = read_cards(path)
-    if is_native(cards):
-        r.note = "AST native dump in FITS cards, not a FITS-WCS header"
-        r.cls = classify(r, {"NATIVE"})
-        return r
     if fixture.axes is None or fixture.forward is None:
         r.note = "oracle has no '# axes:' line for the forward section"
         r.cls = classify(r, {"NOMETA"})
+        return r
+    if fixture.forward.inputs.shape[0] == 0:
+        r.note = "oracle forward section has no rows"
+        r.cls = classify(r, {"NOMETA"})
+        return r
+    if is_native(cards):
+        r.note = "AST native dump in FITS cards, not a FITS-WCS header"
+        r.cls = classify(r, {"NATIVE"})
         return r
     wcs, error, r.warnings = load_wcs(cards)
     if wcs is None:
@@ -530,6 +556,28 @@ def check_expected(results: list[Result], expected: dict[str, tuple[str, str]]) 
     return problems
 
 
+def metric_moved(old: str, new: str, threshold: float) -> bool:
+    """Has a metric moved enough to mention in check mode?
+
+    Noise in the last digits, and anything near zero, is not worth a line:
+    a move counts when the two values sit on different sides of half the
+    threshold, or when both are non-zero and differ by a factor of ten.
+    """
+    a, b = float(old), float(new)
+    if a == b:
+        return False
+    half = threshold / 2.0
+    if (a >= half) != (b >= half):
+        return True
+    lo, hi = min(a, b), max(a, b)
+    if lo == 0.0:
+        return False
+    return hi / lo >= 10.0
+
+
+METRIC_THRESHOLDS = (SKY_ARCSEC, OTHER_REL, INV_PX)
+
+
 def write_details(results: list[Result], directory: Path) -> None:
     """One text file per header that is not in AGREE."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -575,10 +623,11 @@ def main(argv: list[str]) -> int:
         for r in results:
             row = rows.get(r.relpath)
             if row and row[1] == r.cls:
-                stored = " | ".join(row[2:6])
-                current = " | ".join(format_row(r).split(" | ")[2:6])
-                if stored != current:
-                    print(f"info: {r.relpath}: metrics were {stored}, now {current}")
+                stored = row[2:6]
+                current = format_row(r).split(" | ")[2:6]
+                moved = any(metric_moved(o, n, t) for o, n, t in zip(stored[:3], current[:3], METRIC_THRESHOLDS, strict=True))
+                if moved or stored[3] != current[3]:
+                    print(f"info: {r.relpath}: metrics were {' | '.join(stored)}, now {' | '.join(current)}")
         for problem in problems:
             print("problem: " + problem)
         if problems:

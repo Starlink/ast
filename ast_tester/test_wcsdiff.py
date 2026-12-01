@@ -177,5 +177,66 @@ class TestCli(unittest.TestCase):
         self.assertEqual(row, "x.head | DIFF | 1.23e-05 | 0 | inf | 0")
 
 
+class TestMinors(unittest.TestCase):
+    def test_relative_metric_scales_by_axis(self):
+        # wcslib gives exactly zero at one point: judged against the axis's
+        # magnitude, not against zero, so 1e-12 against 0 is not a divergence.
+        text = ORACLE.replace("lon|rad lat|rad", "spec|Hz other|-")
+        fx = wcsdiff.parse_oracle(text)["wcsconv/inputs/a.head"]
+        ast_out = np.array([[1e-12, 5.0], [1e9, 5.0]])
+        wcs_out = np.array([[0.0, 5.0], [1e9, 5.0]])
+        r = wcsdiff.Result("a")
+        wcsdiff.compare_forward(r, fx, ast_out, wcs_out)
+        self.assertLess(r.other_rel, wcsdiff.OTHER_REL)
+        self.assertTrue(math.isfinite(r.other_rel))
+        # A whole axis at zero on one side and not the other is a divergence.
+        r = wcsdiff.Result("a")
+        wcsdiff.compare_forward(r, fx, np.array([[1.0, 5.0], [2.0, 5.0]]), np.array([[0.0, 5.0], [0.0, 5.0]]))
+        self.assertGreaterEqual(r.other_rel, 1.0)
+
+    def test_nometa_outranks_native(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "wcsconv" / "inputs").mkdir(parents=True)
+            (root / "wcsconv" / "inputs" / "b.head").write_text("BEGAST  = 'Begin Frame'\n")
+            fx = wcsdiff.parse_oracle(ORACLE)["wcsconv/inputs/b.head"]  # no axes line
+            self.assertEqual(wcsdiff.compare_fixture(fx, root).cls, "NOMETA")
+
+    def test_malformed_row_names_the_section(self):
+        bad = ORACLE.replace("  2 2  BAD BAD", "  2 2  BAD")
+        with self.assertRaises(ValueError) as cm:
+            wcsdiff.parse_oracle(bad)
+        self.assertIn("wcsconv/inputs/a.head", str(cm.exception))
+
+    def test_empty_section_is_not_agreement(self):
+        # A header that exists in the fixture tree, with an empty forward section.
+        text = ORACLE.replace("  1 1  0.5 0.25\n  2 2  BAD BAD\n", "").replace(
+            "wcsconv/inputs/a.head", "wcsconv/inputs/cobe.head"
+        )
+        fx = wcsdiff.parse_oracle(text)["wcsconv/inputs/cobe.head"]
+        self.assertEqual(fx.forward.inputs.shape[0], 0)
+        r = wcsdiff.compare_fixture(fx, Path(__file__).resolve().parent / "fixtures")
+        self.assertEqual(r.cls, "NOMETA")
+        self.assertIn("no rows", r.note)
+
+    def test_metric_moved_ignores_noise(self):
+        self.assertFalse(wcsdiff.metric_moved("1e-10", "2e-10", wcsdiff.SKY_ARCSEC))
+        self.assertFalse(wcsdiff.metric_moved("0", "1e-12", wcsdiff.SKY_ARCSEC))
+        self.assertTrue(wcsdiff.metric_moved("1e-10", "6e-07", wcsdiff.SKY_ARCSEC))
+        self.assertTrue(wcsdiff.metric_moved("1e-10", "5e-09", wcsdiff.SKY_ARCSEC))
+        self.assertTrue(wcsdiff.metric_moved("inf", "0.5", wcsdiff.INV_PX))
+        self.assertFalse(wcsdiff.metric_moved("3", "3", 1))
+
+    def test_worst_points_are_unique_pixels(self):
+        text = ORACLE.replace("  1 1  0.5 0.25\n", "  1 1  0.5 0.25\n  1 1  0.5 0.25\n  3 3  0.5 0.25\n")
+        fx = wcsdiff.parse_oracle(text)["wcsconv/inputs/a.head"]
+        ast_out = fx.forward.outputs
+        wcs_out = ast_out + 1e-6
+        r = wcsdiff.Result("a")
+        wcsdiff.compare_forward(r, fx, ast_out, wcs_out)
+        pixels = [w.split(":")[0] for w in r.worst]
+        self.assertEqual(len(pixels), len(set(pixels)))
+
+
 if __name__ == "__main__":
     unittest.main()
