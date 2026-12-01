@@ -137,5 +137,29 @@ class TestCompare(unittest.TestCase):
         self.assertIn("converge", note)
 
 
+class TestCli(unittest.TestCase):
+    def test_check_reports_class_change_and_row_mismatch(self):
+        results = [wcsdiff.Result("a.head", cls="AGREE"), wcsdiff.Result("b.head", cls="DIFF")]
+        expected = {"a.head": ("DIFF", "was different"), "c.head": ("AGREE", "")}
+        problems = wcsdiff.check_expected(results, expected)
+        self.assertEqual(len(problems), 3)
+        self.assertTrue(any("a.head" in p and "DIFF" in p and "AGREE" in p for p in problems))
+        self.assertTrue(any("b.head" in p for p in problems))
+        self.assertTrue(any("c.head" in p for p in problems))
+
+    def test_write_expected_keeps_notes(self):
+        p = Path("/tmp/wcsdiff_expected.txt")
+        p.write_text("# header\na.head | AGREE | 0 | 0 | 0 | 0 | keep me\n")
+        wcsdiff.write_expected([wcsdiff.Result("a.head", cls="DIFF", sky_arcsec=3.0)], p)
+        row = [l for l in p.read_text().splitlines() if l.startswith("a.head")][0]
+        self.assertIn("DIFF", row)
+        self.assertTrue(row.endswith("keep me"))
+        self.assertEqual(wcsdiff.load_expected(p)["a.head"], ("DIFF", "keep me"))
+
+    def test_format_row(self):
+        row = wcsdiff.format_row(wcsdiff.Result("x.head", cls="DIFF", sky_arcsec=1.23456e-5, inv_px=math.inf))
+        self.assertEqual(row, "x.head | DIFF | 1.23e-05 | 0 | inf | 0")
+
+
 if __name__ == "__main__":
     unittest.main()

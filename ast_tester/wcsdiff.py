@@ -24,8 +24,10 @@ triage and is never overwritten.
 
 from __future__ import annotations
 
+import argparse
 import math
 import re
+import sys
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -336,7 +338,8 @@ def compare_forward(r: Result, fixture: Fixture, ast_out: np.ndarray, wcs_out: n
                 continue
             a = ast_out[both, i]
             w = wcs_out[both, i]
-            axis_rel = np.abs(a - w) / np.maximum(np.abs(w), 1e-300)
+            with np.errstate(over="ignore", invalid="ignore"):
+                axis_rel = np.abs(a - w) / np.maximum(np.abs(w), 1e-300)
             rel[both] = np.maximum(rel[both], axis_rel)
             r.other_rel = max(r.other_rel, float(np.max(axis_rel)))
         score = sep / SKY_ARCSEC + rel / OTHER_REL
@@ -447,3 +450,129 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
             compare_inverse(r, fixture, wcs, cunits)
     r.cls = classify(r, flags)
     return r
+
+
+def _metric(v: float) -> str:
+    return "inf" if math.isinf(v) else f"{v:.3g}"
+
+
+def format_row(r: Result) -> str:
+    """One table row: relpath | class | sky_arcsec | other_rel | inv_px | mask_diff."""
+    return (
+        f"{r.relpath} | {r.cls} | {_metric(r.sky_arcsec)} | {_metric(r.other_rel)}"
+        f" | {_metric(r.inv_px)} | {r.mask_diff}"
+    )
+
+
+def load_expected_rows(path: Path) -> dict[str, list[str]]:
+    """The expectations file as relpath -> stripped fields, note last."""
+    rows: dict[str, list[str]] = {}
+    if not path.is_file():
+        return rows
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split("|")]
+        if len(fields) < 2:
+            continue
+        note = " | ".join(fields[6:]) if len(fields) > 6 else ""
+        rows[fields[0]] = fields[:6] + [note]
+    return rows
+
+
+def load_expected(path: Path) -> dict[str, tuple[str, str]]:
+    """The expectations file as relpath -> (class, note)."""
+    return {k: (v[1], v[-1]) for k, v in load_expected_rows(path).items()}
+
+
+EXPECTED_HEADER = """# Classification of every FITS header fixture in headers.oracle by wcsdiff.py,
+# the comparison of AST's recorded transforms with wcslib's through astropy.
+# Fields: relpath | class | sky_arcsec | other_rel | inv_px | mask_diff | note
+# Classes, in precedence order: {classes}.
+# The note is written by a person after triage and names the cause of any
+# divergence; "wcsdiff.py --write-expected" keeps a non-empty note as it is.
+"""
+
+
+def write_expected(results: list[Result], path: Path) -> None:
+    """Write every result's class and metrics, keeping any existing notes."""
+    notes = {k: v[1] for k, v in load_expected(path).items()}
+    lines = [EXPECTED_HEADER.format(classes=", ".join(CLASSES))]
+    for r in sorted(results, key=lambda x: x.relpath):
+        lines.append(f"{format_row(r)} | {notes.get(r.relpath, '')}".rstrip() + "\n")
+    path.write_text("".join(lines))
+
+
+def check_expected(results: list[Result], expected: dict[str, tuple[str, str]]) -> list[str]:
+    """Problems: a changed class, a result without a row, a row without a result."""
+    problems = []
+    seen = set()
+    for r in results:
+        seen.add(r.relpath)
+        if r.relpath not in expected:
+            problems.append(f"{r.relpath}: no row in the expectations file (class {r.cls})")
+        elif expected[r.relpath][0] != r.cls:
+            problems.append(f"{r.relpath}: class changed from {expected[r.relpath][0]} to {r.cls}")
+    for relpath in sorted(set(expected) - seen):
+        problems.append(f"{relpath}: row in the expectations file but no section in the oracle")
+    return problems
+
+
+def write_details(results: list[Result], directory: Path) -> None:
+    """One text file per header that is not in AGREE."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for r in results:
+        if r.cls == "AGREE":
+            continue
+        lines = [format_row(r), f"note: {r.note}" if r.note else "note:"]
+        lines += [f"warning: {w}" for w in r.warnings]
+        lines += r.worst
+        (directory / (r.relpath.replace("/", "_") + ".txt")).write_text("\n".join(lines) + "\n")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    default_root = Path(__file__).resolve().parent / "fixtures"
+    parser.add_argument("--root", type=Path, default=default_root, help="fixture root")
+    parser.add_argument("--oracle", type=Path, help="headers.oracle (default: <root>/oracle/headers.oracle)")
+    parser.add_argument("--details", type=Path, help="write a file per non-AGREE header here")
+    parser.add_argument("--write-expected", type=Path, help="write the expectations file")
+    parser.add_argument("--check", type=Path, help="fail when a class differs from this expectations file")
+    args = parser.parse_args(argv)
+    oracle = args.oracle or args.root / "oracle" / "headers.oracle"
+
+    fixtures = parse_oracle(oracle.read_text())
+    results = [compare_fixture(fixtures[k], args.root) for k in sorted(fixtures)]
+    for r in results:
+        print(format_row(r))
+    counts = {cls: sum(1 for r in results if r.cls == cls) for cls in CLASSES}
+    print("summary: " + ", ".join(f"{cls} {n}" for cls, n in counts.items() if n))
+
+    if args.details:
+        write_details(results, args.details)
+    if args.write_expected:
+        write_expected(results, args.write_expected)
+    status = 0
+    if any(r.cls in ("MISSING", "NOMETA") for r in results):
+        status = 1
+    if args.check:
+        rows = load_expected_rows(args.check)
+        problems = check_expected(results, {k: (v[1], v[-1]) for k, v in rows.items()})
+        # A metric that moved while the class stayed is information, not a
+        # failure: wcslib versions differ in their last digits.
+        for r in results:
+            row = rows.get(r.relpath)
+            if row and row[1] == r.cls:
+                stored = " | ".join(row[2:6])
+                current = " | ".join(format_row(r).split(" | ")[2:6])
+                if stored != current:
+                    print(f"info: {r.relpath}: metrics were {stored}, now {current}")
+        for problem in problems:
+            print("problem: " + problem)
+        if problems:
+            status = 1
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
