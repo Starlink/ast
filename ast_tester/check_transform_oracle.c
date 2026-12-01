@@ -2,11 +2,21 @@
  * check_transform_oracle: read a transform oracle file (written by
  * gen_transform_oracle), reload each named fixture, re-transform the
  * recorded inputs, and compare outputs within tolerance.  The oracle
- * file is the sole manifest; this program does no corpus scanning.
+ * file is the manifest of what is checked; each --corpus option adds a
+ * scan of the fixture tree so that a fixture with a transform but no
+ * section (an oracle that has gone stale) is reported and fails the run.
  *
  * Usage:
  *   check_transform_oracle <root> <oracle_file> [<overrides>]
+ *                          [--corpus-root DIR] [--corpus SUBDIR:SUFFIX]...
  *   check_transform_oracle --selftest
+ *
+ * A --corpus argument names a directory below the corpus root ("" for the
+ * whole tree) and a file suffix, the same pair gen_transform_oracle scans
+ * to build the oracle (for instance ":.head" or "simplify:.map").  The
+ * corpus root defaults to <root>; --corpus-root names another tree, so a
+ * build that mirrors the fixtures can scan the source tree and not pick up
+ * stale copies that an earlier checkout left in the mirror.
  */
 #include "ast.h"
 #include "transform_oracle.h"
@@ -461,6 +471,52 @@ static int has_ext( const char *relpath, const char *ext ) {
     return dot && strcmp( dot, ext ) == 0;
 }
 
+/* Scan the corpus named by spec ("SUBDIR:SUFFIX") below root, loading each
+   uncovered fixture from that same tree, and report every fixture that has
+   a forward or inverse transform but no section in secs.  gen_transform_oracle writes a section for each such fixture, so
+   one with none means the oracle predates the fixture.  A fixture that
+   loads as something other than a Mapping, or has no transform in either
+   direction, is rightly absent.  Adds the number of fixtures scanned to
+   *nscanned and returns the number reported. */
+static int check_coverage( const char *root, const Section *secs, int nsec,
+                           const char *spec, int *nscanned ) {
+    const char *colon = strchr( spec, ':' );
+    if ( !colon ) {
+        fprintf( stderr, "check_transform_oracle: bad --corpus '%s' "
+                         "(want SUBDIR:SUFFIX)\n", spec );
+        return 1;
+    }
+    char subdir[1024];
+    size_t sublen = (size_t) ( colon - spec );
+    if ( sublen >= sizeof subdir ) sublen = sizeof subdir - 1;
+    memcpy( subdir, spec, sublen );
+    subdir[sublen] = 0;
+    int n = 0;
+    char **files = oracle_scan_tree( root, subdir, colon + 1, &n );
+    int nfail = 0;
+    for ( int i = 0; i < n; i++ ) {
+        int covered = 0;
+        for ( int j = 0; j < nsec && !covered; j++ )
+            covered = ( strcmp( secs[j].relpath, files[i] ) == 0 );
+        if ( covered ) continue;
+        astBegin;
+        AstMapping *map = oracle_load_mapping( root, files[i], NULL, NULL );
+        if ( map ) {
+            if ( astGetI( map, "TranForward" ) ||
+                 astGetI( map, "TranInverse" ) ) {
+                fprintf( stderr, "NOSECTION %s (fixture has a transform but "
+                                 "no section)\n", files[i] );
+                nfail++;
+            }
+            map = astAnnul( map );
+        }
+        astEnd;
+    }
+    *nscanned += n;
+    oracle_free_strings( files, n );
+    return nfail;
+}
+
 int main( int argc, char *argv[] ) {
     int status_value = 0; int *status = &status_value;
     astWatch( status );
@@ -469,12 +525,41 @@ int main( int argc, char *argv[] ) {
     if ( argc == 2 && strcmp( argv[1], "--selftest" ) == 0 ) return selftest();
     if ( argc < 3 ) {
         fprintf( stderr,
-            "Usage: check_transform_oracle <root> <oracle_file> [<overrides>]\n" );
+            "Usage: check_transform_oracle <root> <oracle_file> [<overrides>] "
+            "[--corpus-root DIR] [--corpus SUBDIR:SUFFIX]...\n" );
         return 2;
     }
     const char *root   = argv[1];
     const char *oracle = argv[2];
-    if ( argc >= 4 ) load_overrides( argv[3] );
+    enum { MAXCORPUS = 16 };
+    const char *corpus[MAXCORPUS];
+    const char *corpus_root = root;
+    int ncorpus = 0, have_overrides = 0;
+    for ( int i = 3; i < argc; i++ ) {
+        if ( strcmp( argv[i], "--corpus-root" ) == 0 ) {
+            if ( i + 1 >= argc ) {
+                fprintf( stderr, "check_transform_oracle: --corpus-root needs "
+                                 "a directory\n" );
+                return 2;
+            }
+            corpus_root = argv[++i];
+        } else if ( strcmp( argv[i], "--corpus" ) == 0 ) {
+            if ( i + 1 >= argc || ncorpus == MAXCORPUS ) {
+                fprintf( stderr, "check_transform_oracle: --corpus needs "
+                                 "SUBDIR:SUFFIX (at most %d of them)\n",
+                         MAXCORPUS );
+                return 2;
+            }
+            corpus[ncorpus++] = argv[++i];
+        } else if ( !have_overrides ) {
+            load_overrides( argv[i] );
+            have_overrides = 1;
+        } else {
+            fprintf( stderr, "check_transform_oracle: unexpected argument "
+                             "'%s'\n", argv[i] );
+            return 2;
+        }
+    }
 
     Section *secs = NULL; int nsec = 0;
     if ( oracle_read_file( oracle, &secs, &nsec ) ) return 2;
@@ -595,9 +680,20 @@ int main( int argc, char *argv[] ) {
         astEnd;
     }
     free_cols( prev_map_live, prev_map ? prev_map->nout : 0 );
+
+    /* Coverage: every fixture in each named corpus that has a transform
+       must have a section, or the oracle has gone stale. */
+    int nscanned = 0, nosection = 0;
+    for ( int c = 0; c < ncorpus; c++ )
+        nosection += check_coverage( corpus_root, secs, nsec, corpus[c],
+                                     &nscanned );
+    total_fail += nosection;
     free_sections( secs, nsec );
 
     printf( "check_transform_oracle: %d sections checked, %d mismatch(es)\n",
             checked, total_fail );
+    if ( ncorpus )
+        printf( "check_transform_oracle: %d fixture(s) scanned, %d with a "
+                "transform but no section\n", nscanned, nosection );
     return ( total_fail == 0 && astOK ) ? 0 : 1;
 }

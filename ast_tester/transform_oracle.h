@@ -62,6 +62,17 @@ void oracle_register_intramaps( int *status );
 
 AstMapping *oracle_load_mapping( const char *root, const char *relpath,
                                  AstFrame **out_base, AstFrame **out_cur );
+
+/* List the fixtures below root/subdir whose names end in suffix, recursing
+   into subdirectories, as paths relative to root sorted with strcmp so the
+   order is the same on every host.  subdir may be "" for the whole tree; a
+   directory that does not exist gives an empty list.  The generator builds
+   each oracle's corpus from this list and the checker uses the same list to
+   find fixtures the oracle no longer covers.  Returns a malloc'd array of
+   count malloc'd strings; release it with oracle_free_strings. */
+char **oracle_scan_tree( const char *root, const char *subdir,
+                         const char *suffix, int *count );
+void   oracle_free_strings( char **list, int count );
 void   oracle_format_double( char *buf, size_t buflen, double v );
 double oracle_parse_double( const char *tok, int *ok );
 

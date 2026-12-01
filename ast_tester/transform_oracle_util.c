@@ -6,6 +6,8 @@
  * full-precision double formatting/parsing.  Public AST API only.
  */
 #include "transform_oracle.h"
+#include <dirent.h>
+#include <sys/stat.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -186,4 +188,87 @@ AstMapping *oracle_load_mapping( const char *root, const char *relpath,
 
     if ( !astOK ) astClearStatus;   /* a bad/unsupported fixture is not fatal */
     return result;
+}
+
+/* Abort rather than return a short list: a fixture missing from an oracle
+   silently stops being tested. */
+static void *scan_alloc( void *p, size_t size ) {
+    void *q = realloc( p, size );
+    if ( !q ) {
+        fprintf( stderr, "oracle_scan_tree: out of memory\n" );
+        exit( 1 );
+    }
+    return q;
+}
+
+static int scan_cmp( const void *a, const void *b ) {
+    return strcmp( *(const char *const *) a, *(const char *const *) b );
+}
+
+static void scan_tree_into( const char *root, const char *subdir,
+                            const char *suffix, char ***list, size_t *n,
+                            size_t *cap ) {
+    char path[1024];
+    if ( snprintf( path, sizeof path, "%s%s%s",
+                   root, subdir[0] ? "/" : "", subdir )
+         >= (int) sizeof path ) {
+        fprintf( stderr, "oracle_scan_tree: path too long, not scanned: "
+                         "%s/%s\n", root, subdir );
+        return;
+    }
+    DIR *d = opendir( path );
+    if ( !d ) return;
+    struct dirent *e;
+    size_t slen = strlen( suffix );
+    while ( ( e = readdir( d ) ) ) {
+        if ( strcmp( e->d_name, "." ) == 0 ||
+             strcmp( e->d_name, ".." ) == 0 ) continue;
+        char rel[1024];
+        char child[1024];
+        /* Truncation would leave a path that no longer names the fixture, so
+           report it instead of letting the stat() below quietly drop it. */
+        if ( snprintf( rel, sizeof rel, "%s%s%s", subdir,
+                       subdir[0] ? "/" : "", e->d_name )
+             >= (int) sizeof rel ||
+             snprintf( child, sizeof child, "%s/%s", root, rel )
+             >= (int) sizeof child ) {
+            fprintf( stderr, "oracle_scan_tree: path too long, skipped: "
+                             "%s/%s%s%s\n", root, subdir,
+                             subdir[0] ? "/" : "", e->d_name );
+            continue;
+        }
+        struct stat st;
+        if ( stat( child, &st ) != 0 ) continue;
+        if ( S_ISDIR( st.st_mode ) ) {
+            scan_tree_into( root, rel, suffix, list, n, cap );
+            continue;
+        }
+        size_t nlen = strlen( e->d_name );
+        if ( nlen <= slen || strcmp( e->d_name + nlen - slen, suffix ) != 0 )
+            continue;
+        if ( *n == *cap ) {
+            *cap *= 2;
+            *list = scan_alloc( *list, sizeof(char *) * *cap );
+        }
+        char *copy = scan_alloc( NULL, strlen( rel ) + 1 );
+        strcpy( copy, rel );
+        (*list)[(*n)++] = copy;
+    }
+    closedir( d );
+}
+
+char **oracle_scan_tree( const char *root, const char *subdir,
+                         const char *suffix, int *count ) {
+    size_t cap = 64, n = 0;
+    char **list = scan_alloc( NULL, sizeof(char *) * cap );
+    scan_tree_into( root, subdir, suffix, &list, &n, &cap );
+    qsort( list, n, sizeof(char *), scan_cmp );
+    *count = (int) n;
+    return list;
+}
+
+void oracle_free_strings( char **list, int count ) {
+    if ( !list ) return;
+    for ( int i = 0; i < count; i++ ) free( list[i] );
+    free( list );
 }

@@ -7,9 +7,9 @@
  *   gen_transform_oracle <root> <simplify_oracle_out> <headers_oracle_out>
  *
  * <root> is the ast_tester/fixtures directory.  Paths written in section
- * headers are relative to this root.  This program is the only
- * component that scans the filesystem; the checker is driven entirely by
- * the files written here.
+ * headers are relative to this root.  The corpus is found with
+ * oracle_scan_tree, which the checker's --corpus option uses as well to
+ * report any fixture the oracle no longer covers.
  *
  * PLATFORM SENSITIVITY OF THE RECORDED VALUES
  *
@@ -47,11 +47,9 @@
 #include "ast.h"
 #include "transform_oracle.h"
 
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 static double **alloc_cols( int ncol, int nrow ) {
     double **c = malloc( sizeof(double *) * (size_t) ncol );
@@ -281,87 +279,6 @@ static int emit_fixture( FILE *fp, const char *root, const char *relpath ) {
     return wrote;
 }
 
-/* Comparator for qsort of strings, for deterministic file order. */
-static int cmp_str( const void *a, const void *b ) {
-    return strcmp( *(const char *const *) a, *(const char *const *) b );
-}
-
-/* A fixture missing from an oracle silently stops being tested, so abort
-   rather than carry on with a short manifest. */
-static void *xalloc( void *p, size_t size, const char *what ) {
-    void *q = realloc( p, size );
-    if ( !q ) {
-        fprintf( stderr, "gen_transform_oracle: out of memory for %s\n", what );
-        exit( 1 );
-    }
-    return q;
-}
-
-/* Recursively collect files below subdir whose names end in suffix.  Every
-   returned name is the full path relative to root. */
-static void scan_tree_into( const char *root, const char *subdir,
-                            const char *suffix, char ***list, size_t *n,
-                            size_t *cap ) {
-    char path[1024];
-    if ( snprintf( path, sizeof path, "%s%s%s",
-                   root, subdir[0] ? "/" : "", subdir )
-         >= (int) sizeof path ) {
-        fprintf( stderr, "gen_transform_oracle: path too long, not scanned: "
-                         "%s/%s\n", root, subdir );
-        return;
-    }
-    DIR *d = opendir( path );
-    if ( !d ) return;
-    struct dirent *e;
-    size_t slen = strlen( suffix );
-    while ( ( e = readdir( d ) ) ) {
-        if ( strcmp( e->d_name, "." ) == 0 ||
-             strcmp( e->d_name, ".." ) == 0 ) continue;
-
-        char rel[1024];
-        char child[1024];
-        /* Truncation would leave a path that no longer names the fixture, so
-           report it instead of letting the stat() below quietly drop it. */
-        if ( snprintf( rel, sizeof rel, "%s%s%s", subdir,
-                       subdir[0] ? "/" : "", e->d_name )
-             >= (int) sizeof rel ||
-             snprintf( child, sizeof child, "%s/%s", root, rel )
-             >= (int) sizeof child ) {
-            fprintf( stderr, "gen_transform_oracle: path too long, skipped: "
-                             "%s/%s%s%s\n", root, subdir,
-                             subdir[0] ? "/" : "", e->d_name );
-            continue;
-        }
-        struct stat st;
-        if ( stat( child, &st ) != 0 ) continue;
-        if ( S_ISDIR( st.st_mode ) ) {
-            scan_tree_into( root, rel, suffix, list, n, cap );
-            continue;
-        }
-
-        size_t nlen = strlen( e->d_name );
-        if ( nlen <= slen || strcmp( e->d_name + nlen - slen, suffix ) != 0 )
-            continue;
-        if ( *n == *cap ) {
-            *cap *= 2;
-            *list = xalloc( *list, sizeof(char *) * *cap, "fixture list" );
-        }
-        char *copy = xalloc( NULL, strlen( rel ) + 1, "fixture path" );
-        strcpy( copy, rel );
-        (*list)[(*n)++] = copy;
-    }
-    closedir( d );
-}
-
-static char **scan_tree( const char *root, const char *subdir,
-                         const char *suffix, int *count ) {
-    size_t cap = 64, n = 0;
-    char **list = xalloc( NULL, sizeof(char *) * cap, "fixture list" );
-    scan_tree_into( root, subdir, suffix, &list, &n, &cap );
-    qsort( list, n, sizeof(char *), cmp_str );
-    *count = (int) n;
-    return list;
-}
 
 int main( int argc, char *argv[] ) {
     int status_value = 0;
@@ -397,7 +314,7 @@ int main( int argc, char *argv[] ) {
     if ( !fs ) { fprintf( stderr, "cannot write %s\n", simplify_out ); return 1; }
     fputs( hdr, fs );
     int nmap = 0;
-    char **maps = scan_tree( root, "simplify", ".map", &nmap );
+    char **maps = oracle_scan_tree( root, "simplify", ".map", &nmap );
     int nwritten = 0;
     for ( int i = 0; i < nmap; i++ ) {
         char simp[1024];
@@ -407,9 +324,8 @@ int main( int argc, char *argv[] ) {
         /* "neg_*" fixtures (and any other already-simple map) have no .simp
            partner; only emit one when the file exists. */
         if ( file_exists( root, simp ) ) nwritten += emit_fixture( fs, root, simp );
-        free( maps[i] );
     }
-    free( maps );
+    oracle_free_strings( maps, nmap );
     fclose( fs );
 
     /* FITS-header corpus. */
@@ -417,12 +333,11 @@ int main( int argc, char *argv[] ) {
     if ( !fh ) { fprintf( stderr, "cannot write %s\n", headers_out ); return 1; }
     fputs( hdr, fh );
     int nhead = 0;
-    char **heads = scan_tree( root, "", ".head", &nhead );
+    char **heads = oracle_scan_tree( root, "", ".head", &nhead );
     for ( int i = 0; i < nhead; i++ ) {
         nwritten += emit_fixture( fh, root, heads[i] );
-        free( heads[i] );
     }
-    free( heads );
+    oracle_free_strings( heads, nhead );
     fclose( fh );
 
     /* FrameSet-dump corpus (.ast).  Non-FrameSet .ast dumps (KeyMap, STC,
@@ -431,12 +346,11 @@ int main( int argc, char *argv[] ) {
     if ( !ff ) { fprintf( stderr, "cannot write %s\n", framesets_out ); return 1; }
     fputs( hdr, ff );
     int nast = 0;
-    char **asts = scan_tree( root, "", ".ast", &nast );
+    char **asts = oracle_scan_tree( root, "", ".ast", &nast );
     for ( int i = 0; i < nast; i++ ) {
         nwritten += emit_fixture( ff, root, asts[i] );
-        free( asts[i] );
     }
-    free( asts );
+    oracle_free_strings( asts, nast );
     fclose( ff );
 
     printf( "gen_transform_oracle: wrote %d sections\n", nwritten );
