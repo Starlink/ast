@@ -10,9 +10,9 @@ Found by `ast_tester/wcsdiff.py` on 2026-12-01.
 CO2_3 = 1, other terms at most 2.5e-6).
 
 At the reference pixel wcslib, which ignores the CO cards, returns
-(3.1388, 0.7874) rad, that is CRVAL.  AST returns (-0.9820, 0.5557) rad,
-about 136 degrees of longitude and 13 degrees of latitude away, and at pixel
-(1, 1) the two differ by a similar amount.
+(3.1388, 0.7874) rad, that is CRVAL.  AST returns (-0.9820, 0.5557) rad, a
+great-circle separation of 88 degrees, and at pixel (1, 1) the two differ by
+a similar amount.
 
 ## What is known
 
