@@ -69,5 +69,73 @@ class TestClassify(unittest.TestCase):
         self.assertIn("b.head", r.note)
 
 
+class TestCompare(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent / "fixtures"
+
+    def _fixture(self, relpath):
+        text = (self.ROOT / "oracle" / "headers.oracle").read_text()
+        return wcsdiff.parse_oracle(text)[relpath]
+
+    def test_units_conversion(self):
+        out = wcsdiff.to_oracle_units(np.array([1.0e9]), "Hz", "GHz")
+        np.testing.assert_allclose(out, [1.0])
+        self.assertIsNone(wcsdiff.to_oracle_units(np.array([1.0]), "Hz", "furlongs"))
+        np.testing.assert_allclose(wcsdiff.to_oracle_units(np.array([2.0]), "", "-"), [2.0])
+
+    def test_sky_separation(self):
+        sep = wcsdiff.sky_sep_arcsec(
+            np.array([0.0]), np.array([0.0]), np.array([math.radians(1 / 3600)]), np.array([0.0])
+        )
+        np.testing.assert_allclose(sep, [1.0], rtol=1e-9)
+
+    def test_sky_header_agrees(self):
+        r = wcsdiff.compare_fixture(self._fixture("wcsconv/inputs/cobe.head"), self.ROOT)
+        self.assertEqual(r.cls, "AGREE", r.note)
+        self.assertLess(r.sky_arcsec, wcsdiff.SKY_ARCSEC)
+
+    def test_offset_header_is_offset_class(self):
+        r = wcsdiff.compare_fixture(self._fixture("wcsconv/inputs/offset-sky.head"), self.ROOT)
+        self.assertEqual(r.cls, "OFFSET")
+
+    def test_wcslib_reject_carries_message(self):
+        r = wcsdiff.compare_fixture(self._fixture("wcsconv/inputs/tnx.head"), self.ROOT)
+        self.assertEqual(r.cls, "WCSLIB_REJECT")
+        self.assertTrue(r.note)
+
+    def test_mask_mismatch_is_counted(self):
+        fx = wcsdiff.parse_oracle(ORACLE)["wcsconv/inputs/a.head"]
+        ast_out = fx.forward.outputs
+        wcs_out = np.array([[0.5, 0.25], [0.1, 0.1]])  # wcslib valid where AST is BAD
+        r = wcsdiff.Result("a")
+        wcsdiff.compare_forward(r, fx, ast_out, wcs_out)
+        self.assertEqual(r.mask_diff, 1)
+        self.assertEqual(wcsdiff.classify(r, set()), "MASK")
+
+    def test_axis_mismatch_is_axes_class(self):
+        fx = wcsdiff.parse_oracle(ORACLE)["wcsconv/inputs/a.head"]
+        self.assertEqual(wcsdiff.axes_flag(fx, naxis=3, lng=0, lat=1), "AXES")
+        self.assertEqual(wcsdiff.axes_flag(fx, naxis=2, lng=1, lat=0), "AXES")
+        self.assertIsNone(wcsdiff.axes_flag(fx, naxis=2, lng=0, lat=1))
+
+    def test_unparseable_unit_is_units_class(self):
+        text = ORACLE.replace("lon|rad lat|rad", "spec|10**(-3)_W other|-")
+        fx = wcsdiff.parse_oracle(text)["wcsconv/inputs/a.head"]
+        r = wcsdiff.Result("a")
+        flag = wcsdiff.convert_other_axes(r, fx, ["Hz", ""], np.array([[1.0, 2.0], [3.0, 4.0]]))
+        self.assertEqual(flag, "UNITS")
+        self.assertIn("10**(-3) W", r.note)
+
+    def test_no_convergence_is_reported(self):
+        from astropy.wcs import NoConvergence
+
+        class Stub:
+            def all_world2pix(self, world, origin):
+                raise NoConvergence("stub")
+
+        pix, note = wcsdiff.inverse_pixels(Stub(), np.array([[1.0, 2.0]]))
+        self.assertTrue(np.isnan(pix).all())
+        self.assertIn("converge", note)
+
+
 if __name__ == "__main__":
     unittest.main()

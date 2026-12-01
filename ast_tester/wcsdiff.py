@@ -24,11 +24,16 @@ triage and is never overwritten.
 
 from __future__ import annotations
 
+import math
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import astropy.units as u
 import numpy as np
+from astropy.io import fits
+from astropy.wcs import WCS, NoConvergence
 
 BAD = "BAD"
 
@@ -178,6 +183,218 @@ def classify(r: Result, flags: set[str]) -> str:
     return "AGREE"
 
 
+SKY_KINDS = ("lon", "lat")
+OFFSET_KINDS = ("lonoff", "latoff")
+WORST_LINES = 5
+
+
+def load_wcs(cards: list[str]) -> tuple[WCS | None, str, list[str]]:
+    """Build an astropy WCS from the cards.
+
+    Returns the WCS (None when wcslib rejects the header), the first line of
+    the rejection message, and the texts of any warnings astropy raised while
+    fixing the header.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            header = fits.Header.fromstring("".join(cards))
+            wcs = WCS(header, relax=True)
+        except Exception as exc:  # noqa: BLE001 - any failure is a reject
+            text = str(exc).strip().splitlines()
+            message = text[0] if text else type(exc).__name__
+            return None, message, [str(w.message).splitlines()[0] for w in caught]
+    return wcs, "", [str(w.message).splitlines()[0] for w in caught]
+
+
+def _parse_unit(text: str) -> u.UnitBase | None:
+    """An astropy unit for an AST or wcslib unit string; None for no unit.
+
+    AST writes spaces as ``_`` in the oracle and ``-`` for an empty unit.
+    Raises ValueError when the string is not a unit either library knows.
+    """
+    text = text.replace("_", " ").strip()
+    if text in ("", "-"):
+        return None
+    for fmt in (None, "fits"):
+        try:
+            return u.Unit(text) if fmt is None else u.Unit(text, format=fmt)
+        except Exception:  # noqa: BLE001 - try the next format
+            continue
+    raise ValueError(text)
+
+
+def to_oracle_units(values: np.ndarray, cunit: str, unit: str) -> np.ndarray | None:
+    """Convert wcslib values in ``cunit`` into AST's ``unit``.
+
+    Returns None when either string cannot be parsed or the units are not
+    convertible; both empty is the identity.
+    """
+    try:
+        src = _parse_unit(cunit)
+        dst = _parse_unit(unit)
+    except ValueError:
+        return None
+    if src is None and dst is None:
+        return np.asarray(values, dtype=float)
+    if src is None or dst is None:
+        return None
+    try:
+        return (np.asarray(values, dtype=float) * src).to_value(dst)
+    except u.UnitConversionError:
+        return None
+
+
+def sky_sep_arcsec(lon1, lat1, lon2, lat2) -> np.ndarray:
+    """Great-circle separation of two sets of radian positions, in arcseconds."""
+    dlon = np.asarray(lon2) - np.asarray(lon1)
+    s1, c1 = np.sin(lat1), np.cos(lat1)
+    s2, c2 = np.sin(lat2), np.cos(lat2)
+    num = np.hypot(c2 * np.sin(dlon), c1 * s2 - s1 * c2 * np.cos(dlon))
+    den = s1 * s2 + c1 * c2 * np.cos(dlon)
+    return np.degrees(np.arctan2(num, den)) * 3600.0
+
+
+def inverse_pixels(wcs, world_deg: np.ndarray) -> tuple[np.ndarray, str]:
+    """wcslib's world-to-pixel for the given rows, or NaN rows and a note."""
+    try:
+        return np.asarray(wcs.all_world2pix(world_deg, 1), dtype=float), ""
+    except NoConvergence:
+        return np.full(world_deg.shape, np.nan), "wcslib inverse did not converge"
+    except Exception as exc:  # noqa: BLE001 - report, do not stop the run
+        text = str(exc).strip().splitlines()
+        return np.full(world_deg.shape, np.nan), text[0] if text else type(exc).__name__
+
+
+def _sky_indices(fixture: Fixture) -> tuple[int | None, int | None]:
+    lon = lat = None
+    for i, (kind, _unit) in enumerate(fixture.axes or []):
+        if kind in ("lon", "lonoff"):
+            lon = i
+        elif kind in ("lat", "latoff"):
+            lat = i
+    return lon, lat
+
+
+def axes_flag(fixture: Fixture, naxis: int, lng: int, lat: int) -> str | None:
+    """``"AXES"`` when wcslib's world axes do not line up with the oracle's."""
+    axes = fixture.axes or []
+    if naxis != len(axes):
+        return "AXES"
+    olon, olat = _sky_indices(fixture)
+    if (lng if lng >= 0 else None) != olon or (lat if lat >= 0 else None) != olat:
+        return "AXES"
+    return None
+
+
+def convert_other_axes(r: Result, fixture: Fixture, cunits: list[str], wcs_out: np.ndarray) -> str | None:
+    """Rewrite the non-sky columns of ``wcs_out`` in AST's units, in place.
+
+    Returns ``"UNITS"`` after noting every axis whose units could not be
+    reconciled, else None.
+    """
+    flag = None
+    for i, (kind, unit) in enumerate(fixture.axes or []):
+        if kind in SKY_KINDS or kind in OFFSET_KINDS:
+            continue
+        converted = to_oracle_units(wcs_out[:, i], cunits[i], unit)
+        if converted is None:
+            shown = unit.replace("_", " ")
+            r.note = (r.note + "; " if r.note else "") + (
+                f"axis {i + 1}: wcslib unit '{cunits[i]}' cannot be converted to AST unit '{shown}'"
+            )
+            flag = "UNITS"
+            continue
+        wcs_out[:, i] = converted
+        if kind == "dsb" and "DSB" not in r.note:
+            r.note = (r.note + "; " if r.note else "") + "AST DSB axis compared as its observed sideband"
+    return flag
+
+
+def _fmt(values) -> str:
+    return "(" + ", ".join("BAD" if math.isnan(v) else f"{v:.10g}" for v in values) + ")"
+
+
+def compare_forward(r: Result, fixture: Fixture, ast_out: np.ndarray, wcs_out: np.ndarray) -> None:
+    """Fill the forward metrics from unit-aligned outputs (sky in radians)."""
+    ast_valid = ~np.isnan(ast_out).any(axis=1)
+    wcs_valid = ~np.isnan(wcs_out).any(axis=1)
+    mismatch = ast_valid != wcs_valid
+    r.mask_diff += int(mismatch.sum())
+    both = ast_valid & wcs_valid
+    npoint = ast_out.shape[0]
+    score = np.zeros(npoint)
+    sep = np.zeros(npoint)
+    rel = np.zeros(npoint)
+    lon, lat = _sky_indices(fixture)
+    if both.any():
+        if lon is not None and lat is not None:
+            sep[both] = sky_sep_arcsec(ast_out[both, lon], ast_out[both, lat], wcs_out[both, lon], wcs_out[both, lat])
+            r.sky_arcsec = max(r.sky_arcsec, float(np.max(sep[both])))
+        for i, (kind, _unit) in enumerate(fixture.axes or []):
+            if kind in SKY_KINDS or kind in OFFSET_KINDS:
+                continue
+            a = ast_out[both, i]
+            w = wcs_out[both, i]
+            axis_rel = np.abs(a - w) / np.maximum(np.abs(w), 1e-300)
+            rel[both] = np.maximum(rel[both], axis_rel)
+            r.other_rel = max(r.other_rel, float(np.max(axis_rel)))
+        score = sep / SKY_ARCSEC + rel / OTHER_REL
+    inputs = fixture.forward.inputs if fixture.forward is not None else np.zeros((npoint, 0))
+    for p in np.argsort(-score)[:WORST_LINES]:
+        if score[p] > 0:
+            r.worst.append(
+                f"pixel {_fmt(inputs[p])}: ast={_fmt(ast_out[p])} wcslib={_fmt(wcs_out[p])}"
+                f" sep={sep[p]:.3g} arcsec rel={rel[p]:.3g}"
+            )
+    for p in np.flatnonzero(mismatch)[:WORST_LINES]:
+        side = "AST BAD, wcslib valid" if wcs_valid[p] else "AST valid, wcslib NaN"
+        r.worst.append(f"pixel {_fmt(inputs[p])}: {side}")
+
+
+def _inverse_inputs_for_wcslib(fixture: Fixture, cunits: list[str]) -> np.ndarray:
+    """The inverse section's inputs (AST units, sky in radians) in wcslib's units."""
+    world = np.array(fixture.inverse.inputs, dtype=float)
+    for i, (kind, unit) in enumerate(fixture.axes or []):
+        if kind in SKY_KINDS:
+            world[:, i] = np.degrees(world[:, i])
+        else:
+            converted = to_oracle_units(world[:, i], unit, cunits[i])
+            if converted is not None:
+                world[:, i] = converted
+    return world
+
+
+def compare_inverse(r: Result, fixture: Fixture, wcs, cunits: list[str]) -> None:
+    """Fill ``inv_px`` and the inverse masks from wcslib's world-to-pixel."""
+    world = _inverse_inputs_for_wcslib(fixture, cunits)
+    ast_pix = fixture.inverse.outputs
+    valid_in = ~np.isnan(world).any(axis=1)
+    if not valid_in.any():
+        return
+    pix, note = inverse_pixels(wcs, world[valid_in])
+    if note:
+        r.note = (r.note + "; " if r.note else "") + note
+        r.inv_px = math.inf
+        return
+    ast_sel = ast_pix[valid_in]
+    ast_valid = ~np.isnan(ast_sel).any(axis=1)
+    wcs_valid = ~np.isnan(pix).any(axis=1)
+    r.mask_diff += int((ast_valid != wcs_valid).sum())
+    both = ast_valid & wcs_valid
+    if both.any():
+        diff = np.abs(pix[both] - ast_sel[both])
+        r.inv_px = max(r.inv_px, float(np.max(diff)))
+        worst = np.argsort(-diff.max(axis=1))[:WORST_LINES]
+        rows = np.flatnonzero(valid_in)[np.flatnonzero(both)[worst]]
+        for k, row in zip(worst, rows, strict=True):
+            if diff[k].max() > INV_PX:
+                r.worst.append(
+                    f"world {_fmt(fixture.inverse.inputs[row])}: ast pixel={_fmt(ast_pix[row])}"
+                    f" wcslib pixel={_fmt(pix[both][k])} diff={diff[k].max():.3g} px"
+                )
+
+
 def compare_fixture(fixture: Fixture, root: Path) -> Result:
     """Compare one header fixture with wcslib and classify it."""
     r = Result(fixture.relpath)
@@ -186,5 +403,47 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
         r.note = f"{fixture.relpath} not found under {root}"
         r.cls = classify(r, {"MISSING"})
         return r
-    r.cls = classify(r, set())
+    cards = read_cards(path)
+    if is_native(cards):
+        r.note = "AST native dump in FITS cards, not a FITS-WCS header"
+        r.cls = classify(r, {"NATIVE"})
+        return r
+    if fixture.axes is None or fixture.forward is None:
+        r.note = "oracle has no '# axes:' line for the forward section"
+        r.cls = classify(r, {"NOMETA"})
+        return r
+    wcs, error, r.warnings = load_wcs(cards)
+    if wcs is None:
+        r.note = error
+        r.cls = classify(r, {"WCSLIB_REJECT"})
+        return r
+    flag = axes_flag(fixture, wcs.naxis, wcs.wcs.lng, wcs.wcs.lat)
+    if flag or fixture.forward.inputs.shape[1] != wcs.naxis:
+        kinds = " ".join(kind for kind, _unit in fixture.axes)
+        r.note = f"wcslib has {wcs.naxis} world axes, celestial at ({wcs.wcs.lng}, {wcs.wcs.lat}); oracle axes: {kinds}"
+        r.cls = classify(r, {"AXES"})
+        return r
+    if any(kind in OFFSET_KINDS for kind, _unit in fixture.axes):
+        r.note = "AST reports offsets from the SkyRef position; wcslib reports absolute coordinates"
+        r.cls = classify(r, {"OFFSET"})
+        return r
+    try:
+        wcs_out = np.asarray(wcs.all_pix2world(fixture.forward.inputs, 1), dtype=float)
+    except Exception as exc:  # noqa: BLE001 - wcslib may refuse at transform time
+        text = str(exc).strip().splitlines()
+        r.note = text[0] if text else type(exc).__name__
+        r.cls = classify(r, {"WCSLIB_REJECT"})
+        return r
+    for i, (kind, _unit) in enumerate(fixture.axes):
+        if kind in SKY_KINDS:
+            wcs_out[:, i] = np.radians(wcs_out[:, i])
+    cunits = [str(cu) for cu in wcs.wcs.cunit]
+    flags: set[str] = set()
+    if convert_other_axes(r, fixture, cunits, wcs_out) == "UNITS":
+        flags.add("UNITS")
+    else:
+        compare_forward(r, fixture, fixture.forward.outputs, wcs_out)
+        if fixture.inverse is not None:
+            compare_inverse(r, fixture, wcs, cunits)
+    r.cls = classify(r, flags)
     return r
