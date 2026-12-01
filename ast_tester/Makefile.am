@@ -506,6 +506,12 @@ EXTRA_DIST = testhuge.sh test_keymap_mapsz.sh dist-fixtures.sh \
     test_wcsconverter.tap test_simplify.tap test_grid.tap test_roundtrip.tap \
     test_gridgeom.tap
 
+# The CMake build's cross-validation of the header oracle against wcslib: a
+# Python script and its unit tests, run by the wcsdiff and wcsdiff_unit ctests
+# when astropy is available.  Named here because the dist-hook below sweeps up
+# only C, Fortran, header and awk sources.
+EXTRA_DIST += wcsdiff.py test_wcsdiff.py
+
 # The CMake suite runs tests this one does not, and it is meant to.  Automake
 # ships a source only if some target names it, so those extra tests' sources
 # would never reach the tarball, and the CMake build CI runs against an
