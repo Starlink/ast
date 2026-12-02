@@ -26,8 +26,8 @@ plot/proj/coo-oblique.head | AGREE | 2.51e-10 | 0 | 2.27e-13 | 0 |
 plot/proj/coo.head | AGREE | 3.04e-10 | 0 | 6.82e-13 | 0 |
 plot/proj/cop-oblique.head | AGREE | 2.28e-10 | 0 | 3.13e-13 | 0 |
 plot/proj/cop.head | AGREE | 3.39e-10 | 0 | 2.27e-13 | 0 |
-plot/proj/csc-oblique.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | as plot/proj/csc.head: single-precision CSC polynomials, 0.011 arcsec
-plot/proj/csc.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | quad-cube polynomials: AST's vendored wcslib 2.9 evaluates them in single precision, current wcslib in double, 0.011 arcsec apart; see docs/issues/2026-12-01-csc-single-precision.md
+plot/proj/csc-oblique.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | as plot/proj/csc.head: single-precision CSC geometry, 0.011 arcsec
+plot/proj/csc.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | quad-cube CSC: AST's vendored wcslib 2.9 keeps the direction cosines and the asin/atan2 in single precision around the COBE polynomial; current wcslib computes them in double (the polynomial is float in both); 0.011 arcsec apart; see docs/issues/2026-12-01-csc-single-precision.md
 plot/proj/cyp-oblique.head | AGREE | 3.11e-10 | 0 | 4.55e-13 | 0 |
 plot/proj/cyp.head | AGREE | 3.16e-10 | 0 | 1.14e-13 | 0 |
 plot/proj/gls-oblique.head | DIFF | 3.06e+05 | 0 | 200 | 13 | AIPS GLS with CRVAL2=45: same cause as wcsconv/inputs/gls.head, 84 degrees apart; see docs/issues/2026-12-01-gls-reference-latitude.md
