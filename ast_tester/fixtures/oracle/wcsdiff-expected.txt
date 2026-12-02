@@ -168,8 +168,8 @@ wcsconv/inputs/sin-plain.head | AGREE | 7.73e-11 | 0 | 6.5e-12 | 0 |
 wcsconv/inputs/sip-3d-swap.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | as sip-3d.head: three-axis SIP is unsupported by astropy
 wcsconv/inputs/sip-3d.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SIP on a three-axis image: astropy supports SIP only with exactly two celestial axes
 wcsconv/inputs/sip-alt.head | AGREE | 1.14e-10 | 0 | 2.31e-05 | 0 |
-wcsconv/inputs/sip.head | DIFF | 9.3e-11 | 0 | 0.0162 | 0 | AST ignores the header's AP/BP terms (SipReplace) and fits its own inverse to 0.01 px; astropy iterates the forward SIP; the 0.016 px gap exceeds AST's own target; see docs/issues/2026-12-01-sip-replacement-inverse.md
-wcsconv/inputs/sip2.head | DIFF | 9.3e-11 | 0 | 0.0162 | 0 | no AP/BP cards; AST's fitted SIP inverse (SipReplace) is 0.016 px from astropy's iterated inverse, beyond its 0.01 px target; see docs/issues/2026-12-01-sip-replacement-inverse.md
+wcsconv/inputs/sip.head | DIFF | 9.3e-11 | 0 | 0.0162 | 0 | AST ignores the header's AP/BP terms (SipReplace) and fits its own inverse; the fit is accepted on an RMS over its own 14x14 knots, reported at half its value, over a domain in CRPIX offsets, so the inverse is 0.018 px off inside this image and tens of pixels off when CRPIX is outside the image; astropy iterates exactly; see docs/issues/2026-12-01-sip-replacement-inverse.md
+wcsconv/inputs/sip2.head | DIFF | 9.3e-11 | 0 | 0.0162 | 0 | no AP/BP cards; AST's fitted SIP inverse (SipReplace) is 0.018 px from the exact inverse inside the image for the reasons in docs/issues/2026-12-01-sip-replacement-inverse.md; with SipReplace=0 the iterative inverse is exact
 wcsconv/inputs/skyref-alt.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared
 wcsconv/inputs/skyref.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared
 wcsconv/inputs/skyspec3d-class.head | AGREE | 1.1e-10 | 0 | 4.01e-12 | 0 |
