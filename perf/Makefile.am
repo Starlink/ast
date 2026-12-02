@@ -1,15 +1,16 @@
 # Performance benchmarks.  These are not tests and are not run by the build;
 # they are built by "make check" so that distcheck keeps them compiling.  Run
-# them by hand from the build tree, e.g. "./bench_simd --markdown".
+# them by hand from the build tree, e.g. "./bench_transform --markdown".
+# See README.md.
 
 AM_CPPFLAGS = -DHAVE_CONFIG_H \
     -I$(top_builddir) -I$(top_srcdir) \
     -I$(top_builddir)/src -I$(top_srcdir)/src
 
-check_PROGRAMS = bench_simd
+check_PROGRAMS = bench_transform
 
-bench_simd_SOURCES = bench_simd.c
-bench_simd_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+bench_transform_SOURCES = bench_transform.c
+bench_transform_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast.la \
     $(top_builddir)/libast_grf_3.2.la \
     $(top_builddir)/libast_grf_5.6.la \
@@ -18,4 +19,4 @@ bench_simd_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast_err.la \
     -lm
 
-EXTRA_DIST = CMakeLists.txt
+EXTRA_DIST = CMakeLists.txt README.md
