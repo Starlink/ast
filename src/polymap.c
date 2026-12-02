@@ -1350,13 +1350,14 @@ static void FitPoly1DInit( AstPolyMap *this, int forward, double **table,
 *        of Starlink/ast pull request 51 with its pragmas, build gate and
 *        UseSIMD switch removed, since the loop order alone is faster in
 *        the default build. On extraction: a point with a bad input is
-*        evaluated again by TransformLoopScalar after its block, so that an output
-*        whose terms use no non-zero power of the bad input stays good, as
-*        in the per-point loop; a zero coefficient is not skipped, so that
-*        a term that overflows gives the same result as the per-point
-*        loop; the rows of powers and the term are one allocation; and
-*        Transform uses the per-point loop when an output array is also an
-*        input array, which the blocked loop cannot handle.
+*        evaluated again by TransformLoopScalar after its block, so that
+*        an output whose terms use no non-zero power of the bad input
+*        stays good, as in the per-point loop; a zero coefficient is not
+*        skipped, so that a term that overflows gives the same result as
+*        the per-point loop; the rows of powers and the term are one
+*        allocation; and Transform uses the per-point loop when an output
+*        array is also an input array, which the blocked loop cannot
+*        handle.
 *-
 */
 
@@ -6249,10 +6250,12 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
    powers of the input axis values. */
    own_work = ( work == NULL );
    if( own_work ) {
-      work = astCalloc( (size_t) ncoord_in, sizeof( double * ) );
-      for( in_coord = 0; astOK && in_coord < ncoord_in; in_coord++ ) {
-         work[ in_coord ] = astMalloc( sizeof( double )*
-                            (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
+      work = astMalloc( sizeof( double * )*(size_t) ncoord_in );
+      if( work ) {
+         for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+            work[ in_coord ] = astMalloc( sizeof( double )*
+                              (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
+         }
       }
    }
 
