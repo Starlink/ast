@@ -49,6 +49,8 @@ plot3d/expected/*
 wcsconv/inputs/
 oracle/headers.oracle
 oracle/transform_oracle_overrides.txt
+# Read by the wcsdiff ctest, the comparison of the header oracle with wcslib.
+oracle/wcsdiff-expected.txt
 oracle/README.md
 
 # Manifests for the families whose fixtures are not distributed.  Both suites

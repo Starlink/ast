@@ -362,6 +362,45 @@ else()
     ast_add_skipped_test(transform_oracle_coverage_negative)
 endif()
 
+# --- Cross-validation of the header oracle against wcslib (astropy) ---
+# wcsdiff.py re-reads every header fixture with astropy's wcslib wrapper and
+# compares its transforms with the values the oracle recorded for this
+# library, failing when a header's classification differs from the committed
+# expectations file.  Both tests need a Python with numpy and astropy; without
+# one they are registered as skipped, like the oracle tests without their
+# fixtures.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+set(_wcsdiff_python FALSE)
+if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "import astropy, numpy"
+                    RESULT_VARIABLE _wcsdiff_rc OUTPUT_QUIET ERROR_QUIET)
+    if(_wcsdiff_rc EQUAL 0)
+        set(_wcsdiff_python TRUE)
+    endif()
+endif()
+ast_fixture_status("oracle" "oracle/headers.oracle" _wcsdiff_oracle_ok)
+ast_fixture_status("oracle" "oracle/wcsdiff-expected.txt" _wcsdiff_expected_ok)
+if(_wcsdiff_python AND _wcsdiff_oracle_ok AND _wcsdiff_expected_ok)
+    add_test(NAME wcsdiff
+             COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/wcsdiff.py"
+                     --root "${AST_FIXTURE_BINARY_ROOT}"
+                     --oracle "${AST_FIXTURE_BINARY_ROOT}/oracle/headers.oracle"
+                     --check "${AST_FIXTURE_BINARY_ROOT}/oracle/wcsdiff-expected.txt")
+    add_test(NAME wcsdiff_unit
+             COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                     -s "${CMAKE_CURRENT_SOURCE_DIR}" -p test_wcsdiff.py)
+    # A sanitizer runtime that reaches the interpreter (for instance through a
+    # preload used to run the C tests) would otherwise fail these on the
+    # interpreter's own leaks.
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(wcsdiff wcsdiff_unit PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(wcsdiff)
+    ast_add_skipped_test(wcsdiff_unit)
+endif()
+
 # --- Tests using internal headers (#define astCLASS) ---
 ast_add_test(testresimp INTERNAL_HEADERS)
 ast_add_test(testissimp INTERNAL_HEADERS)

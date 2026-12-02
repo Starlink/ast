@@ -1874,6 +1874,7 @@
        -118934.14306640625                    -687.5
 
 [simplify/cap_frameset_nochange.map  nin=2 nout=2 dir=forward]
+# axes: other|- other|-
                      -1000                    -1000                     -1000                    -1000
                       1000                     1000                      1000                     1000
                          0                        0                         0                        0
@@ -1926,6 +1927,7 @@
                     -687.5        481.4814814814813                    -687.5        481.4814814814813
 
 [simplify/cap_frameset_nochange.simp  nin=2 nout=2 dir=forward]
+# axes: other|- other|-
                      -1000                    -1000                     -1000                    -1000
                       1000                     1000                      1000                     1000
                          0                        0                         0                        0
@@ -2082,6 +2084,7 @@
                     -20625                    -687.5
 
 [simplify/cap_ident_frame.map  nin=1 nout=1 dir=forward]
+# axes: other|-
                      -1000                     -6000
                       1000                      6000
                          0                         0
@@ -2134,6 +2137,7 @@
                      -4125                    -687.5
 
 [simplify/cap_ident_frame.simp  nin=1 nout=1 dir=forward]
+# axes: other|-
                      -1000                     -6000
                       1000                      6000
                          0                         0

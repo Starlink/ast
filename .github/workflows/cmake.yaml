@@ -125,6 +125,18 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install libyaml libfyaml gcc plplot
 
+      #  The wcsdiff ctests compare the header oracle with wcslib through
+      #  astropy and are registered as skipped when the Python that CMake finds
+      #  cannot import it.  A dedicated interpreter first on PATH is what CMake's
+      #  FindPython3 picks up, and it avoids the externally-managed-environment
+      #  refusal of the runners' system pip.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install numpy and astropy for the wcsdiff ctests
+        run: python -m pip install numpy astropy
+
       - name: Configure
         run: >
           cmake -B build

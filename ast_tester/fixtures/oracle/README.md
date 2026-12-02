@@ -22,6 +22,23 @@ identifies its fixture unambiguously even where two directories hold a file of
 the same name — `car1.head` through `car5.head` exist under both
 `wcsconv/inputs/` and `programs/joye_car_headers/`.
 
+### The `# axes:` line
+
+A forward section whose fixture loads as a FrameSet is followed at once by a
+comment describing its output axes, one entry per axis:
+
+    # axes: lon|rad lat|rad spec|Hz
+
+The kind is `lon` or `lat` for a SkyFrame axis, `lonoff` or `latoff` when that
+SkyFrame reports offsets from a reference point (`SkyRefIs` other than
+`Ignored`), `spec`, `dsb`, `time` or `flux` from the Domain of the axis picked
+on its own, and `other` for anything else.  The unit is `rad` for sky axes, since
+that is what the values are, otherwise the Frame's `Unit(i)` with any space
+written as `_`, or `-` when it is empty.  Every reader of these files skips lines
+beginning with `#`, so the line costs them nothing; `ast_tester/wcsdiff.py` reads
+it to put wcslib's values into AST's units before comparing them.  Bare Mapping
+fixtures have no Frame and no line.
+
 ### Fixtures with no section
 
 A fixture absent from an oracle is silently untested, so every absence is

@@ -73,6 +73,18 @@ AstMapping *oracle_load_mapping( const char *root, const char *relpath,
 char **oracle_scan_tree( const char *root, const char *subdir,
                          const char *suffix, int *count );
 void   oracle_free_strings( char **list, int count );
+
+/* Describe the axes of a FrameSet's current Frame for the oracle's
+   "# axes:" metadata line: "# axes: <kind>|<unit> ..." with one entry per
+   axis and no trailing newline.  Kinds are lon and lat for SkyFrame axes
+   (lonoff and latoff when the SkyFrame reports offsets, SkyRefIs other than
+   Ignored), spec, dsb, time and flux from the Domain of the axis picked on
+   its own (SPECTRUM, DSBSPECTRUM, TIME, FLUX), and other for the rest.  The
+   unit is rad for sky axes, else the Frame's Unit(i) with spaces written as
+   "_", or "-" when empty.  Returns 1 when the whole line fits; 0 for a NULL
+   frame (buf is then empty), for a buffer too small for the line (buf holds
+   a terminated prefix) or when memory runs out. */
+int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen );
 void   oracle_format_double( char *buf, size_t buflen, double v );
 double oracle_parse_double( const char *tok, int *ok );
 

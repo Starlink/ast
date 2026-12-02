@@ -272,3 +272,83 @@ void oracle_free_strings( char **list, int count ) {
     for ( int i = 0; i < count; i++ ) free( list[i] );
     free( list );
 }
+
+/* Is axis "axis" (1-based) of frame a sky longitude (1), latitude (2) or
+   neither (0)?  Only a SkyFrame axis has the IsLonAxis and IsLatAxis
+   attributes, so their absence, tested without raising an error, means
+   neither. */
+static int sky_axis_role( AstFrame *frame, int axis ) {
+    char attr[32];
+    snprintf( attr, sizeof attr, "IsLonAxis(%d)", axis );
+    if ( !astHasAttribute( frame, attr ) ) return 0;
+    if ( astGetI( frame, attr ) ) return 1;
+    snprintf( attr, sizeof attr, "IsLatAxis(%d)", axis );
+    if ( !astHasAttribute( frame, attr ) ) return 0;
+    return astGetI( frame, attr ) ? 2 : 0;
+}
+
+int oracle_axes_line( AstFrame *frame, char *buf, size_t buflen ) {
+    if ( buflen ) buf[0] = 0;
+    if ( !frame || !buflen ) return 0;
+    int naxes = astGetI( frame, "Naxes" );
+    int lon = 0, lat = 0;
+    int *role = calloc( (size_t) naxes + 1, sizeof(int) );
+    if ( !role ) return 0;
+    for ( int i = 1; i <= naxes; i++ ) {
+        role[i] = sky_axis_role( frame, i );
+        if ( role[i] == 1 ) lon = i;
+        if ( role[i] == 2 ) lat = i;
+    }
+
+    /* Offsets are a property of the SkyFrame, so ask the one picked from
+       the two sky axes rather than the (possibly compound) frame. */
+    int offset = 0;
+    if ( lon && lat ) {
+        int axes[2] = { lon, lat };
+        AstFrame *sky = astPickAxes( frame, 2, axes, NULL );
+        const char *ref = astGetC( sky, "SkyRefIs" );
+        offset = ( astOK && ref && strcmp( ref, "Ignored" ) != 0 );
+        if ( !astOK ) astClearStatus;
+        sky = astAnnul( sky );
+    }
+
+    /* snprintf keeps the text bounded and terminated; a return value that
+       does not fit means the line was truncated, which is reported so a
+       caller never writes a partial line. */
+    int complete = 1;
+    size_t used = (size_t) snprintf( buf, buflen, "# axes:" );
+    if ( used >= buflen ) complete = 0;
+    for ( int i = 1; i <= naxes && complete; i++ ) {
+        const char *kind;
+        char unit[128] = "-";
+        if ( role[i] ) {
+            kind = role[i] == 1 ? ( offset ? "lonoff" : "lon" )
+                                : ( offset ? "latoff" : "lat" );
+            strcpy( unit, "rad" );
+        } else {
+            int one[1] = { i };
+            AstFrame *picked = astPickAxes( frame, 1, one, NULL );
+            const char *dom = astGetC( picked, "Domain" );
+            if ( !astOK || !dom ) { astClearStatus; dom = ""; }
+            if ( strcmp( dom, "SPECTRUM" ) == 0 )         kind = "spec";
+            else if ( strcmp( dom, "DSBSPECTRUM" ) == 0 ) kind = "dsb";
+            else if ( strcmp( dom, "TIME" ) == 0 )        kind = "time";
+            else if ( strcmp( dom, "FLUX" ) == 0 )        kind = "flux";
+            else                                          kind = "other";
+            picked = astAnnul( picked );
+            char attr[32];
+            snprintf( attr, sizeof attr, "Unit(%d)", i );
+            const char *u = astGetC( frame, attr );
+            if ( !astOK ) { astClearStatus; u = NULL; }
+            if ( u && u[0] ) {
+                snprintf( unit, sizeof unit, "%s", u );
+                for ( char *c = unit; *c; c++ ) if ( *c == ' ' ) *c = '_';
+            }
+        }
+        int n = snprintf( buf + used, buflen - used, " %s|%s", kind, unit );
+        if ( n < 0 || (size_t) n >= buflen - used ) complete = 0;
+        else used += (size_t) n;
+    }
+    free( role );
+    return complete;
+}

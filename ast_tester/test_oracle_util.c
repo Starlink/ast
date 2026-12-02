@@ -165,6 +165,44 @@ static void test_scan_tree(void) {
     oracle_free_strings(none, nnone);
 }
 
+static void test_axes_line(void) {
+    const char *root = getenv("ORACLE_TEST_ROOT");
+    if (!root) { fprintf(stderr, "skip test_axes_line (no ORACLE_TEST_ROOT)\n"); return; }
+    char buf[256];
+    AstFrame *base = NULL, *cur = NULL;
+    /* Sky only: radians, no offsets. */
+    AstMapping *m = oracle_load_mapping(root, "wcsconv/inputs/cobe.head", &base, &cur);
+    CHECK(m && cur && oracle_axes_line(cur, buf, sizeof buf) == 1);
+    CHECK(strcmp(buf, "# axes: lon|rad lat|rad") == 0);
+    if (m) m = astAnnul(m);
+    if (base) base = astAnnul(base);
+    if (cur) cur = astAnnul(cur);
+    /* Sky plus a spectral axis whose unit comes from CUNIT3. */
+    m = oracle_load_mapping(root, "wcsconv/inputs/skyspec3d.head", &base, &cur);
+    CHECK(m && cur && oracle_axes_line(cur, buf, sizeof buf) == 1);
+    CHECK(strcmp(buf, "# axes: lon|rad lat|rad spec|Hz") == 0);
+    if (m) m = astAnnul(m);
+    if (base) base = astAnnul(base);
+    if (cur) cur = astAnnul(cur);
+    /* Offset sky coordinates. */
+    m = oracle_load_mapping(root, "wcsconv/inputs/offset-sky.head", &base, &cur);
+    CHECK(m && cur && oracle_axes_line(cur, buf, sizeof buf) == 1);
+    CHECK(strcmp(buf, "# axes: lonoff|rad latoff|rad") == 0);
+    if (m) m = astAnnul(m);
+    if (base) base = astAnnul(base);
+    if (cur) cur = astAnnul(cur);
+    /* No frame: nothing written. */
+    CHECK(oracle_axes_line(NULL, buf, sizeof buf) == 0 && buf[0] == 0);
+    /* A buffer too small for the line: reported, and the text stays bounded. */
+    char small[16];
+    m = oracle_load_mapping(root, "wcsconv/inputs/cobe.head", &base, &cur);
+    CHECK(m && cur && oracle_axes_line(cur, small, sizeof small) == 0);
+    CHECK(strlen(small) < sizeof small);
+    if (m) m = astAnnul(m);
+    if (base) base = astAnnul(base);
+    if (cur) cur = astAnnul(cur);
+}
+
 int main(void) {
     test_within_tol();
     test_within_tol_wrap();
@@ -173,6 +211,7 @@ int main(void) {
     test_format_parse();
     test_load_mapping();
     test_scan_tree();
+    test_axes_line();
     if (failures) { fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     printf("test_oracle_util: all passed\n");
     return 0;

@@ -177,10 +177,12 @@ static void axis_bounds( const char *root, const char *relpath, int kind,
 /* Transform pre-sampled inputs `in` (in_n x np) through map in the given
    direction and write a section.  The transform runs first: if it raises
    an AST error the status is cleared and no section is written.  On
-   success `out` (out_n x np) holds the outputs.  Returns 1 if written. */
+   success `out` (out_n x np) holds the outputs.  A non-NULL `meta` is a
+   comment line (no newline) written directly after the section header, so
+   readers that skip comments are unaffected.  Returns 1 if written. */
 static int transform_write( FILE *fp, const char *relpath, AstMapping *map,
                             int forward, int in_n, int out_n, int np,
-                            double **in, double **out ) {
+                            double **in, double **out, const char *meta ) {
     astTranP( map, np, in_n, (const double **) in, forward, out_n, out );
     if ( !astOK ) {
         astClearStatus;
@@ -190,6 +192,7 @@ static int transform_write( FILE *fp, const char *relpath, AstMapping *map,
     }
     fprintf( fp, "[%s  nin=%d nout=%d dir=%s]\n",
              relpath, in_n, out_n, forward ? "forward" : "inverse" );
+    if ( meta ) fprintf( fp, "%s\n", meta );
     /* Right-align every value in a field wide enough for the largest %.17g
        rendering (e.g. "-1.7976931348623157e+308") so the columns of a
        section line up for human readers. */
@@ -222,8 +225,14 @@ static int transform_write( FILE *fp, const char *relpath, AstMapping *map,
 static int emit_fixture( FILE *fp, const char *root, const char *relpath ) {
     int wrote = 0;
     astBegin;
-    AstMapping *map = oracle_load_mapping( root, relpath, NULL, NULL );
+    AstFrame *base = NULL, *cur = NULL;
+    AstMapping *map = oracle_load_mapping( root, relpath, &base, &cur );
     if ( map ) {
+        /* A FrameSet fixture's forward section carries the kinds and units
+           of its output axes, for readers that compare the values with
+           another library's.  The frames are released by astEnd below. */
+        char axes[1024];
+        const char *meta = oracle_axes_line( cur, axes, sizeof axes ) ? axes : NULL;
         int nin     = astGetI( map, "Nin" );
         int nout    = astGetI( map, "Nout" );
         int kind    = path_kind( relpath );
@@ -240,7 +249,8 @@ static int emit_fixture( FILE *fp, const char *root, const char *relpath ) {
             double **in  = alloc_cols( nin, np );
             double **out = alloc_cols( nout, np );
             oracle_sample_points( nin, lo, hi, np, in );
-            if ( transform_write( fp, relpath, map, 1, nin, nout, np, in, out ) ) {
+            if ( transform_write( fp, relpath, map, 1, nin, nout, np, in, out,
+                                  meta ) ) {
                 wrote++;
                 fwd_out = out;            /* keep for inverse inputs */
             } else {
@@ -266,7 +276,7 @@ static int emit_fixture( FILE *fp, const char *root, const char *relpath ) {
             }
             double **inv_out = alloc_cols( nin, np );
             if ( transform_write( fp, relpath, map, 0, nout, nin, np,
-                                  inv_in, inv_out ) )
+                                  inv_in, inv_out, NULL ) )
                 wrote++;
             free_cols( inv_out, nin );
             if ( own_inv_in ) free_cols( inv_in, nout );
