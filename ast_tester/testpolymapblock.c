@@ -1,0 +1,432 @@
+/*
+*  Name:
+*     testpolymapblock
+
+*  Purpose:
+*     Check that a PolyMap gives the same results however many points it
+*     transforms at once.
+
+*  Description:
+*     A PolyMap evaluates sixteen or more points in blocks, with the loop
+*     over points innermost, and fewer points one at a time. The two loops
+*     must agree bit for bit, so this test transforms the same points in
+*     one call and in calls of fewer than sixteen points and compares the
+*     results exactly. It covers:
+*
+*       - a degree-5 two-dimensional PolyMap over several blocks, with a
+*         partial final block;
+*       - the same with bad inputs scattered through the points, including
+*         at the first and last point of a block, and the rule that an
+*         output is bad only if one of its terms uses a non-zero power of
+*         the bad input;
+*       - a PolyMap with three inputs whose third input is never used, with
+*         bad values in that input, and a one-dimensional PolyMap;
+*       - a bad coefficient, which makes its output bad at every point and
+*         leaves the other output alone;
+*       - the inverse coefficients, through the Invert attribute;
+*       - the iterative inverse, which applies the forward transformation to
+*         every point at once;
+*       - a ChebyMap, whose powers are Chebyshev polynomials and which
+*         therefore always evaluates one point at a time;
+*       - exactly sixteen and fifteen points, either side of the threshold;
+*       - a transformation in place, with the output arrays the same arrays
+*         as the inputs, which must equal the transformation out of place.
+
+*  Notes:
+*     - This is a native C test with no Fortran original.
+*     - Public C API only.
+*/
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "ast.h"
+
+#define MAXPOINT 1100
+#define MAXAXES 3
+
+/* Degree-5 two-dimensional PolyMap, 10 terms: the SIP-like distortion of a
+   Roman WCS. Rows are { coeff, output (1-based), power of x, power of y }. */
+static const double POLY5[ 10*4 ] = {
+    0.11034133, 1, 1, 0,
+   -3.0e-8,     1, 2, 0,
+    3.4168e-4,  1, 0, 1,
+   -1.0e-8,     1, 0, 2,
+    1.4e-7,     1, 1, 1,
+    3.1436e-4,  2, 1, 0,
+    7.0e-8,     2, 2, 0,
+    0.10828278, 2, 0, 1,
+    2.1e-7,     2, 0, 2,
+   -2.0e-8,     2, 1, 1
+};
+
+/* Two outputs of two inputs: the first uses both inputs, the second uses
+   only the second input, so a bad first input leaves it good. */
+static const double DEP[ 5*4 ] = {
+    0.5,  1, 0, 0,
+    1.25, 1, 1, 0,
+    1.0,  1, 0, 1,
+    2.0,  2, 0, 1,
+   -0.5,  2, 0, 2
+};
+
+/* Two outputs of three inputs, with powers up to four and the third input
+   unused. */
+static const double THREE[ 6*5 ] = {
+    1.0,    1, 1, 0, 0,
+    2.0e-3, 1, 2, 1, 0,
+   -1.0e-9, 1, 4, 0, 0,
+    3.0,    2, 0, 1, 0,
+    5.0e-4, 2, 1, 2, 0,
+    7.0e-7, 2, 0, 3, 0
+};
+
+/* One output of one input, a cubic. */
+static const double CUBIC[ 4*3 ] = {
+    1.0,   1, 0,
+    0.5,   1, 1,
+   -0.01,  1, 2,
+    1.0e-4, 1, 3
+};
+
+/* A linear transformation and its exact inverse, for the inverse
+   coefficients and the Invert attribute. */
+static const double LIN_F[ 4*4 ] = {
+    2.0, 1, 1, 0,
+    1.0, 1, 0, 1,
+    0.0, 2, 1, 0,
+    4.0, 2, 0, 1
+};
+static const double LIN_I[ 4*4 ] = {
+    0.5,   1, 1, 0,
+   -0.125, 1, 0, 1,
+    0.0,   2, 1, 0,
+    0.25,  2, 0, 1
+};
+
+/* The forward transformation whose iterative inverse is tested: a mild
+   quadratic distortion of the identity. */
+static const double QUAD[ 6*4 ] = {
+    1.0,    1, 1, 0,
+    1.0e-5, 1, 2, 0,
+    2.0e-5, 1, 1, 1,
+    1.0,    2, 0, 1,
+   -1.5e-5, 2, 0, 2,
+    1.0e-5, 2, 1, 1
+};
+
+static int nfail = 0;
+
+static void fail( const char *what ) {
+   fprintf( stderr, "testpolymapblock: %s\n", what );
+   nfail++;
+}
+
+/* A deterministic sequence of values in [lo,hi). */
+static unsigned long long seed = 42ULL;
+static double uniform( double lo, double hi ) {
+   seed = seed*6364136223846793005ULL + 1442695040888963407ULL;
+   return lo + ( hi - lo )*( (double)( seed >> 11 )/9007199254740992.0 );
+}
+
+static void fill( double *a, int n, double lo, double hi ) {
+   for( int i = 0; i < n; i++ ) a[ i ] = uniform( lo, hi );
+}
+
+/* Transform "npoint" points through "map" in calls of at most "chunk"
+   points each. */
+static void tran_chunked( AstMapping *map, int npoint, int nin,
+                          const double **in, int forward, int nout,
+                          double **out, int chunk ) {
+   const double *cin[ MAXAXES ];
+   double *cout[ MAXAXES ];
+   for( int start = 0; start < npoint; start += chunk ) {
+      int n = npoint - start < chunk ? npoint - start : chunk;
+      for( int i = 0; i < nin; i++ ) cin[ i ] = in[ i ] + start;
+      for( int i = 0; i < nout; i++ ) cout[ i ] = out[ i ] + start;
+      astTranP( map, n, nin, cin, forward, nout, cout );
+   }
+}
+
+/* Return 1 if two arrays hold the same bits. */
+static int same_bits( const double *a, const double *b, int n ) {
+   return memcmp( a, b, (size_t) n*sizeof( double ) ) == 0;
+}
+
+/* Transform "npoint" points through "map" in one call and in calls of
+   "chunk" points, and check that every output agrees bit for bit. The
+   one-call results are left in "out". */
+static void check_agree( const char *what, AstMapping *map, int npoint,
+                         int nin, const double **in, int forward, int nout,
+                         double **out, int chunk ) {
+   static double ref[ MAXAXES ][ MAXPOINT ];
+   double *pref[ MAXAXES ];
+   char msg[ 200 ];
+
+   for( int i = 0; i < nout; i++ ) pref[ i ] = ref[ i ];
+   astTranP( map, npoint, nin, in, forward, nout, out );
+   tran_chunked( map, npoint, nin, in, forward, nout, pref, chunk );
+   if( !astOK ) {
+      snprintf( msg, sizeof msg, "%s: transformation failed", what );
+      fail( msg );
+      astClearStatus;
+      return;
+   }
+   for( int i = 0; i < nout; i++ ) {
+      if( !same_bits( out[ i ], ref[ i ], npoint ) ) {
+         snprintf( msg, sizeof msg, "%s: output %d differs between one call "
+                   "of %d points and calls of %d", what, i + 1, npoint,
+                   chunk );
+         fail( msg );
+      }
+   }
+}
+
+/* The degree-5 PolyMap over several blocks, then with bad inputs. */
+static void test_poly5( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 1030;
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+
+   fill( x, np, -2048.0, 2048.0 );
+   fill( y, np, -2048.0, 2048.0 );
+   check_agree( "poly5", (AstMapping *) pm, np, 2, in, 1, 2, out, 13 );
+
+/* Bad inputs scattered through the points and at the edges of the blocks
+   of 256 points. */
+   for( int i = 0; i < np; i++ ) {
+      if( i % 7 == 0 ) x[ i ] = AST__BAD;
+      if( i % 11 == 0 ) y[ i ] = AST__BAD;
+   }
+   x[ 255 ] = AST__BAD;
+   y[ 256 ] = AST__BAD;
+   x[ 511 ] = AST__BAD;
+   x[ np - 1 ] = AST__BAD;
+   check_agree( "poly5 with bad inputs", (AstMapping *) pm, np, 2, in, 1, 2,
+                out, 13 );
+   for( int i = 0; i < np; i++ ) {
+      int bad = ( x[ i ] == AST__BAD || y[ i ] == AST__BAD );
+      if( ( o1[ i ] == AST__BAD ) != bad || ( o2[ i ] == AST__BAD ) != bad ) {
+         fail( "poly5 with bad inputs: an output is bad where no input is, "
+               "or good where one is" );
+         break;
+      }
+   }
+   pm = astAnnul( pm );
+}
+
+/* An output that uses no power of a bad input stays good. */
+static void test_dependence( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstPolyMap *pm = astPolyMap( 2, 2, 5, DEP, 0, NULL, " " );
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   for( int i = 0; i < np; i += 5 ) x[ i ] = AST__BAD;
+   y[ 300 ] = AST__BAD;
+   check_agree( "dependence", (AstMapping *) pm, np, 2, in, 1, 2, out, 7 );
+   for( int i = 0; i < np; i++ ) {
+      if( ( o1[ i ] == AST__BAD ) != ( x[ i ] == AST__BAD || y[ i ] == AST__BAD ) ) {
+         fail( "dependence: the first output does not follow its inputs" );
+         break;
+      }
+      if( ( o2[ i ] == AST__BAD ) != ( y[ i ] == AST__BAD ) ) {
+         fail( "dependence: the second output, which uses only the second "
+               "input, does not follow it" );
+         break;
+      }
+   }
+   pm = astAnnul( pm );
+}
+
+/* Three inputs, the third unused and full of bad values; and one input. */
+static void test_shapes( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], z[ MAXPOINT ];
+   static double o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 3 ] = { x, y, z };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 700;
+   AstPolyMap *pm = astPolyMap( 3, 2, 6, THREE, 0, NULL, " " );
+
+   fill( x, np, -100.0, 100.0 );
+   fill( y, np, -100.0, 100.0 );
+   for( int i = 0; i < np; i++ ) z[ i ] = ( i % 3 ) ? AST__BAD : 1.0;
+   check_agree( "three inputs", (AstMapping *) pm, np, 3, in, 1, 2, out, 9 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) {
+         fail( "three inputs: a bad value in an unused input made an "
+               "output bad" );
+         break;
+      }
+   }
+   pm = astAnnul( pm );
+
+   pm = astPolyMap( 1, 1, 4, CUBIC, 0, NULL, " " );
+   x[ 17 ] = AST__BAD;
+   check_agree( "cubic", (AstMapping *) pm, np, 1, in, 1, 1, out, 5 );
+   if( o1[ 17 ] != AST__BAD || o1[ 18 ] == AST__BAD ) {
+      fail( "cubic: bad values are not where the bad input is" );
+   }
+   pm = astAnnul( pm );
+}
+
+/* A bad coefficient makes its output bad everywhere and only there. */
+static void test_bad_coefficient( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   double coeff[ 5*4 ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 300;
+   AstPolyMap *pm;
+
+   memcpy( coeff, DEP, sizeof coeff );
+   coeff[ 4*4 ] = AST__BAD;         /* the y*y term of the second output */
+   pm = astPolyMap( 2, 2, 5, coeff, 0, NULL, " " );
+   if( !astOK ) {
+      astClearStatus;
+      fprintf( stderr, "testpolymapblock: a PolyMap cannot be given a bad "
+               "coefficient, so that case is not tested\n" );
+      return;
+   }
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   check_agree( "bad coefficient", (AstMapping *) pm, np, 2, in, 1, 2, out,
+                11 );
+   for( int i = 0; i < np; i++ ) {
+      if( o2[ i ] != AST__BAD || o1[ i ] == AST__BAD ) {
+         fail( "bad coefficient: the second output is not bad everywhere, "
+               "or the first is bad" );
+         break;
+      }
+   }
+   pm = astAnnul( pm );
+}
+
+/* The inverse coefficients, through the Invert attribute, and the
+   iterative inverse. */
+static void test_inverses( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstPolyMap *pm;
+
+   fill( x, np, -1000.0, 1000.0 );
+   fill( y, np, -1000.0, 1000.0 );
+   x[ 100 ] = AST__BAD;
+
+   pm = astPolyMap( 2, 2, 4, LIN_F, 4, LIN_I, " " );
+   check_agree( "inverse coefficients", (AstMapping *) pm, np, 2, in, 0, 2,
+                out, 13 );
+   astInvert( pm );
+   check_agree( "inverted PolyMap", (AstMapping *) pm, np, 2, in, 1, 2, out,
+                13 );
+   if( fabs( o1[ 0 ] - ( 0.5*x[ 0 ] - 0.125*y[ 0 ] ) ) > 1.0e-9 ) {
+      fail( "inverted PolyMap: the inverse coefficients were not used" );
+   }
+   pm = astAnnul( pm );
+
+   pm = astPolyMap( 2, 2, 6, QUAD, 0, NULL, " " );
+   if( !astGetI( pm, "IterInverse" ) ) {
+      fail( "iterative inverse: IterInverse is not on by default" );
+   }
+   check_agree( "iterative inverse", (AstMapping *) pm, np, 2, in, 0, 2, out,
+                13 );
+   if( o1[ 100 ] != AST__BAD || o1[ 101 ] == AST__BAD ) {
+      fail( "iterative inverse: bad values are not where the bad input is" );
+   }
+   pm = astAnnul( pm );
+}
+
+/* A ChebyMap always evaluates one point at a time; the two paths must
+   still agree, trivially. */
+static void test_chebymap( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double lbnd[ 2 ] = { -2048.0, -2048.0 };
+   const double ubnd[ 2 ] = { 2048.0, 2048.0 };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstChebyMap *cm = astChebyMap( 2, 2, 10, POLY5, 0, NULL, lbnd, ubnd,
+                                  NULL, NULL, " " );
+
+   fill( x, np, -2048.0, 2048.0 );
+   fill( y, np, -2048.0, 2048.0 );
+   x[ 8 ] = AST__BAD;
+   check_agree( "ChebyMap", (AstMapping *) cm, np, 2, in, 1, 2, out, 13 );
+   cm = astAnnul( cm );
+}
+
+/* Either side of the threshold between the two loops. */
+static void test_threshold( void ) {
+   static double x[ 16 ], y[ 16 ], o1[ 16 ], o2[ 16 ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+
+   fill( x, 16, -2048.0, 2048.0 );
+   fill( y, 16, -2048.0, 2048.0 );
+   check_agree( "sixteen points", (AstMapping *) pm, 16, 2, in, 1, 2, out, 1 );
+   check_agree( "fifteen points", (AstMapping *) pm, 15, 2, in, 1, 2, out, 1 );
+   pm = astAnnul( pm );
+}
+
+/* Transforming in place must give the same results as out of place. */
+static void test_in_place( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double x2[ MAXPOINT ], y2[ MAXPOINT ];
+   int np = 600;
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+
+   fill( x, np, -2048.0, 2048.0 );
+   fill( y, np, -2048.0, 2048.0 );
+   y[ 300 ] = AST__BAD;
+   memcpy( x2, x, sizeof x );
+   memcpy( y2, y, sizeof y );
+   astTran2( pm, np, x, y, 1, o1, o2 );
+   astTran2( pm, np, x2, y2, 1, x2, y2 );
+   if( !astOK ) {
+      fail( "in place: transformation failed" );
+      astClearStatus;
+   } else if( !same_bits( x2, o1, np ) || !same_bits( y2, o2, np ) ) {
+      fail( "in place: the results differ from the transformation out of "
+            "place" );
+   }
+   pm = astAnnul( pm );
+}
+
+int main( void ) {
+   int status = 0;
+
+   astWatch( &status );
+   astBegin;
+
+   test_poly5();
+   test_dependence();
+   test_shapes();
+   test_bad_coefficient();
+   test_inverses();
+   test_chebymap();
+   test_threshold();
+   test_in_place();
+
+   if( !astOK ) {
+      fail( "an AST error was left set" );
+      astClearStatus;
+   }
+
+   astEnd;
+   astFlushMemory( 1 );
+
+   if( nfail == 0 ) {
+      printf( " All PolyMap block tests passed\n" );
+   } else {
+      printf( "%d PolyMap block tests failed\n", nfail );
+   }
+   return nfail ? 1 : 0;
+}
