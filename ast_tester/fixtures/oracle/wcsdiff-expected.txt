@@ -193,11 +193,11 @@ wcsconv/inputs/unknown-cel2.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/unknown-spec.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | XXXX-WAV is an unknown spectral type to both; AST keeps it as a plain axis, wcslib rejects the header
 wcsconv/inputs/velo-aips.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/velo-vel.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
-wcsconv/inputs/vopt-f2w.head | DIFF | 1.83e-10 | 1.3e-09 | 6.65e-07 | 0 | VOPT from a frequency grid: 1.3e-9 relative, last-digit arithmetic in two implementations of the same formula
-wcsconv/inputs/vopt-geo.head | DIFF | 1.6e-10 | 1.3e-09 | 6.65e-07 | 0 | as vopt-f2w.head: 1.3e-9 relative arithmetic noise
+wcsconv/inputs/vopt-f2w.head | DIFF | 1.83e-10 | 1.3e-09 | 6.65e-07 | 0 | VOPT from a frequency grid: 1.3e-9 relative from the numerical dS/dX at the reference frequency; wcslib is analytic; see docs/issues/2026-12-01-spectral-conversion-precision.md
+wcsconv/inputs/vopt-geo.head | DIFF | 1.6e-10 | 1.3e-09 | 6.65e-07 | 0 | as vopt-f2w.head: numerical reference derivative, 1.3e-9 relative
 wcsconv/inputs/vopt-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/vrad-lsrd.head | AGREE | 1.6e-10 | 1.14e-16 | 4.95e-11 | 0 |
-wcsconv/inputs/vrad-v2f.head | DIFF | 0 | 3e-07 | 0.000153 | 0 | VRAD-V2F: 3e-7 relative (0.15 m/s at 512 km/s), not arithmetic noise; see docs/issues/2026-12-01-spectral-conversion-precision.md
+wcsconv/inputs/vrad-v2f.head | DIFF | 0 | 3e-07 | 0.000153 | 0 | VRAD-V2F: AST's scale on the linear variable is 1 - 3e-7 because FitsChan takes dS/dX at the reference with a numerical astRate seeded at 2e-7 m/s for a zero reference velocity; wcslib is analytic and matches the hand calculation; see docs/issues/2026-12-01-spectral-conversion-precision.md
 wcsconv/inputs/vrad-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/wave-1d.head | AGREE | 0 | 1.76e-16 | 7.39e-13 | 0 |
 wcsconv/inputs/wave-f2w.head | AGREE | 7.53e-11 | 0 | 2.96e-11 | 0 |
