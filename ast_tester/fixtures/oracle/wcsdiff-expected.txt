@@ -159,7 +159,7 @@ wcsconv/inputs/projp.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
 wcsconv/inputs/restfreq-ghz.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/restfreq-mhz.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/rfval.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
-wcsconv/inputs/sao-tan.head | DIFF | 3.16e+05 | 0 | 9.24e+06 | 0 | SAO CO1_n/CO2_n polynomial cards: AST applies them and the reference pixel lands 88 degrees from CRVAL; wcslib ignores them; see docs/issues/2026-12-01-sao-polynomial-scale.md
+wcsconv/inputs/sao-tan.head | DIFF | 3.16e+05 | 0 | 9.24e+06 | 0 | SAO CO1_n/CO2_n polynomial cards: AST reproduces wcstools' plate model to 1e-5 deg; wcslib ignores the cards; the fixture's CO1_2=1 is one degree per pixel, so the corners wrap the sky; see docs/issues/2026-12-01-sao-polynomial-scale.md
 wcsconv/inputs/scp.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SuperCOSMOS plate keywords (PLTSCALE, XPIXELSZ, OBJCTRA): wcslib takes them as a DSS distortion and fails for want of AMDX/AMDY coefficients ('Coefficient scale for DSS on axis 1 is zero'); AST reads the CD matrix
 wcsconv/inputs/serpens.head | AGREE | 2.51e-10 | 0 | 3.9e-11 | 0 |
 wcsconv/inputs/sfl-origin.head | AGREE | 2.34e-10 | 0 | 5.68e-14 | 0 |
