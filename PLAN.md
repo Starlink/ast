@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 140 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 141 default tests + 20 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (140 default + 20 conditional PLplot + 1 optional)
+### Test inventory (141 default + 20 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -236,6 +236,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   The row's level (gate, residual, report) says which checks may fail it; GRIDGEOM_DROP removes the longest polyline first as a self-test of check B.
 - gen_proj_heads — writes the headers of the projection sweep under fixtures/plot/proj and prints the matching rows of geometry.txt; the headers are committed and this program exists so that they can be regenerated.
 - testpolymapblock — a PolyMap must give the same results however many points it transforms at once.
+- testmatrixmapblock — a MatrixMap must give the same results however many points it transforms at once.
   Sixteen or more points go through the blocked loop (points innermost) and fewer through the per-point loop; the test transforms the same points both ways and requires bit-for-bit agreement for a degree-5 PolyMap over several blocks, bad inputs at block edges and the rule that an output is bad only if a term uses a non-zero power of the bad input, an unused input full of bad values, a one-dimensional PolyMap, a bad coefficient, the inverse coefficients through Invert, the iterative inverse, a ChebyMap, fifteen and sixteen points, and a transformation in place.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
   It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error (through the attribute, the constructor options and a dump), and that the iterative inverse of a forward-only PolyMap still inverts it.
