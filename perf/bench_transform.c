@@ -16,6 +16,7 @@
  *   cheby3_fwd:   degree-3 2-D ChebyMap
  *   matdiag2_fwd: 2x2 diagonal MatrixMap (scale)
  *   matfull2_fwd: 2x2 full MatrixMap (rotation)
+ *   matfull3_fwd: 3x3 full MatrixMap (rotation)
  *
  * CSV output:
  *   transform,n_points,rep,time_s
@@ -125,6 +126,13 @@ static const double DIAG2X2[2] = { 2.0, 0.5 };
 static const double ROT2X2[4] = {
     -0.5,       -0.8660254,
     -0.8660254,  0.5
+};
+
+/* 3x3 rotation: 30 degrees about z after 20 degrees about y. */
+static const double ROT3X3[9] = {
+     0.81379768, -0.50000000,  0.29619813,
+     0.46984631,  0.86602540,  0.17101007,
+    -0.34202014,  0.00000000,  0.93969262
 };
 
 #define MAX_SUM_ENTRIES 512
@@ -452,10 +460,11 @@ static int bench_chebymap( FILE *fout,
 
 static int bench_matrixmap( FILE *fout,
                             const double *in0, const double *in1,
-                            double *out0, double *out1,
+                            const double *in2,
+                            double *out0, double *out1, double *out2,
                             int nreps, double *rep_times ) {
-    const double *ptr_in[2] = { in0, in1 };
-    double *ptr_out[2] = { out0, out1 };
+    const double *ptr_in[3] = { in0, in1, in2 };
+    double *ptr_out[3] = { out0, out1, out2 };
     int rc;
 
     /* Diagonal 2x2. */
@@ -479,6 +488,18 @@ static int bench_matrixmap( FILE *fout,
     rc = run_sweep( fout, (AstMapping *)rot, "matfull2_fwd", 1,
                     2, ptr_in, 2, ptr_out, nreps, rep_times );
     astAnnul( rot );
+    if( rc )
+        return rc;
+
+    /* Full 3x3 rotation. */
+    AstMatrixMap *rot3 = astMatrixMap( 3, 3, 0, ROT3X3, " " );
+    if( !astOK ) {
+        fprintf( stderr, "error: failed to create 3x3 rotation MatrixMap\n" );
+        return 1;
+    }
+    rc = run_sweep( fout, (AstMapping *)rot3, "matfull3_fwd", 1,
+                    3, ptr_in, 3, ptr_out, nreps, rep_times );
+    astAnnul( rot3 );
     return rc;
 }
 
@@ -702,7 +723,7 @@ int main( int argc, char *argv[] ) {
     if( rc )
         goto done;
 
-    rc = bench_matrixmap( fout, x, y, out0, out1, nreps, rep_times );
+    rc = bench_matrixmap( fout, x, y, z, out0, out1, out2, nreps, rep_times );
 
 done:
     free( rep_times );
