@@ -112,6 +112,10 @@
 *  History:
 *     28-SEP-2003 (DSB):
 *        Original version.
+*     2-DEC-2026 (TIMJ):
+*        The astPolyPowers macro names its point argument "point", as its
+*        expansion does. It was named "offset", so the macro could only be
+*        used where a variable called "point" was in scope.
 *-
 */
 
@@ -353,7 +357,7 @@ astShowPoly_(astCheckPolyMap(this),STATUS_PTR)
 #if defined(astCLASS)            /* Protected */
 #define astMergeShift(this,shift,before,force) \
         astINVOKE(O,astMergeShift_(astCheckPolyMap(this),astCheckShiftMap(shift),before,force,STATUS_PTR))
-#define astPolyPowers(this,work,ncoord,mxpow,ptr,offset,fwd) \
+#define astPolyPowers(this,work,ncoord,mxpow,ptr,point,fwd) \
         astINVOKE(V,astPolyPowers_(astCheckPolyMap(this),work,ncoord,mxpow,ptr,point,fwd,STATUS_PTR))
 #define astFitPoly1DInit(this,forward,table,data,scales) \
         astINVOKE(V,astFitPoly1DInit_(astCheckPolyMap(this),forward,table,data,scales,STATUS_PTR))
