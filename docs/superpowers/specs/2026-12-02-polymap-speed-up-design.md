@@ -1,4 +1,4 @@
-# PolyMap blocked evaluation and a transform benchmark
+# PolyMap and MatrixMap blocked evaluation and a transform benchmark
 
 Date: 2026-12-02
 
@@ -7,8 +7,8 @@ Date: 2026-12-02
 Starlink/ast pull request 51 (E. Madison Bray) adds an opt-in SIMD build that
 vectorises SphMap, PolyMap and MatrixMap with GCC's `libmvec`, `-ffast-math`
 and `#pragma omp simd`.
-Inside its PolyMap kernel is a change that does not depend on any of that: the
-loops are inverted so that the innermost loop runs over points, and the points
+Inside its PolyMap and MatrixMap kernels is a change that does not depend on
+any of that: the loops are inverted so that the innermost loop runs over points, and the points
 are taken in cache-sized chunks.
 The Rust port applied that loop order on its own, with no fast-math and no
 explicit SIMD, and its degree-5 PolyMap went from 1.4x to about 5x the speed of
@@ -30,6 +30,11 @@ program that compares a build against a baseline run of another build.
   the per-point loop it replaces.
   The transform oracle corpus, which already pins thousands of PolyMap
   outputs, is the proof.
+- MatrixMap's `Transform` does the same for a full matrix: the first input's
+  term initialises a block of outputs and each further input's term is added
+  across the block, bit for bit what the per-point loop gives, including the
+  sign of a zero output and the NaN from an infinite input times a zero
+  element.
 - The rule for bad values is unchanged: an output is bad only if one of its
   terms uses a non-zero power of a bad input, which `testpolymap` pins at 100
   points and which the pull request's "every output bad" fix-up breaks.
@@ -46,9 +51,9 @@ program that compares a build against a baseline run of another build.
 - Anything that needs `-ffast-math`, `libmvec` or a build option: the SIMD
   pull request keeps its vector `atan2`, `sin` and `cos`, its pragmas, its
   `UseSIMD` attribute and its thread-local switch.
-- MatrixMap and SphMap.
-  The pull request reorganises MatrixMap too, and the Rust port found the same
-  gain there; that is a separate change with its own measurement.
+- SphMap.
+  Its cost is `atan2`, `sqrt`, `sin` and `cos` per point, which only a vector
+  maths library speeds up; the pull request keeps that.
 - ChebyMap.
   Its powers are Chebyshev polynomials formed by a recurrence that could be
   blocked the same way; it stays on the per-point loop here, and the
@@ -170,12 +175,48 @@ The `astPolyPowers` macro named its sixth parameter `offset` but expanded
 `point`, so it compiled only where a variable called `point` was in scope.
 It is fixed; this is the one change outside the pull request's code.
 
+### `matrixmap.c`
+
+`Transform` keeps its validation and `Invert` handling, then chooses a loop:
+
+- `TransformLoopBlocked` for a full matrix with at least
+  `MATRIXMAP_BLOCK_MIN` (16) points when no output array is the same array as
+  an input array.
+- `TransformLoopScalar` otherwise: the old loops for full, diagonal and unit
+  matrices, unchanged.
+
+`TransformLoopBlocked` takes the points in blocks of `MATRIXMAP_BLOCK_POINTS`
+(256).
+For each block and each output it first checks the row for a bad element,
+which makes the output bad at every point of the block; otherwise it sets each
+output to `0.0 + m0 * in0`, then for each further input adds `m * in` across
+the block, in input order.
+The leading `0.0 +` is the per-point loop's `sum = 0.0; sum += ...`, and keeps
+a product that is a negative zero from changing the sign of the output; no
+term is skipped for a zero element, so an infinite input times a zero element
+is NaN as before.
+Bad inputs need no special case in the sums: the flag value times a zero
+element is a zero, which adds nothing, and the flag value times a non-zero
+element is garbage that is overwritten.
+After the block each input is scanned for the flag value (a count, which
+vectorises), and for each input that has any, every output whose element for
+it is non-zero is set bad at those points.
+Unlike PolyMap no point is re-evaluated, since the rule for a matrix is simply
+"bad where the element is non-zero".
+There is no workspace and no allocation.
+
+The pull request's kernel skipped zero elements and let the first term
+initialise the output without the `0.0 +`; both change bits in corner cases
+(a negative zero output, a non-finite input), so neither is kept.
+It also sent the whole call to the per-point loop if any element was bad;
+filling the row is simpler and exact.
+
 ### `perf/`
 
-`bench_transform` (renamed from `bench_simd`) times eight transforms over the
+`bench_transform` (renamed from `bench_simd`) times nine transforms over the
 pull request's sweep of point counts: SphMap both ways, the degree-5 PolyMap
-and its iterative inverse, the degree-1 PolyMap, a degree-3 ChebyMap, and the
-diagonal and full 2x2 MatrixMaps.
+and its iterative inverse, the degree-1 PolyMap, a degree-3 ChebyMap, the
+diagonal and full 2x2 MatrixMaps and a full 3x3 MatrixMap.
 Options: `-o` CSV, `-r` reps, `-N` largest point count, `-t` transform list,
 `-v default|scalar|simd` (through `astHasAttribute( map, "UseSIMD" )`, so
 the program needs no knowledge of the build), `--baseline` CSV and
@@ -191,6 +232,9 @@ and the caveats.
 
 `ast_tester/testpolymapblock.c` transforms the same points in one call and in
 calls of fewer than sixteen points, and compares the bits.
+`ast_tester/testmatrixmapblock.c` does the same for MatrixMap, and also pins
+the sign of a zero output, the NaN from an infinite input, a bad element,
+non-square matrices and the inverse matrix.
 The existing `testpolymap` bad-input case and the transform oracles cover the
 rest.
 
@@ -210,12 +254,18 @@ after the other:
 - The iterative inverse of the degree-5 PolyMap, which is Newton iterations
   of the forward transformation over all the points, is 1.8x to 1.9x faster
   from 256 points.
+- The full 2x2 MatrixMap is 1.2x faster at 32 points, 2.2x at 256, 3.3x at
+  1,024, 4.1x to 5.1x from 4,096 to 1 million, and 3.4x to 3.5x at 4 to 16.7
+  million, where it reaches the throughput of the diagonal matrix and is bound
+  by memory bandwidth.
+- The full 3x3 MatrixMap is 2.7x faster at 256 points, 3.7x at 1,024, 4.1x to
+  4.2x from 4,096 to 262,144, and 2.8x to 3.2x from 1 million.
 - Below 16 points nothing changes: the per-point loop is the original one
   moved into `TransformLoopScalar`, and the branch measures within the
   run-to-run noise, which a build compared against itself at those sizes
   puts at 0.94x to 1.03x.
-  SphMap, MatrixMap and ChebyMap are unchanged within that noise at every
-  size.
+  SphMap, the diagonal MatrixMap, whose loop is unchanged, and ChebyMap are
+  within that noise at every size.
 
 The block size was chosen by running the same benchmark against builds with
 blocks of 64, 1,024, 4,096 and 65,536 points.
@@ -230,7 +280,6 @@ build, and the level-1-sized block of the Rust port is kept.
 ## Left to the builder
 
 - Nothing in the C; the design above is what was built.
-- Follow-ups, each its own change: MatrixMap's loop order (the pull request
-  and the Rust port both have it); a blocked ChebyMap recurrence; dropping
+- Follow-ups, each its own change: a blocked ChebyMap recurrence; dropping
   the `if( pow > 0 )` branch from the per-point loop for a point whose powers
   are all good, which the Rust port measured at 53 to 38 ns per point.
