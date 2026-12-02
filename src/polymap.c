@@ -151,6 +151,17 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *     28-JUL-2025 (DSB):
 *        - Add protected virtual method astMergeShift.
 *        - Add public static method astShowPoly.
+*     2-JUN-2026 (EMB):
+*        Factor the point loop out of Transform into TransformLoopScalar,
+*        and add TransformLoopBlocked, which evaluates the polynomials
+*        over blocks of points with the loop over points innermost: it
+*        forms each power of each input for the whole block, then adds
+*        each term of each output across the block, so that the innermost
+*        loops run over independent points that the compiler can vectorise
+*        and the block's powers stay in cache. Transform uses it for 16 or
+*        more points when the powers are plain powers; a subclass that
+*        over-rides astPolyPowers, such as ChebyMap, uses the per-point
+*        loop.
 *     2-JUL-2026 (TIMJ):
 *        The default for IterInverse is now zero if the PolyMap has
 *        unequal numbers of inputs and outputs, since an iterative
@@ -299,6 +310,16 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include <limits.h>
 #include <float.h>
 
+/* The blocked transformation (see TransformLoopBlocked) evaluates the
+   polynomials over this many points at a time. The rows of powers and the
+   term buffer for a block of this size fit in a level-1 cache for the
+   polynomials in common use. */
+#define POLYMAP_BLOCK_POINTS 256
+
+/* Below this many points the per-point loop is faster than the blocked
+   loop, whose buffers cost more to set up than its arithmetic saves. */
+#define POLYMAP_BLOCK_MIN 16
+
 /* Module Variables. */
 /* ================= */
 
@@ -361,6 +382,8 @@ AstPolyMap *astPolyMapId_( int, int, int, const double[], int, const double[], c
 /* ======================================== */
 static AstMapping *LinearGuess( AstPolyMap *, int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
+static void TransformLoopBlocked( AstPolyMap *, int, int, int, int, double **, double **, int * );
+static void TransformLoopScalar( AstPolyMap *, int, int, int, int, int, double **, double **, double **, int * );
 static AstPolyMap **GetJacobian( AstPolyMap *, int * );
 static AstPolyMap *MergeShift( AstPolyMap *, AstShiftMap *, int, int, int * );
 static AstPolyMap *PolyTran( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
@@ -1367,6 +1390,18 @@ static void FitPoly1DInit( AstPolyMap *this, int forward, double **table,
 *        Array holding the scaling factors for the two columns of the table.
 *        Multiplying the table values by the scale factor produces PolyMap
 *        input or output axis values.
+*     2-DEC-2026 (TIMJ):
+*        The blocked evaluation is taken from the SIMD-vectorised PolyMap
+*        of Starlink/ast pull request 51 with its pragmas, build gate and
+*        UseSIMD switch removed, since the loop order alone is faster in
+*        the default build. On extraction: a point with a bad input is
+*        evaluated again by TransformLoopScalar after its block, so that an output
+*        whose terms use no non-zero power of the bad input stays good, as
+*        in the per-point loop; a zero coefficient is not skipped, so that
+*        a term that overflows gives the same result as the per-point
+*        loop; the rows of powers and the term are one allocation; and
+*        Transform uses the per-point loop when an output array is also an
+*        input array, which the blocked loop cannot handle.
 *-
 */
 
@@ -6219,6 +6254,470 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
    return result;
 }
 
+static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
+                                 int npoint, int ncoord_in, int ncoord_out,
+                                 double **work, double **ptr_in,
+                                 double **ptr_out, int *status ) {
+/*
+*  Name:
+*     TransformLoopScalar
+
+*  Purpose:
+*     Evaluate the polynomials of a PolyMap one point at a time.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "polymap.h"
+*     void TransformLoopScalar( AstPolyMap *this, int forward, int start,
+*                               int npoint, int ncoord_in, int ncoord_out,
+*                               double **work, double **ptr_in,
+*                               double **ptr_out, int *status )
+
+*  Class Membership:
+*     PolyMap member function.
+
+*  Description:
+*     This function evaluates one of the original transformations of a
+*     PolyMap at each of a range of points in turn, forming the powers of
+*     the inputs of a point and then every term of every output before
+*     moving on to the next point. An output is AST__BAD if any of its
+*     coefficients is bad, or if any of its terms uses a non-zero power of
+*     a bad input value. A term that uses the zero power of an input does
+*     not depend on that input, so an output whose terms all use the zero
+*     power of a bad input stays good.
+*
+*     It is used for small numbers of points, for subclasses whose powers
+*     are not plain powers of the input values, and by TransformLoopBlocked
+*     for the points it cannot handle.
+
+*  Parameters:
+*     this
+*        Pointer to the PolyMap.
+*     forward
+*        Non-zero to evaluate the original forward transformation, zero to
+*        evaluate the original inverse transformation. The Invert attribute
+*        of the PolyMap is ignored.
+*     start
+*        The zero-based index within the "ptr_in" and "ptr_out" arrays of
+*        the first point to transform.
+*     npoint
+*        The number of points to transform.
+*     ncoord_in
+*        The number of inputs of the transformation being evaluated.
+*     ncoord_out
+*        The number of outputs of the transformation being evaluated.
+*     work
+*        An array of "ncoord_in" pointers, each pointing to an array of at
+*        least "max(2,mxpow+1)" doubles, where "mxpow" is the highest power
+*        used of the corresponding input, to be used as workspace for the
+*        powers of the input values. If NULL, the workspace is allocated
+*        and freed within this function.
+*     ptr_in
+*        An array of "ncoord_in" pointers, each pointing to an array of
+*        at least "start+npoint" input values.
+*     ptr_out
+*        An array of "ncoord_out" pointers, each pointing to an array of
+*        at least "start+npoint" elements to receive the output values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   double **coeff;               /* Pointer to coefficient value arrays */
+   double *outcof;               /* Pointer to next coefficient value */
+   double outval;                /* Output axis value */
+   double term;                  /* Term to be added to output value */
+   double xp;                    /* Exponentiated input axis value */
+   int ***power;                 /* Pointer to coefficient power arrays */
+   int **outpow;                 /* Pointer to next set of axis powers */
+   int *mxpow;                   /* Pointer to max used power for each input */
+   int *ncoeff;                  /* Pointer to no. of coefficients */
+   int ico;                      /* Coefficient index */
+   int in_coord;                 /* Index of input coordinate */
+   int nc;                       /* No. of coefficients in polynomial */
+   int out_coord;                /* Index of output coordinate */
+   int own_work;                 /* Was the workspace allocated here? */
+   int point;                    /* Loop counter for points */
+   int pow;                      /* Next axis power */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get pointers to the arrays holding the required coefficient values and
+   powers, according to the direction of mapping required. */
+   if ( forward ) {
+      ncoeff = this->ncoeff_f;
+      coeff = this->coeff_f;
+      power = this->power_f;
+      mxpow = this->mxpow_f;
+   } else {
+      ncoeff = this->ncoeff_i;
+      coeff = this->coeff_i;
+      power = this->power_i;
+      mxpow = this->mxpow_i;
+   }
+
+/* If no workspace was supplied, allocate memory to hold the required
+   powers of the input axis values. */
+   own_work = ( work == NULL );
+   if( own_work ) {
+      work = astCalloc( (size_t) ncoord_in, sizeof( double * ) );
+      for( in_coord = 0; astOK && in_coord < ncoord_in; in_coord++ ) {
+         work[ in_coord ] = astMalloc( sizeof( double )*
+                            (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
+      }
+   }
+
+/* Perform coordinate arithmetic. */
+/* ------------------------------ */
+   if ( astOK ) {
+
+/* Loop to apply the polynomial to each point in turn.*/
+      for ( point = start; point < start + npoint; point++ ) {
+
+/* Find the required powers of the input axis values and store them
+   in the work array. Note, using a virtual method here slows the PolyMap
+   Transform function down by about 5%, compared to doing the equivalent
+   calculations in-line. But we need some way to allow the ChebyMap class
+   to over-ride the calculation of the powers, so we must do something
+   like this. If the 5% slow-down is too much, it can be reduced down to
+   about 2% by replacing the invocation of the astPolyPowers_ interface
+   function with a direct call to the implementation function itself.
+   This involves replacing the astPolyPowers call below with this:
+
+   (**astMEMBER(this,PolyMap,PolyPowers))( this, work, ncoord_in,
+                                           mxpow, ptr_in, point, forward,
+                                           status );
+
+   The above could be wrapped up in an alternative implementation of the
+   astPolyPowers macro, so that it looks the same as the existing code.
+   In fact, this scheme could be more widely used to speed up invocation
+   of virtual functions within AST. The disadvantage is that the interface
+   functions for some virtual methods includes some extra processing,
+   over and above simply invoking the implementation function.
+
+   Of course the other way to get rid of the 5% slow down, is to
+   revert to using in-line code below, and then replicate this entire
+   function in the ChebyMap class, making suitable changes to use
+   Chebyshev functions in place of simple powers. But that is bad
+   structuring... */
+         astPolyPowers( this, work, ncoord_in, mxpow, ptr_in, point,
+                        forward );
+
+/* Loop round each output. */
+         for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+
+/* Initialise the output value. */
+            outval = 0.0;
+
+/* Get pointers to the coefficients and powers for this output. */
+            outcof = coeff[ out_coord ];
+            outpow = power[ out_coord ];
+
+/* Loop round all polynomial coefficients.*/
+            nc = ncoeff[ out_coord ];
+            for ( ico = 0; ico < nc && outval != AST__BAD;
+                  ico++, outcof++, outpow++ ) {
+
+/* Initialise the current term to be equal to the value of the coefficient.
+   If it is bad, store a bad output value. */
+               term = *outcof;
+               if( term == AST__BAD ) {
+                  outval = AST__BAD;
+
+/* Otherwise, loop round all inputs */
+               } else {
+                  for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+
+/* Get the power of the current input axis value used by the current
+   coefficient. If it is zero, pass on. */
+                     pow = (*outpow)[ in_coord ];
+                     if( pow > 0 ) {
+
+/* Get the axis value raised to the appropriate power. */
+                        xp = work[ in_coord ][ pow ];
+
+/* If bad, set the output value bad and break. */
+                        if( xp == AST__BAD ) {
+                           outval = AST__BAD;
+                           break;
+
+/* Otherwise multiply the current term by the exponentiated axis value. */
+                        } else {
+                           term *= xp;
+                        }
+                     }
+                  }
+               }
+
+/* Increment the output value by the current term of the polynomial. */
+               if( outval != AST__BAD ) outval += term;
+
+            }
+
+/* Store the output value. */
+            ptr_out[ out_coord ][ point ] = outval;
+
+         }
+      }
+   }
+
+/* Free any workspace allocated here. */
+   if( own_work && work ) {
+      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         work[ in_coord ] = astFree( work[ in_coord ] );
+      }
+      work = astFree( work );
+   }
+}
+
+static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
+                                  int ncoord_in, int ncoord_out,
+                                  double **ptr_in, double **ptr_out,
+                                  int *status ) {
+/*
+*  Name:
+*     TransformLoopBlocked
+
+*  Purpose:
+*     Evaluate the polynomials of a PolyMap over blocks of points.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "polymap.h"
+*     void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
+*                                int ncoord_in, int ncoord_out,
+*                                double **ptr_in, double **ptr_out,
+*                                int *status )
+
+*  Class Membership:
+*     PolyMap member function.
+
+*  Description:
+*     This function evaluates one of the original transformations of a
+*     PolyMap at a set of points, taking the points in blocks of
+*     POLYMAP_BLOCK_POINTS with the loop over points innermost. For each
+*     block it first forms each power of each input at every point of the
+*     block, then for each output adds each term across the block: the
+*     term starts as the coefficient at every point and is multiplied by
+*     the row of each power it uses. The arithmetic at each point is the
+*     same as that of TransformLoopScalar in the same order, so the results
+*     are identical, but the innermost loops are loops over independent
+*     points that the compiler can vectorise, and the block's rows of
+*     powers stay in cache while the terms are accumulated.
+*
+*     The rows of powers are plain powers of the input values, so this
+*     function must only be used when the astPolyPowers method has not been
+*     over-ridden. The rows for a bad input value are nonsense (they are
+*     the powers of the AST__BAD flag value), so after each block any point
+*     with a bad input is evaluated again by TransformLoopScalar, which
+*     applies the rules for bad values. That re-evaluation reads the inputs of the
+*     point after the block's outputs have been written, so this function
+*     must not be used when an output array is also an input array.
+
+*  Parameters:
+*     this
+*        Pointer to the PolyMap.
+*     forward
+*        Non-zero to evaluate the original forward transformation, zero to
+*        evaluate the original inverse transformation. The Invert attribute
+*        of the PolyMap is ignored.
+*     npoint
+*        The number of points to transform.
+*     ncoord_in
+*        The number of inputs of the transformation being evaluated.
+*     ncoord_out
+*        The number of outputs of the transformation being evaluated.
+*     ptr_in
+*        An array of "ncoord_in" pointers, each pointing to an array of
+*        "npoint" input values.
+*     ptr_out
+*        An array of "ncoord_out" pointers, each pointing to an array of
+*        "npoint" elements to receive the output values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   double **coeff;               /* Pointer to coefficient value arrays */
+   double **work;                /* Per-point workspace for bad points */
+   double *buf;                  /* Rows of powers for a block, then the term */
+   double *outcof;               /* Pointer to next coefficient value */
+   double *pout;                 /* Output values for the current block */
+   double *term;                 /* Value of the current term at each point */
+   double *wp;                   /* Row holding the current power */
+   double *wprev;                /* Row holding the previous power */
+   double *xvec;                 /* Input values for the current block */
+   double c;                     /* Current coefficient value */
+   int ***power;                 /* Pointer to coefficient power arrays */
+   int **outpow;                 /* Pointer to next set of axis powers */
+   int *mxpow;                   /* Pointer to max used power for each input */
+   int *ncoeff;                  /* Pointer to no. of coefficients */
+   int *row0;                    /* Index of the zero-power row of each input */
+   int bad;                      /* Does the point have a bad input? */
+   int blen;                     /* Number of points in a full block */
+   int ico;                      /* Coefficient index */
+   int in_coord;                 /* Index of input coordinate */
+   int n;                        /* Number of points in the current block */
+   int nc;                       /* No. of coefficients in polynomial */
+   int nrows;                    /* Total number of rows of powers */
+   int out_coord;                /* Index of output coordinate */
+   int point;                    /* Index of point within the block */
+   int pow;                      /* Next axis power */
+   int start;                    /* Index of the first point in the block */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get pointers to the arrays holding the required coefficient values and
+   powers, according to the direction of mapping required. */
+   if ( forward ) {
+      ncoeff = this->ncoeff_f;
+      coeff = this->coeff_f;
+      power = this->power_f;
+      mxpow = this->mxpow_f;
+   } else {
+      ncoeff = this->ncoeff_i;
+      coeff = this->coeff_i;
+      power = this->power_i;
+      mxpow = this->mxpow_i;
+   }
+
+/* Each input needs a row for each power from zero up to the highest power
+   used of it. Record where the rows of each input start. */
+   nrows = 0;
+   row0 = astMalloc( sizeof( int )*(size_t) ncoord_in );
+   if( astOK ) {
+      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         row0[ in_coord ] = nrows;
+         nrows += mxpow[ in_coord ] + 1;
+      }
+   }
+
+/* Allocate the rows of powers and the term buffer as one block of memory.
+   The per-point workspace is only needed if a point has a bad input, so it
+   is allocated when the first such point is found. */
+   blen = astMIN( POLYMAP_BLOCK_POINTS, npoint );
+   buf = astMalloc( sizeof( double )*(size_t) ( nrows + 1 )*(size_t) blen );
+   work = NULL;
+
+   if( astOK ) {
+      term = buf + (size_t) nrows*(size_t) blen;
+
+/* The zero-power row of every input is 1.0 at every point, and is the same
+   for every block. Fill the rows once. */
+      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         wp = buf + (size_t) row0[ in_coord ]*(size_t) blen;
+         for( point = 0; point < blen; point++ ) wp[ point ] = 1.0;
+      }
+
+/* Process the points in blocks. */
+      for( start = 0; start < npoint; start += blen ) {
+         n = astMIN( blen, npoint - start );
+
+/* Form each power of each input at every point of the block, each power
+   being the previous power times the input value, as astPolyPowers forms
+   it for a single point. */
+         for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+            xvec = ptr_in[ in_coord ] + start;
+            wprev = buf + (size_t) row0[ in_coord ]*(size_t) blen;
+            for( pow = 1; pow <= mxpow[ in_coord ]; pow++ ) {
+               wp = wprev + blen;
+               for( point = 0; point < n; point++ ) {
+                  wp[ point ] = wprev[ point ]*xvec[ point ];
+               }
+               wprev = wp;
+            }
+         }
+
+/* For each output, accumulate the terms of its polynomial across the
+   block. */
+         for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+            pout = ptr_out[ out_coord ] + start;
+            nc = ncoeff[ out_coord ];
+            outcof = coeff[ out_coord ];
+            outpow = power[ out_coord ];
+
+/* Initialise the output values. */
+            for( point = 0; point < n; point++ ) pout[ point ] = 0.0;
+
+/* Loop round all polynomial coefficients. */
+            for( ico = 0; ico < nc; ico++, outcof++, outpow++ ) {
+               c = *outcof;
+
+/* A bad coefficient makes this output bad at every point, as in
+   TransformLoopScalar, so there is no need to consider the remaining
+   coefficients. */
+               if( c == AST__BAD ) {
+                  for( point = 0; point < n; point++ ) pout[ point ] = AST__BAD;
+                  break;
+               }
+
+/* Initialise the term at every point to the coefficient value, then
+   multiply in the row of each input power the term uses. */
+               for( point = 0; point < n; point++ ) term[ point ] = c;
+
+               for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+                  pow = (*outpow)[ in_coord ];
+                  if( pow > 0 ) {
+                     wp = buf + (size_t) ( row0[ in_coord ] + pow )*(size_t) blen;
+                     for( point = 0; point < n; point++ ) {
+                        term[ point ] *= wp[ point ];
+                     }
+                  }
+               }
+
+/* Add the term to the output value at every point. */
+               for( point = 0; point < n; point++ ) pout[ point ] += term[ point ];
+            }
+         }
+
+/* The rows of powers for a bad input value are the powers of the AST__BAD
+   flag value, so the outputs stored above for a point with a bad input are
+   meaningless. Evaluate each such point again, point by point, which
+   applies the rules for bad inputs and coefficients. */
+         for( point = 0; point < n; point++ ) {
+            bad = 0;
+            for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+               if( ptr_in[ in_coord ][ start + point ] == AST__BAD ) {
+                  bad = 1;
+                  break;
+               }
+            }
+
+            if( bad ) {
+               if( !work ) {
+                  work = astCalloc( (size_t) ncoord_in, sizeof( double * ) );
+                  for( in_coord = 0; astOK && in_coord < ncoord_in; in_coord++ ) {
+                     work[ in_coord ] = astMalloc( sizeof( double )*
+                               (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
+                  }
+               }
+               if( astOK ) {
+                  TransformLoopScalar( this, forward, start + point, 1,
+                                       ncoord_in, ncoord_out, work, ptr_in,
+                                       ptr_out, status );
+               }
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   if( work ) {
+      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         work[ in_coord ] = astFree( work[ in_coord ] );
+      }
+      work = astFree( work );
+   }
+   buf = astFree( buf );
+   row0 = astFree( row0 );
+}
+
 static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
                                int forward, AstPointSet *out, int *status ) {
 /*
@@ -6242,7 +6741,12 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 
 *  Description:
 *     This function takes a PolyMap and a set of points encapsulated in a
-*     PointSet and transforms the points.
+*     PointSet and transforms the points. It validates the arguments,
+*     creates the output PointSet if necessary and handles the iterative
+*     inverse, then evaluates the polynomials with TransformLoopBlocked
+*     or, for small numbers of points, for a subclass whose powers are not
+*     plain powers of the inputs, or when an output array is also an input
+*     array, with TransformLoopScalar.
 
 *  Parameters:
 *     this
@@ -6278,27 +6782,14 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* Local Variables: */
    AstPointSet *result;          /* Pointer to output PointSet */
    AstPolyMap *map;              /* Pointer to PolyMap to be applied */
-   double **coeff;               /* Pointer to coefficient value arrays */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
-   double **work;                /* Pointer to exponentiated axis values */
-   double *outcof;               /* Pointer to next coefficient value */
-   double outval;                /* Output axis value */
-   double term;                  /* Term to be added to output value */
-   double xp;                    /* Exponentiated input axis value */
-   int ***power;                 /* Pointer to coefficient power arrays */
-   int **outpow;                 /* Pointer to next set of axis powers */
-   int *mxpow;                   /* Pointer to max used power for each input */
-   int *ncoeff;                  /* Pointer to no. of coefficients */
-   int in_coord;                 /* Index of output coordinate */
-   int ico;                      /* Coefficient index */
-   int nc;                       /* No. of coefficients in polynomial */
+   int blocked;                  /* Use the blocked loop? */
+   int in_coord;                 /* Index of input coordinate */
    int ncoord_in;                /* Number of coordinates per input point */
    int ncoord_out;               /* Number of coordinates per output point */
    int npoint;                   /* Number of points */
    int out_coord;                /* Index of output coordinate */
-   int point;                    /* Loop counter for points */
-   int pow;                      /* Next axis power */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
@@ -6336,125 +6827,30 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
       ptr_in = astGetPoints( in );
       ptr_out = astGetPoints( result );
 
-/* Get a pointer to the arrays holding the required coefficient
-   values and powers, according to the direction of mapping required. */
-      if ( forward ) {
-         ncoeff = map->ncoeff_f;
-         coeff = map->coeff_f;
-         power = map->power_f;
-         mxpow = map->mxpow_f;
-      } else {
-         ncoeff = map->ncoeff_i;
-         coeff = map->coeff_i;
-         power = map->power_i;
-         mxpow = map->mxpow_i;
-      }
-
-/* Allocate memory to hold the required powers of the input axis values. */
-      work = astMalloc( sizeof( double * )*(size_t) ncoord_in );
-      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-         work[ in_coord ] = astMalloc( sizeof( double )*
-                           (size_t) ( astMAX( 2, mxpow[in_coord]+1 ) ) );
-      }
-
-/* Perform coordinate arithmetic. */
-/* ------------------------------ */
-      if ( astOK ) {
-
-/* Loop to apply the polynomial to each point in turn.*/
-         for ( point = 0; point < npoint; point++ ) {
-
-/* Find the required powers of the input axis values and store them
-   in the work array. Note, using a virtual method here slows the PolyMap
-   Transform function down by about 5%, compared to doing the equivalent
-   calculations in-line. But we need some way to allow the ChebyMap class
-   to over-ride the calculation of the powers, so we must do something
-   like this. If the 5% slow-down is too much, it can be reduced down to
-   about 2% by replacing the invocation of the astPolyPowers_ interface
-   function with a direct call to the implementation function itself.
-   This involves replacing the astPolyPowers call below with this:
-
-   (**astMEMBER(this,PolyMap,PolyPowers))( (AstPolyMap *) this, work, ncoord_in,
-                                           mxpow, ptr_in, point, forward, status );
-
-   The above could be wrapped up in an alternative implementation of the
-   astPolyPowers macro, so that it looks the same as the existing code.
-   In fact, this scheme could be more widely used to speed up invocation
-   of virtual functions within AST. The disadvantage is that the interface
-   functions for some virtual methods includes some extra processing,
-   over and above simply invoking the implementation function.
-
-   Of course the other way to get rid of the 5% slow down, is to
-   revert to using in-line code below, and then replicate this entire
-   function in the ChebyMap class, making suitable changes to use
-   Chebyshev functions in place of simple powers. But that is bad
-   structuring... */
-            astPolyPowers( this, work, ncoord_in, mxpow, ptr_in, point,
-                           forward );
-
-/* Loop round each output. */
+/* Use the blocked loop if there are enough points for it to be faster, and
+   if the powers are plain powers of the input values (a subclass such as
+   ChebyMap that over-rides astPolyPowers must use the per-point loop),
+   and if no output array is also an input array (the blocked loop reads
+   the inputs of a block after writing its outputs). */
+      if( astOK ) {
+         blocked = ( npoint >= POLYMAP_BLOCK_MIN ) &&
+                   ( ((AstPolyMapVtab *) astVTAB( this ))->PolyPowers ==
+                     PolyPowers );
+         for( in_coord = 0; blocked && in_coord < ncoord_in; in_coord++ ) {
             for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
-
-/* Initialise the output value. */
-               outval = 0.0;
-
-/* Get pointers to the coefficients and powers for this output. */
-               outcof = coeff[ out_coord ];
-               outpow = power[ out_coord ];
-
-/* Loop round all polynomial coefficients.*/
-               nc = ncoeff[ out_coord ];
-               for ( ico = 0; ico < nc && outval != AST__BAD;
-                     ico++, outcof++, outpow++ ) {
-
-/* Initialise the current term to be equal to the value of the coefficient.
-   If it is bad, store a bad output value. */
-                  term = *outcof;
-                  if( term == AST__BAD ) {
-                     outval = AST__BAD;
-
-/* Otherwise, loop round all inputs */
-                  } else {
-                     for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-
-/* Get the power of the current input axis value used by the current
-   coefficient. If it is zero, pass on. */
-                        pow = (*outpow)[ in_coord ];
-                        if( pow > 0 ) {
-
-/* Get the axis value raised to the appropriate power. */
-                           xp = work[ in_coord ][ pow ];
-
-/* If bad, set the output value bad and break. */
-                           if( xp == AST__BAD ) {
-                              outval = AST__BAD;
-                              break;
-
-/* Otherwise multiply the current term by the exponentiated axis value. */
-                           } else {
-                              term *= xp;
-                           }
-                        }
-                     }
-                  }
-
-/* Increment the output value by the current term of the polynomial. */
-                  if( outval != AST__BAD ) outval += term;
-
-               }
-
-/* Store the output value. */
-               ptr_out[ out_coord ][ point ] = outval;
-
+               if( ptr_in[ in_coord ] == ptr_out[ out_coord ] ) blocked = 0;
             }
          }
-      }
 
-/* Free resources. */
-      for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-         work[ in_coord ] = astFree( work[ in_coord ] );
+/* Perform coordinate arithmetic. */
+         if( blocked ) {
+            TransformLoopBlocked( map, forward, npoint, ncoord_in, ncoord_out,
+                                  ptr_in, ptr_out, status );
+         } else {
+            TransformLoopScalar( map, forward, 0, npoint, ncoord_in,
+                                 ncoord_out, NULL, ptr_in, ptr_out, status );
+         }
       }
-      work = astFree( work );
    }
 
 /* Return a pointer to the output PointSet. */
