@@ -176,6 +176,22 @@ f     The StcsChan class does not define any new routines beyond those
 *        without writing beyond the end of its buffer when the Digits
 *        attribute of the Frame asks for a great many digits. GetFmt limits
 *        the number of digits it puts in a format specifier.
+*     2-DEC-2026 (TIMJ):
+*        Store the upper limits of a PositionInterval under DHILIMIT when
+*        reading, so that a PositionInterval can be read. They were stored
+*        under DLOLIMIT, over the lower limits.
+*        Test for a negated NullRegion before the general Negated test in
+*        GetRegionProps, so that an all-sky Region is written as AllSky
+*        instead of being refused as an unsupported NullRegion.
+*        The "Unsupported units" error in Read names the unit only. It
+*        quoted a document fragment from a word context that Read never
+*        initialised, which usually crashed.
+*        GetRegionProps stores a formatted property only when it holds a
+*        value, so writing a Region whose first axis value is undefined is
+*        refused with a warning instead of writing through a NULL pointer.
+*        GetRegionProps annuls the KeyMap it creates for a negated Region
+*        once it has been stored, which it did not, so every negated Region
+*        written leaked a KeyMap.
 *class--
 */
 
@@ -1500,10 +1516,18 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
    ok = 1;
    prop = NULL;
 
+/* Store properties that are specific to AllSky sub-phrases (i.e. none).
+   A negated NullRegion covers the whole sky, so it is tested for before
+   the general test for a negated Region below, which would write it as a
+   "Not" around a NullRegion that STC-S cannot describe. */
+   if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
+      spaceid = ALLSKY_ID;
+      astMapPut0C( spprops, "ID", "AllSky", NULL );
+
 /* If the Region has been negated, temporarily negate the Region, and
    write its properties into a new KeyMap by calling this function
    recursively. Then store the new KeyMap in the supplied KeyMap. */
-   if( astGetNegated( spreg ) ) {
+   } else if( astGetNegated( spreg ) ) {
       spaceid = NOT_ID;
       astNegate( spreg );
       new_props = astKeyMap( " ", status );
@@ -1514,12 +1538,8 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
       astMapPut0C( spprops, "ID", "Not", NULL );
       astMapPut0A( spprops, "REGION1", new_props, NULL );
       astMapPut0I( spprops, "NREG", 1, NULL );
+      new_props = astAnnul( new_props );
       astNegate( spreg );
-
-/* Store properties that are specific to AllSky sub-phrases (i.e. none)... */
-   } else if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
-      spaceid = ALLSKY_ID;
-      astMapPut0C( spprops, "ID", "AllSky", NULL );
 
 /* Store properties that are specific to Circle sub-phrases... */
    } else if( astIsACircle( spreg ) ) {
@@ -1549,9 +1569,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "CENTRE", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "CENTRE", prop, NULL );
+      }
 
 /* Scale, format and store the radius. */
       if( a != AST__BAD ) {
@@ -1591,9 +1614,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "LOLIMIT", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "LOLIMIT", prop, NULL );
+      }
 
 /* Do the same for the upper limits. */
       nc = 0;
@@ -1612,9 +1638,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "HILIMIT", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "HILIMIT", prop, NULL );
+      }
 
 /* Store properties that are specific to Ellipse sub-phrases... */
    } else if( astIsAEllipse( spreg ) ) {
@@ -1644,9 +1673,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "CENTRE", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "CENTRE", prop, NULL );
+      }
 
 /* Scale, format and store the two radii. */
       if( a != AST__BAD && b != AST__BAD && angle != AST__BAD ) {
@@ -1715,9 +1747,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "VERTICES", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "VERTICES", prop, NULL );
+      }
 
 /* Free resources. */
       points = astFree( points );
@@ -1758,9 +1793,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
             }
          }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-         prop[ nc - 1 ] = 0;
-         astMapPut0C( spprops, "POSITION", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+         if( prop && nc > 0 ) {
+            prop[ nc - 1 ] = 0;
+            astMapPut0C( spprops, "POSITION", prop, NULL );
+         }
       }
 
 /* Store properties that are specific to compound Position sub-phrases... */
@@ -2578,8 +2616,6 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
    AstTimeFrame *tf1;        /* Temporary TimeFrame */
    AstTimeFrame *timefrm;    /* Pointer to TimeFrame for time sub-phrase */
    AstTimeScaleType ts;      /* TimeFrame TimeScale attribute value */
-   WordContext con;          /* Context for finding next source word */
-   char *fbuf;               /* Pointer to buffer holding document fragment */
    const char *new_ts;       /* Time scale string */
    double epoch;             /* Value to use for the Epoch attribue */
    double fill;              /* Filling factor */
@@ -2969,8 +3005,7 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
          } else if( astOK ) {
             astError( AST__BADIN, "astRead(StcsChan): Unsupported "
                       "units (%s) for a spherical co-ordinate system "
-                      "within an STC-S description: '%s'.", status,
-                      cval, ContextFragment( &con, &fbuf, status ) );
+                      "within an STC-S description.", status, cval );
          }
 
 /* Basic Frames can use any of the allowed units, so use a scale factor of
@@ -4934,7 +4969,7 @@ static const char *ReadSpaceArgs( AstStcsChan *this, const char *word,
       if( prop && nc > 0 ) {
          prop[ nc - 1 ] = 0;
          astMapPut0C( props, "HILIMIT", prop, NULL );
-         astMapPut1D( props, "DLOLIMIT", naxes, vals, NULL );
+         astMapPut1D( props, "DHILIMIT", naxes, vals, NULL );
       }
 
 /* If we are currently looking for information needed to create a spatial
