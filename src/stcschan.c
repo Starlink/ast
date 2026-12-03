@@ -189,6 +189,9 @@ f     The StcsChan class does not define any new routines beyond those
 *        GetRegionProps stores a formatted property only when it holds a
 *        value, so writing a Region whose first axis value is undefined is
 *        refused with a warning instead of writing through a NULL pointer.
+*        GetRegionProps annuls the KeyMap it creates for a negated Region
+*        once it has been stored, which it did not, so every negated Region
+*        written leaked a KeyMap.
 *class--
 */
 
@@ -1535,6 +1538,7 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
       astMapPut0C( spprops, "ID", "Not", NULL );
       astMapPut0A( spprops, "REGION1", new_props, NULL );
       astMapPut0I( spprops, "NREG", 1, NULL );
+      new_props = astAnnul( new_props );
       astNegate( spreg );
 
 /* Store properties that are specific to Circle sub-phrases... */

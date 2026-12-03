@@ -1,0 +1,1 @@
+astWrite on an StcsChan no longer leaks a KeyMap each time it writes a negated Region as a Not sub-phrase.
