@@ -187,9 +187,16 @@ static const char *doc15[] = {
    NULL
 };
 
+/* doc 16: a time interval over the whole sky, which astRead simplifies to
+   an Interval whose spatial bounds are undefined */
+static const char *doc16[] = {
+   "TimeInterval TT 1996-01-01T00:00:00 1996-01-01T00:30:00 AllSky ICRS",
+   NULL
+};
+
 static const char **docs[] = { NULL, doc1, doc2, doc3, doc4, doc5, doc6,
                                doc_buff, doc8, doc9, doc10, doc11, doc12,
-                               doc13, doc14, doc15 };
+                               doc13, doc14, doc15, doc16 };
 #define NDOCS ( (int) ( sizeof( docs ) / sizeof( docs[ 0 ] ) ) )
 
 /* ---- Source callback ---- */
@@ -338,6 +345,19 @@ static AstObject *read_doc( AstStcsChan *ch, int doc, const char *what,
       error( msg, status );
    }
    return obj;
+}
+
+/* Return non-zero if any warning in "km" contains "text". */
+static int has_warning( AstKeyMap *km, const char *text ) {
+   const char *msg;
+   char key[ 20 ];
+   int i;
+   if( km == AST__NULL ) return 0;
+   for( i = 1; i <= astMapSize( km ); i++ ) {
+      snprintf( key, sizeof( key ), "Warning_%d", i );
+      if( astMapGet0C( km, key, &msg ) && strstr( msg, text ) ) return 1;
+   }
+   return 0;
 }
 
 /* ---- Error message capture ---- */
@@ -683,6 +703,7 @@ static void test3( int *status ) {
    AstStcsChan *ch;
    AstSkyFrame *sf;
    AstBox *box;
+   AstInterval *interval;
    AstCircle *circle;
    AstCmpRegion *cmp;
    AstNullRegion *nr;
@@ -842,6 +863,30 @@ static void test3( int *status ) {
       asserta( obj, "Class", "Circle", status );
       astCirclePars( (AstCircle *) obj, centre, &radius, NULL );
       assertd( "arcsec radius", radius, AST__DD2R/3600.0, status );
+   }
+
+   /* --- an Interval with an undefined spatial limit is refused with a
+      warning rather than crashing the writer --- */
+   p1[0] = AST__BAD; p1[1] = 20.0*AST__DD2R;
+   p2[0] = 30.0*AST__DD2R; p2[1] = 40.0*AST__DD2R;
+   interval = astInterval( sf, p1, p2, NULL, " " );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) interval );
+   asserti( "Undefined limit N obj", nobj, 0, status );
+   assert_true( "Undefined limit warning",
+                has_warning( astWarnings( ch ), "undefined lower limit" ),
+                status );
+
+   /* --- doc 16: the same refusal for the Region read from a time interval
+      over the whole sky --- */
+   obj = read_doc( ch, 16, "a TimeInterval over the whole sky", status );
+   if( obj ) {
+      iwrite = 0;
+      nobj = astWrite( ch, obj );
+      asserti( "All-sky TimeInterval N obj", nobj, 0, status );
+      assert_true( "All-sky TimeInterval warning",
+                   has_warning( astWarnings( ch ), "undefined lower limit" ),
+                   status );
    }
 
    astEnd;

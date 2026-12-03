@@ -1,0 +1,2 @@
+astWrite on an StcsChan now refuses, with a warning, a Region whose first spatial axis has an undefined centre, limit, vertex or position value, such as the Interval that astRead returns for a TimeInterval combined with AllSky.
+It used to crash while formatting the empty property.

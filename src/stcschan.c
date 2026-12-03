@@ -186,6 +186,9 @@ f     The StcsChan class does not define any new routines beyond those
 *        The "Unsupported units" error in Read names the unit only. It
 *        quoted a document fragment from a word context that Read never
 *        initialised, which usually crashed.
+*        GetRegionProps stores a formatted property only when it holds a
+*        value, so writing a Region whose first axis value is undefined is
+*        refused with a warning instead of writing through a NULL pointer.
 *class--
 */
 
@@ -1562,9 +1565,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "CENTRE", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "CENTRE", prop, NULL );
+      }
 
 /* Scale, format and store the radius. */
       if( a != AST__BAD ) {
@@ -1604,9 +1610,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "LOLIMIT", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "LOLIMIT", prop, NULL );
+      }
 
 /* Do the same for the upper limits. */
       nc = 0;
@@ -1625,9 +1634,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "HILIMIT", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "HILIMIT", prop, NULL );
+      }
 
 /* Store properties that are specific to Ellipse sub-phrases... */
    } else if( astIsAEllipse( spreg ) ) {
@@ -1657,9 +1669,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "CENTRE", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "CENTRE", prop, NULL );
+      }
 
 /* Scale, format and store the two radii. */
       if( a != AST__BAD && b != AST__BAD && angle != AST__BAD ) {
@@ -1728,9 +1743,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
          }
       }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-      prop[ nc - 1 ] = 0;
-      astMapPut0C( spprops, "VERTICES", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+      if( prop && nc > 0 ) {
+         prop[ nc - 1 ] = 0;
+         astMapPut0C( spprops, "VERTICES", prop, NULL );
+      }
 
 /* Free resources. */
       points = astFree( points );
@@ -1771,9 +1789,12 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
             }
          }
 
-/* Remove the trailing space, and store the property value in the KeyMap. */
-         prop[ nc - 1 ] = 0;
-         astMapPut0C( spprops, "POSITION", prop, NULL );
+/* Remove the trailing space, and store the property value in the KeyMap.
+   The string is empty, and may be NULL, if the first value was undefined. */
+         if( prop && nc > 0 ) {
+            prop[ nc - 1 ] = 0;
+            astMapPut0C( spprops, "POSITION", prop, NULL );
+         }
       }
 
 /* Store properties that are specific to compound Position sub-phrases... */
