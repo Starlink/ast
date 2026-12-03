@@ -17,8 +17,9 @@
  *  - assertc() prints a caret marker at the first differing character,
  *    matching the Fortran behaviour.
  *  - test3 has no Fortran counterpart. It checks that a PositionInterval
- *    reads to a Box, that a Box written as STC-S reads back, and that an
- *    all-sky Region writes as AllSky.
+ *    reads to a Box, that a Box written as STC-S reads back, that an
+ *    all-sky Region writes as AllSky, and that an unsupported spatial unit
+ *    is reported as AST__BADIN.
  */
 
 #include "ast.h"
@@ -168,8 +169,27 @@ static const char *doc12[] = {
    NULL
 };
 
+/* doc 13: a spatial unit that AST does not support for a SkyFrame */
+static const char *doc13[] = {
+   "Circle ICRS 10 20 1 unit m",
+   NULL
+};
+
+/* doc 14: the same unit on a PositionInterval */
+static const char *doc14[] = {
+   "PositionInterval ICRS 10 20 30 40 unit m",
+   NULL
+};
+
+/* doc 15: a supported unit other than degrees */
+static const char *doc15[] = {
+   "Circle ICRS 10 20 1 unit arcsec",
+   NULL
+};
+
 static const char **docs[] = { NULL, doc1, doc2, doc3, doc4, doc5, doc6,
-                               doc_buff, doc8, doc9, doc10, doc11, doc12 };
+                               doc_buff, doc8, doc9, doc10, doc11, doc12,
+                               doc13, doc14, doc15 };
 #define NDOCS ( (int) ( sizeof( docs ) / sizeof( docs[ 0 ] ) ) )
 
 /* ---- Source callback ---- */
@@ -318,6 +338,50 @@ static AstObject *read_doc( AstStcsChan *ch, int doc, const char *what,
       error( msg, status );
    }
    return obj;
+}
+
+/* ---- Error message capture ---- */
+
+static char errbuf[ 2000 ];
+
+/* Error handler that appends each message to errbuf. */
+static void capture_err( int status_value, const char *message ) {
+   (void) status_value;
+   if( strlen( errbuf ) + strlen( message ) + 2 < sizeof( errbuf ) ) {
+      strcat( errbuf, message );
+      strcat( errbuf, "\n" );
+   }
+}
+
+/* Read document "doc", which names a spatial unit that AST does not
+   support for a SkyFrame, and check that it is refused with AST__BADIN
+   and exactly the expected message. */
+static void check_unit_error( AstStcsChan *ch, int doc, const char *what,
+                              int *status ) {
+   AstObject *obj;
+   char msg[ 200 ];
+   if( *status != 0 ) return;
+   errbuf[ 0 ] = '\0';
+   astSetPutErr( capture_err );
+   idoc = doc; iread = 0;
+   obj = astRead( ch );
+   astSetPutErr( NULL );
+   if( astOK ) {
+      snprintf( msg, sizeof( msg ), "No error for %s", what );
+      error( msg, status );
+   } else if( astStatus != AST__BADIN ) {
+      astClearStatus;
+      snprintf( msg, sizeof( msg ), "Unexpected error (not AST__BADIN) for %s",
+                what );
+      error( msg, status );
+   } else {
+      astClearStatus;
+      assert_true( "unit error message",
+                   strstr( errbuf, "astRead(StcsChan): Unsupported units (m) "
+                           "for a spherical co-ordinate system within an "
+                           "STC-S description." ) != NULL, status );
+      assert_true( "unit error returns no object", obj == AST__NULL, status );
+   }
 }
 
 /* ---- readast: read an AST object from a .ast text file ---- */
@@ -627,6 +691,8 @@ static void test3( int *status ) {
    const char *msg;
    double lbnd[2], ubnd[2];
    double p1[2], p2[2];
+   double centre[2];
+   double radius;
    int nobj;
 
    if( *status != 0 ) return;
@@ -764,6 +830,18 @@ static void test3( int *status ) {
                   "The supplied NullRegion cannot be written out since "
                   "STC-S does not support NullRegion regions.", status );
       }
+   }
+
+   /* --- docs 13 and 14: an unsupported unit is an error, not a crash --- */
+   check_unit_error( ch, 13, "a Circle in metres", status );
+   check_unit_error( ch, 14, "a PositionInterval in metres", status );
+
+   /* --- doc 15: a supported unit other than degrees still scales --- */
+   obj = read_doc( ch, 15, "a Circle in arcsec", status );
+   if( obj ) {
+      asserta( obj, "Class", "Circle", status );
+      astCirclePars( (AstCircle *) obj, centre, &radius, NULL );
+      assertd( "arcsec radius", radius, AST__DD2R/3600.0, status );
    }
 
    astEnd;

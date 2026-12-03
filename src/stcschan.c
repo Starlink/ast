@@ -183,6 +183,9 @@ f     The StcsChan class does not define any new routines beyond those
 *        Test for a negated NullRegion before the general Negated test in
 *        GetRegionProps, so that an all-sky Region is written as AllSky
 *        instead of being refused as an unsupported NullRegion.
+*        The "Unsupported units" error in Read names the unit only. It
+*        quoted a document fragment from a word context that Read never
+*        initialised, which usually crashed.
 *class--
 */
 
@@ -2588,8 +2591,6 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
    AstTimeFrame *tf1;        /* Temporary TimeFrame */
    AstTimeFrame *timefrm;    /* Pointer to TimeFrame for time sub-phrase */
    AstTimeScaleType ts;      /* TimeFrame TimeScale attribute value */
-   WordContext con;          /* Context for finding next source word */
-   char *fbuf;               /* Pointer to buffer holding document fragment */
    const char *new_ts;       /* Time scale string */
    double epoch;             /* Value to use for the Epoch attribue */
    double fill;              /* Filling factor */
@@ -2979,8 +2980,7 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
          } else if( astOK ) {
             astError( AST__BADIN, "astRead(StcsChan): Unsupported "
                       "units (%s) for a spherical co-ordinate system "
-                      "within an STC-S description: '%s'.", status,
-                      cval, ContextFragment( &con, &fbuf, status ) );
+                      "within an STC-S description.", status, cval );
          }
 
 /* Basic Frames can use any of the allowed units, so use a scale factor of

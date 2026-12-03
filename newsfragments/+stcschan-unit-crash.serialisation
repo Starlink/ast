@@ -1,0 +1,2 @@
+astRead on an StcsChan now reports an AST__BADIN error for a space sub-phrase whose unit AST does not support for a spherical co-ordinate system, such as "Circle ICRS 10 20 1 unit m".
+It used to build the error message from uninitialised memory and usually crashed.
