@@ -20,6 +20,9 @@
  *    reads to a Box, that a Box or Interval written as STC-S reads back, that an
  *    all-sky Region writes as AllSky, and that an unsupported spatial unit
  *    is reported as AST__BADIN.
+ *  - The PROPS KeyMap read from doc3 is compared with
+ *    stcschan-test1-doc3-props.ast as dump text rather than with astEqual,
+ *    which compares only the class of two KeyMaps.
  */
 
 #include "ast.h"
@@ -421,6 +424,64 @@ static AstObject *readast( const char *file, int *status ) {
    return obj;
 }
 
+/* ---- dump_matches: compare a Native dump with a .ast text file ---- */
+
+/* The text a dump is written to by dump_sink. */
+static char *dump_text = NULL;
+static size_t dump_len = 0;
+
+static void dump_sink( const char *line ) {
+   size_t n = strlen( line );
+   dump_text = astGrow( dump_text, dump_len + n + 2, 1 );
+   if( dump_text ) {
+      memcpy( dump_text + dump_len, line, n );
+      dump_len += n;
+      dump_text[ dump_len++ ] = '\n';
+      dump_text[ dump_len ] = '\0';
+   }
+}
+
+/* Return non-zero if the Native dump of "obj", written by a default
+   Channel, is the text of "file", byte for byte.  astEqual cannot be used
+   for a KeyMap, as it compares the class alone. */
+static int dump_matches( AstObject *obj, const char *file ) {
+   AstChannel *ch;
+   FILE *fp;
+   char path[ PATH_MAX ];
+   char *want;
+   const char *srcdir;
+   long size;
+   int result = 0;
+
+   srcdir = getenv("srcdir") ? getenv("srcdir") : ".";
+   snprintf( path, sizeof( path ), "%s/%s", srcdir, file );
+   fp = fopen( path, "rb" );
+   if( !fp ) {
+      printf( "Cannot open %s\n", path );
+      return 0;
+   }
+   fseek( fp, 0, SEEK_END );
+   size = ftell( fp );
+   rewind( fp );
+   want = astMalloc( (size_t) size + 1 );
+   if( want && fread( want, 1, (size_t) size, fp ) == (size_t) size ) {
+      want[ size ] = '\0';
+      dump_text = NULL;
+      dump_len = 0;
+      ch = astChannel( NULL, dump_sink, " " );
+      astWrite( ch, obj );
+      ch = astAnnul( ch );
+      result = astOK && dump_text && !strcmp( dump_text, want );
+      if( astOK && !result ) {
+         printf( "Dump:\n%s", dump_text ? dump_text : "" );
+      }
+      dump_text = astFree( dump_text );
+   }
+   want = astFree( want );
+   fclose( fp );
+   return result;
+}
+
 /* ================================================================ */
 
 static void test1( int *status ) {
@@ -519,10 +580,10 @@ static void test1( int *status ) {
    }
 
    if( astMapGet0A( (AstKeyMap *)obj, "PROPS", &iobj ) ) {
-      sb = readast( "fixtures/programs/teststcschan/stcschan-test1-doc3-props.ast", status );
-      if( *status == 0 && !astEqual( iobj, sb ) )
-         error( "PROPS read from doc3 is not equal to the object read "
-                "from file fixtures/programs/teststcschan/stcschan-test1-doc3-props.ast", status );
+      if( *status == 0 &&
+          !dump_matches( iobj, "fixtures/programs/teststcschan/stcschan-test1-doc3-props.ast" ) )
+         error( "The dump of PROPS read from doc3 differs from file "
+                "fixtures/programs/teststcschan/stcschan-test1-doc3-props.ast", status );
    } else {
       error( "No PROPS entry found", status );
    }

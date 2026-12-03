@@ -463,6 +463,46 @@ ast_add_test(testpointset_c   SOURCES testpointset.c)
 ast_add_test(testxmlchan_c SOURCES testxmlchan.c)
 ast_add_test(testtable_c SOURCES testtable.c)
 ast_add_test(teststcschan_c SOURCES teststcschan.c)
+
+# The STC-S corpus: one test per document of fixtures/stcs/corpus.txt, each
+# checking that the library reads and writes the document as its expectation
+# files say (fixtures/stcs/README.md).  The Rust port of AST is held to the
+# same files.  corpus.txt is read at configure time, so a change to it
+# reconfigures.  Its comments are removed before the text is split into
+# lines, as they contain semicolons, which would split a CMake list.
+add_executable(check_stcs_corpus check_stcs_corpus.c)
+target_include_directories(check_stcs_corpus PRIVATE ${TEST_INCLUDES})
+target_link_libraries(check_stcs_corpus PRIVATE ${TEST_LIBS})
+target_compile_definitions(check_stcs_corpus PRIVATE HAVE_CONFIG_H)
+set_target_properties(check_stcs_corpus PROPERTIES C_STANDARD 11)
+ast_apply_dev_options(check_stcs_corpus)
+add_dependencies(check_stcs_corpus ast_stage_fixtures)
+ast_fixture_status("stcs" "stcs/corpus.txt" _stcs_ok)
+if(_stcs_ok)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${AST_FIXTURE_SOURCE_ROOT}/stcs/corpus.txt")
+    file(READ "${AST_FIXTURE_SOURCE_ROOT}/stcs/corpus.txt" _stcs_text)
+    string(REGEX REPLACE "#[^\n]*" "" _stcs_text "${_stcs_text}")
+    string(REPLACE "\n" ";" _stcs_rows "${_stcs_text}")
+    foreach(_row IN LISTS _stcs_rows)
+        string(STRIP "${_row}" _row)
+        if(_row STREQUAL "")
+            continue()
+        endif()
+        string(REGEX MATCH "^[^ \t]+" _stcs_name "${_row}")
+        ast_fixture_status("stcs/corpus.txt" "stcs/${_stcs_name}.stcs" _doc_ok)
+        add_test(NAME stcs_corpus_${_stcs_name}
+                 COMMAND check_stcs_corpus "${AST_FIXTURE_BINARY_ROOT}"
+                         "${_stcs_name}"
+                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        if(AST_ENABLE_SANITIZERS)
+            set_tests_properties(stcs_corpus_${_stcs_name} PROPERTIES
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endforeach()
+else()
+    ast_add_skipped_test(stcs_corpus)
+endif()
 ast_add_test(testregions_c SOURCES testregions.c)
 
 ast_add_test(testwcsmap_c SOURCES testwcsmap.c)

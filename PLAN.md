@@ -472,6 +472,33 @@ cmake --build build --target gen_transform_oracle
     ast_tester/fixtures/oracle/framesets.oracle
 ```
 
+## STC-S corpus
+
+`fixtures/stcs/` holds STC-S documents, one row each in `corpus.txt`, with
+the files that say what reading and writing each one gives; its `README.md`
+gives the layout.  The tree is shared, byte for byte, with the Rust port of
+AST, whose StcsChan is held to the same files.
+
+- `check_stcs_corpus <fixtures-dir> <name>` checks one document: the error
+  and message in its `.error` file, or the Native dumps of the object and
+  the properties KeyMap read (`.native`, `.props.native`), the warnings
+  (`.warnings`), the STC-S written at Indent 0 and StcsLength 70, Indent 1
+  and StcsLength 20 and, for an `indent` row, Indent 1 and StcsLength 70
+  (`.out`, `.out-20`, `.out-indent`), and that the `.out` text reads back to
+  an object written as the same text.  The comparison is byte for byte on
+  Linux x86_64, where the files were captured, and by the rule of
+  `compare_dumps.c`, which it includes, elsewhere.
+- One ctest per row, `stcs_corpus_<name>`, registered from `corpus.txt` at
+  configure time.  Two documents are listed in the program with the reason:
+  `timeinterval-allsky` writes nothing, and the `.out` text of `position`
+  is rejected by the reader; each is checked for still doing so.
+- The corpus found the crash fixed in `stcschan.c` for a time sub-phrase
+  starting with `Time` (`time-identifier`).
+- `teststcschan_c` compares the PROPS KeyMap of its third document with
+  `programs/teststcschan/stcschan-test1-doc3-props.ast` as dump text, as
+  astEqual compares only the class of two KeyMaps; the fixture was
+  regenerated from what astRead returns.
+
 ## Verification
 
 ```

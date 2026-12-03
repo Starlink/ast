@@ -1,0 +1,35 @@
+# The STC-S corpus: one row per document <name>.stcs.
+# Fields: <name> moc=<order>|moc=- stcs=yes|no [indent]; README.md has the layout.
+#
+# The sixteen documents of ast_tester/teststcschan.c, doc1 to doc16.
+fred-unknown-word               moc=-  stcs=no   # doc1; AST__BADIN for the word 'fred'; the stc-s crate stops at 'fred'
+misspelt-keyword                moc=8  stcs=yes  # doc2; 'SpeCtralInterval' is matched without regard to case, with four warnings
+stcs-ex1                        moc=8  stcs=yes  # doc3, the C demos' stcs-ex1.txt with its words in mixed case
+time-spectral                   moc=-  stcs=yes  # doc4; no space sub-phrase
+compound-with-time              moc=8  stcs=yes  # doc5; a compound space sub-phrase between time and spectral sub-phrases
+compound-union                  moc=-  stcs=yes  # doc6; the moc crate refuses every Box (see adass2010-figure1)
+two-axis-box                    moc=8  stcs=yes  # doc7, what a Box or an Interval is written as
+position-interval               moc=8  stcs=yes  # doc8
+position-interval-fillfactor    moc=8  stcs=yes  # doc9; the optional words before the limits
+allsky                          moc=8  stcs=yes  # doc10; a negated NullRegion; in CDS_MOC_EXCLUDED, as C's Moc of a Region covering the whole sky is empty
+allsky-fillfactor               moc=8  stcs=yes  # doc11; in CDS_MOC_EXCLUDED, as C's Moc of a Region covering the whole sky is empty
+union-allsky                    moc=8  stcs=yes  # doc12; AllSky inside a compound region; in CDS_MOC_EXCLUDED, as C's Moc of a Region covering the whole sky is empty
+circle-unit-m                   moc=-  stcs=yes  # doc13; AST__BADIN, a unit AST does not support for a SkyFrame; the moc crate refuses units other than degrees
+position-interval-unit-m        moc=-  stcs=yes  # doc14; as circle-unit-m, on a PositionInterval
+circle-arcsec                   moc=-  stcs=yes  # doc15; the moc crate refuses units other than degrees
+timeinterval-allsky             moc=8  stcs=yes  # doc16; read as an Interval whose spatial bounds are undefined; in CDS_MOC_EXCLUDED, as C's Moc of a Region covering the whole sky is empty
+#
+# The ADASS 2010 paper's Figure 1, and the same without its Box.
+adass2010-figure1               moc=-  stcs=yes  indent  # moc 0.19.3 refuses every Box: its visit_box reads the first BSIZE value for both sizes, so the semi-minor axis is never less than the semi-major one
+adass2010-figure1-nobox         moc=8  stcs=yes
+#
+# The shapes and paths the documents above do not reach.
+ellipse                         moc=8  stcs=yes
+polygon                         moc=8  stcs=yes  # vertices counter-clockwise as seen from inside the sphere, as STC-S has them; the moc crate takes the smaller area whatever their order
+position                        moc=-  stcs=yes  # a PointList; the moc crate refuses a simple position
+convex                          moc=-  stcs=yes  # AST__BADIN: AST does not support a Convex, nor does the moc crate
+not                             moc=8  stcs=yes  # a negated Circle
+nested-intersection-difference  moc=-  stcs=yes  # an Intersection holding a Difference; the moc crate refuses every Box (see adass2010-figure1)
+spectral-interval               moc=-  stcs=yes  # no space sub-phrase
+redshift-interval               moc=-  stcs=yes  # no space sub-phrase
+time-identifier                 moc=-  stcs=yes  # no space sub-phrase; a time sub-phrase starting with 'Time', which crashes the C library at 37f52a20 (stcschan.c:3715 has 'timeid = TIME_ID;' inside a comment); the expectations are the port's, checked against C with that line fixed (README.md)
