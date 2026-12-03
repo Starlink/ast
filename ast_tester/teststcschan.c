@@ -16,6 +16,8 @@
  *  - assertd() tolerance uses 0.5e-8 relative criterion, matching Fortran.
  *  - assertc() prints a caret marker at the first differing character,
  *    matching the Fortran behaviour.
+ *  - test3 has no Fortran counterpart. It checks that a PositionInterval
+ *    reads to a Box and that a Box written as STC-S reads back.
  */
 
 #include "ast.h"
@@ -132,13 +134,30 @@ static const char *doc6[] = {
    NULL
 };
 
-static const char **docs[] = { NULL, doc1, doc2, doc3, doc4, doc5, doc6 };
+/* doc 7: the lines most recently written to buff, see buff_to_doc() */
+static const char *doc_buff[ MAXBUFF + 1 ];
+
+/* doc 8: a PositionInterval, which is what a Box or Interval is written as */
+static const char *doc8[] = {
+   "PositionInterval ICRS 10 20 30 40",
+   NULL
+};
+
+/* doc 9: a PositionInterval with the optional words before the limits */
+static const char *doc9[] = {
+   "PositionInterval fillfactor 0.5 ICRS GEOCENTER 10 20 30 40",
+   NULL
+};
+
+static const char **docs[] = { NULL, doc1, doc2, doc3, doc4, doc5, doc6,
+                               doc_buff, doc8, doc9 };
+#define NDOCS ( (int) ( sizeof( docs ) / sizeof( docs[ 0 ] ) ) )
 
 /* ---- Source callback ---- */
 
 static const char *source( void ) {
    const char **d;
-   if( idoc < 1 || idoc > 6 ) return NULL;
+   if( idoc < 1 || idoc >= NDOCS ) return NULL;
    d = docs[idoc];
    if( d[iread] != NULL ) {
       return d[iread++];
@@ -237,6 +256,49 @@ static void assert_true( const char *name, int val, int *status ) {
       printf( "%s is not true.\n", name );
       *status = 1;
    }
+}
+
+/* ---- Document helpers for test3 ---- */
+
+/* Make the lines most recently written to buff readable as document 7. */
+static void buff_to_doc( void ) {
+   int i;
+   for( i = 0; i < iwrite; i++ ) doc_buff[ i ] = buff[ i ];
+   doc_buff[ iwrite ] = NULL;
+}
+
+/* Join the lines most recently written to buff with single spaces, for
+   checks that do not depend on where the writer broke its lines. */
+static const char *buff_join( void ) {
+   static char joined[ MAXBUFF*BUFFLEN ];
+   int i;
+   joined[ 0 ] = '\0';
+   for( i = 0; i < iwrite; i++ ) {
+      if( i ) strcat( joined, " " );
+      strcat( joined, buff[ i ] );
+   }
+   return joined;
+}
+
+/* Read document "doc" through "ch", recording a test failure if an error
+   is reported or no Object is returned. */
+static AstObject *read_doc( AstStcsChan *ch, int doc, const char *what,
+                            int *status ) {
+   AstObject *obj;
+   char msg[ 200 ];
+   if( *status != 0 ) return AST__NULL;
+   idoc = doc; iread = 0;
+   obj = astRead( ch );
+   if( !astOK ) {
+      astClearStatus;
+      snprintf( msg, sizeof( msg ), "Failed to read %s", what );
+      error( msg, status );
+      obj = AST__NULL;
+   } else if( obj == AST__NULL ) {
+      snprintf( msg, sizeof( msg ), "No object read from %s", what );
+      error( msg, status );
+   }
+   return obj;
 }
 
 /* ---- readast: read an AST object from a .ast text file ---- */
@@ -534,6 +596,69 @@ static void test2( int *status ) {
 
 /* ================================================================ */
 
+static void test3( int *status ) {
+   AstStcsChan *ch;
+   AstSkyFrame *sf;
+   AstBox *box;
+   AstObject *obj;
+   double lbnd[2], ubnd[2];
+   double p1[2], p2[2];
+   int nobj;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   ch = astStcsChan( source, sink, "ReportLevel=3" );
+   sf = astSkyFrame( "System=ICRS" );
+
+   /* --- doc 8: a PositionInterval reads to a Box --- */
+   obj = read_doc( ch, 8, "a PositionInterval", status );
+   if( obj ) {
+      asserta( obj, "Class", "Box", status );
+      astGetRegionBounds( (AstRegion *) obj, lbnd, ubnd );
+      assertd( "PositionInterval lbnd[0]", lbnd[0], 10.0*AST__DD2R, status );
+      assertd( "PositionInterval lbnd[1]", lbnd[1], 20.0*AST__DD2R, status );
+      assertd( "PositionInterval ubnd[0]", ubnd[0], 30.0*AST__DD2R, status );
+      assertd( "PositionInterval ubnd[1]", ubnd[1], 40.0*AST__DD2R, status );
+   }
+
+   /* --- doc 9: optional words before the limits --- */
+   obj = read_doc( ch, 9, "a PositionInterval with a fill factor", status );
+   if( obj ) {
+      asserta( obj, "Class", "Box", status );
+      assertd( "PositionInterval FillFactor", astGetD( obj, "FillFactor" ),
+               0.5, status );
+   }
+
+   /* --- a Box writes as a PositionInterval and reads back --- */
+   p1[0] = 10.0*AST__DD2R; p1[1] = 20.0*AST__DD2R;
+   p2[0] = 30.0*AST__DD2R; p2[1] = 40.0*AST__DD2R;
+   box = astBox( sf, 1, p1, p2, NULL, " " );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) box );
+   asserti( "Box N obj", nobj, 1, status );
+   asserti( "Box iwrite", iwrite, 1, status );
+   assertc( "Box line 1", buff[0],
+            "PositionInterval ICRS TOPOCENTER 10 20 30 40", status );
+
+   buff_to_doc();
+   obj = read_doc( ch, 7, "the STC-S written for a Box", status );
+   if( obj ) {
+      asserta( obj, "Class", "Box", status );
+      astGetRegionBounds( (AstRegion *) obj, lbnd, ubnd );
+      assertd( "Box round trip lbnd[0]", lbnd[0], 10.0*AST__DD2R, status );
+      assertd( "Box round trip lbnd[1]", lbnd[1], 20.0*AST__DD2R, status );
+      assertd( "Box round trip ubnd[0]", ubnd[0], 30.0*AST__DD2R, status );
+      assertd( "Box round trip ubnd[1]", ubnd[1], 40.0*AST__DD2R, status );
+   }
+
+   astEnd;
+
+   if( *status != 0 ) printf( "test3 failed.\n" );
+}
+
+/* ================================================================ */
+
 int main( void ) {
    int status = 0;
    astWatch( &status );
@@ -541,6 +666,7 @@ int main( void ) {
 
    test2( &status );
    test1( &status );
+   test3( &status );
 
    astEnd;
 

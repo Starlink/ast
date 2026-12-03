@@ -176,6 +176,10 @@ f     The StcsChan class does not define any new routines beyond those
 *        without writing beyond the end of its buffer when the Digits
 *        attribute of the Frame asks for a great many digits. GetFmt limits
 *        the number of digits it puts in a format specifier.
+*     2-DEC-2026 (TIMJ):
+*        Store the upper limits of a PositionInterval under DHILIMIT when
+*        reading, so that a PositionInterval can be read. They were stored
+*        under DLOLIMIT, over the lower limits.
 *class--
 */
 
@@ -4934,7 +4938,7 @@ static const char *ReadSpaceArgs( AstStcsChan *this, const char *word,
       if( prop && nc > 0 ) {
          prop[ nc - 1 ] = 0;
          astMapPut0C( props, "HILIMIT", prop, NULL );
-         astMapPut1D( props, "DLOLIMIT", naxes, vals, NULL );
+         astMapPut1D( props, "DHILIMIT", naxes, vals, NULL );
       }
 
 /* If we are currently looking for information needed to create a spatial
