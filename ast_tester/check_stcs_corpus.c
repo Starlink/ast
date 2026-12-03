@@ -28,18 +28,24 @@
  *     <name>.out-indent, each line as the sink receives it, trailing spaces
  *     included, followed by a newline.  StcsLength is ignored at Indent 0,
  *     so the short-line variant is written with Indent set.  Each write
- *     must write one object;
- *   - <name>.out, read back with the three attributes set and written again
- *     at Indent 0 and StcsLength 70, must be the same text.
+ *     must write one object, and give the warnings in
+ *     <name>.write-warnings, one per line, or none when there is no such
+ *     file;
+ *   - <name>.out, <name>.out-20 and any <name>.out-indent, each read back
+ *     with the three attributes set and written again at Indent 0 and
+ *     StcsLength 70, must be the text of <name>.out.
  * The documents in WRITES_NOTHING_EXCLUDED and READ_BACK_EXCLUDED are
- * checked for what they do instead, so that each fails when it starts to
+ * checked for what they do instead (a document in WRITES_NOTHING_EXCLUDED
+ * writes no object but still gives the warnings of its .write-warnings
+ * file), so that each fails when it starts to
  * behave like the others.
  *
  * The expectation files were captured on Linux x86_64, where the texts
  * must be identical.  On any other platform a line may also match by the
  * rule of compare_dumps.c (every token byte-equal, or both doubles within
  * MAX_ULPS), which is included here so that the rule has one definition.
- * The warnings and the error message are compared exactly everywhere.
+ * The warnings, of the reads and of the writes, and the error message are
+ * compared exactly everywhere.
  *
  * Exit status: 0 when every expectation of the document is met, 1 when one
  * is not, 2 for a usage error or a missing file.
@@ -50,6 +56,9 @@
 #include "ast.h"
 
 #include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* The texts are compared byte for byte on the platform the expectation
    files were captured on, and by the rule of compare_dumps.c elsewhere. */
@@ -323,6 +332,29 @@ static void check_text( const char *got, const char *dir, const char *ext,
    text_free( &want );
 }
 
+/* Append the warnings "ch" holds, one per line, to "warnings". */
+static void append_warnings( AstStcsChan *ch, Text *warnings ) {
+   AstKeyMap *km;
+   int i;
+
+   if( !astOK ) return;
+   km = astWarnings( ch );
+   if( km ) {
+      for( i = 1; i <= astMapSize( km ) && astOK; i++ ) {
+         char key[ 32 ];
+         const char *msg;
+         snprintf( key, sizeof key, "Warning_%d", i );
+         if( astMapGet0C( km, key, &msg ) ) {
+            text_append( warnings, msg );
+            text_append( warnings, "\n" );
+         } else {
+            fail( "the warnings have no %s", key );
+         }
+      }
+      km = astAnnul( km );
+   }
+}
+
 /* Read "doc" through an StcsChan at ReportLevel 3 with the given StcsArea,
    StcsCoords and StcsProps.  The warnings, one per line, are appended to
    "warnings" when it is not NULL. */
@@ -330,7 +362,6 @@ static AstObject *read_stcs( const char *doc, int area, int coords,
                              int props, Text *warnings ) {
    AstStcsChan *ch;
    AstObject *obj;
-   AstKeyMap *km;
    char *copy;
    size_t n = strlen( doc );
 
@@ -347,24 +378,7 @@ static AstObject *read_stcs( const char *doc, int area, int coords,
                      "ReportLevel=3,StcsArea=%d,StcsCoords=%d,StcsProps=%d",
                      area, coords, props );
    obj = astRead( ch );
-   if( warnings && astOK ) {
-      km = astWarnings( ch );
-      if( km ) {
-         int i;
-         for( i = 1; i <= astMapSize( km ) && astOK; i++ ) {
-            char key[ 32 ];
-            const char *msg;
-            snprintf( key, sizeof key, "Warning_%d", i );
-            if( astMapGet0C( km, key, &msg ) ) {
-               text_append( warnings, msg );
-               text_append( warnings, "\n" );
-            } else {
-               fail( "the warnings have no %s", key );
-            }
-         }
-         km = astAnnul( km );
-      }
-   }
+   if( warnings ) append_warnings( ch, warnings );
    ch = astAnnul( ch );
    source_pos = source_end = NULL;
    free( copy );
@@ -399,9 +413,11 @@ static void dump( AstObject *obj, Text *t ) {
 }
 
 /* Write "obj" through an StcsChan at ReportLevel 3 with the given Indent
-   and StcsLength, appending the text to "t".  Returns the number of
+   and StcsLength, appending the text to "t" and, when "warnings" is not
+   NULL, the warnings, one per line, to "warnings".  Returns the number of
    objects written. */
-static int write_stcs( AstObject *obj, int indent, int length, Text *t ) {
+static int write_stcs( AstObject *obj, int indent, int length, Text *t,
+                       Text *warnings ) {
    AstStcsChan *ch;
    int n;
 
@@ -410,6 +426,7 @@ static int write_stcs( AstObject *obj, int indent, int length, Text *t ) {
    sink_text = t;
    n = astWrite( ch, obj );
    sink_text = NULL;
+   if( warnings ) append_warnings( ch, warnings );
    ch = astAnnul( ch );
    return n;
 }
@@ -528,32 +545,80 @@ static const char *read_back_excluded( const char *name ) {
    return NULL;
 }
 
-/* Write "obj" in "variant" and compare the text with its file. */
+/* Write "obj" in "variant" and compare the text with its file, and the
+   warnings with the .write-warnings file, or with none when there is no
+   such file. */
 static void check_variant( AstObject *obj, const char *dir,
                            const Variant *variant ) {
+   char path[ 4096 ];
    Text t;
+   Text warnings;
    int want = writes_nothing( docname ) ? 0 : 1;
    int n;
 
    text_init( &t );
-   n = write_stcs( obj, variant->indent, variant->length, &t );
+   text_init( &warnings );
+   n = write_stcs( obj, variant->indent, variant->length, &t, &warnings );
    if( !failed( "writing" ) ) {
       if( n != want ) {
          fail( "writing %s wrote %d objects, not %d%s", variant->ext, n,
                want, want ? "" : "; remove it from WRITES_NOTHING_EXCLUDED" );
       }
       check_text( t.text, dir, variant->ext, 0 );
+      corpus_path( path, sizeof path, dir, docname, "write-warnings" );
+      if( file_exists( path ) ) {
+         check_text( warnings.text, dir, "write-warnings", 1 );
+      } else if( warnings.len ) {
+         fail( "writing %s gave warnings, but there is no %s.write-warnings"
+               "\n--- got\n%s", variant->ext, docname, warnings.text );
+      }
    }
+   text_free( &warnings );
    text_free( &t );
 }
 
-/* The writing checks, and the read-back of the .out text. */
+/* Read back the text of "variant", write it at Indent 0 and StcsLength 70
+   and compare that with the .out text "out". */
+static void read_back( const char *dir, const Variant *variant,
+                       const char *out ) {
+   char path[ 4096 ];
+   AstObject *again;
+   Text text;
+   Text t;
+   int n;
+
+   corpus_path( path, sizeof path, dir, docname, variant->ext );
+   read_file( path, &text );
+   again = read_stcs( text.text, 1, 1, 1, NULL );
+   if( !failed( "reading back the written text" ) ) {
+      if( !again ) {
+         fail( "%s.%s read back gives no object", docname, variant->ext );
+      } else {
+         text_init( &t );
+         n = write_stcs( again, 0, 70, &t, NULL );
+         if( !failed( "writing the text read back" ) ) {
+            if( n != 1 ) {
+               fail( "%s.%s read back writes %d objects", docname,
+                     variant->ext, n );
+            }
+            if( !texts_match( t.text, out ) ) {
+               fail( "%s.%s read back is written as other text than %s.out\n"
+                     "--- got\n%s--- expected\n%s", docname, variant->ext,
+                     docname, t.text, out );
+            }
+         }
+         text_free( &t );
+         again = astAnnul( again );
+      }
+   }
+   text_free( &text );
+}
+
+/* The writing checks, and the read-back of the written texts. */
 static void check_writing( AstObject *obj, const char *dir, int indent ) {
    char path[ 4096 ];
    const char *why;
-   AstObject *again;
    Text out;
-   Text t;
    int i;
    int n;
 
@@ -583,26 +648,9 @@ static void check_writing( AstObject *obj, const char *dir, int indent ) {
                docname, n, first_error );
       }
    } else {
-      again = read_stcs( out.text, 1, 1, 1, NULL );
-      if( !failed( "reading back the .out text" ) ) {
-         if( !again ) {
-            fail( "%s.out read back gives no object", docname );
-         } else {
-            text_init( &t );
-            n = write_stcs( again, 0, 70, &t );
-            if( !failed( "writing the .out text read back" ) ) {
-               if( n != 1 ) {
-                  fail( "%s.out read back writes %d objects", docname, n );
-               }
-               if( !texts_match( t.text, out.text ) ) {
-                  fail( "%s.out read back is written as other text\n"
-                        "--- got\n%s--- expected\n%s", docname, t.text,
-                        out.text );
-               }
-            }
-            text_free( &t );
-            again = astAnnul( again );
-         }
+      for( i = 0; i < NWRITE_VARIANTS + indent; i++ ) {
+         read_back( dir, i < NWRITE_VARIANTS ? &WRITE_VARIANTS[ i ] :
+                    &INDENT_VARIANT, out.text );
       }
    }
    text_free( &out );

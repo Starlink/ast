@@ -460,8 +460,11 @@ static int dump_matches( AstObject *obj, const char *file ) {
       printf( "Cannot open %s\n", path );
       return 0;
    }
-   fseek( fp, 0, SEEK_END );
-   size = ftell( fp );
+   if( fseek( fp, 0, SEEK_END ) || ( size = ftell( fp ) ) < 0 ) {
+      printf( "Cannot find the size of %s\n", path );
+      fclose( fp );
+      return 0;
+   }
    rewind( fp );
    want = astMalloc( (size_t) size + 1 );
    if( want && fread( want, 1, (size_t) size, fp ) == (size_t) size ) {

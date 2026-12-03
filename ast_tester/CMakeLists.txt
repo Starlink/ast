@@ -490,6 +490,9 @@ if(_stcs_ok)
             continue()
         endif()
         string(REGEX MATCH "^[^ \t]+" _stcs_name "${_row}")
+        # Called for its check alone: a row whose document is missing stops
+        # the configuration, as the corpus is distributed whole, so the
+        # status it returns is not needed.
         ast_fixture_status("stcs/corpus.txt" "stcs/${_stcs_name}.stcs" _doc_ok)
         add_test(NAME stcs_corpus_${_stcs_name}
                  COMMAND check_stcs_corpus "${AST_FIXTURE_BINARY_ROOT}"
