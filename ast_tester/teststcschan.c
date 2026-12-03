@@ -17,7 +17,7 @@
  *  - assertc() prints a caret marker at the first differing character,
  *    matching the Fortran behaviour.
  *  - test3 has no Fortran counterpart. It checks that a PositionInterval
- *    reads to a Box, that a Box written as STC-S reads back, that an
+ *    reads to a Box, that a Box or Interval written as STC-S reads back, that an
  *    all-sky Region writes as AllSky, and that an unsupported spatial unit
  *    is reported as AST__BADIN.
  */
@@ -739,6 +739,15 @@ static void test3( int *status ) {
       asserta( obj, "Class", "Box", status );
       assertd( "PositionInterval FillFactor", astGetD( obj, "FillFactor" ),
                0.5, status );
+      astGetRegionBounds( (AstRegion *) obj, lbnd, ubnd );
+      assertd( "PositionInterval fillfactor lbnd[0]", lbnd[0],
+               10.0*AST__DD2R, status );
+      assertd( "PositionInterval fillfactor lbnd[1]", lbnd[1],
+               20.0*AST__DD2R, status );
+      assertd( "PositionInterval fillfactor ubnd[0]", ubnd[0],
+               30.0*AST__DD2R, status );
+      assertd( "PositionInterval fillfactor ubnd[1]", ubnd[1],
+               40.0*AST__DD2R, status );
    }
 
    /* --- a Box writes as a PositionInterval and reads back --- */
@@ -761,6 +770,26 @@ static void test3( int *status ) {
       assertd( "Box round trip lbnd[1]", lbnd[1], 20.0*AST__DD2R, status );
       assertd( "Box round trip ubnd[0]", ubnd[0], 30.0*AST__DD2R, status );
       assertd( "Box round trip ubnd[1]", ubnd[1], 40.0*AST__DD2R, status );
+   }
+
+   /* --- an Interval writes as the same PositionInterval and reads back --- */
+   interval = astInterval( sf, p1, p2, NULL, " " );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) interval );
+   asserti( "Interval N obj", nobj, 1, status );
+   asserti( "Interval iwrite", iwrite, 1, status );
+   assertc( "Interval line 1", buff[0],
+            "PositionInterval ICRS TOPOCENTER 10 20 30 40", status );
+
+   buff_to_doc();
+   obj = read_doc( ch, 7, "the STC-S written for an Interval", status );
+   if( obj ) {
+      asserta( obj, "Class", "Box", status );
+      astGetRegionBounds( (AstRegion *) obj, lbnd, ubnd );
+      assertd( "Interval round trip lbnd[0]", lbnd[0], 10.0*AST__DD2R, status );
+      assertd( "Interval round trip lbnd[1]", lbnd[1], 20.0*AST__DD2R, status );
+      assertd( "Interval round trip ubnd[0]", ubnd[0], 30.0*AST__DD2R, status );
+      assertd( "Interval round trip ubnd[1]", ubnd[1], 40.0*AST__DD2R, status );
    }
 
    /* --- doc 10: AllSky reads to a negated NullRegion and writes back --- */
