@@ -8,6 +8,7 @@ Do not edit `ast.news` directly for a change you are making: add a fragment here
 
 Name the file `<PR number>.<type>`, for example `104.hardening`.
 A change with no pull request uses `+<slug>.<type>`, for example `+erfa-2.0.1.behaviour`.
+A pull request with several fragments of the same type appends a counter, for example `122.serialisation.1` and `122.serialisation.2`.
 The name is only used to keep fragments distinct; it is not written to the notes.
 
 The type decides which section of the release notes the fragment appears in:
