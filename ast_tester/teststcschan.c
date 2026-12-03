@@ -17,7 +17,8 @@
  *  - assertc() prints a caret marker at the first differing character,
  *    matching the Fortran behaviour.
  *  - test3 has no Fortran counterpart. It checks that a PositionInterval
- *    reads to a Box and that a Box written as STC-S reads back.
+ *    reads to a Box, that a Box written as STC-S reads back, and that an
+ *    all-sky Region writes as AllSky.
  */
 
 #include "ast.h"
@@ -149,8 +150,26 @@ static const char *doc9[] = {
    NULL
 };
 
+/* doc 10: the whole sky */
+static const char *doc10[] = {
+   "AllSky ICRS",
+   NULL
+};
+
+/* doc 11: the whole sky with a fill factor */
+static const char *doc11[] = {
+   "AllSky fillfactor 0.5 ICRS",
+   NULL
+};
+
+/* doc 12: AllSky inside a compound region */
+static const char *doc12[] = {
+   "Union ICRS ( AllSky Circle 10 20 1 )",
+   NULL
+};
+
 static const char **docs[] = { NULL, doc1, doc2, doc3, doc4, doc5, doc6,
-                               doc_buff, doc8, doc9 };
+                               doc_buff, doc8, doc9, doc10, doc11, doc12 };
 #define NDOCS ( (int) ( sizeof( docs ) / sizeof( docs[ 0 ] ) ) )
 
 /* ---- Source callback ---- */
@@ -600,7 +619,12 @@ static void test3( int *status ) {
    AstStcsChan *ch;
    AstSkyFrame *sf;
    AstBox *box;
+   AstCircle *circle;
+   AstCmpRegion *cmp;
+   AstNullRegion *nr;
+   AstKeyMap *km;
    AstObject *obj;
+   const char *msg;
    double lbnd[2], ubnd[2];
    double p1[2], p2[2];
    int nobj;
@@ -650,6 +674,96 @@ static void test3( int *status ) {
       assertd( "Box round trip lbnd[1]", lbnd[1], 20.0*AST__DD2R, status );
       assertd( "Box round trip ubnd[0]", ubnd[0], 30.0*AST__DD2R, status );
       assertd( "Box round trip ubnd[1]", ubnd[1], 40.0*AST__DD2R, status );
+   }
+
+   /* --- doc 10: AllSky reads to a negated NullRegion and writes back --- */
+   obj = read_doc( ch, 10, "AllSky", status );
+   if( obj ) {
+      asserta( obj, "Class", "NullRegion", status );
+      asserti( "AllSky Negated", astGetI( obj, "Negated" ), 1, status );
+      iwrite = 0;
+      nobj = astWrite( ch, obj );
+      asserti( "AllSky N obj", nobj, 1, status );
+      asserti( "AllSky iwrite", iwrite, 1, status );
+      assertc( "AllSky line 1", buff[0], "AllSky ICRS TOPOCENTER", status );
+      km = astWarnings( ch );
+      assert_true( "AllSky write has no warnings", km == AST__NULL, status );
+   }
+
+   /* --- a negated NullRegion built directly writes the same way --- */
+   nr = astNullRegion( sf, NULL, "Negated=1" );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) nr );
+   asserti( "Negated NullRegion N obj", nobj, 1, status );
+   asserti( "Negated NullRegion iwrite", iwrite, 1, status );
+   assertc( "Negated NullRegion line 1", buff[0], "AllSky ICRS TOPOCENTER",
+            status );
+
+   /* --- doc 11: the fill factor survives the round trip --- */
+   obj = read_doc( ch, 11, "AllSky with a fill factor", status );
+   if( obj ) {
+      assertd( "AllSky FillFactor", astGetD( obj, "FillFactor" ), 0.5,
+               status );
+      iwrite = 0;
+      nobj = astWrite( ch, obj );
+      asserti( "AllSky fillfactor N obj", nobj, 1, status );
+      assert_true( "AllSky fillfactor written",
+                   strstr( buff_join(), "AllSky fillfactor 0.5 ICRS" ) != NULL,
+                   status );
+   }
+
+   /* --- doc 12: AllSky inside a Union reads as the whole sky, because
+      astRead simplifies the Region it builds --- */
+   obj = read_doc( ch, 12, "a Union containing AllSky", status );
+   if( obj ) {
+      asserta( obj, "Class", "NullRegion", status );
+      asserti( "Union AllSky Negated", astGetI( obj, "Negated" ), 1, status );
+   }
+
+   /* --- a Union built directly is not simplified by the writer, so the
+      all-sky component is written inside the Union --- */
+   p1[0] = 10.0*AST__DD2R; p1[1] = 20.0*AST__DD2R;
+   p2[0] = 1.0*AST__DD2R;
+   circle = astCircle( sf, 1, p1, p2, NULL, " " );
+   nr = astNullRegion( sf, NULL, "Negated=1" );
+   cmp = astCmpRegion( nr, circle, AST__OR, " " );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) cmp );
+   asserti( "Union AllSky N obj", nobj, 1, status );
+   assert_true( "Union AllSky starts with Union",
+                strncmp( buff[0], "Union ", 6 ) == 0, status );
+   assert_true( "Union AllSky written",
+                strstr( buff_join(), "AllSky" ) != NULL, status );
+   assert_true( "Union AllSky keeps the Circle",
+                strstr( buff_join(), "Circle 10 20 1" ) != NULL, status );
+
+   /* --- a negated Circle still writes through the Not path --- */
+   p1[0] = 10.0*AST__DD2R; p1[1] = 20.0*AST__DD2R;
+   p2[0] = 1.0*AST__DD2R;
+   circle = astCircle( sf, 1, p1, p2, NULL, "Negated=1" );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) circle );
+   asserti( "Not Circle N obj", nobj, 1, status );
+   assert_true( "Not Circle starts with Not",
+                strncmp( buff[0], "Not ", 4 ) == 0, status );
+   assert_true( "Not Circle contains the Circle",
+                strstr( buff_join(), "Circle 10 20 1" ) != NULL, status );
+
+   /* --- a plain NullRegion is still refused --- */
+   nr = astNullRegion( sf, NULL, " " );
+   iwrite = 0;
+   nobj = astWrite( ch, (AstObject *) nr );
+   asserti( "NullRegion N obj", nobj, 0, status );
+   km = astWarnings( ch );
+   if( km == AST__NULL ) {
+      error( "No warning for an unsupported NullRegion", status );
+   } else {
+      asserti( "NullRegion warnings", astMapSize( km ), 1, status );
+      if( astMapGet0C( km, "Warning_1", &msg ) ) {
+         assertc( "NullRegion warning", msg,
+                  "The supplied NullRegion cannot be written out since "
+                  "STC-S does not support NullRegion regions.", status );
+      }
    }
 
    astEnd;

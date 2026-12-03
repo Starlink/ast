@@ -180,6 +180,9 @@ f     The StcsChan class does not define any new routines beyond those
 *        Store the upper limits of a PositionInterval under DHILIMIT when
 *        reading, so that a PositionInterval can be read. They were stored
 *        under DLOLIMIT, over the lower limits.
+*        Test for a negated NullRegion before the general Negated test in
+*        GetRegionProps, so that an all-sky Region is written as AllSky
+*        instead of being refused as an unsupported NullRegion.
 *class--
 */
 
@@ -1504,10 +1507,18 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
    ok = 1;
    prop = NULL;
 
+/* Store properties that are specific to AllSky sub-phrases (i.e. none).
+   A negated NullRegion covers the whole sky, so it is tested for before
+   the general test for a negated Region below, which would write it as a
+   "Not" around a NullRegion that STC-S cannot describe. */
+   if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
+      spaceid = ALLSKY_ID;
+      astMapPut0C( spprops, "ID", "AllSky", NULL );
+
 /* If the Region has been negated, temporarily negate the Region, and
    write its properties into a new KeyMap by calling this function
    recursively. Then store the new KeyMap in the supplied KeyMap. */
-   if( astGetNegated( spreg ) ) {
+   } else if( astGetNegated( spreg ) ) {
       spaceid = NOT_ID;
       astNegate( spreg );
       new_props = astKeyMap( " ", status );
@@ -1519,11 +1530,6 @@ static int GetRegionProps( AstStcsChan *this, AstRegion *spreg,
       astMapPut0A( spprops, "REGION1", new_props, NULL );
       astMapPut0I( spprops, "NREG", 1, NULL );
       astNegate( spreg );
-
-/* Store properties that are specific to AllSky sub-phrases (i.e. none)... */
-   } else if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
-      spaceid = ALLSKY_ID;
-      astMapPut0C( spprops, "ID", "AllSky", NULL );
 
 /* Store properties that are specific to Circle sub-phrases... */
    } else if( astIsACircle( spreg ) ) {
