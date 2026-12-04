@@ -29,6 +29,12 @@
 
       % gcc -o stcschan-demo5 stcschan-demo5.c -L/star/lib \
             -I/star/include `ast_link`
+
+   History:
+      3-DEC-2026 (TIMJ):
+         Test the value of the status argument rather than the pointer
+         when deciding whether to display the warnings, which were never
+         displayed.
 */
 
 /* Include system headers. */
@@ -267,7 +273,7 @@ void ReportWarnings( AstStcsChan *chan, const char *file, int *status ){
 
 /* If any warnings were generated, and if no other error has occurred so
    far, display the warnings. */
-      if( warnings && !status && astOK ) {
+      if( warnings && !*status && astOK ) {
 
 /* Indicate the context to the user. Assume we were reading an STC-S
    description if "file" was supplied, and writing an STC-S desciprion

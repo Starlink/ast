@@ -1,0 +1,2 @@
+The stcschan-demo4 and stcschan-demo5 example programs now display the warnings issued while reading or writing an STC-S description, as their comments describe.
+They tested the address of their status variable rather than its value, so the warnings were never shown.

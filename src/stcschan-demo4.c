@@ -29,6 +29,12 @@
 
       % gcc -o stcschan-demo4 stcschan-demo4.c -L/star/lib \
             -I/star/include `ast_link`
+
+   History:
+      3-DEC-2026 (TIMJ):
+         Test the value of the status argument rather than the pointer
+         when deciding whether to display the warnings, which were never
+         displayed.
 */
 
 /* Include system headers. */
@@ -235,7 +241,7 @@ AstRegion *ReadStcs( AstStcsChan *chan, const char *file, int *status ){
 
 /* If any warnings were generated, and if no other error has occurred so
    far, display the warnings. */
-         if( warnings && !status && astOK ) {
+         if( warnings && !*status && astOK ) {
             printf( "\nThe following warnings were issued reading file "
                     "'%s':\n", file );
 
