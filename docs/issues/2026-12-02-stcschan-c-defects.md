@@ -861,6 +861,7 @@ This was found by reading the crate's source after it refused the corpus documen
 The corpus records it in the comments of `corpus.txt`: `adass2010-figure1`, `compound-union` and `nested-intersection-difference` are `moc=-`, each with a comment saying that the crate refuses every Box, and `adass2010-figure1-nobox`, the same figure without its Box, is compared in its place.
 The four documents in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs` are a different matter, defect 11 above: the CDS MOC is right for them and the C library's Moc is empty.
 A fix: take the second `BSIZE` value for the second size; the position angle then needs a value of its own, as an STC-S Box has none (`BoxParams` in `stc-s` 0.1.0 holds only a center and `bsize`).
+Filed on 2026-12-03 as <https://github.com/cds-astro/cds-moc-rust/issues/19>; the `stc-s` crate's Box parser, which accepts any number of values and splits them in half, is filed as <https://github.com/cds-astro/cds-stc-rust/issues/1>.
 
 ## Appendix A: reproducer
 

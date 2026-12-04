@@ -20,7 +20,7 @@ circle-arcsec                   moc=-  stcs=yes  # doc15; the moc crate refuses 
 timeinterval-allsky             moc=8  stcs=yes  # doc16; read as an Interval whose spatial bounds are undefined; in CDS_MOC_EXCLUDED, as C's Moc of a Region covering the whole sky is empty
 #
 # The ADASS 2010 paper's Figure 1, and the same without its Box.
-adass2010-figure1               moc=-  stcs=yes  indent  # moc 0.19.3 refuses every Box: its visit_box reads the first BSIZE value for both sizes, so the semi-minor axis is never less than the semi-major one
+adass2010-figure1               moc=-  stcs=yes  indent  # moc 0.19.3 refuses every Box: its visit_box reads the first BSIZE value for both sizes, so the semi-minor axis is never less than the semi-major one (cds-moc-rust issue 19)
 adass2010-figure1-nobox         moc=8  stcs=yes
 #
 # The shapes and paths the documents above do not reach.
