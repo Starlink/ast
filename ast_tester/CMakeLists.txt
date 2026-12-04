@@ -503,6 +503,17 @@ if(_stcs_ok)
                 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
         endif()
     endforeach()
+    # Recapture the expectation files of every row from the library, in the
+    # source tree, going on past a row that fails and naming the failures at
+    # the end.  The .moc files and corpus.txt are left as they are.
+    add_custom_target(regen_stcs_corpus
+                      COMMAND "${CMAKE_COMMAND}"
+                              -DCHECKER=$<TARGET_FILE:check_stcs_corpus>
+                              -DFIXTURES=${AST_FIXTURE_SOURCE_ROOT}
+                              -P "${CMAKE_SOURCE_DIR}/cmake/stcs_corpus_regen.cmake"
+                      WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+                      COMMENT "Recapture every STC-S corpus row from the library")
+    add_dependencies(regen_stcs_corpus check_stcs_corpus)
     # The checker must also reject a real difference: the .out of one
     # document with the trailing space of a line removed.
     add_test(NAME stcs_corpus_negative
@@ -515,6 +526,34 @@ if(_stcs_ok)
              WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     if(AST_ENABLE_SANITIZERS)
         set_tests_properties(stcs_corpus_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+    # Capturing a row from its document alone must reproduce its committed
+    # expectation files.
+    add_test(NAME stcs_corpus_write
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_stcs_corpus>
+                     -DCOMPARE=$<TARGET_FILE:compare_dumps>
+                     -DSRC=${AST_FIXTURE_SOURCE_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stcs_corpus_write
+                     -P "${CMAKE_SOURCE_DIR}/cmake/stcs_corpus_write_test.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(stcs_corpus_write PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+    # Recapturing a corpus must go on past a row that fails and report it.
+    add_test(NAME stcs_corpus_regen
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_stcs_corpus>
+                     -DCOMPARE=$<TARGET_FILE:compare_dumps>
+                     -DSRC=${AST_FIXTURE_BINARY_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stcs_corpus_regen
+                     -DREGEN=${CMAKE_SOURCE_DIR}/cmake/stcs_corpus_regen.cmake
+                     -P "${CMAKE_SOURCE_DIR}/cmake/stcs_corpus_regen_test.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(stcs_corpus_regen PROPERTIES
             ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     endif()
 else()

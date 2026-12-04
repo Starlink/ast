@@ -3,7 +3,7 @@
  * fixtures/stcs against its expectation files.
  *
  * Usage:
- *   check_stcs_corpus <fixtures-dir> <name>
+ *   check_stcs_corpus [--write] <fixtures-dir> <name>
  *
  * <fixtures-dir> is the fixture root, holding stcs/corpus.txt, and <name>
  * names the row of corpus.txt and the document stcs/<name>.stcs.  The
@@ -49,6 +49,17 @@
  * platform is one rule rather than a byte comparison with exceptions.  The
  * warnings, of the reads and of the writes, and the error message are
  * compared exactly.
+ *
+ * With --write, <fixtures-dir> is the source root of the fixtures and the
+ * expectation files of the row are captured from the library before they
+ * are checked: each text the checks compare is written to its file first,
+ * a file that no longer applies is removed (.error for a document that
+ * reads, every other file for one that does not, .write-warnings when the
+ * write warns of nothing, .out-indent for a row that does not say
+ * "indent"), and the exit status is that of the check that follows.  The
+ * .moc files and corpus.txt are never written: a row is added to
+ * corpus.txt by hand, and the CMake target regen_stcs_corpus captures
+ * every row.
  *
  * Exit status: 0 when every expectation of the document is met, 1 when one
  * is not, 2 for a usage error or a missing file.
@@ -309,14 +320,59 @@ static int texts_match( const char *got, const char *want ) {
    return ok;
 }
 
+/* Whether the expectation files are being captured (--write). */
+static int writing = 0;
+
+/* Write "text" as the expectation file of extension "ext". */
+static void write_text( const char *dir, const char *ext, const char *text ) {
+   char path[ 4096 ];
+   FILE *fp;
+   int ok = 0;
+
+   corpus_path( path, sizeof path, dir, docname, ext );
+   fp = fopen( path, "w" );
+   if( fp ) {
+      ok = fputs( text, fp ) != EOF;
+      if( fclose( fp ) ) ok = 0;
+   }
+   if( !ok ) {
+      fprintf( stderr, "%s: cannot write %s\n", docname, path );
+      exit( 2 );
+   }
+}
+
+/* Remove the expectation file of extension "ext", if there is one. */
+static void remove_expectation( const char *dir, const char *ext ) {
+   char path[ 4096 ];
+
+   corpus_path( path, sizeof path, dir, docname, ext );
+   if( file_exists( path ) && remove( path ) ) {
+      fprintf( stderr, "%s: cannot remove %s\n", docname, path );
+      exit( 2 );
+   }
+}
+
+/* The C name of the error code "code". */
+static const char *error_code_name( int code ) {
+   int i;
+
+   for( i = 0; i < NERROR_CODES; i++ ) {
+      if( ERROR_CODES[ i ].code == code ) return ERROR_CODES[ i ].name;
+   }
+   fprintf( stderr, "%s: the read fails with status %d, which has no name "
+            "here; add it to ERROR_CODES\n", docname, code );
+   exit( 2 );
+}
+
 /* Compare "got" with the file of extension "ext", reporting both texts on
-   a difference. */
+   a difference.  When capturing, the file is written first. */
 static void check_text( const char *got, const char *dir, const char *ext,
                         int exact ) {
    char path[ 4096 ];
    Text want;
    int ok;
 
+   if( writing ) write_text( dir, ext, got );
    corpus_path( path, sizeof path, dir, docname, ext );
    read_file( path, &want );
    ok = exact ? !strcmp( got, want.text ) : texts_match( got, want.text );
@@ -434,6 +490,34 @@ static int failed( const char *what ) {
    return 1;
 }
 
+/* The capture of whether the document reads.  A document whose read fails
+   gets an .error file from the status and the first message, and loses
+   the expectation files of a document that reads; one that reads loses
+   its .error file, and the checks capture its other files. */
+static void capture_error( const char *dir, const char *doc ) {
+   static const char *const OF_A_READ[] = {
+      "native", "props.native", "warnings", "out", "out-20", "out-indent",
+      "write-warnings", NULL
+   };
+   Text t;
+   int code;
+   int i;
+
+   code = read_failing( doc );
+   if( code == 0 ) {
+      remove_expectation( dir, "error" );
+      return;
+   }
+   text_init( &t );
+   text_append( &t, error_code_name( code ) );
+   text_append( &t, "\n" );
+   text_append( &t, first_error );
+   text_append( &t, "\n" );
+   write_text( dir, "error", t.text );
+   text_free( &t );
+   for( i = 0; OF_A_READ[ i ]; i++ ) remove_expectation( dir, OF_A_READ[ i ] );
+}
+
 /* The .error check: the read fails with the code and message the file
    names. */
 static void check_error( const char *dir, const char *doc ) {
@@ -548,9 +632,11 @@ static const char *read_back_excluded( const char *name ) {
 
 /* Write "obj" in "variant" and compare the text with its file, and the
    warnings with the .write-warnings file, or with none when there is no
-   such file. */
+   such file.  When capturing, the first variant ("first" set) writes or
+   removes the .write-warnings file and the later variants are checked
+   against it, so that variants whose warnings differ fail the capture. */
 static void check_variant( AstObject *obj, const char *dir,
-                           const Variant *variant ) {
+                           const Variant *variant, int first ) {
    char path[ 4096 ];
    Text t;
    Text warnings;
@@ -566,6 +652,13 @@ static void check_variant( AstObject *obj, const char *dir,
                want, want ? "" : "; remove it from WRITES_NOTHING_EXCLUDED" );
       }
       check_text( t.text, dir, variant->ext, 0 );
+      if( writing && first ) {
+         if( warnings.len ) {
+            write_text( dir, "write-warnings", warnings.text );
+         } else {
+            remove_expectation( dir, "write-warnings" );
+         }
+      }
       corpus_path( path, sizeof path, dir, docname, "write-warnings" );
       if( file_exists( path ) ) {
          check_text( warnings.text, dir, "write-warnings", 1 );
@@ -624,11 +717,12 @@ static void check_writing( AstObject *obj, const char *dir, int indent ) {
    int n;
 
    for( i = 0; i < NWRITE_VARIANTS; i++ ) {
-      check_variant( obj, dir, &WRITE_VARIANTS[ i ] );
+      check_variant( obj, dir, &WRITE_VARIANTS[ i ], i == 0 );
    }
+   if( writing && !indent ) remove_expectation( dir, INDENT_VARIANT.ext );
    corpus_path( path, sizeof path, dir, docname, INDENT_VARIANT.ext );
    if( indent ) {
-      check_variant( obj, dir, &INDENT_VARIANT );
+      check_variant( obj, dir, &INDENT_VARIANT, 0 );
    } else if( file_exists( path ) ) {
       fail( "%s.%s exists but the corpus.txt row does not say indent",
             docname, INDENT_VARIANT.ext );
@@ -719,8 +813,14 @@ int main( int argc, char *argv[] ) {
    int indent;
    int status = 0;
 
+   if( argc > 1 && !strcmp( argv[ 1 ], "--write" ) ) {
+      writing = 1;
+      argv++;
+      argc--;
+   }
    if( argc != 3 ) {
-      fprintf( stderr, "usage: check_stcs_corpus <fixtures-dir> <name>\n" );
+      fprintf( stderr,
+               "usage: check_stcs_corpus [--write] <fixtures-dir> <name>\n" );
       return 2;
    }
    dir = argv[ 1 ];
@@ -738,6 +838,8 @@ int main( int argc, char *argv[] ) {
 
    astWatch( &status );
    astBegin;
+
+   if( writing ) capture_error( dir, doc.text );
 
    corpus_path( path, sizeof path, dir, docname, "error" );
    if( file_exists( path ) ) {
