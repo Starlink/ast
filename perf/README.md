@@ -5,7 +5,7 @@ They are built with the tests, so that they keep compiling, but a benchmark is n
 
 ## bench_transform
 
-`bench_transform` times `astTranP` over a sweep of point counts from 1 to 4088 x 4088, the Roman WFI science area, for the transforms that dominate a Roman WCS: SphMap both ways, a degree-5 and a degree-1 two-dimensional PolyMap, the iterative inverse of the degree-5 PolyMap, a degree-3 ChebyMap, and a diagonal and a full 2x2 MatrixMap.
+`bench_transform` times `astTranP` over a sweep of point counts from 1 to 4088 x 4088, the Roman WFI science area, for the transforms that dominate a Roman WCS: SphMap both ways, a degree-2 and a degree-1 two-dimensional PolyMap, the iterative inverse of the degree-2 PolyMap, a degree-3 ChebyMap, and a diagonal and a full 2x2 MatrixMap.
 
 Each measurement times a calibrated batch of repeated calls: the batch grows until it runs for at least 20 ms, and the amortised per-call time is recorded.
 At small point counts a single call is dominated by call overhead and clock resolution, so batching is what makes those rows meaningful.

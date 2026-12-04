@@ -10,8 +10,8 @@
  * Benchmarks:
  *   sphmap_fwd:   SphMap (x,y,z) -> (lon,lat): atan2/sqrt
  *   sphmap_inv:   SphMap (lon,lat) -> (x,y,z): sin/cos
- *   poly5_fwd:    degree-5 2-D PolyMap (Roman WCS SIP-like distortion)
- *   poly5_inv:    the iterative inverse of poly5_fwd
+ *   poly2_fwd:    degree-2 2-D PolyMap (Roman WCS SIP-like distortion)
+ *   poly2_inv:    the iterative inverse of poly2_fwd
  *   poly1_fwd:    degree-1 2-D PolyMap (Roman WCS rotation/scale)
  *   cheby3_fwd:   degree-3 2-D ChebyMap
  *   matdiag2_fwd: 2x2 diagonal MatrixMap (scale)
@@ -69,11 +69,13 @@ static const size_t N_N_SWEEP = sizeof(N_SWEEP) / sizeof(N_SWEEP[0]);
 #define MAX_BATCH_CALLS ( 1 << 22 )
 
 /*
- * Degree-5 2-D PolyMap (Roman WCS SIP-like distortion, 10 terms).
+ * Degree-2 2-D PolyMap (Roman WCS SIP-like distortion, 10 terms: the
+ * linear and quadratic terms of each output, so the highest power of
+ * either input is 2).
  * Row format: { coeff, out_coord (1-based), pow_x, pow_y }.
  */
-#define POLY5_NCOEFF 10
-static const double POLY5_COEFF_F[POLY5_NCOEFF * 4] = {
+#define POLY2_NCOEFF 10
+static const double POLY2_COEFF_F[POLY2_NCOEFF * 4] = {
      0.11034133, 1, 1, 0,
     -3.0e-8,     1, 2, 0,
      3.4168e-4,  1, 0, 1,
@@ -708,8 +710,8 @@ int main( int argc, char *argv[] ) {
 
     /* The lon/lat arrays are free now, so they hold the inputs of the
        iterative inverse. */
-    rc = bench_polymap( fout, "poly5_fwd", "poly5_inv",
-                        POLY5_NCOEFF, POLY5_COEFF_F,
+    rc = bench_polymap( fout, "poly2_fwd", "poly2_inv",
+                        POLY2_NCOEFF, POLY2_COEFF_F,
                         x, y, out0, out1, lon, lat, nreps, rep_times );
     if( rc )
         goto done;
