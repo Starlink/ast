@@ -2,10 +2,10 @@
 
 Found 2026-12-02 and 2026-12-03 while designing and porting the Rust StcsChan, in Starlink/ast's `src/stcschan.c`, its test, its demonstration programs and, for one, `src/moc.c`, with one more in the CDS `moc` Rust crate the port's corpus is checked against.
 Defects 1 to 3 were found in the design, at `5112313575156ef5d89c8321a1d48967f06a02c1` (`v9.6.0-31-g51123135`, 2026-11-30), and are fixed upstream by Starlink/ast PR 122 (`564746e2`, `32a08178`, `fa5833a5`), which is in the port's pin `37f52a20`.
-Defects 4 to 15 were found while porting, and 16 to 18 in the final review of the port, at `37f52a20`, and their line numbers are at that commit.
+Defects 4 to 15 were found while porting, and 16 to 19 in the final review of the port, at `37f52a20`, and their line numbers are at that commit.
 Three of them are fixed on the submodule branch `u/timj/stcs-corpus`, which is waiting to go upstream (the port's PLAN.md §8 names its head); the rest are open.
 Defects 1 to 3 were not reached by `ast_tester/teststcschan.c` until PR 122 added the documents that reach them, which is why they had gone unnoticed; 14 is in that test, and 15 in the demonstration programs.
-Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a cmake build of the C library on Linux x86_64: Appendix A for 1 to 3, Appendix C for 4 to 14, Appendix E for 15 and Appendix F for 16 to 18, with valgrind's reports in Appendices B, D and F.
+Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a cmake build of the C library on Linux x86_64: Appendix A for 1 to 3, Appendix C for 4 to 14, Appendix E for 15 and Appendix F for 16 to 19, with valgrind's reports in Appendices B, D and F.
 
 | | Defect | Effect | Severity | Status |
 |---|---|---|---|---|
@@ -27,6 +27,7 @@ Each was found by reading the source or by the corpus comparison, and then confi
 | 16 | `ReadProps` compares the NULL word at the end of the text after a redshift `unit` or type | `RedshiftInterval 1 2 unit` and `Redshift VELOCITY` crash `astRead` with SIGSEGV | Crash on malformed input | Open |
 | 17 | `Read` frees the words of a units split it never made, counted by an uninitialized `nword` | `SPHER3` and `UNITSPHER` report their error and then crash `astRead` with SIGSEGV on some runs | Crash on unsupported input | Open |
 | 18 | `Read` sets no System for a redshift with no Doppler definition, and `WriteRegion` defaults its type differently | `Redshift TOPOCENTER 0.5` cannot be written; with a Resolution it is written as an optical velocity of −299787 km/s | Functional, round trip broken | Open |
+| 19 | `GetRegionProps` formats every Polygon vertex with the format of the first vertex word | `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`; a Box in ICRS is written as a Polygon whose text is not a fixed point | Wrong output | Open |
 
 The third-party defect is in its own section below ("A defect in the CDS `moc` crate").
 
@@ -765,6 +766,58 @@ The port mirrors both, with C's messages and text (`redshift_writes` in `crates/
 Open.
 A fix: set the System to `AST__REDSHIFT` when there is no Doppler definition and the type is `REDSHIFT`, and default the type to `REDSHIFT` in `WriteRegion` as `Read` does.
 
+## Defect 19: every vertex of a Polygon is written in the first vertex's format
+
+### Source
+
+The Polygon branch of `GetRegionProps` asks `GetFmt` once, for word 0 of the `VERTICES` property, and formats every vertex coordinate with the one format (`stcschan.c:1726-1737`):
+
+```c
+/* Create a string holding the formatted vertex axis values, scaling
+   to the required units. Use the Frame's Digits attribute to specify
+   how many digits to use when formatting the axis values. */
+      GetFmt( "VERTICES", spprops, 0, defdigs, fmt, status );
+      nc = 0;
+      for( j = 0; j < np; j++ ) {
+         p = points + j;
+         for( i = 0; i < nspace; i++ ) {
+            if( *p != AST__BAD ) {
+               FormatValue( buf, sizeof( buf ), fmt, scale*(*p), status );
+```
+
+`GetFmt` derives a format from the digits of the word asked for, so every vertex is written with the digits of the first vertex's longitude.
+This is not defect 10, which is `GetFmt`'s own fallback to the first word when the word asked for is the last; here the caller asks for the first word every time.
+
+### Observed
+
+Appendix F, "Defect 19", reads each text and writes it back, then reads the written text and writes it again:
+
+```
+Polygon ICRS 10 22.125 11.5 21.25 10.75 20
+  -> Polygon ICRS TOPOCENTER 10 22 12 21 11 20
+Polygon ICRS 10.75 22.125 11.5 21.25 10 20
+  -> Polygon ICRS TOPOCENTER 10.75 22.12 11.50 21.25 10.00 20.00
+Box ICRS 10 20 4 6
+  -> Polygon ICRS TOPOCENTER 7.830413 22.98523 12.16959 22.98523 12.08844 16.98936 7.911559 16.98936
+  -> Polygon ICRS TOPOCENTER 7.830413 22.985230 12.169590 22.985230 12.088440 16.989360 7.911559 16.989360
+```
+
+The first text has four of its six values rounded to integers, the format of `10`, so the Polygon written is not the one read; the written text then reads and writes as itself, so nothing later shows the loss.
+The second shows the format is the first word's, `%.2f` from `10.75`.
+The third is a Box in ICRS, which AST writes as a Polygon: it was not read from STC-S, so it has no `VERTICES` property and takes the default `%.7g`; read back, the text sets the format from its first word, `%.6f` from `7.830413`, and is written differently, so the written text of a Box is not a fixed point.
+The CDS `stc-s` crate (0.1.0) prints the first text back as `Polygon ICRS 10 22.125 11.5 21.25 10.75 20`, and the CDS `moc` crate's `stcs2moc` makes different MOCs from that text and from the text AST writes for it (422 and 487 cells at order 10, 5990 and 7078 at order 12).
+
+### Recorded, and the port
+
+`c-library-quirks.md`, "An STC-S Polygon is written with every vertex in the first vertex's format".
+The port writes the same three texts (`write.rs`, the Polygon branch of `get_region_props`, `get_fmt("VERTICES", spprops, 0, defdigs)`), checked with a program using its public API that reads with StcsArea, StcsCoords and StcsProps set and writes at Indent 0 and StcsLength 70.
+The port's `box-icrs` document is read in `tools/oracle_fixtures/stcschan_read_probe.c` but is not a corpus document, because its `.out` text reads and then writes other text, which neither the corpus's fixed-point check nor `READ_BACK_EXCLUDED` describes.
+
+### Status
+
+Open.
+A fix: ask `GetFmt` for word `j*nspace + i` inside the loop over vertices, so each value is written with its own digits, together with the fix of defect 10 so that the last word keeps its own format.
+
 ## Also observed
 
 A line the writer produces ends in a space when it has room for one (`PositionInterval ICRS TOPOCENTER 10 20 30 40 ` in defect 1b): `AddItem` appends one after each property value if there is room (`stcschan.c:518-521` at `51123135`).
@@ -1467,7 +1520,7 @@ TimeInterval TT TOPOCENTER 1996-01-01T00:00:00.0 1996-01-01T00:30:00.0 Error 1.2
 [exit 0]
 ```
 
-## Appendix F: reproducer for defects 16 to 18
+## Appendix F: reproducer for defects 16 to 19
 
 Built against a cmake build of `u/timj/stcs-corpus` at `5fa64ee5` in `$R`, whose `stcschan.c` differs from `37f52a20` only by the fix of defect 4, and run one document per process.
 `rw.c` reads the file named on its command line through a StcsChan with StcsArea, StcsCoords and StcsProps set, prints the class read and the warnings, and writes what it read back through a StcsChan at Indent 0 and StcsLength 70:
@@ -1568,6 +1621,45 @@ and for `spher3`, a run that did not crash:
 ==3557529==  Uninitialised value was created by a stack allocation
 ==3557529==    at 0x4E72ACC: Read (in .../build/libast.so.9.6.0)
 read: NULL status 233933202
+```
+
+### Defect 19
+
+The same `rw`, on a Polygon with mixed decimals, on one whose first vertex has two decimals, and on a Box in ICRS, then on the text each one wrote:
+
+```sh
+printf 'Polygon ICRS 10 22.125 11.5 21.25 10.75 20' > poly-a.stcs
+printf 'Polygon ICRS 10.75 22.125 11.5 21.25 10 20' > poly-b.stcs
+printf 'Box ICRS 10 20 4 6' > box-icrs.stcs
+for n in poly-a poly-b box-icrs; do
+  echo "== $n"; LD_LIBRARY_PATH= ./rw $n.stcs
+  LD_LIBRARY_PATH= ./rw $n.stcs | sed -n 's/^OUT\[\(.*\) \]$/\1/p' > $n-out.stcs
+  echo "   read back:"; LD_LIBRARY_PATH= ./rw $n-out.stcs | grep OUT
+done
+```
+
+```
+== poly-a
+read: KeyMap status 0
+W: AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'UNKNOWNRefPos'.
+OUT[Polygon ICRS TOPOCENTER 10 22 12 21 11 20 ]
+write: 1 status 0
+   read back:
+OUT[Polygon ICRS TOPOCENTER 10 22 12 21 11 20 ]
+== poly-b
+read: KeyMap status 0
+W: AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'UNKNOWNRefPos'.
+OUT[Polygon ICRS TOPOCENTER 10.75 22.12 11.50 21.25 10.00 20.00 ]
+write: 1 status 0
+   read back:
+OUT[Polygon ICRS TOPOCENTER 10.75 22.12 11.50 21.25 10.00 20.00 ]
+== box-icrs
+read: KeyMap status 0
+W: AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'UNKNOWNRefPos'.
+OUT[Polygon ICRS TOPOCENTER 7.830413 22.98523 12.16959 22.98523 12.08844 16.98936 7.911559 16.98936 ]
+write: 1 status 0
+   read back:
+OUT[Polygon ICRS TOPOCENTER 7.830413 22.985230 12.169590 22.985230 12.088440 16.989360 7.911559 16.989360 ]
 ```
 
 `rw.c`:
