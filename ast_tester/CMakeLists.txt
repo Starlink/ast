@@ -503,6 +503,20 @@ if(_stcs_ok)
                 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
         endif()
     endforeach()
+    # The checker must also reject a real difference: the .out of one
+    # document with the trailing space of a line removed.
+    add_test(NAME stcs_corpus_negative
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_stcs_corpus>
+                     -DSRC=${AST_FIXTURE_BINARY_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stcs_corpus_negative
+                     -DNAME=not
+                     -P "${CMAKE_SOURCE_DIR}/cmake/stcs_corpus_negative.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(stcs_corpus_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
 else()
     ast_add_skipped_test(stcs_corpus)
 endif()

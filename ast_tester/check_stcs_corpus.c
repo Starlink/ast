@@ -40,12 +40,15 @@
  * file), so that each fails when it starts to
  * behave like the others.
  *
- * The expectation files were captured on Linux x86_64, where the texts
- * must be identical.  On any other platform a line may also match by the
- * rule of compare_dumps.c (every token byte-equal, or both doubles within
- * MAX_ULPS), which is included here so that the rule has one definition.
- * The warnings, of the reads and of the writes, and the error message are
- * compared exactly everywhere.
+ * The texts are compared by the rule of compare_dumps.c, which is included
+ * here so that the rule has one definition: every numeric token by AST's
+ * own astEQUAL, every other token and the white space between tokens
+ * exactly, on every platform.  The expectation files cannot be byte-exact
+ * anywhere in particular, because glibc 2.34 and 2.39 round the results of
+ * libm differently in the last digit, and a tolerance that holds on every
+ * platform is one rule rather than a byte comparison with exceptions.  The
+ * warnings, of the reads and of the writes, and the error message are
+ * compared exactly.
  *
  * Exit status: 0 when every expectation of the document is met, 1 when one
  * is not, 2 for a usage error or a missing file.
@@ -59,14 +62,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* The texts are compared byte for byte on the platform the expectation
-   files were captured on, and by the rule of compare_dumps.c elsewhere. */
-#if defined( __linux__ ) && defined( __x86_64__ )
-#define CAPTURE_PLATFORM 1
-#else
-#define CAPTURE_PLATFORM 0
-#endif
 
 /* The C names of the error codes an .error file may name.  A new code is
    added here and nowhere else. */
@@ -82,31 +77,32 @@ static const struct {
 };
 #define NERROR_CODES ( (int) ( sizeof( ERROR_CODES ) / sizeof( ERROR_CODES[ 0 ] ) ) )
 
-/* The documents that read but write nothing, each with the reason.  Their
-   .out files are empty, and they are not read back. */
-static const struct {
+/* A document excluded from one of the checks, with the reason.  Each list
+   of them ends with a NULL name. */
+typedef struct {
    const char *name;
    const char *why;
-} WRITES_NOTHING_EXCLUDED[] = {
+} Excluded;
+
+/* The documents that read but write nothing, each with the reason.  Their
+   .out files are empty, and they are not read back. */
+static const Excluded WRITES_NOTHING_EXCLUDED[] = {
    { "timeinterval-allsky",
      "AllSky after a time sub-phrase reads as an Interval whose sky axes are "
      "unbounded, which cannot be written as a PositionInterval, so nothing "
      "is written" },
+   { NULL, NULL }
 };
-#define NWRITES_NOTHING ( (int) ( sizeof( WRITES_NOTHING_EXCLUDED ) / sizeof( WRITES_NOTHING_EXCLUDED[ 0 ] ) ) )
 
 /* The documents whose .out text the reader rejects, each with the reason.
    Their .out text must still fail to read with AST__BADIN. */
-static const struct {
-   const char *name;
-   const char *why;
-} READ_BACK_EXCLUDED[] = {
+static const Excluded READ_BACK_EXCLUDED[] = {
    { "position",
      "a Position sub-phrase is written with its position twice, once for "
      "the shape and once as the Position property, and the reader rejects "
      "the second" },
+   { NULL, NULL }
 };
-#define NREAD_BACK ( (int) ( sizeof( READ_BACK_EXCLUDED ) / sizeof( READ_BACK_EXCLUDED[ 0 ] ) ) )
 
 /* One way of writing a document: the extension of its expectation file and
    the Indent and StcsLength it is written with. */
@@ -275,11 +271,11 @@ static void read_file( const char *path, Text *t ) {
    fclose( fp );
 }
 
-/* Does "got" match the expected text "want"?  Identical texts match
-   everywhere; away from the capture platform, so do texts with the same
-   number of lines whose lines match by the rule of compare_dumps.c. */
+/* Does "got" match the expected text "want"?  Identical texts match, and
+   so do texts with the same number of lines whose lines match by the rule
+   of compare_dumps.c and end alike, so that a text without its final
+   newline differs from one with it. */
 static int texts_match( const char *got, const char *want ) {
-   static const int capture_platform = CAPTURE_PLATFORM;
    char *g;
    char *w;
    char *gl;
@@ -287,7 +283,6 @@ static int texts_match( const char *got, const char *want ) {
    int ok = 1;
 
    if( !strcmp( got, want ) ) return 1;
-   if( capture_platform ) return 0;
 
    g = malloc( strlen( got ) + 1 );
    w = malloc( strlen( want ) + 1 );
@@ -304,7 +299,7 @@ static int texts_match( const char *got, const char *want ) {
       char *wn = strchr( wl, '\n' );
       if( gn ) *gn = '\0';
       if( wn ) *wn = '\0';
-      ok = lines_match( gl, wl );
+      ok = ( ( gn != NULL ) == ( wn != NULL ) ) && lines_match( gl, wl );
       gl = gn ? gn + 1 : gl + strlen( gl );
       wl = wn ? wn + 1 : wl + strlen( wl );
    }
@@ -527,22 +522,28 @@ static AstObject *check_reading( const char *dir, const char *doc ) {
    return obj;
 }
 
-static int writes_nothing( const char *name ) {
-   int i;
-   for( i = 0; i < NWRITES_NOTHING; i++ ) {
-      if( !strcmp( WRITES_NOTHING_EXCLUDED[ i ].name, name ) ) return 1;
+/* The reason "name" is in the exclusion list "list", or NULL when it is
+   not. */
+static const char *excluded_why( const Excluded *list, const char *name ) {
+   for( ; list->name; list++ ) {
+      if( !strcmp( list->name, name ) ) return list->why;
    }
-   return 0;
+   return NULL;
+}
+
+/* The number of documents in the exclusion list "list". */
+static int excluded_count( const Excluded *list ) {
+   int n = 0;
+   for( ; list->name; list++ ) n++;
+   return n;
+}
+
+static int writes_nothing( const char *name ) {
+   return excluded_why( WRITES_NOTHING_EXCLUDED, name ) != NULL;
 }
 
 static const char *read_back_excluded( const char *name ) {
-   int i;
-   for( i = 0; i < NREAD_BACK; i++ ) {
-      if( !strcmp( READ_BACK_EXCLUDED[ i ].name, name ) ) {
-         return READ_BACK_EXCLUDED[ i ].why;
-      }
-   }
-   return NULL;
+   return excluded_why( READ_BACK_EXCLUDED, name );
 }
 
 /* Write "obj" in "variant" and compare the text with its file, and the
@@ -665,7 +666,6 @@ static int corpus_row( const char *dir, const char *name ) {
    int indent = 0;
    int nwn = 0;
    int nrb = 0;
-   int i;
    FILE *fp;
 
    if( (size_t) snprintf( path, sizeof path, "%s/stcs/corpus.txt", dir )
@@ -685,12 +685,8 @@ static int corpus_row( const char *dir, const char *name ) {
       if( hash ) *hash = '\0';
       word = strtok_r( line, " \t\r\n", &save );
       if( !word ) continue;
-      for( i = 0; i < NWRITES_NOTHING; i++ ) {
-         if( !strcmp( WRITES_NOTHING_EXCLUDED[ i ].name, word ) ) nwn++;
-      }
-      for( i = 0; i < NREAD_BACK; i++ ) {
-         if( !strcmp( READ_BACK_EXCLUDED[ i ].name, word ) ) nrb++;
-      }
+      if( writes_nothing( word ) ) nwn++;
+      if( read_back_excluded( word ) ) nrb++;
       if( strcmp( word, name ) ) continue;
       if( found ) {
          fprintf( stderr, "%s: corpus.txt names it twice\n", name );
@@ -706,7 +702,8 @@ static int corpus_row( const char *dir, const char *name ) {
       fprintf( stderr, "%s: no row in %s\n", name, path );
       exit( 2 );
    }
-   if( nwn != NWRITES_NOTHING || nrb != NREAD_BACK ) {
+   if( nwn != excluded_count( WRITES_NOTHING_EXCLUDED ) ||
+       nrb != excluded_count( READ_BACK_EXCLUDED ) ) {
       fprintf( stderr, "%s: a document in WRITES_NOTHING_EXCLUDED or "
                "READ_BACK_EXCLUDED has no row in %s\n", name, path );
       exit( 2 );
@@ -728,6 +725,12 @@ int main( int argc, char *argv[] ) {
    }
    dir = argv[ 1 ];
    docname = argv[ 2 ];
+
+   /* The rule of compare_dumps.c for every text: numbers by astEQUAL, the
+      white space exactly. */
+   use_astequal = 1;
+   single_space_tokens = 1;
+
    indent = corpus_row( dir, docname );
 
    corpus_path( path, sizeof path, dir, docname, "stcs" );
