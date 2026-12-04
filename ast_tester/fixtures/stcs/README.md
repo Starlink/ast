@@ -1,23 +1,24 @@
 # The STC-S corpus
 
 Each document is an STC-S description in `<name>.stcs`, read by an StcsChan and held to the expectation files beside it.
-The same files, byte for byte, are in the Rust port of AST, at `crates/starlink-ast/tests/fixtures/stcs/`, and in the C library, at `ast_tester/fixtures/stcs/`, and the two trees are kept the same.
-Two programs check them: `crates/starlink-ast/tests/test_stcschan_corpus.rs` checks the Rust port, and `ast_tester/check_stcs_corpus.c`, one `stcs_corpus_<name>` ctest for each document, checks the C library.
+The C library's tree, `ast_tester/fixtures/stcs/`, is the source of the files: the C library writes them, and the Rust port of AST, at `crates/starlink-ast/tests/fixtures/stcs/`, and the Java port copy them byte for byte.
+Two programs check them: `ast_tester/check_stcs_corpus.c`, one `stcs_corpus_<name>` ctest for each document, checks the C library, and `crates/starlink-ast/tests/test_stcschan_corpus.rs` checks the Rust port.
 
 ## Layout
 
 `corpus.txt` has one row per document, its fields separated by white space, with `#` starting a comment that runs to the end of the line:
 
 ```text
-<name> moc=<order>|moc=- stcs=yes|no [indent]
+<name> moc=<order>|moc=- stcs=yes|no|- [indent]
 ```
 
 - `moc=<order>`: the document's MOC at that HEALPix order is compared with the one the CDS `moc` Rust crate makes, and is in `<name>.moc`.
   `moc=-`: it is not, because the reader rejects the document or the `moc` crate refuses it (the comment says why).
-- `stcs=yes|no`: whether the CDS `stc-s` Rust crate parses the document by the IVOA grammar; a `no` names the grammar point in the comment.
+- `stcs=yes|no|-`: whether the CDS `stc-s` Rust crate parses the document by the IVOA grammar; a `no` names the grammar point in the comment, and `-` means the crate has not checked the document yet.
 - `indent`: the document is also written back with Indent set at the default StcsLength, as `<name>.out-indent`.
 
 The C checker reads the name and the `indent` field; the `moc` and `stcs` fields are for the Rust port's checks against the CDS crates.
+A row written from C carries `moc=- stcs=-` until the Rust port fills the two fields in, with the `.moc` file.
 
 The expectation files of a document the reader rejects:
 
@@ -48,10 +49,11 @@ A document writes as its expectations when the text written for the object it re
 Each of those texts must also read back to an object that is written, at Indent 0 and StcsLength 70, as the `.out` text.
 The dump of that object is not compared with `.native`, as it differs in C as in the port: the written text holds the words the writer supplies by default, such as `TOPOCENTER`, which the properties KeyMap then records.
 
-The files were captured on Linux x86_64, where they are byte for byte what the C library writes, and there the dumps and the written texts must be identical to them, trailing spaces included.
-On any other platform a number may also differ in its last digits from the one in the file, as the system's mathematics library may round differently: the Rust port allows a number to differ within its `within_libm_rounding` (a relative 1e-13 with an absolute floor of 1e-14), and the C checker allows two numbers to differ by at most the 4 units in the last place of `compare_dumps.c`.
-Every other token is compared exactly everywhere, and the white space too: the C checker compares the tokens of a line separated by any white space, and the Rust port those separated by single spaces, so that the Rust port also sees a trailing space off Linux x86_64.
-The warnings and the error messages are compared exactly everywhere.
+The texts are compared by one rule on every platform: every numeric token by AST's own `astEQUAL` tolerance, `|a-b| <= max(1e5 (|a|+|b|) DBL_EPSILON, 1e-12)`, as `compare_dumps.c` implements it, and every other token, and the white space between tokens, exactly, trailing spaces and the final newline included.
+The files cannot be byte-exact on any platform in particular: they were captured on glibc 2.34, and the glibc 2.39 of Ubuntu 24.04 rounds some libm results differently in the last digit, the worst drift seen being a relative 2e-12 in the uncertainty boxes derived from an Error sub-phrase, which four units in the last place and a relative 1e-13 both reject.
+Each line is split on single spaces, so that a doubled or trailing space is a difference everywhere.
+The Rust and Java ports adopt the same rule when they copy the tree; until they do, their checkers may differ from this one in the tolerance they allow a number.
+The warnings and the error messages are compared exactly.
 
 Two documents are checked for what they do instead, each listed by name with the reason in both programs.
 `timeinterval-allsky`, in `WRITES_NOTHING_EXCLUDED`, writes no object, so its `.out` files are empty and it is not read back; its writes still give the warnings of its `.write-warnings` file.
@@ -71,10 +73,14 @@ A document whose cells differ elsewhere is listed, with the reason, in `CDS_MOC_
 
 ## Regenerating
 
-The expectation files are written by the Rust port and the CDS crates:
+The expectation files are written by the C library, with the `--write` option of `check_stcs_corpus`:
 
 ```shell
-STCS_CORPUS_WRITE=1 cargo test -p starlink-ast --test regions test_stcschan_corpus::write_expectations -- --ignored
+cmake --build build-dev --target regen_stcs_corpus
+build-dev/ast_tester/check_stcs_corpus --write ast_tester/fixtures <name>
 ```
 
-A regenerated file that differs from the committed one is a change in what the reader or the writer does, to be explained before it is committed, and every new or changed file must pass `check_stcs_corpus` against the C library before it is.
+The first recaptures every row, going on past a row whose capture fails and naming the failed rows at the end; the second recaptures one row.
+Each writes the row's files into the source tree, removes a file that no longer applies, and then checks the row as the ctest would, so a capture that disagrees with itself fails on the spot.
+Neither writes `.moc` files or `corpus.txt`: a new document gets its row by hand, with `moc=- stcs=-` until the Rust port supplies the `.moc` file and the two fields from the CDS crates.
+A regenerated file that differs from the committed one is a change in what the reader or the writer does, to be explained before it is committed, and the Rust and Java ports take the committed files as they are.

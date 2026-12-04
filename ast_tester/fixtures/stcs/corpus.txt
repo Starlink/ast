@@ -1,5 +1,5 @@
 # The STC-S corpus: one row per document <name>.stcs.
-# Fields: <name> moc=<order>|moc=- stcs=yes|no [indent]; README.md has the layout.
+# Fields: <name> moc=<order>|moc=- stcs=yes|no|- [indent]; README.md has the layout.
 #
 # The sixteen documents of ast_tester/teststcschan.c, doc1 to doc16.
 fred-unknown-word               moc=-  stcs=no   # doc1; AST__BADIN for the word 'fred'; the stc-s crate stops at 'fred'
