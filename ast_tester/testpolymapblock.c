@@ -13,7 +13,7 @@
 *     one call and in calls of fewer than sixteen points and compares the
 *     results exactly. It covers:
 *
-*       - a degree-5 two-dimensional PolyMap over several blocks, with a
+*       - a degree-2 two-dimensional PolyMap over several blocks, with a
 *         partial final block;
 *       - the same with bad inputs scattered through the points, including
 *         at the first and last point of a block, and the rule that an
@@ -45,9 +45,9 @@
 #define MAXPOINT 1100
 #define MAXAXES 3
 
-/* Degree-5 two-dimensional PolyMap, 10 terms: the SIP-like distortion of a
+/* Degree-2 two-dimensional PolyMap, 10 terms: the SIP-like distortion of a
    Roman WCS. Rows are { coeff, output (1-based), power of x, power of y }. */
-static const double POLY5[ 10*4 ] = {
+static const double POLY2[ 10*4 ] = {
     0.11034133, 1, 1, 0,
    -3.0e-8,     1, 2, 0,
     3.4168e-4,  1, 0, 1,
@@ -182,17 +182,17 @@ static void check_agree( const char *what, AstMapping *map, int npoint,
    }
 }
 
-/* The degree-5 PolyMap over several blocks, then with bad inputs. */
-static void test_poly5( void ) {
+/* The degree-2 PolyMap over several blocks, then with bad inputs. */
+static void test_poly2( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
    int np = 1030;
-   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY2, 0, NULL, " " );
 
    fill( x, np, -2048.0, 2048.0 );
    fill( y, np, -2048.0, 2048.0 );
-   check_agree( "poly5", (AstMapping *) pm, np, 2, in, 1, 2, out, 13 );
+   check_agree( "poly2", (AstMapping *) pm, np, 2, in, 1, 2, out, 13 );
 
 /* Bad inputs scattered through the points and at the edges of the blocks
    of 256 points. */
@@ -204,12 +204,12 @@ static void test_poly5( void ) {
    y[ 256 ] = AST__BAD;
    x[ 511 ] = AST__BAD;
    x[ np - 1 ] = AST__BAD;
-   check_agree( "poly5 with bad inputs", (AstMapping *) pm, np, 2, in, 1, 2,
+   check_agree( "poly2 with bad inputs", (AstMapping *) pm, np, 2, in, 1, 2,
                 out, 13 );
    for( int i = 0; i < np; i++ ) {
       int bad = ( x[ i ] == AST__BAD || y[ i ] == AST__BAD );
       if( ( o1[ i ] == AST__BAD ) != bad || ( o2[ i ] == AST__BAD ) != bad ) {
-         fail( "poly5 with bad inputs: an output is bad where no input is, "
+         fail( "poly2 with bad inputs: an output is bad where no input is, "
                "or good where one is" );
          break;
       }
@@ -352,7 +352,7 @@ static void test_chebymap( void ) {
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
    int np = 600;
-   AstChebyMap *cm = astChebyMap( 2, 2, 10, POLY5, 0, NULL, lbnd, ubnd,
+   AstChebyMap *cm = astChebyMap( 2, 2, 10, POLY2, 0, NULL, lbnd, ubnd,
                                   NULL, NULL, " " );
 
    fill( x, np, -2048.0, 2048.0 );
@@ -367,7 +367,7 @@ static void test_threshold( void ) {
    static double x[ 16 ], y[ 16 ], o1[ 16 ], o2[ 16 ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
-   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY2, 0, NULL, " " );
 
    fill( x, 16, -2048.0, 2048.0 );
    fill( y, 16, -2048.0, 2048.0 );
@@ -381,7 +381,7 @@ static void test_in_place( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
    static double x2[ MAXPOINT ], y2[ MAXPOINT ];
    int np = 600;
-   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY5, 0, NULL, " " );
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY2, 0, NULL, " " );
 
    fill( x, np, -2048.0, 2048.0 );
    fill( y, np, -2048.0, 2048.0 );
@@ -406,7 +406,7 @@ int main( void ) {
    astWatch( &status );
    astBegin;
 
-   test_poly5();
+   test_poly2();
    test_dependence();
    test_shapes();
    test_bad_coefficient();
