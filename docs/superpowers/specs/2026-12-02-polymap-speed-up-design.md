@@ -216,10 +216,15 @@ filling the row is simpler and exact.
 
 ### `perf/`
 
-`bench_transform` (renamed from `bench_simd`) times nine transforms over the
+`bench_transform` (renamed from `bench_simd`) times eleven transforms over the
 pull request's sweep of point counts: SphMap both ways, the degree-2 PolyMap
-and its iterative inverse, the degree-1 PolyMap, a degree-3 ChebyMap, the
-diagonal and full 2x2 MatrixMaps and a full 3x3 MatrixMap.
+and its iterative inverse, the degree-1 and degree-5 PolyMaps, a degree-3
+ChebyMap, the diagonal and full 2x2 MatrixMaps, a full 3x3 MatrixMap, and a
+series CmpMap of the full 2x2 MatrixMap, the degree-5 PolyMap and the full
+2x2 MatrixMap.
+The CmpMap is not simplified, so its components see the batches of at most
+8,192 points into which a series CmpMap splits a transformation, as they do
+in a WCS pipeline.
 Options: `-o` CSV, `-r` reps, `-N` largest point count, `-t` transform list,
 `-v default|scalar|simd` (through `astHasAttribute( map, "UseSIMD" )`, so
 the program needs no knowledge of the build), `--baseline` CSV and

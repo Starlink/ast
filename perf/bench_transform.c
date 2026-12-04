@@ -13,10 +13,15 @@
  *   poly2_fwd:    degree-2 2-D PolyMap (Roman WCS SIP-like distortion)
  *   poly2_inv:    the iterative inverse of poly2_fwd
  *   poly1_fwd:    degree-1 2-D PolyMap (Roman WCS rotation/scale)
+ *   poly5_fwd:    degree-5 2-D PolyMap, every term up to total degree 5
  *   cheby3_fwd:   degree-3 2-D ChebyMap
  *   matdiag2_fwd: 2x2 diagonal MatrixMap (scale)
  *   matfull2_fwd: 2x2 full MatrixMap (rotation)
  *   matfull3_fwd: 3x3 full MatrixMap (rotation)
+ *   pipe_fwd:     series CmpMap of matfull2, poly5 and matfull2, not
+ *                 simplified, so each component sees the batches of at
+ *                 most 8,192 points into which a series CmpMap splits a
+ *                 transformation
  *
  * CSV output:
  *   transform,n_points,rep,time_s
@@ -86,6 +91,60 @@ static const double POLY2_COEFF_F[POLY2_NCOEFF * 4] = {
      0.10828278, 2, 0, 1,
      2.1e-7,     2, 0, 2,
     -2.0e-8,     2, 1, 1,
+};
+
+/*
+ * Degree-5 2-D PolyMap: the linear and quadratic terms of the degree-2
+ * PolyMap plus a constant and every cubic, quartic and quintic term, 21
+ * terms per output. At the edge of the image each term of degree 3 to 5
+ * changes an output by at most about 0.2, where the linear terms give about
+ * 225: a mild distortion. The highest power of each input is 5, so a block
+ * of points needs six rows of powers per input.
+ */
+#define POLY5_NCOEFF 42
+static const double POLY5_COEFF_F[POLY5_NCOEFF * 4] = {
+    -2.1e-3,     1, 0, 0,
+     0.11034133, 1, 1, 0,
+     3.4168e-4,  1, 0, 1,
+    -3.0e-8,     1, 2, 0,
+     1.4e-7,     1, 1, 1,
+    -1.0e-8,     1, 0, 2,
+     2.1e-11,    1, 3, 0,
+    -1.3e-11,    1, 2, 1,
+     8.0e-12,    1, 1, 2,
+    -4.0e-12,    1, 0, 3,
+     5.0e-15,    1, 4, 0,
+    -2.0e-15,    1, 3, 1,
+     3.0e-15,    1, 2, 2,
+     1.0e-15,    1, 1, 3,
+    -6.0e-15,    1, 0, 4,
+     2.0e-18,    1, 5, 0,
+    -1.0e-18,    1, 4, 1,
+     7.0e-19,    1, 3, 2,
+    -3.0e-19,    1, 2, 3,
+     1.5e-18,    1, 1, 4,
+    -9.0e-19,    1, 0, 5,
+     1.3e-3,     2, 0, 0,
+     3.1436e-4,  2, 1, 0,
+     0.10828278, 2, 0, 1,
+     7.0e-8,     2, 2, 0,
+    -2.0e-8,     2, 1, 1,
+     2.1e-7,     2, 0, 2,
+    -9.0e-12,    2, 3, 0,
+     1.7e-11,    2, 2, 1,
+    -5.0e-12,    2, 1, 2,
+     2.4e-11,    2, 0, 3,
+    -3.0e-15,    2, 4, 0,
+     4.0e-15,    2, 3, 1,
+    -1.0e-15,    2, 2, 2,
+     2.0e-15,    2, 1, 3,
+     5.0e-15,    2, 0, 4,
+    -1.2e-18,    2, 5, 0,
+     8.0e-19,    2, 4, 1,
+     2.5e-18,    2, 3, 2,
+    -6.0e-19,    2, 2, 3,
+     1.0e-18,    2, 1, 4,
+    -2.0e-18,    2, 0, 5,
 };
 
 /* Degree-1 2-D PolyMap (Roman WCS linear transform, 4 terms). */
@@ -505,6 +564,39 @@ static int bench_matrixmap( FILE *fout,
     return rc;
 }
 
+/*
+ * Time a series CmpMap of a full 2x2 MatrixMap, the degree-5 PolyMap and
+ * another full 2x2 MatrixMap. The CmpMap is not simplified, so the three
+ * Mappings are applied in turn to each batch of at most 8,192 points into
+ * which a series CmpMap splits a transformation, as in a WCS pipeline.
+ */
+static int bench_pipeline( FILE *fout,
+                           const double *in0, const double *in1,
+                           double *out0, double *out1,
+                           int nreps, double *rep_times ) {
+    const double *ptr_in[2] = { in0, in1 };
+    double *ptr_out[2] = { out0, out1 };
+
+    AstMatrixMap *pre = astMatrixMap( 2, 2, 0, ROT2X2, " " );
+    AstPolyMap *poly = astPolyMap( 2, 2, POLY5_NCOEFF, POLY5_COEFF_F,
+                                   0, NULL, " " );
+    AstMatrixMap *post = astMatrixMap( 2, 2, 0, ROT2X2, " " );
+    AstCmpMap *first = astCmpMap( pre, poly, 1, " " );
+    AstCmpMap *pipe = astCmpMap( first, post, 1, " " );
+    if( !astOK ) {
+        fprintf( stderr, "error: failed to create pipeline CmpMap\n" );
+        return 1;
+    }
+    int rc = run_sweep( fout, (AstMapping *)pipe, "pipe_fwd", 1,
+                        2, ptr_in, 2, ptr_out, nreps, rep_times );
+    astAnnul( pipe );
+    astAnnul( first );
+    astAnnul( post );
+    astAnnul( poly );
+    astAnnul( pre );
+    return rc;
+}
+
 static void print_summary( int markdown ) {
     char labels[MAX_SUM_ENTRIES][LABEL_LEN];
     int nlabels;
@@ -721,11 +813,20 @@ int main( int argc, char *argv[] ) {
     if( rc )
         goto done;
 
+    rc = bench_polymap( fout, "poly5_fwd", NULL, POLY5_NCOEFF, POLY5_COEFF_F,
+                        x, y, out0, out1, NULL, NULL, nreps, rep_times );
+    if( rc )
+        goto done;
+
     rc = bench_chebymap( fout, x, y, out0, out1, nreps, rep_times );
     if( rc )
         goto done;
 
     rc = bench_matrixmap( fout, x, y, z, out0, out1, out2, nreps, rep_times );
+    if( rc )
+        goto done;
+
+    rc = bench_pipeline( fout, x, y, out0, out1, nreps, rep_times );
 
 done:
     free( rep_times );
