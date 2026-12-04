@@ -498,6 +498,9 @@ AST, whose StcsChan is held to the same files.
   Documents that still crash the reader (a redshift sub-phrase ending at
   `unit` or at its type, and the `SPHER3` and `UNITSPHER` flavours) are
   not in the corpus; the Rust port records them.
+
+The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
+It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.
 - `teststcschan_c` compares the PROPS KeyMap of its third document with
   `programs/teststcschan/stcschan-test1-doc3-props.ast` as dump text, as
   astEqual compares only the class of two KeyMaps; the fixture was
