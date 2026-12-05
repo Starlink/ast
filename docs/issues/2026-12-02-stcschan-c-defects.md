@@ -30,6 +30,7 @@ Each was found by reading the source or by the corpus comparison, and then confi
 | 19 | `GetRegionProps` formats every Polygon vertex with the format of the first vertex word | `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`; a Box in ICRS is written as a Polygon whose text is not a fixed point | Wrong output | Open |
 
 The third-party defect is in its own section below ("A defect in the CDS `moc` crate").
+A performance observation, not a defect, follows it ("Performance note: astAddRegion with MinOrder equal to MaxOrder").
 
 ## How they were found
 
@@ -862,6 +863,44 @@ The corpus records it in the comments of `corpus.txt`: `adass2010-figure1`, `com
 The four documents in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs` are a different matter, defect 11 above: the CDS MOC is right for them and the C library's Moc is empty.
 A fix: take the second `BSIZE` value for the second size; the position angle then needs a value of its own, as an STC-S Box has none (`BoxParams` in `stc-s` 0.1.0 holds only a center and `bsize`).
 Filed on 2026-12-03 as <https://github.com/cds-astro/cds-moc-rust/issues/19>; the `stc-s` crate's Box parser, which accepts any number of values and splits them in half, is filed as <https://github.com/cds-astro/cds-stc-rust/issues/1>.
+
+## Performance note: astAddRegion with MinOrder equal to MaxOrder
+
+This is a performance observation and a suggestion, not a defect: `astAddRegion` gives the right Moc with MinOrder equal to MaxOrder, but slowly.
+It was found while comparing the corpus Mocs with the CDS `moc` crate's by eye, which needs every cell AST would add.
+
+The times below were measured on 2026-12-05 on Linux x86_64: the C library is the reference build at `37f52a20` (AST 9.6.0) compiled by gcc with `-O2`, and CDS is the `moc` crate 0.19.3, calling `moc::deser::stcs::stcs2moc(depth, Some(2), text)` in a release build.
+The documents are the corpus's `adass2010-figure1.stcs`, `adass2010-figure1-nobox.stcs` and `polygon.stcs`; "default" is MinOrder left unset.
+
+| Document | MaxOrder | MinOrder | C `astAddRegion` (s) | MocLength | CDS `stcs2moc` (s) | CDS cells (multi-order list) |
+|---|---|---|---|---|---|---|
+| `adass2010-figure1` | 12 | 12 | 198.6 | 37009 | refused | |
+| `adass2010-figure1` | 12 | default | 1.43 | 36958 | refused | |
+| `adass2010-figure1` | 8 | 8 | 0.84 | 2259 | refused | |
+| `adass2010-figure1` | 8 | default | 0.055 | 2231 | refused | |
+| `adass2010-figure1-nobox` | 12 | 12 | 67.9 | 24929 | 0.064 | 25146 |
+| `adass2010-figure1-nobox` | 12 | default | 0.51 | 24929 | 0.064 | 25146 |
+| `adass2010-figure1-nobox` | 8 | 8 | 0.30 | 1525 | 0.004 | 1583 |
+| `polygon` | 12 | 12 | 2.48 | 3854 | 0.0042 | 4233 |
+| `polygon` | 12 | default | 0.052 | 3852 | 0.0042 | 4233 |
+
+The Rust port, in a release build, takes 186 s for the first row and gives the same 37009 cells, so the cost is the algorithm's, not one implementation's.
+CDS refuses `adass2010-figure1` because it has a Box, which the crate's `visit_box` refuses in every case (the section above, <https://github.com/cds-astro/cds-moc-rust/issues/19>).
+CDS admits every cell the Region overlaps, where AST admits the cells whose centers lie inside it, so the cell counts are comparable but not equal.
+
+What the measurements show:
+
+1. With MinOrder equal to MaxOrder, `astAddRegion` tests every cell of the Region's bounding box at MaxOrder through the Region's transformation, so its cost grows with the area at full resolution and with the cost of the Region's inside test.
+   A CmpRegion (`adass2010-figure1`) costs several times a Polygon per point.
+   At order 12 this is 50 to 140 times the cost of the default search.
+2. The default search starts from a grid at MinOrder, whose default the attribute's documentation gives as "(MaxOrder-5), with a lower limit of zero" (7 at order 12, 3 at order 8), and it misses cells smaller than one cell of that grid, as the same documentation warns.
+   It misses 51 of 37009 cells for `adass2010-figure1` at order 12, 28 of 2259 at order 8, and 2 of 3854 for `polygon` at order 12.
+   A by-eye comparison with a CDS MOC therefore needs MinOrder equal to MaxOrder, which is the slow path.
+3. CDS's `stcs2moc` is 8 to 12 times faster than AST's default search on the same documents, and several hundred to about a thousand times faster than the MinOrder equal to MaxOrder path at order 12.
+   It classifies each coarse cell as fully inside, fully outside or partly inside the Region with geometric predicates, and descends only through the cells that are partly inside.
+
+A suggestion for the maintainers: the MinOrder equal to MaxOrder path could classify each coarse cell with `astOverlap` between the cell's boundary, as a Polygon, and the Region, and descend only through the cells that partly overlap it, keeping the center test at MaxOrder for those.
+The exhaustive mode would then cost about what the default search costs, without missing cells.
 
 ## Appendix A: reproducer
 
