@@ -379,15 +379,13 @@ static void checkLargeRegionHighOrder( int *status ) {
 /* When MinOrder has not been set, astAddRegion starts at a lower order
    than the default if the bounding box of the Region would hold too many
    cells at the default order, and the cells of the initial grid are
-   tested in chunks whatever its size. Neither changes the Moc of a Region
-   without holes, so this Circle of radius 80 degrees must give the same
-   cells at MaxOrder 10 from the default initial grid, from a grid at
-   MinOrder 5 and from a grid at order 9 that holds about a million cells
-   and so is tested in many chunks. The cells can differ where the
-   boundary of the Circle passes between the test points of a cell at one
-   starting order but not another, so a difference of a few of the six
-   thousand cells along the boundary is allowed. The MinOrder attribute
-   must report its default whatever order the search started at. */
+   tested in chunks whatever its size. The search finds exactly the cells
+   whose centres are inside the Region whatever the starting order, so
+   this Circle of radius 80 degrees must give identical cells at MaxOrder
+   10 from the default initial grid, from a grid at MinOrder 5 and from a
+   grid at order 9 that holds about a million cells and so is tested in
+   many chunks. The MinOrder attribute must report its default whatever
+   order the search started at. */
 static void checkLargeRegionMinOrder( int *status ) {
    AstMoc *moc, *moc2, *moc3, *diff;
    AstCircle *circle;
@@ -424,7 +422,7 @@ static void checkLargeRegionMinOrder( int *status ) {
 
    diff = astCopy( moc );
    astAddRegion( diff, AST__XOR, moc2 );
-   if( astOK && astGetD( diff, "MocArea" )/cell > 50.0 ) {
+   if( astOK && astGetI( diff, "MocLength" ) != 0 ) {
       printf( "checkLargeRegionMinOrder: %g cells differ\n",
               astGetD( diff, "MocArea" )/cell );
       stopit( "checkLargeRegionMinOrder: the default initial grid gives "
@@ -434,7 +432,7 @@ static void checkLargeRegionMinOrder( int *status ) {
 
    diff = astCopy( moc );
    astAddRegion( diff, AST__XOR, moc3 );
-   if( astOK && astGetD( diff, "MocArea" )/cell > 50.0 ) {
+   if( astOK && astGetI( diff, "MocLength" ) != 0 ) {
       printf( "checkLargeRegionMinOrder: %g cells differ\n",
               astGetD( diff, "MocArea" )/cell );
       stopit( "checkLargeRegionMinOrder: a grid at order 9 gives different "
@@ -614,6 +612,318 @@ static void checkBruteForceCentre( int *status ) {
    circle = astAnnul( circle );
    sf = astAnnul( sf );
    one = astAnnul( one );
+}
+
+/* The default search used to miss any Region smaller than the nine test
+   points of a cell at the starting order: a Circle of radius 0.3 degrees
+   at MaxOrder 8 starts at order 3, where the test points are 3.7 degrees
+   apart, and gave an empty Moc. */
+static void checkSmallCircleDefault( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 30.0*d2r, 20.0*d2r }, radius = 0.3*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   moc = mocOfRegion( (AstRegion *) circle, 8, -1, status );
+   oracle = mocOfRegion( (AstRegion *) circle, 8, 8, status );
+   if( astOK && astGetI( moc, "MocLength" ) == 0 ) {
+      stopit( "checkSmallCircleDefault: the default search gives an empty "
+              "Moc", status );
+   }
+   checkSameCells( moc, oracle, "checkSmallCircleDefault: the default "
+                   "search differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkSmallCircleDefault: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* A hole and an island of radius 0.1 degrees, far smaller than the 1.8
+   degree cells of the default starting grid at MaxOrder 10, used to be
+   filled in and missed. Positions are tested through the Moc as a Region:
+   a position outside it transforms to AST__BAD. */
+static void checkHoleAndIsland( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *big, *hole, *island;
+   AstCmpRegion *cut, *shape;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double c1[ 2 ] = { 100.0*d2r, -20.0*d2r };
+   double c2[ 2 ] = { 107.0*d2r, -20.0*d2r };
+   double rbig = 5.0*d2r, rsmall = 0.1*d2r;
+   double x[ 2 ], y[ 2 ], xout[ 2 ], yout[ 2 ];
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   big = astCircle( sf, 1, c1, &rbig, NULL, " " );
+   hole = astCircle( sf, 1, c1, &rsmall, NULL, " " );
+   astNegate( hole );
+   island = astCircle( sf, 1, c2, &rsmall, NULL, " " );
+   cut = astCmpRegion( big, hole, AST__AND, " " );
+   shape = astCmpRegion( cut, island, AST__OR, " " );
+
+   moc = mocOfRegion( (AstRegion *) shape, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) shape, 10, 10, status );
+   checkSameCells( moc, oracle, "checkHoleAndIsland: the default search "
+                   "differs from the oracle", status );
+
+   x[ 0 ] = c1[ 0 ]; y[ 0 ] = c1[ 1 ];
+   x[ 1 ] = c2[ 0 ]; y[ 1 ] = c2[ 1 ];
+   astTran2( moc, 2, x, y, 1, xout, yout );
+   if( astOK && xout[ 0 ] != AST__BAD ) {
+      stopit( "checkHoleAndIsland: the hole is filled in", status );
+   }
+   if( astOK && xout[ 1 ] == AST__BAD ) {
+      stopit( "checkHoleAndIsland: the island is missing", status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkHoleAndIsland: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   shape = astAnnul( shape );
+   cut = astAnnul( cut );
+   island = astAnnul( island );
+   hole = astAnnul( hole );
+   big = astAnnul( big );
+   sf = astAnnul( sf );
+}
+
+/* A Polygon 2 degrees long and 0.04 degrees wide, thinner than a cell at
+   MaxOrder 10, is found cell by cell from its centres. The vertices run
+   anti-clockwise as seen from inside the sphere, so the inside is the
+   strip; the first assertion guards that orientation. */
+static void checkThinPolygon( int *status ) {
+   AstMoc *moc, *oracle;
+   AstPolygon *spike;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double points[ 8 ] = { 202.0*d2r, 200.0*d2r, 200.0*d2r, 202.0*d2r,
+                          9.98*d2r, 9.98*d2r, 10.02*d2r, 10.02*d2r };
+   double x = 201.0*d2r, y = 10.0*d2r, xout, yout;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   spike = astPolygon( sf, 4, 4, points, NULL, " " );
+   astTran2( spike, 1, &x, &y, 1, &xout, &yout );
+   if( astOK && xout == AST__BAD ) {
+      stopit( "checkThinPolygon: the Polygon's inside is not the strip",
+              status );
+   }
+   moc = mocOfRegion( (AstRegion *) spike, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) spike, 10, 10, status );
+   if( astOK && astGetI( oracle, "MocLength" ) == 0 ) {
+      stopit( "checkThinPolygon: the oracle finds no cell", status );
+   }
+   checkSameCells( moc, oracle, "checkThinPolygon: the default search "
+                   "differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkThinPolygon: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   spike = astAnnul( spike );
+   sf = astAnnul( sf );
+}
+
+/* A Circle centred on RA 0, Dec 0: its boundary mesh may touch a facet
+   seam of the projection chosen for the search. */
+static void checkCircleOnSeam( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 0.0, 0.0 }, radius = 10.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   moc = mocOfRegion( (AstRegion *) circle, 9, -1, status );
+   oracle = mocOfRegion( (AstRegion *) circle, 9, 9, status );
+   checkSameCells( moc, oracle, "checkCircleOnSeam: the default search "
+                   "differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkCircleOnSeam: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* A negated Circle gives the cells of its complement, and keeps its
+   Negated attribute. */
+static void checkNegatedDefault( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 250.0*d2r, -40.0*d2r }, radius = 10.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   astNegate( circle );
+   moc = mocOfRegion( (AstRegion *) circle, 8, -1, status );
+   oracle = mocOfRegion( (AstRegion *) circle, 8, 8, status );
+   checkSameCells( moc, oracle, "checkNegatedDefault: the default search "
+                   "differs from the oracle", status );
+   if( astOK && !astGetI( circle, "Negated" ) ) {
+      stopit( "checkNegatedDefault: the Region's Negated attribute was "
+              "cleared", status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkNegatedDefault: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* The search sets MeshSize on its own copy of the Region, never on the
+   caller's. */
+static void checkCallerMeshSize( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 300.0*d2r, 60.0*d2r }, radius = 4.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, "MeshSize=20" );
+   moc = mocOfRegion( (AstRegion *) circle, 9, -1, status );
+   oracle = mocOfRegion( (AstRegion *) circle, 9, 9, status );
+   checkSameCells( moc, oracle, "checkCallerMeshSize: the default search "
+                   "differs from the oracle", status );
+   if( astOK && astGetI( circle, "MeshSize" ) != 20 ) {
+      stopit( "checkCallerMeshSize: the caller's MeshSize was changed",
+              status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkCallerMeshSize: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* At MaxOrder 2 the default MinOrder is 0, so the search starts from the
+   twelve base cells. */
+static void checkLowOrderDefault( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 80.0*d2r, 10.0*d2r }, radius = 40.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   moc = mocOfRegion( (AstRegion *) circle, 2, -1, status );
+   oracle = mocOfRegion( (AstRegion *) circle, 2, 2, status );
+   checkSameCells( moc, oracle, "checkLowOrderDefault: the default search "
+                   "differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkLowOrderDefault: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* A NullRegion has no usable boundary mesh, so the search falls back to
+   the nine-point classification and still gives an empty Moc without
+   error. */
+static void checkNullRegionMoc( int *status ) {
+   AstMoc *moc;
+   AstNullRegion *null;
+   AstSkyFrame *sf;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   null = astNullRegion( sf, NULL, " " );
+   moc = mocOfRegion( (AstRegion *) null, 6, -1, status );
+   if( astOK && astGetI( moc, "MocLength" ) != 0 ) {
+      stopit( "checkNullRegionMoc: a NullRegion gives a non-empty Moc",
+              status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkNullRegionMoc: error adding a NullRegion", status );
+   }
+   moc = astAnnul( moc );
+   null = astAnnul( null );
+   sf = astAnnul( sf );
+}
+
+/* The STC-S document of figure 1 of the ADASS 2010 paper on the Moc
+   class, as in the corpus (adass2010-figure1.stcs): a union of Circles,
+   an intersection with a hole and a notch, and a Box. At MaxOrder 12 the
+   default search used to miss 51 of its 37009 cells. */
+static const char *stcs_figure[] = {
+   "Union ICRS GEOCENTER ( Circle 180 10 20  Circle 190 10 20",
+   "Intersection ( Circle 120 -10 20  Difference ( Circle 130 -10 20",
+   "Circle 125 -10 2 )  Not (Circle 118 -8 3) )  Box 165 -30 30 60 )",
+   NULL };
+static int stcs_line = 0;
+static const char *stcsSource( void ) {
+   return stcs_figure[ stcs_line ] ? stcs_figure[ stcs_line++ ] : NULL;
+}
+
+static AstRegion *readStcsFigure( int *status ) {
+   AstStcsChan *ch;
+   AstObject *obj;
+   if( *status != 0 ) return NULL;
+   stcs_line = 0;
+   ch = astStcsChan( stcsSource, NULL,
+                     "StcsArea=1,StcsCoords=0,StcsProps=0" );
+   obj = astRead( ch );
+   ch = astAnnul( ch );
+   if( astOK && ( !obj || !astIsARegion( obj ) ) ) {
+      stopit( "readStcsFigure: the STC-S document did not read as a Region",
+              status );
+   }
+   return (AstRegion *) obj;
+}
+
+static void checkStcsFigure( int *status ) {
+   AstMoc *moc, *oracle;
+   AstRegion *figure;
+
+   if( *status != 0 ) return;
+   figure = readStcsFigure( status );
+   moc = mocOfRegion( figure, 10, -1, status );
+   oracle = mocOfRegion( figure, 10, 10, status );
+   if( astOK && astGetI( oracle, "MocLength" ) < 1000 ) {
+      stopit( "checkStcsFigure: the Moc is too small to be a test", status );
+   }
+   checkSameCells( moc, oracle, "checkStcsFigure: the default search "
+                   "differs from the oracle at MaxOrder 10", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkStcsFigure: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   figure = astAnnul( figure );
 }
 
 /* Malformed MOC text is reported: a string MOC with no order, at the end
@@ -990,6 +1300,15 @@ int main( void ) {
    checkLargeRange( status );
    checkOversampleNegate( status );
    checkBruteForceCentre( status );
+   checkSmallCircleDefault( status );
+   checkHoleAndIsland( status );
+   checkThinPolygon( status );
+   checkCircleOnSeam( status );
+   checkNegatedDefault( status );
+   checkCallerMeshSize( status );
+   checkLowOrderDefault( status );
+   checkNullRegionMoc( status );
+   checkStcsFigure( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );

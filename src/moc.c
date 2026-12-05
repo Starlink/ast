@@ -278,6 +278,12 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        the bounding box at its centre. It used to test nine points in
 *        each cell one order below and accept or drop the cells at MaxOrder
 *        from their corners without testing their centres.
+*        - astAddRegion descends only through the cells that the Region's
+*        boundary passes through, found from a mesh of points along the
+*        boundary, and decides every other cell from its centre. The
+*        nine-point test of each cell could miss an island or a hole
+*        smaller than a cell of the initial grid, and is now used only
+*        for pixel masks and for Regions with no usable boundary mesh.
 *class--
 */
 
@@ -319,6 +325,23 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
    MinOrder attribute has not been set. The grid starts at a lower order
    than the default MinOrder if it would otherwise hold more. */
 #define MAXBOX 262144
+
+/* The largest number of points in the boundary mesh used to find the cells
+   that the boundary of a Region passes through. It bounds the memory used
+   by the mesh and by the keys of its cells; a longer boundary is sampled
+   more coarsely and the search widens its margin to match. */
+#define MESHMAX 2097152
+
+/* Added to each grid index when a cell is packed into a 64 bit key, so that
+   indices made negative by the safety margins round the bounding box pack
+   as non-negative values. */
+#define KEYBIAS ( (int64_t) 1 << 30 )
+
+/* How PutCell treats a cell on the boundary path: decide it from its
+   centre, subdivide it without testing it, or drop it without testing it. */
+#define BSTATE_CENTRE 0
+#define BSTATE_SPLIT 1
+#define BSTATE_OUT 2
 
 /* The number of cells of the initial grid that astAddRegion and
    astAddPixelMask test at one time, which bounds the memory used for
@@ -407,6 +430,10 @@ typedef struct CellList {
    double *(ix[ AST__MXORDHPX + 1 ]);
    double *(iy[ AST__MXORDHPX + 1 ]);
    int len[ AST__MXORDHPX + 1 ];
+   int64_t *(bkey[ AST__MXORDHPX + 1 ]); /* Sorted keys of the cells the boundary passes through */
+   size_t nbkey[ AST__MXORDHPX + 1 ];    /* Number of keys at each order */
+   int brad[ AST__MXORDHPX + 1 ];        /* Cells either side of a boundary cell to treat as boundary */
+   int boundary;                         /* Are the boundary cells known? */
 } CellList;
 
 
@@ -561,26 +588,32 @@ static AstFitsChan *GetMocHeader( AstMoc *, int * );
 static AstFrame *FindSkyAxes( AstFrame *, const char *, int * );
 static AstFrameSet *GetHPX12FrameSet( AstMoc *, int, int * );
 static AstMapping *GetCachedMapping( AstMoc *, int, const char *, int * );
+static AstPointSet *BoundaryMesh( AstRegion *, int, double *, int * );
 static AstPointSet *RegBaseMesh( AstRegion *, int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
 static AstRegion *GetDefUnc( AstRegion *, int * );
 static Cell *MakeCell( int, int, int, Cell **, int * );
 static double GetMocArea( AstMoc *, int * );
+static double MeshLength( AstPointSet *, int * );
 static double GetPixelArea( AstFrameSet *, const AstDim *, int * );
 static double OrderToRes( int order );
+static int BoundaryKeys( CellList *, AstPointSet *, int, double, int * );
 static int Comp_corner( const void *, const void * );
 static int Comp_decra( const void *, const void * );
 static int Comp_endpoint( const void *, const void * );
 static int Comp_range( const void *, const void * );
 static int Comp_int64( const void *, const void * );
 static int Equal( AstObject *, AstObject *, int * );
+static int InBoundary( const CellList *, int, AstDim, AstDim );
 static int RegPins( AstRegion *, AstPointSet *, AstRegion *, int **, int * );
 static int RegTrace( AstRegion *, int, double *, double **, int * );
 static int ResToOrder( double );
+static AstDim ParentIndex( AstDim );
 static int log2_32( int );
 static int log2_64( int64_t );
 static int TestCell( AstMoc *, int, int64_t, int, int * );
 static int RegionBeyondBox( AstRegion *, AstMapping *, const AstDim[ 2 ], const AstDim[ 2 ], int * );
+static int64_t CellKey( AstDim, AstDim );
 static int64_t PosToNested( int, double, double );
 static int64_t XyToNested( int, int, int );
 static void AddCell( AstMoc *, int, int, int64_t, int * );
@@ -609,6 +642,7 @@ static void Sink1( void *, size_t, const char *, int * );
 static void Sink2( void *, size_t, const char *, int * );
 static const char *Source1( void *, size_t *, int * );
 static void TestPixels( PixelMask *, AstDim, AstPointSet *, int *, int *);
+static void UsedChildren( CellList *, int, AstDim, const AstDim *, const AstDim *, int *, int * );
 
 /* For debugging of astRegBaseMesh and astRegTrace. If the macro
    MESH_DEBUG is defined, output ascii tables will be created when the
@@ -2575,6 +2609,7 @@ f        The global status.
    AstMapping *maps[ AST__MXORDHPX + 1 ]; /* hpx->grid mappings for all orders */
    AstMapping *tempmap2;    /* Temporary Mapping pointer */
    AstMoc *that;            /* The Moc being added to "this" */
+   AstPointSet *mesh;       /* Mesh of points along the boundary of the Region */
    AstRegion *mapped;       /* Region Mapped into HEALPix grid coordinates */
    AstRegion *mapped_min;   /* Region Mapped into best HEALPix grid coordinates */
    AstRegion *picked;       /* Region spanning just sky axes */
@@ -2590,6 +2625,7 @@ f        The global status.
    double outa[2];          /* Bottom left corner of output box */
    double outb[2];          /* Top right corner of output box */
    double radius;           /* Radius of bounding disc */
+   double spacing;          /* Largest spacing of the mesh points, in grid units */
    int iproj;               /* Identifier for type of HEALPix projection */
    int iproj_min;           /* Identifier for best type of HEALPix projection */
    int irange;              /* Index of range in "that" */
@@ -2907,6 +2943,21 @@ f        The global status.
             clist.maps[ i ] = astXphMap( i, iproj_min, " ", status );
          }
 
+/* If the search starts below maxorder, find the cells at each order
+   that the boundary of the Region passes through, from a mesh of points
+   along the boundary. PutCell then subdivides those cells without
+   testing them and decides every other used cell within one gore of the
+   projection from its centre, so no feature smaller than a cell of the
+   initial grid is missed. A Region with no usable mesh leaves the sets
+   empty and PutCell tests nine points in each cell instead. */
+         if( minorder < maxorder ) {
+            mesh = BoundaryMesh( mapped_min, maxorder, &spacing, status );
+            if( mesh ) {
+               (void) BoundaryKeys( &clist, mesh, minorder, spacing, status );
+               mesh = astAnnul( mesh );
+            }
+         }
+
 /* Add to the Moc any parts of the cells in the best bounding box that
    are within the Region. */
          PutBox( this, maps, glbnd_min, gubnd_min, minorder, &clist, 0,
@@ -2925,6 +2976,7 @@ f        The global status.
             maps[ i ] = astAnnul( maps[ i ] ) ;
             clist.ix[ i ] = astFree( clist.ix[ i ] );
             clist.iy[ i ] = astFree( clist.iy[ i ] );
+            clist.bkey[ i ] = astFree( clist.bkey[ i ] );
             clist.maps[ i ] = astAnnul( clist.maps[ i ] );
          }
          picked = astAnnul( picked );
@@ -3093,6 +3145,273 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
    } else {
       (*parent_clearattrib)( this_object, attrib, status );
    }
+}
+
+static int BoundaryKeys( CellList *clist, AstPointSet *mesh, int minorder,
+                         double spacing, int *status ){
+/*
+*  Name:
+*     BoundaryKeys
+
+*  Purpose:
+*     Record the cells at each order that the boundary of a Region passes through.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     int BoundaryKeys( CellList *clist, AstPointSet *mesh, int minorder,
+*                       double spacing, int *status )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function finds the cell at order "clist->maxorder" that holds
+*     each point of a mesh along the boundary of a Region, in grid
+*     coordinates at that order, and then the ancestors of those cells at
+*     each order down to "minorder". The cells at each order are stored in
+*     the CellList as a sorted list of unique keys (see CellKey), so that
+*     InBoundary can test a cell with a binary search.
+*
+*     The boundary between two neighbouring mesh points can pass through
+*     cells that hold neither point. Such a cell is within "spacing" grid
+*     units of a cell that holds a mesh point, so InBoundary treats the
+*     cells within "brad" cells of a stored cell as boundary cells, where
+*     "brad" is "spacing" in units of the cell size at that order, and at
+*     least one.
+
+*  Parameters:
+*     clist
+*        Pointer to the CellList. Its "maxorder" field must be set. On
+*        exit its "bkey", "nbkey" and "brad" fields are set for each order
+*        from "minorder" to "maxorder - 1", and its "boundary" field is
+*        set non-zero.
+*     mesh
+*        A PointSet holding the mesh points, in grid coordinates at order
+*        "clist->maxorder". No point may be bad.
+*     minorder
+*        The order of the initial grid of the search.
+*     spacing
+*        The largest distance between neighbouring mesh points, in grid
+*        units at order "clist->maxorder".
+*     status
+*        Inherited status value.
+
+*  Returned Value:
+*     Non-zero if the cells were stored, zero if the mesh is empty or an
+*     error occurred.
+
+*/
+
+/* Local Variables: */
+   AstDim gx;
+   AstDim gy;
+   double **ptr;
+   double *px;
+   double *py;
+   double side;
+   int ip;
+   int np;
+   int order;
+   int64_t *keys;
+   int64_t *next;
+   size_t i;
+   size_t j;
+   size_t nkey;
+
+/* Check the global error status. */
+   if( !astOK ) return 0;
+
+/* Get the mesh points. */
+   np = astGetNpoint( mesh );
+   ptr = astGetPoints( mesh );
+   if( !astOK || np < 1 ) return 0;
+   px = ptr[ 0 ];
+   py = ptr[ 1 ];
+
+/* Form the key of the cell at order "maxorder" holding each mesh point. */
+   keys = astMalloc( np*sizeof( *keys ) );
+   if( !astOK ) return 0;
+   for( ip = 0; ip < np; ip++ ) {
+      gx = (AstDim) floor( px[ ip ] + 0.5 );
+      gy = (AstDim) floor( py[ ip ] + 0.5 );
+      keys[ ip ] = CellKey( gx, gy );
+   }
+   nkey = (size_t) np;
+
+/* Work down the orders. At each order the keys are those of the parents
+   of the cells at the order above, sorted with duplicates removed. */
+   for( order = clist->maxorder - 1; order >= minorder; order-- ) {
+      next = astMalloc( nkey*sizeof( *next ) );
+      if( !astOK ) break;
+      for( i = 0; i < nkey; i++ ) {
+         gx = ParentIndex( (AstDim) ( ( keys[ i ] & 0xFFFFFFFF ) - KEYBIAS ) );
+         gy = ParentIndex( (AstDim) ( ( keys[ i ] >> 32 ) - KEYBIAS ) );
+         next[ i ] = CellKey( gx, gy );
+      }
+      qsort( next, nkey, sizeof( *next ), Comp_int64 );
+      for( i = 0, j = 0; i < nkey; i++ ) {
+         if( j == 0 || next[ i ] != next[ j - 1 ] ) next[ j++ ] = next[ i ];
+      }
+      keys = astFree( keys );
+      keys = next;
+      nkey = j;
+
+/* Store the keys for this order, and the number of cells either side of
+   a stored cell within which the boundary may lie. */
+      clist->bkey[ order ] = astStore( NULL, keys, nkey*sizeof( *keys ) );
+      clist->nbkey[ order ] = nkey;
+      side = (double) ( (int64_t) 1 << ( clist->maxorder - order ) );
+      clist->brad[ order ] = (int) ceil( spacing/side );
+      if( clist->brad[ order ] < 1 ) clist->brad[ order ] = 1;
+   }
+   keys = astFree( keys );
+
+   if( astOK ) clist->boundary = 1;
+   return astOK;
+}
+
+static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
+                                  double *spacing, int *status ){
+/*
+*  Name:
+*     BoundaryMesh
+
+*  Purpose:
+*     Get a mesh of points along the boundary of a Region, one per cell.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
+*                                double *spacing, int *status )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function returns a mesh of points along the boundary of a
+*     Region whose current Frame is grid coordinates in an HPX-like
+*     projection at order "maxorder". The MeshSize attribute of the
+*     Region is set so that neighbouring mesh points are about one grid
+*     unit apart, with a lower limit of 200 points and an upper limit of
+*     MESHMAX points, and the largest spacing that results is returned.
+*
+*     The boundary length is measured from the mesh at the Region's
+*     current MeshSize, as the sum of the distances between neighbouring
+*     mesh points.
+
+*  Parameters:
+*     region
+*        Pointer to the Region. Its MeshSize attribute is changed, so this
+*        should be a private copy.
+*     maxorder
+*        The HEALPix order of the grid coordinates.
+*     spacing
+*        Address of a double in which to return the largest distance
+*        between neighbouring mesh points, in grid units.
+*     status
+*        Inherited status value.
+
+*  Returned Value:
+*     A pointer to a PointSet holding the mesh, or NULL if the Region has
+*     no usable mesh (an empty mesh, a mesh with a bad point, or an error
+*     while finding it). The error status is cleared in that case.
+
+*/
+
+/* Local Variables: */
+   AstPointSet *mesh;
+   AstPointSet *result;
+   double length;
+   int meshsize;
+   int rep;
+
+/* Initialise. */
+   result = NULL;
+   *spacing = 0.0;
+
+/* Check the global error status. */
+   if( !astOK ) return NULL;
+
+/* Work without error reporting, since a Region with no usable mesh is
+   handled by the caller rather than being an error. */
+   rep = astReporting( 0 );
+
+/* Measure the boundary length in grid units. */
+   mesh = astRegMesh( region );
+   length = MeshLength( mesh, status );
+   mesh = astAnnul( mesh );
+
+/* Choose the mesh size that puts the points about one grid unit apart,
+   and get the mesh at that size. */
+   if( astOK && length != AST__BAD ) {
+      if( length > (double) MESHMAX ) {
+         meshsize = MESHMAX;
+      } else if( length < 200.0 ) {
+         meshsize = 200;
+      } else {
+         meshsize = (int) ceil( length );
+      }
+      astSetMeshSize( region, meshsize );
+      result = astRegMesh( region );
+      if( MeshLength( result, status ) == AST__BAD ) {
+         result = astAnnul( result );
+      } else {
+         *spacing = length/meshsize;
+      }
+   }
+
+/* Clear any error, and reinstate error reporting. */
+   if( !astOK ) {
+      astClearStatus;
+      if( result ) result = astAnnul( result );
+   }
+   astReporting( rep );
+
+   return result;
+}
+
+static int64_t CellKey( AstDim ix, AstDim iy ){
+/*
+*  Name:
+*     CellKey
+
+*  Purpose:
+*     Pack the grid indices of a cell into a single key.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     int64_t CellKey( AstDim ix, AstDim iy )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function packs the two grid indices of a cell into one 64 bit
+*     value that orders and compares as an integer. Each index has KEYBIAS
+*     added so that an index made negative by the safety margins round a
+*     bounding box packs as a non-negative value; the biased index fits in
+*     32 bits at every supported order.
+
+*  Parameters:
+*     ix
+*        The grid index on the first axis.
+*     iy
+*        The grid index on the second axis.
+
+*  Returned Value:
+*     The key.
+
+*/
+   return ( ( (int64_t) iy + KEYBIAS ) << 32 ) | ( (int64_t) ix + KEYBIAS );
 }
 
 static void ClearCache( AstMoc *this, int *status ){
@@ -5709,6 +6028,66 @@ MAKEALL_GETSELECTIONBOUNDS(F,float)
 #undef EXTEND_BOX
 
 
+static int InBoundary( const CellList *clist, int order, AstDim ix,
+                       AstDim iy ){
+/*
+*  Name:
+*     InBoundary
+
+*  Purpose:
+*     See if the boundary of the Region may pass through a cell.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     int InBoundary( const CellList *clist, int order, AstDim ix,
+*                     AstDim iy )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function returns non-zero if the cell with grid indices (ix,iy)
+*     at the given order, or any cell within "clist->brad[ order ]" cells
+*     of it on both axes, holds a point of the boundary mesh recorded by
+*     BoundaryKeys. Such a cell may be crossed by the boundary and so must
+*     be subdivided rather than decided from its centre.
+
+*  Parameters:
+*     clist
+*        Pointer to the CellList holding the boundary cells.
+*     order
+*        The order of the cell.
+*     ix
+*        The grid index of the cell on the first axis.
+*     iy
+*        The grid index of the cell on the second axis.
+
+*  Returned Value:
+*     Non-zero if the boundary may pass through the cell.
+
+*/
+
+/* Local Variables: */
+   AstDim dx;
+   AstDim dy;
+   int64_t key;
+   int rad;
+
+   if( clist->nbkey[ order ] == 0 ) return 0;
+   rad = clist->brad[ order ];
+   for( dy = -rad; dy <= rad; dy++ ) {
+      for( dx = -rad; dx <= rad; dx++ ) {
+         key = CellKey( ix + dx, iy + dy );
+         if( bsearch( &key, clist->bkey[ order ], clist->nbkey[ order ],
+                      sizeof( key ), Comp_int64 ) ) return 1;
+      }
+   }
+   return 0;
+}
+
 static void IncorporateCells( AstMoc *this, CellList *clist,
                               int oversample, int negate,
                               int cmode, const char *method, int *status ){
@@ -6577,6 +6956,70 @@ static void MakeCorners( AstMoc *this, int order, Cell *cell_foot,
 
 }
 
+static double MeshLength( AstPointSet *mesh, int *status ){
+/*
+*  Name:
+*     MeshLength
+
+*  Purpose:
+*     Measure the length of a closed boundary from a mesh of points along it.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     double MeshLength( AstPointSet *mesh, int *status )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function returns the sum of the distances between neighbouring
+*     points of a 2-dimensional mesh, including the distance from the last
+*     point back to the first, in the coordinates of the mesh.
+
+*  Parameters:
+*     mesh
+*        Pointer to the PointSet holding the mesh.
+*     status
+*        Inherited status value.
+
+*  Returned Value:
+*     The length, or AST__BAD if the mesh is NULL, has no points, has a
+*     bad point, or an error occurs.
+
+*/
+
+/* Local Variables: */
+   double **ptr;
+   double *px;
+   double *py;
+   double dx;
+   double dy;
+   double result;
+   int ip;
+   int jp;
+   int np;
+
+   if( !astOK || !mesh ) return AST__BAD;
+   np = astGetNpoint( mesh );
+   ptr = astGetPoints( mesh );
+   if( !astOK || np < 1 ) return AST__BAD;
+   px = ptr[ 0 ];
+   py = ptr[ 1 ];
+
+   result = 0.0;
+   for( ip = 0; ip < np; ip++ ) {
+      if( px[ ip ] == AST__BAD || py[ ip ] == AST__BAD ) return AST__BAD;
+      jp = ( ip + 1 < np ) ? ip + 1 : 0;
+      dx = px[ jp ] - px[ ip ];
+      dy = py[ jp ] - py[ ip ];
+      result += sqrt( dx*dx + dy*dy );
+   }
+   return result;
+}
+
 static void MergeRanges( AstMoc *this, int start, int *status ){
 /*
 *  Name:
@@ -7029,6 +7472,42 @@ static double OrderToRes( int order ){
    return 211076.29/(double)( 1 << order );
 }
 
+static AstDim ParentIndex( AstDim g ){
+/*
+*  Name:
+*     ParentIndex
+
+*  Purpose:
+*     Get a grid index of the parent of a cell.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     AstDim ParentIndex( AstDim g )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     The four children of the cell with grid indices (ix,iy) at order N
+*     have indices (2*ix-1+a, 2*iy-1+b) at order N+1, for a and b in {0,1}
+*     (see AppendChildren). This function inverts that on one axis: it
+*     returns floor( (g + 1)/2 ), for an index "g" of either sign.
+
+*  Parameters:
+*     g
+*        A grid index of a cell at order N+1.
+
+*  Returned Value:
+*     The corresponding grid index of its parent at order N.
+
+*/
+   AstDim h = g + 1;
+   return ( h >= 0 ) ? h/2 : -( ( -h + 1 )/2 );
+}
+
 static int64_t PosToNested( int order, double x, double y ){
 /*
 *  Name:
@@ -7258,15 +7737,35 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
 *     Moc member function
 
 *  Description:
-*     This function examines a each specified HEALPix cell at a
-*     specified order to see if it overlaps a specified region of
-*     interest on the sky. If the cell is contained entirely within the
-*     region of interest, the complete cell is added to the supplied
-*     CellList. If the cell falls entirely outside the region of interest
-*     it is ignored. If it falls on the edge of the region of interest, the
+*     This function examines each specified HEALPix cell at a specified
+*     order to see if it overlaps a specified region of interest on the
+*     sky. If the cell is contained entirely within the region of
+*     interest, the complete cell is added to the supplied CellList. If
+*     the cell falls entirely outside the region of interest it is
+*     ignored. If it falls on the edge of the region of interest, the
 *     cell is subdivided into four child cells (i.e. the HEALPix order is
 *     increased by one), and this function is called recursively to check
-*     each child cell.
+*     each child cell. At the maximum order each cell is tested at its
+*     centre alone.
+*
+*     Whether a cell below the maximum order falls on the edge is decided
+*     in one of two ways. If the region of interest is a Region and the
+*     CellList records the cells its boundary passes through (see
+*     BoundaryKeys), a cell is on the edge when InBoundary says so, and
+*     every other used cell of the projection that lies wholly within one
+*     gore is wholly inside or wholly outside and is decided from its
+*     centre alone. A cell cut by a boundary between two gores is also
+*     subdivided, since its sky is shown partly by used cells elsewhere in
+*     the grid whose boundary cells are recorded there, and a cell with no
+*     used children is dropped (see UsedChildren). This finds every cell
+*     at the maximum order whose centre is inside the Region, however
+*     small the features of the Region are compared with the cells of the
+*     initial grid.
+*     Otherwise, a 3x3 grid of points covering the cell is tested, the
+*     cell is wholly inside if all nine are inside and wholly outside if
+*     all nine are outside, and the corners found for its children are
+*     passed down in "inorout" so that a child whose four corners agree
+*     is not tested again.
 
 *  Parameters:
 *     this
@@ -7319,20 +7818,20 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
 *        assume the whole cell is inside.
 *        If zero, some corners of the cell are inside and some are
 *        outside the region of interest, so subdivide.
-*        If NULL is suppliued, zero is assumed for all cells.
+*        If NULL is supplied, zero is assumed for all cells. The Region
+*        path with known boundary cells never passes corner knowledge
+*        down, so it always supplies NULL.
 *     method
 *        Name of calling method - for error messages.
 *     status
 *        Inherited status value.
 
 *  Notes:
-*     - Speeding up this algorithm by passing down corner information
-*     from the higher level sounds plausible, but in fact causes problems
-*     for regions which intersect the discontinuities at RA=0/6/12/18/24
-*     hours. At such points, the fact that a corner position is a valid
-*     interior point at order N does not guarantee that it is a valid
-*     interior point at order N+1, because the edges of the valid region
-*     of the projection changes with the order.
+*     - The nine-point path can miss an island or a hole smaller than a
+*     cell of the initial grid, and decides a cell at the maximum order
+*     from its corners when they agree, even if its centre is on the
+*     other side of the boundary. Pixel masks have no boundary mesh and
+*     so always use it.
 
 */
 
@@ -7352,11 +7851,14 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
    double **ptr1;
    double *px;
    double *py;
+   int *bstate;
    int *inside;
    int *iolist;
+   int *nused;
    int *pin;
    int allin;
    int allout;
+   int bpath;
    int i;
    int ii;
    int j;
@@ -7369,27 +7871,57 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
 
 /* Initialise */
    inside = NULL;
+   bstate = NULL;
+
+/* Is the region of interest a Region whose boundary cells are known? If
+   so, a cell the boundary passes through is subdivided without being
+   tested and every other used cell is decided from its centre alone. */
+   bpath = ( regtype == 0 && clist->boundary && order < clist->maxorder );
 
 /* How many test points per cell? If we have reached the maximum order,
-   just test the centre of each specified cell. Otherwise, test a 3x3
-   grid of points. */
-   if( order == clist->maxorder ) {
+   or the boundary cells are known, just test the centre of each specified
+   cell. Otherwise, test a 3x3 grid of points. */
+   if( order == clist->maxorder || bpath ) {
       npoint = 1;
    } else {
       npoint = 9;
    }
 
-/* Count how many zero values there are in the inorout array. Each zero
-   value (meaning that the "in-or-our" state of the cell is unknown)
-   requires 1/9 test points to be transformed. A NULL pointer means "all
-   zeros". */
-   if( inorout ){
-      psize = 0;
-      for( icell = 0; icell < ncell; icell++ ) {
-         if( !inorout[ icell ] ) psize++;
+/* On the boundary path, decide how to treat each cell. A cell that is cut
+   by a boundary of the projection between two gores (see UsedChildren),
+   or that the boundary of the Region passes through, is subdivided
+   without being tested. A cell with no used children is dropped without
+   being tested, since any sky it shows is shown by used cells elsewhere
+   in the grid, where it is tested. Every other cell is a used cell wholly
+   within one gore that the Region's boundary misses, so it is wholly
+   inside or wholly outside and its centre decides it. */
+   if( bpath ) {
+      bstate = astMalloc( ncell*sizeof( *bstate ) );
+      nused = astMalloc( ncell*sizeof( *nused ) );
+      UsedChildren( clist, order, ncell, ix, iy, nused, status );
+      if( astOK ) {
+         for( icell = 0; icell < ncell; icell++ ) {
+            if( nused[ icell ] == 0 ) {
+               bstate[ icell ] = BSTATE_OUT;
+            } else if( nused[ icell ] < 4 ||
+                       InBoundary( clist, order, ix[ icell ], iy[ icell ] ) ) {
+               bstate[ icell ] = BSTATE_SPLIT;
+            } else {
+               bstate[ icell ] = BSTATE_CENTRE;
+            }
+         }
       }
-   } else {
-      psize = ncell;
+      nused = astFree( nused );
+   }
+
+/* Count the cells whose state must be found from test points: those not
+   known from "inorout" (a NULL pointer means none are known) and, on the
+   boundary path, to be decided from their centres. Each needs 1 or 9
+   test points. */
+   psize = 0;
+   for( icell = 0; icell < ncell; icell++ ) {
+      if( ( !inorout || !inorout[ icell ] ) &&
+          ( !bstate || bstate[ icell ] == BSTATE_CENTRE ) ) psize++;
    }
 
 /* If the in/out state of any cell is not known, we find it now. */
@@ -7407,14 +7939,14 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
          for( icell = 0; icell < ncell; icell++ ) {
 
 /* If we do not yet know if the cell is either completely inside or
-   completely outside the ROI, we test a grid of points (1 or 9) spread
-   over the cell. So add the grid of points to be tested to the relevant
-   PointSet. */
-            if( !inorout || !inorout[ icell ] ) {
+   completely outside the ROI, and its centre is to decide it, we test a
+   grid of points (1 or 9) spread over the cell. So add the grid of
+   points to be tested to the relevant PointSet. */
+            if( ( !inorout || !inorout[ icell ] ) &&
+                ( !bstate || bstate[ icell ] == BSTATE_CENTRE ) ) {
 
-/* If we have reached the maximum order, just test the centre of each
-   specified cell. */
-               if( order == clist->maxorder ) {
+/* If only the centre is to be tested, add it. */
+               if( npoint == 1 ) {
                   *(px++) = ix[ icell ];
                   *(py++) = iy[ icell ];
 
@@ -7495,10 +8027,21 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
       for( icell = 0; icell < ncell; icell++ ) {
 
 /* Determine if the cell is all inside or all outside the region of
-   interest. First deal with cases where we were not told if the cell is
-   in or out, and therefore we need to use the test points determined
-   above. */
-         if( !inorout || !inorout[ icell ] ) {
+   interest. On the boundary path, a cell to be subdivided is neither,
+   and a cell to be dropped is all outside; neither has test points. */
+         if( bstate && bstate[ icell ] == BSTATE_SPLIT ) {
+            pinc = 0;
+            allin = 0;
+            allout = 0;
+
+         } else if( bstate && bstate[ icell ] == BSTATE_OUT ) {
+            pinc = 0;
+            allin = 0;
+            allout = 1;
+
+/* Otherwise, if we were not told if the cell is in or out, use the test
+   points determined above. */
+         } else if( !inorout || !inorout[ icell ] ) {
             pinc = 1;
             allin = 1;
             allout = 1;
@@ -7552,44 +8095,52 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
                ixc = 2*ix[ icell ] - 1;
                for( i = 0; i < 2; i++,ixc++,k++ ) {
 
-/* See if the four corners of the current sub-cell are entirely inside or
-   entirely outside the ROI. */
-                  allin = 1;
-                  allout = 1;
+/* On the nine-point path, see if the four corners of the current sub-cell
+   are entirely inside or entirely outside the ROI. On the boundary path
+   nothing is known about the sub-cell. */
+                  allin = 0;
+                  allout = 0;
+                  if( npoint == 9 ) {
+                     allin = 1;
+                     allout = 1;
 
-                  if( pin[k] ) {
-                     allout = 0;
-                  } else {
-                     allin = 0;
+                     if( pin[k] ) {
+                        allout = 0;
+                     } else {
+                        allin = 0;
+                     }
+
+                     if( pin[k+1] ) {
+                        allout = 0;
+                     } else {
+                        allin = 0;
+                     }
+
+                     if( pin[k+3] ) {
+                        allout = 0;
+                     } else {
+                        allin = 0;
+                     }
+
+                     if( pin[k+4] ) {
+                        allout = 0;
+                     } else {
+                        allin = 0;
+                     }
                   }
 
-                  if( pin[k+1] ) {
-                     allout = 0;
-                  } else {
-                     allin = 0;
-                  }
-
-                  if( pin[k+3] ) {
-                     allout = 0;
-                  } else {
-                     allin = 0;
-                  }
-
-                  if( pin[k+4] ) {
-                     allout = 0;
-                  } else {
-                     allin = 0;
-                  }
-
-/* Add the current sub-cell to the list to be put into the moc. */
+/* Add the current sub-cell to the list to be put into the moc, with its
+   corner knowledge on the nine-point path. */
                   nput++;
                   ilist = astGrow( ilist,  nput, sizeof(*ilist) );
                   jlist = astGrow( jlist,  nput, sizeof(*jlist) );
-                  iolist = astGrow( iolist,  nput, sizeof(*iolist) );
+                  if( npoint == 9 ) {
+                     iolist = astGrow( iolist,  nput, sizeof(*iolist) );
+                  }
                   if( astOK ) {
                      ilist[ nput - 1 ] = ixc;
                      jlist[ nput - 1 ] = iyc;
-                     iolist[ nput - 1 ] = allout-allin;
+                     if( iolist ) iolist[ nput - 1 ] = allout-allin;
                   }
                }
             }
@@ -7611,8 +8162,9 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
       }
    }
 
-/* Free the array of inside flags */
+/* Free the arrays of inside flags and cell states. */
    inside = astFree( inside );
+   bstate = astFree( bstate );
 }
 
 static int RegionBeyondBox( AstRegion *region, AstMapping *map,
@@ -10221,6 +10773,137 @@ static AstPointSet *Transform( AstMapping *this_mapping, AstPointSet *in,
 
 /* Return a pointer to the output PointSet. */
    return result;
+}
+
+static void UsedChildren( CellList *clist, int order, AstDim ncell,
+                          const AstDim *ix, const AstDim *iy, int *nused,
+                          int *status ){
+/*
+*  Name:
+*     UsedChildren
+
+*  Purpose:
+*     Count the used child cells of each cell in a list.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     void UsedChildren( CellList *clist, int order, AstDim ncell,
+*                        const AstDim *ix, const AstDim *iy, int *nused,
+*                        int *status )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function counts, for each cell in a list of cells at a given
+*     order, how many of the cell's four children at the next order are
+*     used cells of the HPX-like projection whose XphMaps are held in
+*     the CellList.
+*
+*     Not every cell of such a projection is used. In an HPX projection
+*     the cells of the bottom left and top right facets each appear
+*     twice and only one copy of each is used. In an XPH projection the
+*     boundaries between the four gores cut the cells of the equatorial
+*     facets that they cross in half, and each such cell is used in only
+*     one of its two gores. Since a cell at each order is used in a gore
+*     when its centre is on that gore's side of the boundary, a cut cell
+*     has children on both sides of the boundary that are used in
+*     different gores. Hence a cell with four used children is used and
+*     lies wholly within one gore, so all its descendants are used cells
+*     of the same gore; a cell with no used children has no used
+*     descendants and the sky it shows, if any, is shown by used cells
+*     elsewhere in the grid; and a cell with some used children is cut by
+*     a boundary of the projection.
+*
+*     A child is used if its centre is unchanged by a transformation from
+*     the projection to HPX12 and back through the XphMap for the child's
+*     order. The centre of an unused cell of an XPH projection transforms
+*     to bad values, and the centre of an unused copy of a cell of an HPX
+*     projection is moved to the used copy.
+
+*  Parameters:
+*     clist
+*        Pointer to the CellList holding the XphMaps.
+*     order
+*        The order of the cells in "ix" and "iy". Must be less than the
+*        maximum order recorded in the CellList.
+*     ncell
+*        The number of cells.
+*     ix
+*        The one-based grid index of each cell on the first axis.
+*     iy
+*        The one-based grid index of each cell on the second axis.
+*     nused
+*        Returned holding the number of used children (zero to four) of
+*        each cell. Should have "ncell" elements.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstDim icell;
+   AstPointSet *ps1;
+   AstPointSet *ps2;
+   AstPointSet *ps3;
+   double **ptr1;
+   double **ptr3;
+   double *px;
+   double *py;
+   double *qx;
+   double *qy;
+   int i;
+   int j;
+
+/* Check the global error status. */
+   if( !astOK ) return;
+
+/* Store the centres of the four children of each cell, in grid
+   coordinates at the next order. */
+   ps1 = astPointSet( 4*ncell, 2, "", status );
+   ptr1 = astGetPoints( ps1 );
+   if( astOK ) {
+      px = ptr1[ 0 ];
+      py = ptr1[ 1 ];
+      for( icell = 0; icell < ncell; icell++ ) {
+         for( j = 0; j < 2; j++ ) {
+            for( i = 0; i < 2; i++ ) {
+               *(px++) = 2*ix[ icell ] - 1 + i;
+               *(py++) = 2*iy[ icell ] - 1 + j;
+            }
+         }
+      }
+   }
+
+/* Transform them into HPX12 grid coordinates and back again. */
+   ps2 = astTransform( clist->maps[ order + 1 ], ps1, 1, NULL );
+   ps3 = astTransform( clist->maps[ order + 1 ], ps2, 0, NULL );
+   ptr3 = astGetPoints( ps3 );
+
+/* A child is used if its centre came back unchanged. An unused cell
+   moves by at least a cell or becomes bad. */
+   if( astOK ) {
+      px = ptr1[ 0 ];
+      py = ptr1[ 1 ];
+      qx = ptr3[ 0 ];
+      qy = ptr3[ 1 ];
+      for( icell = 0; icell < ncell; icell++ ) {
+         nused[ icell ] = 0;
+         for( i = 0; i < 4; i++, px++, py++, qx++, qy++ ) {
+            if( *qx != AST__BAD && *qy != AST__BAD &&
+                fabs( *qx - *px ) < HALF && fabs( *qy - *py ) < HALF ) {
+               nused[ icell ]++;
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   ps1 = astAnnul( ps1 );
+   ps2 = astAnnul( ps2 );
+   ps3 = astAnnul( ps3 );
 }
 
 static int64_t XyToNested( int order, int ix, int iy ){
