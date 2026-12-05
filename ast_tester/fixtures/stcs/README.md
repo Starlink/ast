@@ -63,6 +63,7 @@ Each program fails when either document starts to behave like the others.
 For a document with `moc=<order>`, the Rust port checks that the Moc it makes at that order from the Region the document reads to with StcsArea alone, with MinOrder equal to MaxOrder, differs from the CDS MOC only in the cells either side of the CDS MOC's boundary (its external and internal borders).
 The CDS MOC must also be the one in the `.moc` file, so that a change in the cells the crate chooses is seen.
 A document whose cells differ elsewhere is listed, with the reason, in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs`.
+Every row with `stcs=yes` whose area AST can make a Moc of is also compared cell for cell, at its `moc` order or at order 8, with a center-rule oracle in `tests/common/stcs_oracle.rs`, which evaluates the document's shapes with plain spherical geometry at the center of every HEALPix cell; the four AllSky rows and `position`, a PointList with no area, are excluded by name in `CENTER_RULE_EXCLUDED` because C makes their Moc empty.
 
 ## Notes on documents
 
