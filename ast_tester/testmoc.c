@@ -926,6 +926,121 @@ static void checkStcsFigure( int *status ) {
    figure = astAnnul( figure );
 }
 
+/* A Box of 3 by 2 degrees clipped by a Circle of radius 60 degrees keeps
+   only a 2 degree arc of the Circle's 312 degree boundary. The Circle must
+   still be sampled at one point per cell along that arc, which needs its
+   mesh size to follow its own length, not the length of the kept boundary. */
+static void checkCompoundKeepsSmallPiece( int *status ) {
+   AstMoc *moc, *oracle;
+   AstBox *box;
+   AstCircle *circle;
+   AstCmpRegion *piece;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double c1[ 2 ] = { 180.0*d2r, 0.0 }, radius = 60.0*d2r;
+   double c2[ 2 ] = { 239.5*d2r, 0.0 }, corner[ 2 ] = { 241.0*d2r, 1.0*d2r };
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, c1, &radius, NULL, " " );
+   box = astBox( sf, 0, c2, corner, NULL, " " );
+   piece = astCmpRegion( circle, box, AST__AND, " " );
+   moc = mocOfRegion( (AstRegion *) piece, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) piece, 10, 10, status );
+   checkSameCells( moc, oracle, "checkCompoundKeepsSmallPiece: the default "
+                   "search differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkCompoundKeepsSmallPiece: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   piece = astAnnul( piece );
+   box = astAnnul( box );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
+/* A Moc used as a component of a CmpRegion has a mesh of its boundary cell
+   corners at its own order, eight cells apart at MaxOrder 10 for a Moc of
+   order 7, whatever MeshSize says. */
+static void checkCompoundWithMoc( int *status ) {
+   AstMoc *moc, *oracle, *part;
+   AstCircle *c7, *c10;
+   AstCmpRegion *shape;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double c1[ 2 ] = { 50.0*d2r, 40.0*d2r }, r1 = 3.0*d2r;
+   double c2[ 2 ] = { 54.0*d2r, 40.0*d2r }, r2 = 2.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   c7 = astCircle( sf, 1, c1, &r1, NULL, " " );
+   part = mocOfRegion( (AstRegion *) c7, 7, 7, status );
+   c10 = astCircle( sf, 1, c2, &r2, NULL, " " );
+   shape = astCmpRegion( part, c10, AST__OR, " " );
+   moc = mocOfRegion( (AstRegion *) shape, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) shape, 10, 10, status );
+   checkSameCells( moc, oracle, "checkCompoundWithMoc: the default search "
+                   "differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkCompoundWithMoc: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   shape = astAnnul( shape );
+   c10 = astAnnul( c10 );
+   part = astAnnul( part );
+   c7 = astAnnul( c7 );
+   sf = astAnnul( sf );
+}
+
+/* The same clipped Circle wrapped in an Stc and joined to a small Circle
+   nearby: the 60 degree Circle must still be found and sampled densely
+   when it sits inside an Stc inside a CmpRegion. (astAddRegion replaces
+   an Stc at any depth by the Region it encapsulates when it picks the
+   sky axes, so this pins that behaviour rather than a branch of the walk
+   down the Region tree.) */
+static void checkStcCompound( int *status ) {
+   AstMoc *moc, *oracle;
+   AstBox *box;
+   AstCircle *circle, *small;
+   AstCmpRegion *piece, *shape;
+   AstSkyFrame *sf;
+   AstStcResourceProfile *stc;
+   const double d2r = AST__DPI/180.0;
+   double c1[ 2 ] = { 180.0*d2r, 0.0 }, radius = 60.0*d2r;
+   double c2[ 2 ] = { 239.5*d2r, 0.0 }, corner[ 2 ] = { 241.0*d2r, 1.0*d2r };
+   double c3[ 2 ] = { 240.0*d2r, 3.0*d2r }, r3 = 0.5*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, c1, &radius, NULL, " " );
+   box = astBox( sf, 0, c2, corner, NULL, " " );
+   piece = astCmpRegion( circle, box, AST__AND, " " );
+   stc = astStcResourceProfile( piece, 0, NULL, " " );
+   small = astCircle( sf, 1, c3, &r3, NULL, " " );
+   shape = astCmpRegion( stc, small, AST__OR, " " );
+   moc = mocOfRegion( (AstRegion *) shape, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) shape, 10, 10, status );
+   checkSameCells( moc, oracle, "checkStcCompound: the default search "
+                   "differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkStcCompound: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   shape = astAnnul( shape );
+   small = astAnnul( small );
+   stc = astAnnul( stc );
+   piece = astAnnul( piece );
+   box = astAnnul( box );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
 /* Malformed MOC text is reported: a string MOC with no order, at the end
    of the text or before more of it; one whose final range ends before it
    starts; an order that is too large only once narrowed to an int; an
@@ -1309,6 +1424,9 @@ int main( void ) {
    checkLowOrderDefault( status );
    checkNullRegionMoc( status );
    checkStcsFigure( status );
+   checkCompoundKeepsSmallPiece( status );
+   checkCompoundWithMoc( status );
+   checkStcCompound( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );

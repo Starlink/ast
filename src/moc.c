@@ -284,6 +284,10 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        nine-point test of each cell could miss an island or a hole
 *        smaller than a cell of the initial grid, and is now used only
 *        for pixel masks and for Regions with no usable boundary mesh.
+*        - The size of that mesh is chosen from the longest component
+*        boundary of a compound Region, so a component of which only a
+*        small piece is kept is still sampled at one point per cell, and
+*        a Moc component's own cell size sets the margin of the search.
 *class--
 */
 
@@ -387,6 +391,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 #include "permmap.h"             /* Axis permutations */
 #include "polygon.h"             /* AST__LE/GT etc */
 #include "region.h"              /* Frame regions (parent class) */
+#include "pointlist.h"           /* Regions holding a set of points */
 #include "shiftmap.h"            /* Shift of origin Mappings */
 #include "skyframe.h"            /* Celestial coordinate systems */
 #include "unitmap.h"             /* Unit Mappings */
@@ -595,6 +600,7 @@ static AstRegion *GetDefUnc( AstRegion *, int * );
 static Cell *MakeCell( int, int, int, Cell **, int * );
 static double GetMocArea( AstMoc *, int * );
 static double MeshLength( AstPointSet *, int * );
+static int MeshScale( AstRegion *, AstMapping *, int, double *, double *, int * );
 static double GetPixelArea( AstFrameSet *, const AstDim *, int * );
 static double OrderToRes( int order );
 static int BoundaryKeys( CellList *, AstPointSet *, int, double, int * );
@@ -3301,9 +3307,15 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
 *     unit apart, with a lower limit of 200 points and an upper limit of
 *     MESHMAX points, and the largest spacing that results is returned.
 *
-*     The boundary length is measured from the mesh at the Region's
-*     current MeshSize, as the sum of the distances between neighbouring
-*     mesh points.
+*     The MeshSize is chosen from the longest boundary of any leaf of the
+*     Region tree (see MeshScale), each measured from its own mesh at its
+*     current MeshSize as the sum of the distances between neighbouring
+*     mesh points. A compound Region passes its MeshSize to every leaf,
+*     so a leaf of which only a short piece survives on the compound
+*     boundary is still sampled as densely along that piece as the
+*     longest leaf is along its whole boundary. The spacing returned is
+*     the larger of the spacing along the longest leaf and the spacing of
+*     the mesh of any Moc leaf, whose mesh ignores MeshSize.
 
 *  Parameters:
 *     region
@@ -3325,9 +3337,9 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
 */
 
 /* Local Variables: */
-   AstPointSet *mesh;
    AstPointSet *result;
    double length;
+   double mocspacing;
    int meshsize;
    int rep;
 
@@ -3342,14 +3354,14 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
    handled by the caller rather than being an error. */
    rep = astReporting( 0 );
 
-/* Measure the boundary length in grid units. */
-   mesh = astRegMesh( region );
-   length = MeshLength( mesh, status );
-   mesh = astAnnul( mesh );
+/* Measure the longest leaf boundary in grid units, and the spacing of
+   the mesh of any Moc leaf. */
+   length = 0.0;
+   mocspacing = 0.0;
 
-/* Choose the mesh size that puts the points about one grid unit apart,
-   and get the mesh at that size. */
-   if( astOK && length != AST__BAD ) {
+/* Choose the mesh size that puts the points about one grid unit apart
+   along the longest leaf boundary, and get the mesh at that size. */
+   if( MeshScale( region, NULL, maxorder, &length, &mocspacing, status ) ) {
       if( length > (double) MESHMAX ) {
          meshsize = MESHMAX;
       } else if( length < 200.0 ) {
@@ -3363,6 +3375,7 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
          result = astAnnul( result );
       } else {
          *spacing = length/meshsize;
+         if( mocspacing > *spacing ) *spacing = mocspacing;
       }
    }
 
@@ -7017,6 +7030,159 @@ static double MeshLength( AstPointSet *mesh, int *status ){
       dy = py[ jp ] - py[ ip ];
       result += sqrt( dx*dx + dy*dy );
    }
+   return result;
+}
+
+static int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
+                      double *length, double *spacing, int *status ){
+/*
+*  Name:
+*     MeshScale
+
+*  Purpose:
+*     Find the longest boundary and the coarsest mesh among the leaves of
+*     a Region.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "moc.h"
+*     int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
+*                    double *length, double *spacing, int *status )
+
+*  Class Membership:
+*     Moc member function
+
+*  Description:
+*     This function walks the tree of Regions below a Region, through
+*     the two components of each CmpRegion, and measures each leaf. The
+*     boundary length of a leaf is the length
+*     of its mesh in grid coordinates at order "maxorder", and the longest
+*     is returned in "length". The MeshSize of a compound Region is passed
+*     on to every leaf, so a mesh of that many points along the longest
+*     leaf boundary puts the points of every leaf no further apart than
+*     those of the longest, however little of a leaf's boundary survives
+*     on the boundary of the compound Region.
+*
+*     A Moc leaf is not measured, since its mesh holds the corners of its
+*     boundary cells at its own order whatever its MeshSize, and may be
+*     sparser than the grid: the spacing of its points in grid units at
+*     order "maxorder" is returned in "spacing" instead. A PointList leaf
+*     has no boundary and contributes nothing.
+
+*  Parameters:
+*     region
+*        Pointer to the Region.
+*     map
+*        Pointer to a Mapping from the current Frame of the leaves below
+*        "region" to grid coordinates at order "maxorder", or NULL if the
+*        current Frame of "region" itself is those grid coordinates. The
+*        components of a CmpRegion are held in its base Frame, so a
+*        CmpRegion at the top of the tree supplies its own base to current
+*        Mapping for its components.
+*     maxorder
+*        The HEALPix order of the grid coordinates.
+*     length
+*        Address of a double holding the longest leaf boundary found so
+*        far, in grid units. Updated on exit. Should be zero on the first
+*        call.
+*     spacing
+*        Address of a double holding the largest Moc mesh spacing found so
+*        far, in grid units. Updated on exit. Should be zero on the first
+*        call.
+*     status
+*        Inherited status value.
+
+*  Returned Value:
+*     Non-zero if every leaf was measured. Zero if a leaf has no usable
+*     mesh (an empty mesh, a mesh with a bad point or an error while
+*     finding it), or if a compound Region below the top of the tree holds
+*     its children in a Frame other than the one "map" transforms, as a
+*     compound Region that has itself been mapped does.
+
+*  Notes:
+*     - An Stc is not looked into. The Regions given to this function have
+*     had their sky axes picked by astAddRegion, which replaces an Stc at
+*     any depth by the Region it encapsulates.
+*/
+
+/* Local Variables: */
+   AstMapping *cmap;
+   AstMapping *smap;
+   AstPointSet *mesh;
+   AstPointSet *tmesh;
+   AstRegion *child1;
+   AstRegion *child2;
+   double leaflen;
+   double leafsp;
+   int inv1;
+   int inv2;
+   int result;
+   int series;
+
+/* Initialise. */
+   result = 0;
+
+/* Check the global error status. */
+   if( !astOK ) return result;
+
+/* A CmpRegion holds its components in its base Frame. At the top of the
+   tree the components need this Region's base to current Mapping. Below
+   the top, "map" transforms the Frame that this Region is in, so it
+   serves the components only if this Region's base and current Frames
+   are the same. */
+   if( astIsACmpRegion( region ) ) {
+      cmap = astRegMapping( region );
+      if( map ) {
+         smap = astSimplify( cmap );
+         cmap = astAnnul( cmap );
+         if( astIsAUnitMap( smap ) ) cmap = astClone( map );
+         smap = astAnnul( smap );
+      }
+
+      if( cmap ) {
+         astDecompose( region, &child1, &child2, &series, &inv1, &inv2 );
+         result = MeshScale( child1, cmap, maxorder, length, spacing,
+                             status ) &&
+                  MeshScale( child2, cmap, maxorder, length, spacing,
+                             status );
+         child1 = astAnnul( child1 );
+         child2 = astAnnul( child2 );
+         cmap = astAnnul( cmap );
+      }
+
+/* The mesh of a Moc holds the corners of its boundary cells at its own
+   order, so its points are one cell at that order apart. */
+   } else if( astIsAMoc( region ) ) {
+      if( astTestMaxOrder( (AstMoc *) region ) ) {
+         leafsp = ldexp( 1.0, maxorder - astGetMaxOrder( (AstMoc *) region ) );
+         if( leafsp > *spacing ) *spacing = leafsp;
+      }
+      result = 1;
+
+/* A PointList has no boundary. */
+   } else if( astIsAPointList( region ) ) {
+      result = 1;
+
+/* Any other leaf: measure its mesh in grid coordinates. */
+   } else {
+      mesh = astRegMesh( region );
+      if( map ) {
+         tmesh = astTransform( map, mesh, 1, NULL );
+         mesh = astAnnul( mesh );
+         mesh = tmesh;
+      }
+      leaflen = MeshLength( mesh, status );
+      mesh = astAnnul( mesh );
+      if( astOK && leaflen != AST__BAD ) {
+         if( leaflen > *length ) *length = leaflen;
+         result = 1;
+      }
+   }
+
+/* Return the result. */
+   if( !astOK ) result = 0;
    return result;
 }
 
