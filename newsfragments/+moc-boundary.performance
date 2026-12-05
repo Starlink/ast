@@ -1,0 +1,2 @@
+astAddRegion now finds the cells of a Region by sampling its boundary and subdividing only the cells that the boundary passes through, so a Region at a high MaxOrder is converted in a time that grows with the length of its boundary rather than with its area.
+A compound STC-S figure of five Circles and a Box at MaxOrder 12 takes 0.9 seconds with the default MinOrder, against 1.4 seconds before (when 51 of its 37009 cells were missed), and 93 seconds with MinOrder equal to MaxOrder, against 198 seconds before.

@@ -923,6 +923,23 @@ static void checkStcsFigure( int *status ) {
    }
    moc = astAnnul( moc );
    oracle = astAnnul( oracle );
+
+/* At MaxOrder 12 the default search must give the cell count that the
+   oracle (MinOrder equal to MaxOrder) gave on 2026-12-05, 37009. The oracle
+   takes minutes at this order, so the count is pinned instead. The old
+   search found 36958. */
+   moc = mocOfRegion( figure, 12, -1, status );
+   if( astOK && astGetI( moc, "MocLength" ) != 37009 ) {
+      printf( "checkStcsFigure: MocLength at MaxOrder 12 is %d, not 37009\n",
+              astGetI( moc, "MocLength" ) );
+      stopit( "checkStcsFigure: the default search at MaxOrder 12 does not "
+              "give the pinned cell count", status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkStcsFigure: error making the MaxOrder 12 Moc", status );
+   }
+   moc = astAnnul( moc );
    figure = astAnnul( figure );
 }
 

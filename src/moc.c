@@ -288,6 +288,8 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        boundary of a compound Region, so a component of which only a
 *        small piece is kept is still sampled at one point per cell, and
 *        a Moc component's own cell size sets the margin of the search.
+*        - The astAddRegion and MinOrder documentation describe the new
+*        search.
 *class--
 */
 
@@ -2543,21 +2545,21 @@ f     CMODE parameter.
 *     algorithm is used to find the HEALPix cells that are inside the Region.
 *     An initial grid, corresponding to the HEALPix cells at the order given
 *     by the Moc's "MinOrder" attribute, is placed over the bounding box of
-*     the supplied Region. Each of these cells is tested at 9 positions
-*     (corners, edge-centres and cell-centre). If all 9 positions are inside
-*     the supplied Region, then the whole cell is assumed to be inside the
-*     Region. If no positions are inside the supplied Region, then the whole
-*     cell is assumed to be outside the Region. If there is a mix of inside
-*     and outside positions, the cell is divided into four sub-cells at
-*     HEALPix order "MinOrder+1", and the same test is applied to each
-*     sub-cell in turn. When the HEALPix order reaches the value of the
-*     Moc's "MaxOrder" attribute, each cell is tested only at the cell
-*     centre, and is assumed to be inside the Region if the cell centre is
-*     in the Region.
+*     the supplied Region. The boundary of the Region is sampled by a mesh
+*     of points about one cell apart at the order given by the Moc's
+*     "MaxOrder" attribute, and each cell of the grid that the boundary
+*     passes through is divided into four sub-cells at the next order, and
+*     so on until the order reaches "MaxOrder". Every other cell lies
+*     wholly inside or wholly outside the Region, and is included or
+*     omitted according to whether its centre is inside the Region. At
+*     "MaxOrder", each cell is included if its centre is inside the Region.
 *
-*     This process means that contiguous "islands" or "holes" in the
-*     supplied region may be missed if they are smaller than the cell size
-*     associated with HEALPix order "MinOrder".
+*     The Moc therefore holds the cells at "MaxOrder" whose centres are
+*     inside the Region, whatever the value of "MinOrder": no "island" or
+*     "hole" in the Region is missed, however small. "MinOrder" affects
+*     only the time taken. A value at or above "MaxOrder" tests every cell
+*     of the bounding box at its centre, which is slow and is not needed
+*     for completeness.
 *
 *     If no value has been set for the MinOrder attribute, the initial
 *     grid is started at a lower order than the default MinOrder if the
@@ -11292,23 +11294,32 @@ astMAKE_TEST(Moc,MaxOrder,( this->maxorder != -INT_MAX ))
 *     Integer.
 
 *  Description:
-*     This attribute controls the size of the largest hole or island that
-*     could be missed when adding Regions or pixel masks into a Moc using
-c     methods astAddRegion or astAddPixelMask.
-f     methods AST_ADDREGION or AST__ADDPIXELMASK.
-*     It gives the resolution of the initial grid used to identify areas
-*     that are inside or outside the Region or pixel mask, expressed as a
-*     HEALPix order in the range zero to 27 (this class does not support
-*     orders greater than 27). Unselected areas (i.e. bounded "holes" or
-*     or "islands"in the selection) that are smaller than one cell of this
-*     initial grid may be missed (i.e. such holes may be "filled in" and
-*     islands omitted in the resulting Moc).
+*     This attribute gives the HEALPix order of the initial grid used by
+c     methods astAddRegion and astAddPixelMask
+f     methods AST_ADDREGION and AST_ADDPIXELMASK
+*     to identify areas that are inside or outside the Region or pixel
+*     mask, in the range zero to 27 (this class does not support orders
+*     greater than 27).
+*
+c     For astAddRegion
+f     For AST_ADDREGION
+*     the value affects only the time taken. The search finds the cells
+*     whose centres are inside the Region whatever the value of MinOrder,
+*     and is fastest when MinOrder is a few orders below MaxOrder.
+*
+c     For astAddPixelMask<X>
+f     For AST_ADDPIXELMASK<X>
+*     the attribute controls the size of the largest hole or island that
+*     could be missed. Unselected areas (i.e. bounded "holes" or "islands"
+*     in the selection) that are smaller than one cell of the initial grid
+*     may be missed (i.e. such holes may be "filled in" and islands omitted
+*     in the resulting Moc).
 *
 *     The default value is (MaxOrder-5), with a lower limit of zero. For
 *     instance, if MaxOrder is 16 (a resolution of 3.2 arc-seconds), then
-*     MinOrder will be 11, meaning that bounded holes within selected areas
+*     MinOrder will be 11, meaning that bounded holes within a pixel mask
 *     may be filled in if the hole is smaller than 103 arc-seconds. Increase
-*     the value of this attribute to ensures that only holes smaller than
+*     the value of this attribute to ensure that only holes smaller than
 *     this value can be missed. Note, doing so will increase the time spent
 *     creating the Moc.
 *
@@ -11322,8 +11333,9 @@ f     AST_ADDREGION and AST_ADDPIXELMASK<X>
 *     explicitly to use a particular order whatever the size of the Region
 *     or pixel array.
 *
-*     To ensure no pixels are missed, set MinOrder equal to MaxOrder, or
-*     slightly higher to include features smaller than cells at MaxOrder.
+*     To ensure no pixels of a pixel mask are missed, set MinOrder equal to
+*     MaxOrder, or slightly higher to include features smaller than cells
+*     at MaxOrder.
 *
 *     The MinRes attribute is equivalent to MinOrder but expresses the
 *     resolution as a number of arc-seconds rather than as a HEALPix order.
