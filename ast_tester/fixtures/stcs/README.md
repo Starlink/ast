@@ -12,13 +12,16 @@ Two programs check them: `ast_tester/check_stcs_corpus.c`, one `stcs_corpus_<nam
 <name> moc=<order>|moc=- stcs=yes|no|- [indent]
 ```
 
-- `moc=<order>`: the document's MOC at that HEALPix order is compared with the one the CDS `moc` Rust crate makes, and is in `<name>.moc`.
+- `moc=<order>`: the document's MOC at that HEALPix order is compared with the CDS crates' bracket.
+  The `<name>.moc` file is the CDS overlap set, the MOC the `moc` Rust crate's `stcs2moc` makes, and `<name>.fullin.moc` is the CDS full-in set, the cells the CDS crates find fully inside the region.
+  The Rust port's `write_expectations` writes both.
+  The port's Moc, made at that order from the document's region, must contain every cell of the full-in set and lie within the overlap set, both exactly.
   `moc=-`: it is not, because the reader rejects the document or the `moc` crate refuses it (the comment says why).
 - `stcs=yes|no|-`: whether the CDS `stc-s` Rust crate parses the document by the IVOA grammar; a `no` names the grammar point in the comment, and `-` means the crate has not checked the document yet.
 - `indent`: the document is also written back with Indent set at the default StcsLength, as `<name>.out-indent`.
 
 The C checker reads the name and the `indent` field; the `moc` and `stcs` fields are for the Rust port's checks against the CDS crates.
-A row written from C carries `moc=- stcs=-` until the Rust port fills the two fields in, with the `.moc` file.
+A row written from C carries `moc=- stcs=-` until the Rust port fills the two fields in, with the `.moc` and `.fullin.moc` files.
 
 The expectation files of a document the reader rejects:
 
@@ -37,6 +40,7 @@ Those of any other document:
 And of a document with `moc=<order>`:
 
 - `<name>.moc`: the MOC the CDS `moc` crate's `stcs2moc` makes from the document at that order, in its ASCII form and nothing else, so Aladin and MOCPy read it.
+- `<name>.fullin.moc`: the cells the CDS crates find fully inside the document's region at that order, in the same ASCII form, written by the Rust port with the `.moc` file.
 
 The dumps use the extension `.native`, not `.ast`, because every `.ast` file in the fixture tree is taken for a transform fixture by the transform oracle's coverage test.
 
@@ -60,9 +64,9 @@ Two documents are checked for what they do instead, each listed by name with the
 `position`, in `READ_BACK_EXCLUDED`, writes text the reader rejects, and that text must still fail to read with `AST__BADIN`.
 Each program fails when either document starts to behave like the others.
 
-For a document with `moc=<order>`, the Rust port checks that the Moc it makes at that order from the Region the document reads to with StcsArea alone, with MinOrder equal to MaxOrder, differs from the CDS MOC only in the cells either side of the CDS MOC's boundary (its external and internal borders).
-The CDS MOC must also be the one in the `.moc` file, so that a change in the cells the crate chooses is seen.
-A document whose cells differ elsewhere is listed, with the reason, in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs`.
+For a document with `moc=<order>`, the Rust port checks that AST's Moc at the row's order, made from the Region the document reads to with StcsArea alone with MinOrder equal to MaxOrder, contains every cell of the `.fullin.moc` file and lies within the `.moc` file, both exactly, since a cell whose center is inside overlaps the region and a cell fully inside has its center inside.
+The CDS crates must also give the cells of the two files, so that a change in the cells they choose is seen.
+A document whose Moc falls outside those bounds is listed, with the reason, in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs`.
 Every row with `stcs=yes` whose area AST can make a Moc of is also compared cell for cell, at its `moc` order or at order 8, with a center-rule oracle in `tests/common/stcs_oracle.rs`, which evaluates the document's shapes with plain spherical geometry at the center of every HEALPix cell; the four AllSky rows and `position`, a PointList with no area, are excluded by name in `CENTER_RULE_EXCLUDED` because C makes their Moc empty.
 
 ## Notes on documents
@@ -74,7 +78,7 @@ Every row with `stcs=yes` whose area AST can make a Moc of is also compared cell
 
 ## Regenerating
 
-The expectation files are written by the C library, with the `--write` option of `check_stcs_corpus`:
+The expectation files other than the `.moc` and `.fullin.moc` files are written by the C library, with the `--write` option of `check_stcs_corpus`:
 
 ```shell
 cmake --build build-dev --target regen_stcs_corpus
@@ -83,5 +87,11 @@ build-dev/ast_tester/check_stcs_corpus --write ast_tester/fixtures <name>
 
 The first recaptures every row, going on past a row whose capture fails and naming the failed rows at the end; the second recaptures one row.
 Each writes the row's files into the source tree, removes a file that no longer applies, and then checks the row as the ctest would, so a capture that disagrees with itself fails on the spot.
-Neither writes `.moc` files or `corpus.txt`: a new document gets its row by hand, with `moc=- stcs=-` until the Rust port supplies the `.moc` file and the two fields from the CDS crates.
+Neither writes `.moc` files or `corpus.txt`: a new document gets its row by hand, with `moc=- stcs=-` until the Rust port supplies the `.moc` and `.fullin.moc` files and the two fields from the CDS crates.
+The Rust port writes the `.moc` and `.fullin.moc` files from the CDS crates, in the superproject, with:
+
+```shell
+STCS_CORPUS_WRITE=1 cargo test -p starlink-ast --test regions \
+    test_stcschan_corpus::write_expectations -- --ignored
+```
 A regenerated file that differs from the committed one is a change in what the reader or the writer does, to be explained before it is committed, and the Rust and Java ports take the committed files as they are.
