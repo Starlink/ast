@@ -7077,12 +7077,11 @@ static int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
 *     region
 *        Pointer to the Region.
 *     map
-*        Pointer to a Mapping from the current Frame of the leaves below
-*        "region" to grid coordinates at order "maxorder", or NULL if the
-*        current Frame of "region" itself is those grid coordinates. The
-*        components of a CmpRegion are held in its base Frame, so a
-*        CmpRegion at the top of the tree supplies its own base to current
-*        Mapping for its components.
+*        Pointer to a Mapping from the current Frame of "region" to grid
+*        coordinates at order "maxorder", or NULL if the current Frame of
+*        "region" is those grid coordinates. The components of a CmpRegion
+*        are held in its base Frame, so a CmpRegion supplies its components
+*        with its own base to current Mapping followed by "map".
 *     maxorder
 *        The HEALPix order of the grid coordinates.
 *     length
@@ -7099,9 +7098,7 @@ static int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
 *  Returned Value:
 *     Non-zero if every leaf was measured. Zero if a leaf has no usable
 *     mesh (an empty mesh, a mesh with a bad point or an error while
-*     finding it), or if a compound Region below the top of the tree holds
-*     its children in a Frame other than the one "map" transforms, as a
-*     compound Region that has itself been mapped does.
+*     finding it).
 
 *  Notes:
 *     - An Stc is not looked into. The Regions given to this function have
@@ -7129,30 +7126,29 @@ static int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
 /* Check the global error status. */
    if( !astOK ) return result;
 
-/* A CmpRegion holds its components in its base Frame. At the top of the
-   tree the components need this Region's base to current Mapping. Below
-   the top, "map" transforms the Frame that this Region is in, so it
-   serves the components only if this Region's base and current Frames
-   are the same. */
+/* A CmpRegion holds its components in its base Frame, so they need this
+   Region's base to current Mapping followed by "map". A CmpRegion that
+   has itself been mapped, or whose components were given in different
+   Frames, has a base to current Mapping that is not a UnitMap. */
    if( astIsACmpRegion( region ) ) {
       cmap = astRegMapping( region );
       if( map ) {
          smap = astSimplify( cmap );
          cmap = astAnnul( cmap );
-         if( astIsAUnitMap( smap ) ) cmap = astClone( map );
+         if( astIsAUnitMap( smap ) ) {
+            cmap = astClone( map );
+         } else {
+            cmap = (AstMapping *) astCmpMap( smap, map, 1, " ", status );
+         }
          smap = astAnnul( smap );
       }
 
-      if( cmap ) {
-         astDecompose( region, &child1, &child2, &series, &inv1, &inv2 );
-         result = MeshScale( child1, cmap, maxorder, length, spacing,
-                             status ) &&
-                  MeshScale( child2, cmap, maxorder, length, spacing,
-                             status );
-         child1 = astAnnul( child1 );
-         child2 = astAnnul( child2 );
-         cmap = astAnnul( cmap );
-      }
+      astDecompose( region, &child1, &child2, &series, &inv1, &inv2 );
+      result = MeshScale( child1, cmap, maxorder, length, spacing, status ) &&
+               MeshScale( child2, cmap, maxorder, length, spacing, status );
+      child1 = astAnnul( child1 );
+      child2 = astAnnul( child2 );
+      cmap = astAnnul( cmap );
 
 /* The mesh of a Moc holds the corners of its boundary cells at its own
    order, so its points are one cell at that order apart. */

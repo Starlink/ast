@@ -1058,6 +1058,58 @@ static void checkStcCompound( int *status ) {
    sf = astAnnul( sf );
 }
 
+/* A CmpRegion built in FK5 and mapped into Galactic coordinates, then
+   joined to a Galactic Circle. The mapped CmpRegion carries its own Mapping
+   inside the outer CmpRegion, and the leaves below it must be measured
+   through that Mapping, or the search falls back to the nine-point test
+   and fills in the 0.1 degree hole. (A CmpRegion whose components are in
+   different Frames maps one of them in the same way.) */
+static void checkMappedNestedCompound( int *status ) {
+   AstMoc *moc, *oracle;
+   AstCircle *disc, *hole, *other;
+   AstCmpRegion *piece, *shape;
+   AstFrameSet *fs;
+   AstRegion *mapped;
+   AstSkyFrame *fk5, *gal;
+   const double d2r = AST__DPI/180.0;
+   double c1[ 2 ] = { 100.0*d2r, -20.0*d2r }, r1 = 5.0*d2r, r2 = 0.1*d2r;
+   double gc[ 2 ], c3[ 2 ], r3 = 2.0*d2r;
+
+   if( *status != 0 ) return;
+   fk5 = astSkyFrame( "System=FK5" );
+   gal = astSkyFrame( "System=Galactic" );
+   disc = astCircle( fk5, 1, c1, &r1, NULL, " " );
+   hole = astCircle( fk5, 1, c1, &r2, NULL, " " );
+   astNegate( hole );
+   piece = astCmpRegion( disc, hole, AST__AND, " " );
+   fs = astConvert( fk5, gal, " " );
+   mapped = astMapRegion( piece, fs, gal );
+   astTran2( fs, 1, c1, c1 + 1, 1, gc, gc + 1 );
+   c3[ 0 ] = gc[ 0 ] + 3.0*d2r;
+   c3[ 1 ] = gc[ 1 ];
+   other = astCircle( gal, 1, c3, &r3, NULL, " " );
+   shape = astCmpRegion( mapped, other, AST__OR, " " );
+   moc = mocOfRegion( (AstRegion *) shape, 10, -1, status );
+   oracle = mocOfRegion( (AstRegion *) shape, 10, 10, status );
+   checkSameCells( moc, oracle, "checkMappedNestedCompound: the default "
+                   "search differs from the oracle", status );
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkMappedNestedCompound: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   shape = astAnnul( shape );
+   other = astAnnul( other );
+   mapped = astAnnul( mapped );
+   fs = astAnnul( fs );
+   piece = astAnnul( piece );
+   hole = astAnnul( hole );
+   disc = astAnnul( disc );
+   gal = astAnnul( gal );
+   fk5 = astAnnul( fk5 );
+}
+
 /* Malformed MOC text is reported: a string MOC with no order, at the end
    of the text or before more of it; one whose final range ends before it
    starts; an order that is too large only once narrowed to an int; an
@@ -1444,6 +1496,7 @@ int main( void ) {
    checkCompoundKeepsSmallPiece( status );
    checkCompoundWithMoc( status );
    checkStcCompound( status );
+   checkMappedNestedCompound( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );
