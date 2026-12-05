@@ -886,7 +886,21 @@ The documents are the corpus's `adass2010-figure1.stcs`, `adass2010-figure1-nobo
 
 The Rust port, in a release build, takes 186 s for the first row and gives the same 37009 cells, so the cost is the algorithm's, not one implementation's.
 CDS refuses `adass2010-figure1` because it has a Box, which the crate's `visit_box` refuses in every case (the section above, <https://github.com/cds-astro/cds-moc-rust/issues/19>).
-CDS admits every cell the Region overlaps, where AST admits the cells whose centers lie inside it, so the cell counts are comparable but not equal.
+The CDS column is not a same-rule comparison.
+`stcs2moc` rasterizes with cdshealpix's `cone_coverage_approx` at two orders deeper, the overlap rule, which is an upper approximation that admits false positives by design.
+AST's rule is the center rule: it adds the cells whose centers lie inside the Region, which cdshealpix names `cone_coverage_centers`.
+The two sets differ in the cells along the boundary, so the CDS cell counts bound AST's rather than match them, and the thousand-fold factor between the MinOrder = MaxOrder column and the CDS column (67.9 s against 0.064 s for `adass2010-figure1-nobox` at order 12) compared different work.
+
+The same-rule comparison is below.
+Each AST time is the Rust port in a release build (the C library measured within a few percent of the port on the rows of the first table), and the other column is a center-rule search built on cdshealpix: its native `cone_coverage_centers` for a cone, and for the other shapes the overlap cells filtered by a center test.
+Both columns give the same cells, with no differing cell in any row.
+
+| Document or shape | Order | AST, MinOrder = MaxOrder (s) | Center-rule search (s) | Ratio |
+|---|---|---|---|---|
+| `Circle ICRS 10 20 1` | 12 | 0.0156 | 0.00037 | 42 |
+| `polygon` | 10 | 0.1514 | 0.003364 | 45 |
+| `adass2010-figure1-nobox` | 10 | 4.43 | 0.31 | 14 |
+| `adass2010-figure1` | 8 | 0.79 | 0.045 | 18 |
 
 What the measurements show:
 
@@ -896,11 +910,10 @@ What the measurements show:
 2. The default search starts from a grid at MinOrder, whose default the attribute's documentation gives as "(MaxOrder-5), with a lower limit of zero" (7 at order 12, 3 at order 8), and it misses cells smaller than one cell of that grid, as the same documentation warns.
    It misses 51 of 37009 cells for `adass2010-figure1` at order 12, 28 of 2259 at order 8, and 2 of 3854 for `polygon` at order 12.
    A by-eye comparison with a CDS MOC therefore needs MinOrder equal to MaxOrder, which is the slow path.
-3. CDS's `stcs2moc` is 8 to 12 times faster than AST's default search on the same documents, and several hundred to about a thousand times faster than the MinOrder equal to MaxOrder path at order 12.
-   It classifies each coarse cell as fully inside, fully outside or partly inside the Region with geometric predicates, and descends only through the cells that are partly inside.
+   With the default MinOrder, `Circle ICRS 10 20 1` at MaxOrder 8 gives a Moc of no cells at all, in C and in the port, because no cell center at MinOrder 3 lies inside a circle of radius one degree.
 
 A suggestion for the maintainers: the MinOrder equal to MaxOrder path could classify each coarse cell with `astOverlap` between the cell's boundary, as a Polygon, and the Region, and descend only through the cells that partly overlap it, keeping the center test at MaxOrder for those.
-The exhaustive mode would then cost about what the default search costs, without missing cells.
+The exhaustive mode would then cost within a small factor of a hierarchical center-rule search, without missing cells.
 
 ## Appendix A: reproducer
 
