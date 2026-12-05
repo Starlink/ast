@@ -113,6 +113,13 @@ For a cell at order o below MaxOrder, with the boundary sets present:
 - If the cell is in the dilated boundary set at order o, it is mixed: its four children go to the next order with unknown state (`inorout` zero), and no point is tested for it.
 - Otherwise it is uniform: its centre is mapped through `map[o]` and tested against the Region; all in adds the whole cell to the `CellList`, all out drops it.
 
+Two further cases come from the projection rather than from the Region.
+Not every cell of the grid is a used cell: in the XPH projections the boundaries between the four gores cross the equatorial facets diagonally and cut the cells they pass through in half at every order, and a cut cell is used in one gore while its children lie in both; in HPX the diagonal of the duplicated half-facet does the same.
+The sky on the far side of the gore boundary is therefore shown at MaxOrder by used cells in another quadrant of the grid, and the Region's boundary through it is recorded in that quadrant's cells, not in the cut cell's square.
+So a cut cell is subdivided whether or not the boundary sets hold it, and a cell with no used children is dropped untested, since whatever sky it shows is shown and tested where its used cells are.
+`UsedChildren` tells the cases apart from the round trip of the four child centres through the XphMap at the next order: a used child comes back unchanged, an unused one comes back bad or moved.
+A cell with four used children is a used cell wholly within one gore, and all its descendants are too.
+
 At MaxOrder every cell's centre is tested; nothing is inherited from the parent.
 So every tested point is a cell centre, and the nine-point test and the passing-down of corner knowledge are not used for Regions.
 
@@ -125,6 +132,7 @@ It is exact by construction and independent of the mesh machinery, which is what
 ### Why this is exact
 
 A cell at order o whose square does not meet the Region's boundary lies wholly inside or wholly outside, so every MaxOrder cell centre within it is on the same side as its own centre, and one centre test is exact.
+This needs every MaxOrder cell of the coarse cell to be shown within the coarse cell's square, which holds for a used cell wholly within one gore; a cut cell is subdivided instead, as described under "Classification in PutCell".
 If the boundary does meet the cell, some point of the boundary lies within the cell, and that point is within half the mesh spacing s of a mesh point along the boundary, which therefore lies within the cell dilated by ceil(s / side_o) cells; such a cell is in the dilated set and is subdivided rather than decided.
 The condition is that the true boundary stays within s of the mesh between neighbouring mesh points: it holds for every Region class, whose boundaries are great-circle arcs and small circles (and their images in the projection) that are smooth at the scale of a MaxOrder cell, so the sagitta between neighbouring mesh points is far below a cell.
 This is the same assumption `astOverlap` makes of the same mesh.
