@@ -1110,6 +1110,47 @@ static void checkMappedNestedCompound( int *status ) {
    fk5 = astAnnul( fk5 );
 }
 
+/* A coarse MeshSize set by the caller must not shrink the bounding box of
+   the search: a 60 degree Circle whose mesh has only five points is a
+   pentagon to astGetRegionBounds, and a box that misses part of the Region
+   makes the search take the complement of the Region beyond the box. Both
+   the default search and the exhaustive search must give the cells that
+   the same Circle gives with the default MeshSize. */
+static void checkCoarseMeshSizeBox( int *status ) {
+   AstMoc *moc, *oracle, *plain;
+   AstCircle *circle, *coarse;
+   AstSkyFrame *sf;
+   const double d2r = AST__DPI/180.0;
+   double centre[ 2 ] = { 100.0*d2r, -20.0*d2r }, radius = 60.0*d2r;
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=ICRS" );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   coarse = astCircle( sf, 1, centre, &radius, NULL, "MeshSize=5" );
+   plain = mocOfRegion( (AstRegion *) circle, 8, -1, status );
+   moc = mocOfRegion( (AstRegion *) coarse, 8, -1, status );
+   oracle = mocOfRegion( (AstRegion *) coarse, 8, 8, status );
+   checkSameCells( moc, plain, "checkCoarseMeshSizeBox: the default search "
+                   "with MeshSize 5 differs from the default MeshSize", status );
+   checkSameCells( oracle, plain, "checkCoarseMeshSizeBox: the exhaustive "
+                   "search with MeshSize 5 differs from the default MeshSize",
+                   status );
+   if( astOK && astGetI( coarse, "MeshSize" ) != 5 ) {
+      stopit( "checkCoarseMeshSizeBox: the caller's MeshSize was changed",
+              status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkCoarseMeshSizeBox: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   oracle = astAnnul( oracle );
+   plain = astAnnul( plain );
+   coarse = astAnnul( coarse );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+}
+
 /* Malformed MOC text is reported: a string MOC with no order, at the end
    of the text or before more of it; one whose final range ends before it
    starts; an order that is too large only once narrowed to an int; an
@@ -1490,6 +1531,7 @@ int main( void ) {
    checkCircleOnSeam( status );
    checkNegatedDefault( status );
    checkCallerMeshSize( status );
+   checkCoarseMeshSizeBox( status );
    checkLowOrderDefault( status );
    checkNullRegionMoc( status );
    checkStcsFigure( status );

@@ -290,6 +290,8 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        a Moc component's own cell size sets the margin of the search.
 *        - The astAddRegion and MinOrder documentation describe the new
 *        search.
+*        - astAddRegion finds the bounding box of the Region from a mesh of
+*        at least the default MeshSize, whatever MeshSize the caller set.
 *class--
 */
 
@@ -2736,6 +2738,13 @@ f        The global status.
 /* Record the Nagated flag for the Region then set it false. */
          negated = astGetNegated( picked );
          astClearNegated( picked );
+
+/* The bounding box of the Region in each projection is found from its
+   mesh (see astGetRegionBounds), so a coarse mesh set by the caller would
+   give a box that misses part of the Region. Use at least the default
+   density. The mesh of our private copy is reset again below, so the
+   caller's MeshSize is not affected. */
+         if( astGetMeshSize( picked ) < 200 ) astClearMeshSize( picked );
 
 /* Get the maximum HEALPix order. This defines the finest resolution of
    the resulting MOC. Set it to 0.1 % of the diameter of the Region if it
