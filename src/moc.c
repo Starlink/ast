@@ -273,6 +273,11 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *     13-NOV-2026 (TIMJ):
 *        Transform: if an error occurs, do not annul an output PointSet that
 *        was supplied by the caller, who goes on to use it.
+*     5-DEC-2026 (TIMJ):
+*        astAddRegion: a MinOrder at or above MaxOrder tests every cell of
+*        the bounding box at its centre. It used to test nine points in
+*        each cell one order below and accept or drop the cells at MaxOrder
+*        from their corners without testing their centres.
 *class--
 */
 
@@ -2704,18 +2709,15 @@ f        The global status.
    this grid may be missed (i.e. "filled in"). */
          minorder = astGetMinOrder( this );
 
-/* Ensure we do not start at a higher order than we can handle. */
+/* A starting order at or above MaxOrder means that every cell of the
+   bounding box is tested at its centre, at order "minorder". The search
+   then runs at that order and IncorporateCells coarsens the result back
+   to the Moc's own MaxOrder by "oversample" orders. */
          oversample = 0;
          if( minorder >= maxorder ) {
             oversample = minorder - maxorder;
             maxorder = minorder;
-            minorder = maxorder - 1;
          }
-
-/* A maximum order of zero leaves no lower order at which to start, so
-   start at order zero. Each of the twelve cells is then tested only at
-   its centre. */
-         if( minorder < 0 ) minorder = 0;
 
 /* Get a pointer to the Frame in which the Region is defined. We use this
    with astConvert below, rather than the original Region, so that the
@@ -2852,26 +2854,33 @@ f        The global status.
          incmap = astAnnul( incmap );
          hpx2region = astAnnul( hpx2region );
 
-/* Get the Mapping from hpx-like grid coords at order maxorder to
-   hpx-like grid coords at order minorder. */
-         astInvert( maps[minorder] );
-         tempmap = astCmpMap( maps[maxorder], maps[minorder], 1, " ", status );
-         astInvert( maps[minorder] );
-         tempmap2 = astSimplify( tempmap );
-         tempmap = astAnnul( tempmap );
+/* If the search starts below maxorder, get the Mapping from hpx-like
+   grid coords at order maxorder to hpx-like grid coords at order
+   minorder, and use it to transform the bounding box from maxorder to
+   minorder. Otherwise the box is already at the starting order. Either
+   way, add a one pixel safety margin. */
+         if( minorder < maxorder ) {
+            astInvert( maps[minorder] );
+            tempmap = astCmpMap( maps[maxorder], maps[minorder], 1, " ", status );
+            astInvert( maps[minorder] );
+            tempmap2 = astSimplify( tempmap );
+            tempmap = astAnnul( tempmap );
 
-/* Use this Mapping to transform the bounding box from maxorder to
-   minorder. Add a one pixel safety margin. */
-         ina[ 0 ] = glbnd_min[ 0 ];
-         inb[ 0 ] = glbnd_min[ 1 ];
-         ina[ 1 ] = gubnd_min[ 0 ];
-         inb[ 1 ] = gubnd_min[ 1 ];
-         astTran2( tempmap2, 2, ina, inb, 1, outa, outb );
-         glbnd_min[ 0 ] = (AstDim)round( outa[ 0 ] ) - 1;
-         glbnd_min[ 1 ] = (AstDim)round( outb[ 0 ] ) - 1;
-         gubnd_min[ 0 ] = (AstDim)round( outa[ 1 ] ) + 1;
-         gubnd_min[ 1 ] = (AstDim)round( outb[ 1 ] ) + 1;
-         tempmap2 = astAnnul( tempmap2 );
+            ina[ 0 ] = glbnd_min[ 0 ];
+            inb[ 0 ] = glbnd_min[ 1 ];
+            ina[ 1 ] = gubnd_min[ 0 ];
+            inb[ 1 ] = gubnd_min[ 1 ];
+            astTran2( tempmap2, 2, ina, inb, 1, outa, outb );
+            glbnd_min[ 0 ] = (AstDim)round( outa[ 0 ] );
+            glbnd_min[ 1 ] = (AstDim)round( outb[ 0 ] );
+            gubnd_min[ 0 ] = (AstDim)round( outa[ 1 ] );
+            gubnd_min[ 1 ] = (AstDim)round( outb[ 1 ] );
+            tempmap2 = astAnnul( tempmap2 );
+         }
+         glbnd_min[ 0 ] -= 1;
+         glbnd_min[ 1 ] -= 1;
+         gubnd_min[ 0 ] += 1;
+         gubnd_min[ 1 ] += 1;
 
 /* The box found above bounds the boundary of the Region, and so bounds
    the Region only if the Region is the area inside its boundary. A

@@ -223,6 +223,38 @@ static void checkCells( AstMoc *moc, const char *expected, const char *text,
    want = astAnnul( want );
 }
 
+/* Make the Moc of a Region at a given MaxOrder. A negative minorder
+   leaves MinOrder unset; MinOrder equal to MaxOrder tests every cell of
+   the bounding box at its centre and is the oracle the other searches
+   are compared with. */
+static AstMoc *mocOfRegion( AstRegion *region, int maxorder, int minorder,
+                            int *status ) {
+   AstMoc *moc;
+   if( *status != 0 ) return NULL;
+   if( minorder < 0 ) {
+      moc = astMoc( "MaxOrder=%d", maxorder );
+   } else {
+      moc = astMoc( "MaxOrder=%d,MinOrder=%d", maxorder, minorder );
+   }
+   astAddRegion( moc, AST__OR, region );
+   return moc;
+}
+
+/* Two Mocs must hold the same cells. */
+static void checkSameCells( AstMoc *a, AstMoc *b, const char *text,
+                            int *status ) {
+   AstMoc *diff;
+   if( *status != 0 ) return;
+   diff = astCopy( a );
+   astAddRegion( diff, AST__XOR, b );
+   if( astOK && astGetI( diff, "MocLength" ) != 0 ) {
+      printf( "%s: the Mocs differ in %d normalised cells\n", text,
+              astGetI( diff, "MocLength" ) );
+      stopit( text, status );
+   }
+   diff = astAnnul( diff );
+}
+
 /* A Moc of the whole sky contains every position. These are on the
    meridians that divide the polar facets of the HEALPix grid and at the
    poles, where the cell that holds a position is easily taken to be one
@@ -535,6 +567,53 @@ static void checkOversampleNegate( int *status ) {
    }
    over = astAnnul( over );
    circle = astAnnul( circle );
+}
+
+/* With MinOrder equal to MaxOrder every cell of the bounding box is tested
+   at its centre. A Circle of radius two arc-minutes about the centre of a
+   cell at order 8 (cells are about 13.7 arc-minutes across) contains that
+   centre and no corner of any cell, so the Moc is exactly that one cell.
+   The nine-point test one order below used to find no corner inside and
+   drop the cell without testing its centre. The cell is a diamond in the
+   equatorial zone, symmetric in RA and in sin(Dec), so the midpoint of its
+   bounding box is within an arc-second of its centre. */
+static void checkBruteForceCentre( int *status ) {
+   AstMoc *one, *moc;
+   AstCircle *circle;
+   AstSkyFrame *sf;
+   const int64_t npix = 340025;
+   double centre[ 2 ], radius, lbnd[ 2 ], ubnd[ 2 ];
+
+   if( *status != 0 ) return;
+   one = astMoc( "MaxOrder=8" );
+   astAddCell( one, AST__OR, 8, npix );
+   astGetRegionBounds( one, lbnd, ubnd );
+   centre[ 0 ] = 0.5*( lbnd[ 0 ] + ubnd[ 0 ] );
+   centre[ 1 ] = 0.5*( lbnd[ 1 ] + ubnd[ 1 ] );
+
+   sf = astSkyFrame( "System=ICRS" );
+   radius = 2.0*AST__DPI/( 180.0*60.0 );
+   circle = astCircle( sf, 1, centre, &radius, NULL, " " );
+   moc = mocOfRegion( (AstRegion *) circle, 8, 8, status );
+
+   if( astOK && astGetI( moc, "MocLength" ) != 1 ) {
+      printf( "checkBruteForceCentre: MocLength %d\n",
+              astGetI( moc, "MocLength" ) );
+      stopit( "checkBruteForceCentre: the Moc is not the one cell whose "
+              "centre is in the Circle", status );
+   }
+   if( astOK && !astTestCell( moc, 8, npix, 0 ) ) {
+      stopit( "checkBruteForceCentre: the cell whose centre is in the "
+              "Circle is missing", status );
+   }
+   if( !astOK ) {
+      astClearStatus;
+      stopit( "checkBruteForceCentre: error making the Mocs", status );
+   }
+   moc = astAnnul( moc );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+   one = astAnnul( one );
 }
 
 /* Malformed MOC text is reported: a string MOC with no order, at the end
@@ -910,6 +989,7 @@ int main( void ) {
    checkLargeRegionMinOrder( status );
    checkLargeRange( status );
    checkOversampleNegate( status );
+   checkBruteForceCentre( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );
