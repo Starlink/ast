@@ -601,10 +601,10 @@ static AstPointSet *BoundaryMesh( AstRegion *, int, double *, int * );
 static AstPointSet *RegBaseMesh( AstRegion *, int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
 static AstRegion *GetDefUnc( AstRegion *, int * );
+static AstDim ParentIndex( AstDim );
 static Cell *MakeCell( int, int, int, Cell **, int * );
 static double GetMocArea( AstMoc *, int * );
 static double MeshLength( AstPointSet *, int * );
-static int MeshScale( AstRegion *, AstMapping *, int, double *, double *, int * );
 static double GetPixelArea( AstFrameSet *, const AstDim *, int * );
 static double OrderToRes( int order );
 static int BoundaryKeys( CellList *, AstPointSet *, int, double, int * );
@@ -615,10 +615,10 @@ static int Comp_range( const void *, const void * );
 static int Comp_int64( const void *, const void * );
 static int Equal( AstObject *, AstObject *, int * );
 static int InBoundary( const CellList *, int, AstDim, AstDim );
+static int MeshScale( AstRegion *, AstMapping *, int, double *, double *, int * );
 static int RegPins( AstRegion *, AstPointSet *, AstRegion *, int **, int * );
 static int RegTrace( AstRegion *, int, double *, double **, int * );
 static int ResToOrder( double );
-static AstDim ParentIndex( AstDim );
 static int log2_32( int );
 static int log2_64( int64_t );
 static int TestCell( AstMoc *, int, int64_t, int, int * );
@@ -2563,6 +2563,14 @@ f     CMODE parameter.
 *     of the bounding box at its centre, which is slow and is not needed
 *     for completeness.
 *
+*     A Region with no usable boundary mesh (a NullRegion, or an Interval
+*     that is unbounded on an axis) is searched instead by testing nine
+*     points in each cell of the grid, as a pixel mask is (see
+c     astAddPixelMask<X>),
+f     AST_ADDPIXELMASK<X>),
+*     and may then miss an island or hole smaller than a cell at
+*     "MinOrder".
+*
 *     If no value has been set for the MinOrder attribute, the initial
 *     grid is started at a lower order than the default MinOrder if the
 *     bounding box of the Region would otherwise hold more than about
@@ -3211,8 +3219,8 @@ static int BoundaryKeys( CellList *clist, AstPointSet *mesh, int minorder,
 *     minorder
 *        The order of the initial grid of the search.
 *     spacing
-*        The largest distance between neighbouring mesh points, in grid
-*        units at order "clist->maxorder".
+*        The mean distance between neighbouring mesh points, in grid units
+*        at order "clist->maxorder" (see BoundaryMesh).
 *     status
 *        Inherited status value.
 
@@ -3234,6 +3242,7 @@ static int BoundaryKeys( CellList *clist, AstPointSet *mesh, int minorder,
    int order;
    int64_t *keys;
    int64_t *next;
+   int64_t *src;
    size_t i;
    size_t j;
    size_t nkey;
@@ -3259,30 +3268,34 @@ static int BoundaryKeys( CellList *clist, AstPointSet *mesh, int minorder,
    nkey = (size_t) np;
 
 /* Work down the orders. At each order the keys are those of the parents
-   of the cells at the order above, sorted with duplicates removed. */
+   of the cells at the order above, sorted with duplicates removed. The
+   keys at "maxorder" itself are not stored, since the cells there are
+   decided from their centres. */
+   src = keys;
    for( order = clist->maxorder - 1; order >= minorder; order-- ) {
       next = astMalloc( nkey*sizeof( *next ) );
       if( !astOK ) break;
       for( i = 0; i < nkey; i++ ) {
-         gx = ParentIndex( (AstDim) ( ( keys[ i ] & 0xFFFFFFFF ) - KEYBIAS ) );
-         gy = ParentIndex( (AstDim) ( ( keys[ i ] >> 32 ) - KEYBIAS ) );
+         gx = ParentIndex( (AstDim) ( ( src[ i ] & 0xFFFFFFFF ) - KEYBIAS ) );
+         gy = ParentIndex( (AstDim) ( ( src[ i ] >> 32 ) - KEYBIAS ) );
          next[ i ] = CellKey( gx, gy );
       }
       qsort( next, nkey, sizeof( *next ), Comp_int64 );
       for( i = 0, j = 0; i < nkey; i++ ) {
          if( j == 0 || next[ i ] != next[ j - 1 ] ) next[ j++ ] = next[ i ];
       }
-      keys = astFree( keys );
-      keys = next;
       nkey = j;
+      next = astRealloc( next, nkey*sizeof( *next ) );
 
-/* Store the keys for this order, and the number of cells either side of
-   a stored cell within which the boundary may lie. */
-      clist->bkey[ order ] = astStore( NULL, keys, nkey*sizeof( *keys ) );
+/* Store the keys for this order, which become the source for the order
+   below, and the number of cells either side of a stored cell within
+   which the boundary may lie. */
+      clist->bkey[ order ] = next;
       clist->nbkey[ order ] = nkey;
       side = (double) ( (int64_t) 1 << ( clist->maxorder - order ) );
       clist->brad[ order ] = (int) ceil( spacing/side );
       if( clist->brad[ order ] < 1 ) clist->brad[ order ] = 1;
+      src = next;
    }
    keys = astFree( keys );
 
@@ -3325,8 +3338,20 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
 *     so a leaf of which only a short piece survives on the compound
 *     boundary is still sampled as densely along that piece as the
 *     longest leaf is along its whole boundary. The spacing returned is
-*     the larger of the spacing along the longest leaf and the spacing of
+*     the larger of the mean gap along the longest leaf and the spacing of
 *     the mesh of any Moc leaf, whose mesh ignores MeshSize.
+*
+*     The mean is used rather than the largest gap because the mesh of a
+*     Region on the sky jumps in grid coordinates wherever neighbouring
+*     points on the sky fall on opposite sides of a seam of the projection
+*     or in different facets around a pole (see MeshLength). The largest
+*     gap of such a mesh is the size of a jump, not of the boundary's
+*     sampling, and a margin that wide would subdivide nearly every cell.
+*     The boundary between two neighbouring points of a mesh of the
+*     chosen size is within about half a grid unit of one of them, while
+*     the margin at the finest order classified (one cell at order
+*     "maxorder" - 1) reaches at least two grid units beyond the cell
+*     holding the point, so the unevenness of an honest mesh is covered.
 
 *  Parameters:
 *     region
@@ -3335,8 +3360,9 @@ static AstPointSet *BoundaryMesh( AstRegion *region, int maxorder,
 *     maxorder
 *        The HEALPix order of the grid coordinates.
 *     spacing
-*        Address of a double in which to return the largest distance
-*        between neighbouring mesh points, in grid units.
+*        Address of a double in which to return the mean distance between
+*        neighbouring mesh points along the longest leaf boundary, in grid
+*        units, or the spacing of the mesh of a Moc leaf if that is larger.
 *     status
 *        Inherited status value.
 
@@ -7002,6 +7028,13 @@ static double MeshLength( AstPointSet *mesh, int *status ){
 *     This function returns the sum of the distances between neighbouring
 *     points of a 2-dimensional mesh, including the distance from the last
 *     point back to the first, in the coordinates of the mesh.
+*
+*     The mesh of a Region on the sky is not continuous in the grid
+*     coordinates of the projection: neighbouring points on the sky fall
+*     on opposite sides of a seam, or in different facets around a pole,
+*     and the distance between them in grid coordinates is then a large
+*     jump that is included in the length. The sum is therefore an upper
+*     limit on the length of the boundary within the grid.
 
 *  Parameters:
 *     mesh
@@ -7068,13 +7101,13 @@ static int MeshScale( AstRegion *region, AstMapping *map, int maxorder,
 *  Description:
 *     This function walks the tree of Regions below a Region, through
 *     the two components of each CmpRegion, and measures each leaf. The
-*     boundary length of a leaf is the length
-*     of its mesh in grid coordinates at order "maxorder", and the longest
-*     is returned in "length". The MeshSize of a compound Region is passed
-*     on to every leaf, so a mesh of that many points along the longest
-*     leaf boundary puts the points of every leaf no further apart than
-*     those of the longest, however little of a leaf's boundary survives
-*     on the boundary of the compound Region.
+*     boundary length of a leaf is the length of its mesh in grid
+*     coordinates at order "maxorder", and the longest is returned in
+*     "length". The MeshSize of a compound Region is passed on to every
+*     leaf, so a mesh of that many points along the longest leaf boundary
+*     puts the points of every leaf no further apart than those of the
+*     longest, however little of a leaf's boundary survives on the
+*     boundary of the compound Region.
 *
 *     A Moc leaf is not measured, since its mesh holds the corners of its
 *     boundary cells at its own order whatever its MeshSize, and may be
@@ -8069,7 +8102,7 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
    within one gore that the Region's boundary misses, so it is wholly
    inside or wholly outside and its centre decides it. */
    if( bpath ) {
-      bstate = astMalloc( ncell*sizeof( *bstate ) );
+      bstate = astCalloc( ncell, sizeof( *bstate ) );
       nused = astMalloc( ncell*sizeof( *nused ) );
       UsedChildren( clist, order, ncell, ix, iy, nused, status );
       if( astOK ) {
@@ -11310,7 +11343,10 @@ c     For astAddRegion
 f     For AST_ADDREGION
 *     the value affects only the time taken. The search finds the cells
 *     whose centres are inside the Region whatever the value of MinOrder,
-*     and is fastest when MinOrder is a few orders below MaxOrder.
+*     and is fastest when MinOrder is a few orders below MaxOrder. The
+*     exception is a Region with no usable boundary mesh (a NullRegion, or
+*     an Interval that is unbounded on an axis), which is searched like a
+*     pixel mask.
 *
 c     For astAddPixelMask<X>
 f     For AST_ADDPIXELMASK<X>

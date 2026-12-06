@@ -245,6 +245,12 @@ static void checkSameCells( AstMoc *a, AstMoc *b, const char *text,
                             int *status ) {
    AstMoc *diff;
    if( *status != 0 ) return;
+   if( astOK && astGetI( a, "MocLength" ) == 0 ) {
+      printf( "%s: the first Moc is empty, so the comparison proves "
+              "nothing\n", text );
+      stopit( text, status );
+      return;
+   }
    diff = astCopy( a );
    astAddRegion( diff, AST__XOR, b );
    if( astOK && astGetI( diff, "MocLength" ) != 0 ) {
