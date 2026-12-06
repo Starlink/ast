@@ -145,11 +145,16 @@ The target is s at most 1, so that r_o is 1 everywhere with the margin above at 
 
 The mesh size is chosen from the boundary length in grid units, which AST does not expose, so it is measured leaf by leaf, because a CmpRegion gives each component its own MeshSize points over that component's whole boundary and keeps only the pieces on the compound boundary: the spacing of the kept pieces is the component's whole length over MeshSize, however little of it is kept.
 
-1. Walk the Region tree of `mapped_min`: a CmpRegion's two components come from `astDecompose`, an Stc's Region from `astGetStcRegion`, and anything else is a leaf. The tree's Regions all share `mapped_min`'s base Frame, so a leaf's mesh is mapped into grid coordinates at MaxOrder through `astRegMapping( mapped_min )`.
+1. Walk the Region tree of `mapped_min`: a CmpRegion's two components come from `astDecompose`, and anything else is a leaf. An Stc never reaches the walk, because the axis picking at the start of `astAddRegion` replaces an Stc by a pick of its encapsulated Region. `mapped_min` is a Region whose current Frame is the grid at MaxOrder, so a leaf's mesh is already in grid coordinates unless a CmpRegion between it and `mapped_min` carries a Mapping of its own (a compound Region built in one Frame and mapped into another before being combined): the simplified Mapping of each such CmpRegion is composed into the Mapping the leaves below it are measured through.
 2. For each leaf, the boundary length L_i in grid units: the mesh at the leaf's current MeshSize (default 200), mapped to the grid, summing the distances between consecutive points and closing the loop. A chord sum underestimates a curved loop by far less than the margin.
 3. Two leaf classes have meshes that ignore MeshSize and are handled by their geometry. A Moc leaf's mesh is the corners of its boundary cells at its own MaxOrder k, so its spacing is 2^(MaxOrder-k) whatever MeshSize is; it contributes that to s and nothing to the length. A PointList's mesh is its points, each of which lies in one cell at every order, so it contributes nothing to either. A NullRegion's mesh is a single bad point, which the fallback below catches.
 4. Set MeshSize on `mapped_min` to M = clamp(ceil(max_i L_i), 200, MESHMAX); the CmpRegion class passes the value down to every component, so every component is sampled at a spacing of at most max_i L_i / M. Setting the attribute clears the cached mesh, so the mesh taken next is fresh, and `mapped_min` is the search's private copy, so no attribute of the caller's Region changes.
 5. s is the larger of max_i L_i / M and the largest Moc-leaf spacing; r_o follows.
+
+s is the mean gap along the longest leaf, not the largest gap measured.
+The mesh of a Region on the sky is not continuous in grid coordinates: neighbouring points on the sky fall on opposite sides of a seam of the projection, or in different facets around a pole, and the gap between them in grid coordinates is a jump the size of a facet.
+The jumps inflate L_i, and so M, which costs time and nothing else, but the largest gap of such a mesh measures a jump rather than the sampling of the boundary, and a margin that wide subdivides nearly every cell: measured on the test Regions, the largest gap was 38 and 46 times the mean where a mesh crossed a seam, against 1.2 for a mesh that did not, and the search with that margin took as long as the exhaustive one.
+The mean is safe for an honest mesh because the boundary between two neighbouring points is within about half a grid unit of one of them, while r_o is at least one cell at every classified order, so the margin at order MaxOrder-1 reaches at least two grid units beyond the cell holding a mesh point.
 
 MESHMAX is 2^21 points (my call: 32 MB for the PointSet and about 16 MB for the MaxOrder key array); when ceil(max_i L_i) exceeds it, s exceeds 1 and the dilation radii grow instead, so the result stays exact and only the cost rises.
 
@@ -192,6 +197,13 @@ The STC-S corpus's `.moc` files are the CDS crate's and do not change.
 The Rust port's border-tolerance comparison of AST Mocs with CDS Mocs is unaffected or improved.
 The port's cdshealpix centre-rule oracle is an independent check of the C result once the port adopts the algorithm: the default search should then match it with zero differing cells on every corpus shape, at every MinOrder.
 The Rust and Java ports copy the algorithm later.
+
+Notes for a port, from the C implementation:
+
+- The classification of a cell that a gore boundary cuts in half (see the addendum below) depends on which quadrant `XphCellGore` and `HpxCellUsed` give each half cell to, through the round trip of the four child centres in `UsedChildren`. A port must reproduce the same band ownership, or the cut cells it keeps whole will differ from the C result and the round trip will report the wrong children as unused.
+- The bounding box of the Region is found from a mesh too, through `astGetRegionBounds` on the mapped copy, and a mesh of fewer than the default 200 points can miss the extremes of a large Region so badly that the complement is searched. The search therefore clears a caller's MeshSize below 200 on its private copy before taking the bounds; a port that finds the bounds its own way must still make sure the bounds enclose the whole Region.
+- The leaf walk composes the Mapping of a nested CmpRegion into the Mapping the leaves below it are measured through (step 1 of "Mesh density"). Measuring such a leaf in its own Frame gives a boundary length in the wrong units: in the C code before this was fixed, the leaf's points fell outside the grid, the mesh had bad points, and the search fell back to the nine-point test and missed small pieces of the compound Region.
+- The mesh spacing s is the mean gap along the longest leaf (step 5 of "Mesh density"), not the largest gap measured, and the margin r_o never falls below one cell at any order; the note under step 5 says why the largest gap cannot be used.
 
 ## Left to the builder
 
