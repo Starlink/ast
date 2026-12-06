@@ -292,6 +292,14 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        search.
 *        - astAddRegion finds the bounding box of the Region from a mesh of
 *        at least the default MeshSize, whatever MeshSize the caller set.
+*     6-DEC-2026 (TIMJ):
+*        astAddRegion and astAddPixelMask<X> report an AST__NOCNV error
+*        when no Mapping can be found from the supplied celestial
+*        coordinates to ICRS, as for a SkyFrame whose System is Unknown.
+*        astAddRegion used to dereference the NULL FrameSet returned by
+*        astConvert, and astAddPixelMask<X> used to align the grid Frames
+*        of the array and the HEALPix projection instead and add the
+*        wrong cells.
 *class--
 */
 
@@ -2162,12 +2170,16 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
    AstDim ly;               /* Lower bound on 2nd grid axis of selection box */ \
    AstDim npix;             /* Number of pixels in bounding box */ \
    AstDim npix_min;         /* Number of pixels in smallest bounding box */ \
-   AstFrameSet *array2hpx12;/* Array grid coords -> HPX12 grid coords */ \
+   AstFrame *skyfrm;        /* Sky Frame of the picked axes */ \
    AstFrameSet *fs;         /* Connects grid and sky using HPX projection */ \
    AstFrameSet *fsconv;     /* Conversion FrameSet */ \
    AstFrameSet *picked;     /* WCS FrameSet with 2-dimensional current Frame */ \
+   AstMapping *array2hpx12; /* Array grid coords -> HPX12 grid coords */ \
+   AstMapping *grid2sky;    /* Array grid coords -> sky coords */ \
    AstMapping *maps[ AST__MXORDHPX + 1 ]; /* hpx->grid mappings for all orders */ \
+   AstMapping *sky2hpx12;   /* Sky coords -> HPX12 grid coords */ \
    AstMapping *tempmap2;    /* Temporary Mapping */ \
+   AstMapping *tmap;        /* Grid coords -> HPX12 grid coords, unsimplified */ \
    AstWinMap *incmap;       /* Mapping from grid coords at order N+1 to order N */ \
    AstXphMap *xphmap;       /* "iproj" grid coords -> HPX12 grid coords */ \
    CellList clist;          /* Staging area for list of cells in the Moc */ \
@@ -2216,6 +2228,14 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
 \
 /* We proceed only if a SkyFrame was found. */ \
    if( picked ) { \
+\
+/* Initialise the pointers that are freed or annulled at the end of this \
+   block, so that the clean-up is safe if an error occurs before the code \
+   that sets them is reached. */ \
+      memset( &clist, 0, sizeof(clist) ); \
+      pixelmask.value = NULL; \
+      pixelmask.bad = NULL; \
+      for( i = 0; i <= AST__MXORDHPX; i++ ) maps[ i ] = NULL; \
 \
 /* If the MaxOrder attribute has not been set, set it now to the smallest \
    value that gives cells that are no larger than half the pixel size at  \
@@ -2299,10 +2319,37 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
          astInvert( fs ); \
 \
 /* Get the Mapping from the array's grid coords to HPX12 grid coords at \
-   maxorder. */ \
-         fsconv = astConvert( picked, fs, "" ); \
-         array2hpx12 = astGetMapping( fsconv, AST__BASE, AST__CURRENT ); \
-         fsconv = astAnnul( fsconv ); \
+   maxorder, as the Mapping from grid coords to the sky Frame of the \
+   picked axes followed by the conversion from that sky Frame to the \
+   HPX12 grid. The conversion is sought from the sky Frame alone rather \
+   than from the "picked" FrameSet: astConvert tries every pair of Frames \
+   in two FrameSets, and when the sky Frame cannot be converted to ICRS \
+   (a SkyFrame whose System is Unknown, for instance) it would align the \
+   two GRID Frames instead and give a Moc of the wrong cells. From a Frame \
+   with no conversion it returns NULL without reporting an error. */ \
+         skyfrm = astGetFrame( picked, AST__BASE ); \
+         fsconv = astConvert( skyfrm, fs, "" ); \
+         if( fsconv ) { \
+            sky2hpx12 = astGetMapping( fsconv, AST__BASE, AST__CURRENT ); \
+            grid2sky = astGetMapping( picked, AST__CURRENT, AST__BASE ); \
+            tmap = (AstMapping *) astCmpMap( grid2sky, sky2hpx12, 1, " ", \
+                                             status ); \
+            array2hpx12 = astSimplify( tmap ); \
+            tmap = astAnnul( tmap ); \
+            grid2sky = astAnnul( grid2sky ); \
+            sky2hpx12 = astAnnul( sky2hpx12 ); \
+            fsconv = astAnnul( fsconv ); \
+         } else { \
+            array2hpx12 = NULL; \
+            if( astOK ) { \
+               astError( AST__NOCNV, "astAddPixelMask"#X"(%s): Cannot find a " \
+                         "Mapping from the celestial coordinate system of " \
+                         "the supplied FrameSet (System=%s) to ICRS.", \
+                         status, astGetClass( this ), \
+                         astGetC( skyfrm, "System" ) ); \
+            } \
+         } \
+         skyfrm = astAnnul( skyfrm ); \
          fs = astAnnul( fs ); \
 \
 /* We need to map the array into a HEALPix projection, of which there \
@@ -2314,7 +2361,7 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
          npix_min = 0; \
          iproj_min = -1; \
          array2proj_min = NULL; \
-         for( iproj = 0; iproj <= AST__MXPRJHPX; iproj++ ) { \
+         for( iproj = 0; astOK && iproj <= AST__MXPRJHPX; iproj++ ) { \
 \
 /* Extend the array2hpx12 Mapping to get a Mapping from the array's grid \
    coords to grid coords in the current variant HPX projection. The \
@@ -2448,10 +2495,9 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
             gubnd_min[ 1 ] = (AstDim)round( outb[ 1 ] ) + 1; \
             tempmap2 = astAnnul( tempmap2 ); \
 \
-/* Initialise a CellList structure holding the grid coords of the cells \
+/* Set up the CellList structure holding the grid coords of the cells \
    to add into the Moc at each order. This also holds Mappings from \
    projection "iproj_min" to HPX12 at each order. */ \
-            memset( &clist, 0, sizeof(clist) ); \
             clist.maxorder = maxorder; \
             for( i = minorder; i <= maxorder; i++ ) { \
                clist.maps[ i ] = astXphMap( i, iproj_min, " ", status ); \
@@ -2622,9 +2668,9 @@ f        The global status.
    AstFrame *picked_frame;  /* Frame in which picked Region is defined */
    AstFrameSet *fs;         /* Connects grid and sky using HPX projection */
    AstFrameSet *fsconv;     /* Conversion FrameSet */
-   AstFrameSet *reg2hpx12;  /* Connects Region coords and HPX12 grid coords */
    AstMapping *hpx2region;  /* HEALPix grid coordinates -> mapped region */
    AstMapping *maps[ AST__MXORDHPX + 1 ]; /* hpx->grid mappings for all orders */
+   AstMapping *reg2hpx12;   /* Region coords -> HPX12 grid coords */
    AstMapping *tempmap2;    /* Temporary Mapping pointer */
    AstMoc *that;            /* The Moc being added to "this" */
    AstPointSet *mesh;       /* Mesh of points along the boundary of the Region */
@@ -2798,10 +2844,23 @@ f        The global status.
          astInvert( fs );
 
 /* Get the Mapping from the Region's coords to HPX12 grid coords at
-   "maxorder". */
+   "maxorder". There is none if the Region's celestial axes cannot be
+   converted to ICRS (a SkyFrame whose System is Unknown, for instance),
+   in which case astConvert returns NULL without reporting an error. */
          fsconv = astConvert( picked_frame, fs, "" );
-         reg2hpx12 = astGetMapping( fsconv, AST__BASE, AST__CURRENT );
-         fsconv = astAnnul( fsconv );
+         if( fsconv ) {
+            reg2hpx12 = astGetMapping( fsconv, AST__BASE, AST__CURRENT );
+            fsconv = astAnnul( fsconv );
+         } else {
+            reg2hpx12 = NULL;
+            if( astOK ) {
+               astError( AST__NOCNV, "astAddRegion(%s): Cannot find a "
+                         "Mapping from the coordinate system of the "
+                         "supplied %s (System=%s) to ICRS.", status,
+                         astGetClass( this ), astGetClass( region ),
+                         astGetC( picked_frame, "System" ) );
+            }
+         }
          fs = astAnnul( fs );
 
 /* We need to map the region into a HEALPix projection, of which there

@@ -1181,6 +1181,66 @@ static void checkMocStringErrors( int *status ) {
    }
 }
 
+/* A SkyFrame whose System is Unknown has no conversion to ICRS, so neither
+   a Region nor a pixel mask in such a Frame can be added to a Moc. Both
+   methods report AST__NOCNV and leave the Moc as it was. */
+static void checkUnknownSystemError( int *status ) {
+   AstFrame *grid;
+   AstFrameSet *wcs;
+   AstMapping *zoom;
+   AstMoc *before;
+   AstMoc *moc;
+   AstRegion *circle;
+   AstSkyFrame *sf;
+   double centre[ 2 ] = { 0.2, 0.3 };
+   double point[ 2 ] = { 0.2, 0.32 };
+   float data[ 4 ] = { 1.0f, 1.0f, 1.0f, 1.0f };
+   int dims[ 2 ] = { 2, 2 };
+
+   if( *status != 0 ) return;
+   sf = astSkyFrame( "System=Unknown" );
+   circle = (AstRegion *) astCircle( sf, 0, centre, point, NULL, " " );
+   moc = astMoc( "MaxOrder=8" );
+   astAddCell( moc, AST__OR, 2, 7 );
+   before = astCopy( moc );
+
+   astAddRegion( moc, AST__OR, circle );
+   if( astStatus == AST__NOCNV ) {
+      astClearStatus;
+   } else {
+      stopit( "checkUnknownSystemError: astAddRegion did not report "
+              "AST__NOCNV", status );
+   }
+   if( astOK && !astEqual( moc, before ) ) {
+      stopit( "checkUnknownSystemError: astAddRegion changed the Moc",
+              status );
+   }
+
+   grid = astFrame( 2, "Domain=GRID" );
+   wcs = astFrameSet( grid, " " );
+   zoom = (AstMapping *) astZoomMap( 2, 0.001, " " );
+   astAddFrame( wcs, AST__BASE, zoom, sf );
+   astAddPixelMaskF( moc, AST__OR, wcs, 0.0f, AST__GT, 0, 0.0f, data, dims );
+   if( astStatus == AST__NOCNV ) {
+      astClearStatus;
+   } else {
+      stopit( "checkUnknownSystemError: astAddPixelMaskF did not report "
+              "AST__NOCNV", status );
+   }
+   if( astOK && !astEqual( moc, before ) ) {
+      stopit( "checkUnknownSystemError: astAddPixelMaskF changed the Moc",
+              status );
+   }
+
+   zoom = astAnnul( zoom );
+   wcs = astAnnul( wcs );
+   grid = astAnnul( grid );
+   circle = astAnnul( circle );
+   sf = astAnnul( sf );
+   before = astAnnul( before );
+   moc = astAnnul( moc );
+}
+
 /* MOC text that cannot be read leaves the Moc as it was. */
 static void checkParseErrorLeavesMoc( int *status ) {
    const char *text = "{\"1\":[3]";
@@ -1545,6 +1605,7 @@ int main( void ) {
    checkCompoundWithMoc( status );
    checkStcCompound( status );
    checkMappedNestedCompound( status );
+   checkUnknownSystemError( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );
