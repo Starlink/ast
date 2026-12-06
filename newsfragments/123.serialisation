@@ -1,0 +1,2 @@
+astRead on an StcsChan now reads a time sub-phrase that starts with the identifier "Time", such as "Time TT MJD 50000.0".
+It used to crash.

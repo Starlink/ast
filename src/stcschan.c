@@ -192,6 +192,10 @@ f     The StcsChan class does not define any new routines beyond those
 *        GetRegionProps annuls the KeyMap it creates for a negated Region
 *        once it has been stored, which it did not, so every negated Region
 *        written leaked a KeyMap.
+*     3-DEC-2026 (TIMJ):
+*        ReadProps records a time sub-phrase that starts with "Time" as a
+*        Time sub-phrase. The assignment was inside a comment, so the
+*        identifier was never set and reading such a sub-phrase crashed.
 *class--
 */
 
@@ -3713,7 +3717,8 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 
          } else if( astChrMatch( word, "Time" ) ) {
             look_for = TIME_SCALE;  /* After "Time", we move on to find the
-            timeid = TIME_ID;          time-scale, not the fill factor */
+                                       time-scale, not the fill factor */
+            timeid = TIME_ID;
 
 /* If the word is not a known time sub-phrase identifier, indicate that we
    should attempt to re-interpret the current word as a space sub-phrase

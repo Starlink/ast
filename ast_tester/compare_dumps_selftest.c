@@ -65,6 +65,51 @@ int main( void ) {
    fails += check( 0, within_ulps( 1.0e6, 1.0e6 + 1.0e-5 ),
                    "without astequal that difference is rejected" );
 
+   /* The astequal mode through tokens_match, with the differences the STC-S
+      corpus met between glibc 2.34 and 2.39, and a change it must reject. */
+   use_astequal = 1;
+   fails += check( 1, tokens_match( "-0.20069734795308758", "-0.20069734795279143" ),
+                   "astEQUAL accepts the CI's 1.5e-12 relative drift" );
+   fails += check( 1, tokens_match( "3.779603e-16", "7.930447e-16" ),
+                   "astEQUAL's floor accepts noise either side of zero" );
+   fails += check( 0, tokens_match( "1.0", "1.000000001" ),
+                   "astEQUAL rejects a relative 1e-9" );
+   fails += check( 0, tokens_match( "nan", "1" ), "nan matches no number" );
+   fails += check( 1, tokens_match( "<bad>", "<bad>" ),
+                   "a non-number matches itself" );
+   fails += check( 1, tokens_match( "100.0", "100.0000000002" ),
+                   "astEQUAL's relative term accepts 2e-12 at 100" );
+   fails += check( 0, tokens_match( "inf", "1" ),
+                   "an infinity matches no finite number" );
+   fails += check( 0, tokens_match( "1e304", "-1e304" ),
+                   "huge values of opposite sign do not match" );
+   fails += check( 0, tokens_match( "-1.7976931348623157e+308", "0" ),
+                   "the tolerance does not overflow at DBL_MAX" );
+   fails += check( 0, tokens_match( "\t1", "1" ),
+                   "white space before a number is part of the token" );
+   use_astequal = 0;
+
+   /* The single-space mode sees every space; the default mode splits on
+      any white space. */
+   fails += check( 1, lines_match( "Circle 1 2 3 ", "Circle 1 2 3" ),
+                   "default mode ignores a trailing space" );
+   single_space_tokens = 1;
+   fails += check( 0, lines_match( "Circle 1 2 3 ", "Circle 1 2 3" ),
+                   "single-space mode sees a trailing space" );
+   fails += check( 0, lines_match( "Circle 1  2", "Circle 1 2" ),
+                   "single-space mode sees a doubled space" );
+   fails += check( 1, lines_match( "   MapSz = 16 \t# Size", "   MapSz = 16 \t# Size" ),
+                   "single-space mode keeps a tab inside its token" );
+   fails += check( 1, lines_match( "X = 1.0000000000000002", "X = 1.0" ),
+                   "single-space mode still compares numbers by tolerance" );
+   fails += check( 0, lines_match( "X = \t1", "X = 1" ),
+                   "single-space mode sees a tab before a number" );
+   fails += check( 0, lines_match( " a", "a" ),
+                   "single-space mode sees a leading space" );
+   fails += check( 0, lines_match( "a b", "a" ),
+                   "single-space mode sees a dropped token" );
+   single_space_tokens = 0;
+
    if( fails ) {
       printf( "compare_dumps selftest: %d failures\n", fails );
       return 1;

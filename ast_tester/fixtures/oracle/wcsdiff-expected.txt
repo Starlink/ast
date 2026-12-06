@@ -74,6 +74,7 @@ programs/joye_car_headers/car4.head | DIFF | 0 | 0 | 2.16e+05 | 24 | CAR with Ca
 programs/joye_car_headers/car5.head | AGREE | 2.34e-10 | 0 | 1.82e-12 | 0 |
 programs/joye_car_headers/cmap_3years_GP_D2.head | AGREE | 9.14e-11 | 0 | 2.27e-13 | 0 |
 programs/joye_car_headers/total_hi.head | DIFF | 8.08e-11 | 0 | 720 | 0 | forward agrees; the inverse returns a pixel one full turn of longitude away (720 px), both preimages valid
+programs/stcschan-demos/stcs-ex1-field.head | AGREE | 9.83e-11 | 0 | 2.25e-11 | 0 |
 wcsconv/inputs/ait-highlatpole.head | AGREE | 1.79e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/ait-wholesky.head | AGREE | 4.16e-10 | 0 | 3.64e-12 | 0 |
 wcsconv/inputs/aitoff.head | AGREE | 3.52e-10 | 0 | 2.84e-14 | 0 |
