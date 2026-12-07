@@ -81,6 +81,10 @@ wcsconv/inputs/aitoff.head | AGREE | 3.52e-10 | 0 | 2.84e-14 | 0 |
 wcsconv/inputs/alt-spectral.head | DIFF | 3.24e+05 | 0 | 2.15e+10 | 14 | PV2_1=PV2_2=0 on the TAN longitude axis: wcslib applies (phi_0, theta_0)=(0, 0), a fiducial point TAN projects to infinity; AST's WcsMap keeps NatLat at 90 degrees, so the result is a plain TAN; see docs/issues/2026-12-01-tan-zero-fiducial-latitude.md
 wcsconv/inputs/atf.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | ATF is a pre-standard Aitoff code that AST accepts; wcslib does not
 wcsconv/inputs/awav-a2f.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | final-form spectral code whose S- and P-types are inconsistent; AST reads it as a spectral axis, wcslib rejects the header
+wcsconv/inputs/awav-gra-coude.head | AGREE | 0 | 6.06e-16 | 6.59e-12 | 0 |
+wcsconv/inputs/awav-gra-hydra.head | AGREE | 0 | 1.73e-16 | 5.85e-12 | 0 |
+wcsconv/inputs/awav-gra-mars.head | AGREE | 0 | 6.46e-16 | 2.05e-12 | 0 |
+wcsconv/inputs/awav-gri.head | DIFF | 0 | 6.53e-07 | 0.00246 | 0 | AWAV-GRI: the axis is in one medium and the grism works in the other, so the chain converts between air and vacuum wavelength; AST uses the IUGG (1999) refractive index of Paper III eq. (65) and wcslib the Edlen (1953) index (spx.c), 6.5e-7 relative and 0.0025 px at the ends of the array; the three AWAV-GRA headers, which convert nothing, agree to 7e-12 px; see fixtures/oracle/README.md
 wcsconv/inputs/axes-swap.head | AGREE | 1.02e-10 | 0 | 9.72e-11 | 0 |
 wcsconv/inputs/axref.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
 wcsconv/inputs/azel.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | AZ/EL are not celestial axis types to wcslib; AST reads an AzEl SkyFrame
@@ -131,7 +135,7 @@ wcsconv/inputs/freq-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code wit
 wcsconv/inputs/galactic-tan.head | AGREE | 1.34e-10 | 0 | 3.89e-12 | 0 |
 wcsconv/inputs/gappt.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/gls.head | DIFF | 8.87 | 0 | 0.246 | 0 | AIPS GLS with CRVAL2=5: AST reads an oblique SFL (the theta_0 shift in SpecTrans is compiled out, 'if( 0 && shifted )'); wcslib's celfix keeps the AIPS semantics; see docs/issues/2026-12-01-gls-reference-latitude.md
-wcsconv/inputs/grism.head | DIFF | 0 | 0.0098 | 50 | 0 | WAVE-GRI: AST's wavelength is CRVAL1 + p*CDELT1 with no CRPIX1 offset (exactly 50 px out); wcslib applies the offset; astSimplify dropping sub-1e-12 shift terms, fixed on pull request 101; see docs/issues/2026-12-01-grism-dispersion.md
+wcsconv/inputs/grism.head | AGREE | 0 | 2.1e-16 | 1.17e-12 | 0 |
 wcsconv/inputs/helioecl.head | AGREE | 6.79e-11 | 0 | 0 | 0 |
 wcsconv/inputs/hpx-chipass.head | AGREE | 1.19e-10 | 0 | 4.55e-13 | 0 |
 wcsconv/inputs/hpx-wholesky.head | AGREE | 2.34e-10 | 0 | 1.82e-12 | 0 |
@@ -202,6 +206,7 @@ wcsconv/inputs/vrad-v2f.head | DIFF | 0 | 3e-07 | 0.000153 | 0 | VRAD-V2F: AST's
 wcsconv/inputs/vrad-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/wave-1d.head | AGREE | 0 | 1.76e-16 | 7.39e-13 | 0 |
 wcsconv/inputs/wave-f2w.head | AGREE | 7.53e-11 | 0 | 2.96e-11 | 0 |
+wcsconv/inputs/wave-gra.head | DIFF | 0 | 6.53e-07 | 0.00245 | 0 | WAVE-GRA: the axis is in one medium and the grism works in the other, so the chain converts between air and vacuum wavelength; AST uses the IUGG (1999) refractive index of Paper III eq. (65) and wcslib the Edlen (1953) index (spx.c), 6.5e-7 relative and 0.0025 px at the ends of the array; the three AWAV-GRA headers, which convert nothing, agree to 7e-12 px; see fixtures/oracle/README.md
 wcsconv/inputs/wave-w2f.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | final-form spectral code whose S- and P-types are inconsistent; AST reads it as a spectral axis, wcslib rejects the header
 wcsconv/inputs/wavn-frq.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/zero-cdelt.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | a CDELT of zero: wcslib's matrix is singular; AST replaces the zero using CRVAL (fitschan, 2026-11-15)

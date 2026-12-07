@@ -1,6 +1,6 @@
 # WAVE-GRI ignores the reference pixel
 
-Found by `ast_tester/wcsdiff.py` on 2026-12-01.
+Found by `ast_tester/wcsdiff.py` on 2026-12-01; resolved on 2026-12-07 by pull request 101.
 
 ## Symptom
 
@@ -32,19 +32,29 @@ CRPIX1 shift: on an axis in metres the shift and scale terms of the chain are
 of order 1e-7 and 1e-10, and a simplification that treats terms below 1e-12
 as zero removes the shift that places the reference pixel (see below).
 
-## Likely already fixed
+## Resolution
 
-Pull request 101 (`u/timj/grism-gra-tests`, open on 2026-12-01) carries a fix
-whose description matches this symptom exactly: terms smaller than 1e-12 in a
-WinMap, ShiftMap, ZoomMap or MatrixMap were treated as zero by astSimplify,
-so it could remove the shift that places the reference pixel of an axis in SI
-units.  A wavelength axis in metres with CDELT1 = 1e-10 is such an axis.  The
-same pull request changes this fixture's PV1_0 to a physical ruling density.
+Pull request 101 (`u/timj/grism-gra-tests`) fixed it.  Terms smaller than
+1e-12 in a WinMap, ShiftMap, ZoomMap or MatrixMap were treated as zero by
+astSimplify, so it removed the shift that places the reference pixel of an
+axis in SI units; the terms are now compared with a relative tolerance.  The
+same pull request gives this fixture's PV1_0 a physical ruling density and
+finds the scale of a grism axis analytically rather than by numerical
+differentiation.
 
-## Suggested resolution
+With the branch rebased onto master on 2026-12-07 and the header's oracle
+sections regenerated, `wcsdiff.py` classifies `wcsconv/inputs/grism.head` as
+`AGREE`: the forward wavelengths differ from wcslib's by 2.1e-16 relative and
+the inverse pixels by 1.2e-12 px.
 
-Merge pull request 101, regenerate this header's oracle sections, and run
-`wcsdiff.py --check`: the row should change from `DIFF` to `AGREE`, the check
-will report the class change, and the expectations file is then updated.  If
-the row stays `DIFF`, the chain for a WAVE-GRI axis in `src/fitschan.c` and
-`src/grismmap.c` needs a second look.
+The same run classified the five grating headers the pull request adds under
+`wcsconv/inputs/`.  The three `AWAV-GRA` headers (`awav-gra-coude`,
+`awav-gra-hydra`, `awav-gra-mars`), which are the KPNO examples of Paper III,
+agree with wcslib to 7e-12 px.  `awav-gri` and `wave-gra` are `DIFF` by
+6.5e-7 relative, 0.0025 px at the ends of the array: in each the axis is in
+one medium and the grism works in the other, so the chain converts between air
+and vacuum wavelength, and AST uses the IUGG (1999) refractive index of Paper
+III eq. (65) where wcslib's `spx.c` uses the Edlén (1953) index.  Both rows
+carry that note in `oracle/wcsdiff-expected.txt`, and
+`fixtures/oracle/README.md` records the comparison with an independent
+implementation of the paper's equations.

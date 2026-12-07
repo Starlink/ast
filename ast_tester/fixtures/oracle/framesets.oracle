@@ -2047,6 +2047,7 @@
             4.64834375e-07                 160.84375
 
 [wcsconv/framesets/awav-gra-coude-head.ast  nin=1 nout=1 dir=forward]
+# axes: spec|Angstrom
                          1        6006.1114023598093
                       3072        4675.0974204662925
                          1        6006.1114023598093
@@ -2099,6 +2100,7 @@
         5797.9559497544096                 480.84375
 
 [wcsconv/framesets/awav-gra-hydra-head.ast  nin=1 nout=1 dir=forward]
+# axes: spec|Angstrom
                          1        5247.7791663351691
                       2048        4981.9381723818251
                          1        5247.7791663351691
@@ -2151,6 +2153,7 @@
         5212.5752310271282         320.8437500000008
 
 [wcsconv/framesets/awav-gra-mars-head.ast  nin=1 nout=1 dir=forward]
+# axes: spec|Angstrom
                          1        5298.3413391814629
                       2048        11259.567524599046
                          1        5298.3413391814629
@@ -2203,6 +2206,7 @@
         6114.7310326242496        320.84374999999994
 
 [wcsconv/framesets/awav-gri-head.ast  nin=1 nout=1 dir=forward]
+# axes: spec|Angstrom
                          1        5332.0429719985777
                       2048        11401.876768737944
                          1        5332.0429719985777
@@ -8958,6 +8962,7 @@
        0.16910959785249421      0.78505021380916762     0.086776894515241523                 160.84375       74.333333333329335       16.839999999996962
 
 [wcsconv/framesets/wave-gra-head.ast  nin=1 nout=1 dir=forward]
+# axes: spec|m
                          1     5.333958107370167e-07
                       2048      1.14040662417039e-06
                          1     5.333958107370167e-07
