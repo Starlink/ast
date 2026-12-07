@@ -3784,6 +3784,22 @@ static void gen_audit_gap_fixtures(const char *dir) {
         cm = astAnnul(cm);
     }
 
+    /* A forward-only ChebyMap whose output carries a constant term far
+       larger than its variation across the box: 1e10 + 0.5*T_1(z) over
+       [0,10]. Being linear it reduces to a WinMap, as above; the fixture
+       is here for the transform oracle, which records the iterative
+       inverse of the ChebyMap itself. That inverse must judge the slope
+       against the non-constant coefficients rather than the constant. */
+    {
+        double lbnd[] = {0.0};
+        double ubnd[] = {10.0};
+        double coeff_f[] = {1.0e10, 1.0, 0.0,  0.5, 1.0, 1.0};
+        AstChebyMap *cm = astChebyMap(1, 1, 2, coeff_f, 0, NULL,
+                                      lbnd, ubnd, NULL, NULL, " ");
+        write_fixture(dir, "cheby_large_offset", (AstMapping*)cm);
+        cm = astAnnul(cm);
+    }
+
     /* A WcsMap whose projection type is AST__WCSBAD, which MapMerge replaces
        with a UnitMap without reference to its neighbours (wcsmap.c:3095-3105).
        astWcsMap rejects AST__WCSBAD (wcsmap.c:5824), so the only way to build

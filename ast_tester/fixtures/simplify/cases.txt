@@ -564,6 +564,7 @@ rate_inner_reduce_series          | simplify/rate_inner_reduce_series.map | simp
 rate_inner_reduce_lone            | simplify/rate_inner_reduce_lone.map | simplify/rate_inner_reduce_lone.simp |
 cheby_linear_lone_reduce          | simplify/cheby_linear_lone_reduce.map | simplify/cheby_linear_lone_reduce.simp |
 neg_cheby_quadratic_no_reduce     | simplify/neg_cheby_quadratic_no_reduce.map | simplify/neg_cheby_quadratic_no_reduce.map | yes
+cheby_large_offset                | simplify/cheby_large_offset.map | simplify/cheby_large_offset.simp |
 wcs_unknown_lone_reduce           | simplify/wcs_unknown_lone_reduce.map | simplify/wcs_unknown_lone_reduce.simp |
 neg_wcs_tan_no_reduce             | simplify/neg_wcs_tan_no_reduce.map | simplify/neg_wcs_tan_no_reduce.map | yes
 cap_deep_nest_zoom                | simplify/cap_deep_nest_zoom.map | simplify/cap_deep_nest_zoom.simp |

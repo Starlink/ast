@@ -146,6 +146,23 @@ static void seeds( int *status ) {
    near( got[0], 5, "Near-singular affine seed falls back to the midpoint" );
    guess = astAnnul( guess );
    cm = astAnnul( cm );
+
+/* A constant term far larger than the variation of the output across the
+   box must not make its slope look negligible: the seed is the affine
+   inverse, not the midpoint fallback. The target is resolved only to the
+   spacing of the doubles near the constant, which bounds the seed. */
+   {
+      double big[] = { 1e10, 1, 0,  .5, 1, 1 };
+      cm = astChebyMap( 1, 1, 2, big, 0, NULL, &lo, &hi, NULL, NULL, "", status );
+      guess = astLinearGuess( cm );
+      target[0] = 1e10 + .25;
+      got[0] = AST__BAD;
+      astTran1( guess, 1, target, 0, got );
+      check( got[0] != AST__BAD && fabs( got[0] - 7.5 ) < 1e-4,
+             "Large constant term does not hide the slope from the seed" );
+      guess = astAnnul( guess );
+      cm = astAnnul( cm );
+   }
 }
 
 static void caches( int *status ) {
@@ -280,6 +297,35 @@ static void bounded_solver( int *status ) {
    pm = astAnnul( pm );
 }
 
+/* A constant term far larger than the variation of the output across the
+   box must not make a usable slope look singular: 1e10 + 0.5*T1(z) on
+   [0,10] is exactly invertible, and the inverse of C + 0.25 is 7.5 for any
+   constant C. The target is resolved only to the spacing of the doubles
+   near C, which bounds the residual the iteration can reach, so the
+   tolerance is relaxed as C grows. */
+static void large_offset( int *status ) {
+   double lo = 0, hi = 10;
+   double consts[] = { 1e10, 1e12 };
+   double tols[] = { 1e-5, 1e-3 };
+   double coeffs[] = { 0, 1, 0,  .5, 1, 1 };
+   double target, got;
+   AstChebyMap *cm;
+   int i;
+
+   for( i = 0; i < 2; i++ ) {
+      coeffs[0] = consts[i];
+      cm = astChebyMap( 1, 1, 2, coeffs, 0, NULL, &lo, &hi, NULL, NULL, "", status );
+      astSetD( cm, "TolInverse", tols[i] );
+      check( astGetI( cm, "TranInverse" ) == 1, "Offset series offers an inverse" );
+      target = consts[i] + .25;
+      got = AST__BAD;
+      astTran1( cm, 1, &target, 0, &got );
+      check( got != AST__BAD && fabs( got - 7.5 ) < 10*tols[i],
+             "Large constant term does not make the slope singular" );
+      cm = astAnnul( cm );
+   }
+}
+
 /* A forward series with no linear term has a singular Jacobian at the
    domain midpoint, which is where the fallback seed lands. The solver must
    step off that point rather than report every target as unsolved. */
@@ -407,6 +453,7 @@ int main( void ) {
    derivatives( status );
    seeds( status );
    bounded_solver( status );
+   large_offset( status );
    singular_seed( status );
    default_attributes( status );
    caches( status );

@@ -225,6 +225,12 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        ChebyMap box into ascending order before passing it to the parent
 *        method, which rejected it. The box is only sampled there, so its
 *        orientation does not matter.
+*     7-DEC-2026 (TIMJ):
+*        Judge a Jacobian row singular against the non-constant
+*        coefficients of its output, in both the affine seed and the
+*        Newton iteration. The constant term was included, so a series
+*        such as 1e10 + 0.5*T1 had every inverse position returned as BAD
+*        although its slope is exact.
 *class--
 */
 
@@ -286,12 +292,14 @@ static void (*parent_iterinverse)( AstPolyMap *, AstPointSet *, AstPointSet *, i
 static int (*parent_getniterinverse)( AstPolyMap *, int * );
 
 /* A Jacobian row whose entries, scaled by the box half-widths, sum to no
-   more than this fraction of the sum of the absolute coefficients of its
-   output is treated as singular. The series cannot exceed that sum anywhere
-   in the box, so such a row carries no usable slope: it is what rounding
-   leaves of an exact zero, as at the midpoint of a series with no odd
-   terms, and inverting it would place a position far outside the box. The
-   same criterion serves the affine seed and the Newton iteration. */
+   more than this fraction of the sum of the absolute values of the
+   non-constant coefficients of its output is treated as singular. The
+   output cannot vary by more than twice that sum anywhere in the box,
+   whatever constant term it carries, so such a row carries no usable
+   slope: it is what rounding leaves of an exact zero, as at the midpoint
+   of a series with no odd terms, and inverting it would place a position
+   far outside the box. The same criterion serves the affine seed and the
+   Newton iteration. */
 #define SINGULAR_SLOPE 1.0e-10
 
 /* A derivative term retains the original orders except on one axis. */
@@ -349,6 +357,7 @@ static int CompareDerivTerms( const void *, const void * );
 static AstMapping *LinearGuess( AstPolyMap *, int * );
 static int GetIterDomain( AstChebyMap *, double *, double *, int * );
 static int AxisBounds( double, double, double *, double * );
+static double OutputScale( AstPolyMap *, int, int );
 static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
 static void IterSteps( AstPolyMap *, int, int, double **, double **,
                        double **, const double *, const double *,
@@ -1414,6 +1423,62 @@ static int AxisBounds( double scale, double offset, double *lbnd,
    return 1;
 }
 
+static double OutputScale( AstPolyMap *map, int out, int nin ) {
+/*
+*  Name:
+*     OutputScale
+
+*  Purpose:
+*     Bound the variation of one output of a Chebyshev series over its box.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "chebymap.h"
+*     double OutputScale( AstPolyMap *map, int out, int nin )
+
+*  Description:
+*     This function returns the sum of the absolute values of the forward
+*     coefficients of the given output, omitting any term in which every
+*     input has power zero. Each Chebyshev polynomial of positive order
+*     lies between -1 and +1 on the box, so the output cannot vary by more
+*     than twice the returned value across it. The constant term shifts
+*     the output but does not change its slope anywhere, so it is not
+*     counted: a large offset must not make a usable slope look negligible
+*     (see SINGULAR_SLOPE).
+
+*  Parameters:
+*     map
+*        Pointer to the PolyMap.
+*     out
+*        Zero-based index of the output.
+*     nin
+*        Number of inputs.
+
+*  Returned Value:
+*     The sum of the absolute values of the non-constant coefficients of
+*     the output, or zero if it has none.
+*/
+   double c;
+   double result;
+   int axis;
+   int ico;
+
+   result = 0.0;
+   for( ico = 0; ico < map->ncoeff_f[ out ]; ico++ ) {
+      c = map->coeff_f[ out ][ ico ];
+      if( c == AST__BAD ) continue;
+      for( axis = 0; axis < nin; axis++ ) {
+         if( map->power_f[ out ][ ico ][ axis ] ) {
+            result += fabs( c );
+            break;
+         }
+      }
+   }
+   return result;
+}
+
 static void MarkUnsolved( double **inputs, int ncoord, int ipoint,
                           int *flags, int *nconv ) {
 /*
@@ -1918,16 +1983,13 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    width = astMalloc( ncoord*sizeof( *width ) );
    scale = astMalloc( ncoord*sizeof( *scale ) );
 
-/* Bound each output over the box by the sum of the absolute values of its
-   coefficients, against which a Jacobian row is judged negligible. */
+/* Bound the variation of each output over the box by the sum of the
+   absolute values of its non-constant coefficients, against which a
+   Jacobian row is judged negligible. */
    outscale = astMalloc( ncoord*sizeof( *outscale ) );
    if( astOK ) {
       for( irow = 0; irow < ncoord; irow++ ) {
-         outscale[ irow ] = 0.0;
-         for( icol = 0; icol < map->ncoeff_f[ irow ]; icol++ ) {
-            xx = map->coeff_f[ irow ][ icol ];
-            if( xx != AST__BAD ) outscale[ irow ] += fabs( xx );
-         }
+         outscale[ irow ] = OutputScale( map, irow, ncoord );
       }
    }
 
@@ -2363,15 +2425,11 @@ static AstMapping *LinearGuess( AstPolyMap *map, int *status ) {
             }
 
 /* The row gives the change in output "i" for a move of one half-width
-   along each input. A row that is negligible against the bound on that
-   output (see SINGULAR_SLOPE) describes an output this approximation
-   cannot invert, even where rounding has left it a slope of order 1e-17
-   rather than an exact zero. */
-            outscale = 0.0;
-            for( ico = 0; ico < map->ncoeff_f[i]; ico++ ) {
-               c = map->coeff_f[i][ico];
-               if( c != AST__BAD ) outscale += fabs( c );
-            }
+   along each input. A row that is negligible against the bound on the
+   variation of that output (see SINGULAR_SLOPE) describes an output this
+   approximation cannot invert, even where rounding has left it a slope of
+   order 1e-17 rather than an exact zero. */
+            outscale = OutputScale( map, i, nin );
             if( rownorm <= SINGULAR_SLOPE*outscale ) valid = 0;
          }
          if( valid ) {

@@ -125,9 +125,12 @@ simplify/wcs_inverse_cancel.map         lon 0.1 1.5
 simplify/wcsmap_perm_swap_cancel.map    lon 0.1 1.5
 
 # ChebyMaps are defined only within their bounds: [-1, 1] for
-# chebymap_inverse_cancel and [0, 10] for cheby_linear_lone_reduce.
+# chebymap_inverse_cancel and [0, 10] for cheby_linear_lone_reduce and
+# cheby_large_offset, whose inverse is recorded so that a constant term of
+# 1e10 is seen not to hide the slope of the series.
 simplify/chebymap_inverse_cancel.map    -1 1
 simplify/cheby_linear_lone_reduce.map   0 10
+simplify/cheby_large_offset.map         0 10
 
 # GRISM_PARAMS's diffracted ray reaches 90 degrees at a grism parameter of
 # about 0.58, beyond which the inverse returns a different parameter.
