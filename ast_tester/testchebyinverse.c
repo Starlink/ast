@@ -346,6 +346,69 @@ static void large_offset( int *status ) {
    }
 }
 
+/* The bounded solver against inverses known in closed form. The cubic z^3
+   is (3 T1(z) + T3(z))/4 and is inverted by the cube root; the shear
+   u = T1(z) + T2(w)/10, v = T1(w) is inverted by w = v, z = u - (2w^2-1)/10.
+   At a tolerance of 1e-12 the answers are exact to rounding. At the default
+   tolerance the solver stops once the step is below TolInverse and then
+   applies the converged correction, so the cubic is still recovered to
+   about the square of the tolerance times the half-width.
+
+   The cubic has zero slope at the midpoint of its box, where Newton's
+   method converges only linearly, so the grid of targets keeps away from
+   it: a target a rounding error from zero is not solved within the default
+   number of iterations, and whether a grid point lands exactly on zero
+   depends on whether the compiler fuses the multiply and add that form it.
+   The midpoint itself is reached by the exact-residual test. */
+static void analytic_inverses( int *status ) {
+   double lo = -2, hi = 2;
+   double cubic[] = { .75, 1, 1,  .25, 1, 3 };
+   double lo2[] = { 0, -3 }, hi2[] = { 10, 5 };
+   double shear[] = { 1, 1, 1, 0,   .1, 1, 0, 2,   1, 2, 0, 1 };
+   double target[21], got[21], want[21];
+   double u[25], v[25], gx[25], gy[25], wx[25], wy[25];
+   AstChebyMap *cm;
+   int i, j, n;
+
+   cm = astChebyMap( 1, 1, 2, cubic, 0, NULL, &lo, &hi, NULL, NULL, "", status );
+   for( i = 0; i < 20; i++ ) {
+      double z = -0.95 + 0.1*i;
+      want[i] = 2*z;
+      target[i] = z*z*z;
+   }
+   want[20] = 0.0;
+   target[20] = 0.0;
+   astTran1( cm, 21, target, 0, got );
+   for( i = 0; i < 21; i++ ) {
+      check( got[i] != AST__BAD && fabs( got[i] - want[i] ) < 1e-9,
+             "Cubic inverse at the default tolerance" );
+   }
+   astSet( cm, "TolInverse=1e-12", status );
+   astTran1( cm, 21, target, 0, got );
+   for( i = 0; i < 21; i++ ) near( got[i], want[i], "Cubic inverse" );
+   cm = astAnnul( cm );
+
+/* The box is [0,10] by [-3,5], so z = 0.2 x - 1 and w = 0.25 y - 0.25. */
+   cm = astChebyMap( 2, 2, 3, shear, 0, NULL, lo2, hi2, NULL, NULL, "", status );
+   astSet( cm, "TolInverse=1e-12", status );
+   n = 0;
+   for( i = 0; i < 5; i++ ) {
+      for( j = 0; j < 5; j++, n++ ) {
+         double z = -1 + 0.5*i, w = -1 + 0.5*j;
+         wx[n] = 5*( z + 1 );
+         wy[n] = 4*w + 1;
+         u[n] = z + .1*( 2*w*w - 1 );
+         v[n] = w;
+      }
+   }
+   astTran2( cm, n, u, v, 0, gx, gy );
+   for( i = 0; i < n; i++ ) {
+      near( gx[i], wx[i], "Quadratic shear inverse, axis 1" );
+      near( gy[i], wy[i], "Quadratic shear inverse, axis 2" );
+   }
+   cm = astAnnul( cm );
+}
+
 /* A forward series with no linear term has a singular Jacobian at the
    domain midpoint, which is where the fallback seed lands. The solver must
    step off that point rather than report every target as unsolved. */
@@ -474,6 +537,7 @@ int main( void ) {
    seeds( status );
    bounded_solver( status );
    large_offset( status );
+   analytic_inverses( status );
    singular_seed( status );
    default_attributes( status );
    caches( status );

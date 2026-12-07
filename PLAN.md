@@ -88,8 +88,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   reference, the affine seed, endpoint and degenerate iteration domains, the
   bad-value and exhaustion behaviour of the bounded solver against the
   historical unbounded one, the singular-seed path against the closed-form
-  positive root of an even quartic, and cache transfer through copy, dump and
-  astPolyTran.
+  positive root of an even quartic, the solver against the closed-form
+  inverses of a cubic and of a two-dimensional quadratic shear, and cache
+  transfer through copy, dump and astPolyTran.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
