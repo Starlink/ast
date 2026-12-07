@@ -1,0 +1,2 @@
+astAddRegion and astAddPixelMask<X> now report an AST__NOCNV error when the celestial coordinates of the supplied Region or FrameSet cannot be converted to ICRS, as for a SkyFrame whose System attribute is Unknown (which an StcsChan produces for a frame such as GEO_C).
+astAddRegion used to crash with a segmentation fault, and astAddPixelMask<X> used to add the cells that the array's grid coordinates would cover if they were HEALPix grid coordinates.

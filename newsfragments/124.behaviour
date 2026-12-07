@@ -1,0 +1,3 @@
+astAddRegion now finds the cells of a Region by sampling its boundary, so the Moc holds the cells whose centres are inside the Region whatever the value of the Moc's MinOrder attribute.
+Compared with earlier releases a Moc may gain cells that the old search missed (islands and holes smaller than a cell at MinOrder, and features thinner than a cell at MaxOrder) and may lose a few cells that it accepted from their corners without testing their centres.
+MinOrder now affects only the time that astAddRegion takes.
