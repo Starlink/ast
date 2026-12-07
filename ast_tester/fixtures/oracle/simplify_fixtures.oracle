@@ -1015,6 +1015,32 @@
         2.3713737056616551        -3.825015990732759
        -13.335214321633241                       BAD
 
+[simplify/cap_cheby_consolidate.map  nin=1 nout=1 dir=inverse]
+                       BAD                       BAD
+                       BAD                       BAD
+                         3                         0
+      -0.18400000000000016       0.99999999999999989
+        2.9971993602560003     0.0010000000000119254
+                       BAD                       BAD
+      -0.18400000000000016       0.99999999999999989
+                       BAD                       BAD
+        2.9108243209460953      0.031622776601683895
+                       BAD                       BAD
+                       BAD                       BAD
+                       BAD                       BAD
+        2.9842342498415979     0.0056234132519035031
+                       BAD                       BAD
+                       BAD                       BAD
+                       BAD                       BAD
+        2.4832827819565106        0.1778279410038924
+                       BAD                       BAD
+                       BAD                       BAD
+                       BAD                       BAD
+        2.9933565580534811     0.0023713737060368522
+                       BAD                       BAD
+        -3.825015990732759        2.3713737056616537
+                       BAD                       BAD
+
 [simplify/cap_cheby_consolidate.simp  nin=1 nout=1 dir=forward]
                      -1000                       BAD
                       1000                       BAD
