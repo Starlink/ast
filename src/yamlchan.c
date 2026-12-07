@@ -162,6 +162,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        Report that an ndarray has no "data" entry directly. The reader
 *        fell back to reading the ndarray itself as a sequence, which
 *        always failed with a message about the ndarray's type.
+*     7-DEC-2026 (TIMJ):
+*        Write a polynomial of one input that has a single coefficient
+*        with two, so that its coefficients form a sequence rather than a
+*        scalar. The ASDF ndarray schema requires a sequence for inline
+*        data, and a KeyMap cannot tell a vector of one element from a
+*        scalar.
 *class--
 */
 
@@ -15006,13 +15012,17 @@ static AstKeyMap *WriteAsdfPolynomial( AstYamlChan *this, int nin,
    including any that are zero. Use astCalloc so that they are initialised
    to zero. */
 /* A polynomial of two inputs is written as a two-dimensional array with
-   one row per power of the first input. A KeyMap cannot tell a vector of
-   one element from a scalar, so a row holding a single coefficient would
-   be written as a scalar, and a column of them would read back as a flat
-   list: a polynomial of one input, under a domain of two axes. Give such
-   a polynomial a second column. The extra coefficients are zero, and the
-   reader keeps only the non-zero ones. */
+   one row per power of the first input, and a polynomial of one input as
+   a flat list. A KeyMap cannot tell a vector of one element from a
+   scalar, so a row holding a single coefficient would be written as a
+   scalar, and a column of them would read back as a flat list: a
+   polynomial of one input, under a domain of two axes. A flat list of one
+   coefficient would be written as a scalar too, which the ASDF ndarray
+   schema does not allow for inline data. Give such a polynomial a second
+   column, or a second coefficient. The extra coefficients are zero, and
+   the reader keeps only the non-zero ones. */
    if( nin > 1 && mxpow[ 1 ] < 1 ) mxpow[ 1 ] = 1;
+   if( nin == 1 && mxpow[ 0 ] < 1 ) mxpow[ 0 ] = 1;
 
    dims[ 1 ] = mxpow[ 0 ] + 1;
    if( nin > 1 ) {

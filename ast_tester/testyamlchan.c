@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #ifdef YAML_BACKEND
 
@@ -56,6 +57,7 @@ static void test_rotate_sequence_3d_roundtrip( int *status );
 static void test_affine_roundtrip( int *status );
 static void test_chebymap_roundtrips( int *status );
 static void test_ndarray_without_data( int *status );
+static void test_constant_polynomial( int *status );
 static void test_time_equinox( int *status );
 static void test_quantity( int *status );
 static void test_transforms_1d( int *status );
@@ -135,6 +137,7 @@ int main(){
    test_affine_roundtrip( status );
    test_chebymap_roundtrips( status );
    test_ndarray_without_data( status );
+   test_constant_polynomial( status );
    test_time_equinox( status );
    test_quantity( status );
    test_transforms_1d( status );
@@ -1163,6 +1166,69 @@ void test_ndarray_without_data( int *status ){
    }
    if( obj ) astAnnul( obj );
    astAnnul( ch );
+}
+
+/* A polynomial of one input with a single coefficient would be written as
+   a flat list of one value, which becomes a scalar: the ASDF ndarray schema
+   does not allow that for inline data. The writer pads it to two
+   coefficients, and the round trip must still give the constant. The
+   numbers that follow the "data" key are collected up to the next key,
+   so the check does not depend on how the YAML library lays a sequence
+   out: libyaml and libfyaml differ in that. */
+void test_constant_polynomial( int *status ){
+   double c[] = { 7.0, 1, 0 };
+   double lb[] = { 0.0 }, ub[] = { 4.0 };
+   double vals[ 4 ];
+   AstPolyMap *pm;
+   FILE *fd;
+   char text[ 8192 ];
+   char *p, *end;
+   size_t nread;
+   int nval = 0;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   pm = astPolyMap( 1, 1, 1, c, 0, NULL, " " );
+   roundtrip_check( (AstMapping *) pm, 1, lb, ub, "poly_const.asdf", 172, status );
+   astAnnul( pm );
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   fd = fopen( "poly_const.asdf", "r" );
+   if( !fd ) {
+      stopit( 175, status ); /* LCOV_EXCL_LINE */
+      return;               /* LCOV_EXCL_LINE */
+   }
+   nread = fread( text, 1, sizeof( text ) - 1, fd );
+   fclose( fd );
+   text[ nread ] = '\0';
+
+/* The only ndarray in the file is the coefficient array. Each number after
+   its "data" key may be introduced by a flow bracket, a comma or a block
+   sequence marker; the first key that follows ends the array. */
+   p = strstr( text, "data:" );
+   if( p ) {
+      p += 5;
+      while( *p ) {
+         if( isspace( (unsigned char) *p ) || *p == '[' || *p == ']' ||
+             *p == ',' ) {
+            p++;
+         } else if( *p == '-' && isspace( (unsigned char) p[ 1 ] ) ) {
+            p++;
+         } else if( isdigit( (unsigned char) *p ) || *p == '.' ||
+                    ( ( *p == '-' || *p == '+' ) && isdigit( (unsigned char) p[ 1 ] ) ) ) {
+            if( nval < 4 ) vals[ nval ] = strtod( p, &end );
+            nval++;
+            p = end;
+         } else {
+            break;
+         }
+      }
+   }
+   if( !p || nval != 2 || vals[ 0 ] != 7.0 || vals[ 1 ] != 0.0 ) {
+      printf( "  poly_const.asdf: the coefficients are not written as a "
+              "sequence of two values (found %d)\n", nval );
+      stopit( 176, status );
+   }
 }
 
 /* Read an ASDF WCS whose current frame is an FK5 celestial frame carrying an
