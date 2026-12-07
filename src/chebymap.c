@@ -231,6 +231,11 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        Newton iteration. The constant term was included, so a series
 *        such as 1e10 + 0.5*T1 had every inverse position returned as BAD
 *        although its slope is exact.
+*     7-DEC-2026 (TIMJ):
+*        PolyTran: do not compare the orientation of a box that AxisBounds
+*        failed to recover. Once an earlier axis had reported an error, a
+*        later failure fell through to a comparison of bounds that were
+*        never written.
 *class--
 */
 
@@ -3017,15 +3022,17 @@ static AstPolyMap *PolyTran( AstPolyMap *this_polymap, int forward, double acc,
       } else if( scale && offset ) {
          for( k = 0; k < nax; k++ ) {
             if( !AxisBounds( scale[ k ], offset[ k ], this_lbnd + k,
-                             this_ubnd + k ) && astOK ) {
-               astError( AST__NOBOX, "astPolyTran(%s): The %s transformation "
-                         "has no usable bounding box on axis %d.", status,
-                         astGetClass( this ), word, k + 1 );
+                             this_ubnd + k ) ) {
+               if( astOK ) astError( AST__NOBOX, "astPolyTran(%s): The %s "
+                                     "transformation has no usable bounding "
+                                     "box on axis %d.", status,
+                                     astGetClass( this ), word, k + 1 );
 
 /* AxisBounds keeps the orientation of the box the ChebyMap was created
    with. The parent method only samples the box, and requires each lower
    bound to be below the upper bound, so put a descending pair in
-   ascending order. */
+   ascending order. A bound that AxisBounds did not recover is not
+   examined. */
             } else if( this_lbnd[ k ] > this_ubnd[ k ] ) {
                dtmp = this_lbnd[ k ];
                this_lbnd[ k ] = this_ubnd[ k ];

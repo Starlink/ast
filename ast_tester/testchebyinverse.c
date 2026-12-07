@@ -1,6 +1,7 @@
 /* Test the protected building blocks of ChebyMap's iterative inverse. */
 #define astCLASS testchebyinverse
 #include "error.h"
+#include "ast_err.h"
 #include "object.h"
 #include "mapping.h"
 #include "polymap.h"
@@ -259,6 +260,25 @@ static void caches( int *status ) {
       astChebyDomain( loaded, 1, &dlo, &dhi );
       check( dlo == AST__BAD && dhi == AST__BAD,
              "Zero scale has no evaluable domain" );
+      loaded = astAnnul( loaded );
+   }
+
+/* With no usable box on either axis of a two-axis ChebyMap, fitting an
+   inverse makes astPolyTran report the first axis. The second axis also
+   fails to recover a box, and must not be examined once the status is
+   set. The error message is expected in the test output. */
+   loaded = astFromString( " Begin ChebyMap\n Nin = 2\n IsA Mapping\n"
+                          " MPF1 = 1\n MPF2 = 1\n NCF1 = 1\n NCF2 = 1\n"
+                          " CF1 = 2\n CF2 = 3\n PF1 = 1\n PF4 = 1\n"
+                          " IsA PolyMap\n FSCL1 = 0\n FSCL2 = 0\n"
+                          " FOFF1 = 0\n FOFF2 = 0\n End ChebyMap\n" );
+   check( loaded != NULL, "Load two-axis ChebyMap with zero scales" );
+   if( loaded ) {
+      fitted = astPolyTran( loaded, 0, 1e-8, 1e-8, 2, NULL, NULL );
+      check( !fitted && *status == AST__NOBOX,
+             "Two axes with no box report AST__NOBOX" );
+      astClearStatus;
+      if( fitted ) fitted = astAnnul( fitted );
       loaded = astAnnul( loaded );
    }
 }
