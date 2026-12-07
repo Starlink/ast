@@ -1352,7 +1352,7 @@ static int AxisBounds( double scale, double offset, double *lbnd,
 *     AxisBounds
 
 *  Purpose:
-*     Recover the evaluable interval on one axis from a Chebyshev normalization.
+*     Recover the evaluable interval on one axis from a Chebyshev normalisation.
 
 *  Type:
 *     Private function.
@@ -2947,7 +2947,7 @@ static AstPolyMap *PolyTran( AstPolyMap *this_polymap, int forward, double acc,
 /* The scaled box for a Chebyshev polynomial spans [-1,+1] on each axis.
    Create the corresponding unscaled box. If the user supplies both bounds
    arrays, use them in preference to the bounds in the ChebyMap. Otherwise
-   reconstruct the missing bound(s) from the ChebyMap's own normalization,
+   reconstruct the missing bound(s) from the ChebyMap's own normalisation,
    through the same AxisBounds helper used elsewhere in this file, so that
    a bound used here always evaluates without BAD. */
       if( lbnd && ubnd ) {

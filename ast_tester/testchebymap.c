@@ -516,7 +516,7 @@ static void inverse_tests( int *status ) {
    cm = astAnnul( cm );
 
 /* Two polynomial shears have a unique analytic inverse and determinant
-   one in normalized coordinates. This expanded single-map representation
+   one in normalised coordinates. This expanded single-map representation
    has both a sixth-order term and a mixed T1(z)*T3(w) term. */
    {
       const double a = .125, b = .0625;
@@ -552,7 +552,7 @@ static void inverse_tests( int *status ) {
       cm = astAnnul( cm );
    }
 
-/* A monotonic cubic whose centre linearization overshoots the box. */
+/* A monotonic cubic whose centre linearisation overshoots the box. */
    {
       double coeffs[] = { 1, 1, 1, .25, 1, 3 };
       cm = astChebyMap( 1, 1, 2, coeffs, 0, NULL, lo, hi, NULL, NULL,
@@ -716,7 +716,7 @@ static void inverse_tests( int *status ) {
       cm = astAnnul( cm );
    }
 
-/* A loaded normalization can describe a box whose width is below the
+/* A loaded normalisation can describe a box whose width is below the
    resolution of its own centre. Inverting such a ChebyMap yields bad
    values, but must not report an error from within astTransform. */
    if( *status == 0 ) {
@@ -752,7 +752,7 @@ static void inverse_tests( int *status ) {
 /* Refitting the forward transformation samples the iterative inverse,
    which evaluates the forward transformation. The fit must therefore see
    the supplied transformation unchanged at every polynomial order, even
-   though the fit normalizes its own coefficients differently. */
+   though the fit normalises its own coefficients differently. */
    if( *status == 0 ) {
       /* f(x) = 500*T1(x/1000) + 100*T2(x/1000) = 0.5x + 2e-4 x^2 - 100,
          monotonic on [-1000,1000] with output range [-400,600]. */

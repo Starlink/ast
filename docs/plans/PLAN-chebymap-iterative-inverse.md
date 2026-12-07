@@ -28,7 +28,7 @@ Do not remove those overrides as an acceptance condition for this feature.
   ChebyMap inherits from PolyMap, so ordinary first-kind derivative ChebyMaps fit the existing `AstPolyMap **` cache.
 - `LinearGuess` (`src/polymap.c:2727`) caches an affine seed Mapping.
   Its present coefficient interpretation is specific to ordinary polynomials.
-- Attribute dispatch, transformation availability, serialization and cleanup machinery already exist.
+- Attribute dispatch, transformation availability, serialisation and cleanup machinery already exist.
   Defaults are four iterations and relative tolerance `1e-6`; explicit inverse coefficients take precedence by default, while an explicit `IterInverse=1` selects iteration instead.
 
 `GetJacobian` and `LinearGuess` are private static functions, not virtual methods.
@@ -74,14 +74,14 @@ Boost provides [Chebyshev derivative and Clenshaw evaluation routines](https://w
 **Implementation sequence.**
 
 1. Expose protected virtual hooks for Jacobian construction and the affine initial-guess Mapping in `polymap.h`/`polymap.c`, using AST's existing vtable conventions.
-   Keep the parent implementations and behavior intact in this refactoring commit.
+   Keep the parent implementations and behaviour intact in this refactoring commit.
    Route the shared solver through the hooks.
    Add an optional protected iteration-domain hook: PolyMap has no finite bounds; ChebyMap supplies its original forward bounds.
    This keeps ChebyMap knowledge out of the parent class and permits one shared iteration loop.
 
 2. Implement ChebyMap's Jacobian hook using the expansion above.
-   Preserve the original forward normalization in every derivative map, and include the chain-rule scale in each coefficient.
-   Prefer copying the normalization exactly to needlessly reconstructing it through rounded bounds.
+   Preserve the original forward normalisation in every derivative map, and include the chain-rule scale in each coefficient.
+   Prefer copying the normalisation exactly to needlessly reconstructing it through rounded bounds.
    Disable iterative inversion on these internal derivative maps.
    Delegate to the parent for a forward transformation with `scale_f == NULL`: ChebyMap can contain an ordinary polynomial in either direction.
 
@@ -90,23 +90,23 @@ Boost provides [Chebyshev derivative and Clenshaw evaluation routines](https://w
    Test this deliberately.
 
 3. Implement a seed in physical input coordinates.
-   Prefer the affine linearization at the forward domain midpoint: evaluate `f(c)` and `J(c)`, then solve `J(c) * (x0-c) = target-f(c)`.
-   It accounts for higher Chebyshev terms that contribute to value or slope at the center.
-   When that matrix is singular, try the normalized constant/linear truncation; if unusable, use the midpoint as a documented fallback.
+   Prefer the affine linearisation at the forward domain midpoint: evaluate `f(c)` and `J(c)`, then solve `J(c) * (x0-c) = target-f(c)`.
+   It accounts for higher Chebyshev terms that contribute to value or slope at the centre.
+   When that matrix is singular, try the normalised constant/linear truncation; if unusable, use the midpoint as a documented fallback.
    An out-of-domain proposed seed must be projected into the box or replaced by an interior seed before evaluation.
 
    The truncation itself requires `A[i,j] += coeff*scale_f[j]` and `b[i] += coeff*offset_f[j]`, plus constant coefficients.
    It shares this arithmetic with the affine simplification fix discussed in PR #80, but seeding should not invoke `astSimplify`: simplification has other semantics, including treatment of explicit inverse coefficients and domain coverage.
 
 4. Add safeguarded steps for finite-domain iteration.
-   Work with normalized input steps, or equivalently scale Jacobian columns by domain half-widths.
+   Work with normalised input steps, or equivalently scale Jacobian columns by domain half-widths.
    Limit trial steps to the box, backtrack until the scaled residual improves, and keep the current valid point when a trial fails.
    A tiny clipped step alone must not count as convergence.
-   Preserve forward out-of-domain behavior; do not enable general extrapolation as a side effect of inversion.
+   Preserve forward out-of-domain behaviour; do not enable general extrapolation as a side effect of inversion.
    Specify a small roundoff allowance at endpoints and test it without accepting materially out-of-domain roots.
 
    Check input, residual, Jacobian and proposed steps for `AST__BAD` and non-finite values before linear algebra.
-   Recognize an already satisfactory residual before rejecting a singular Jacobian.
+   Recognise an already satisfactory residual before rejecting a singular Jacobian.
    Verify the final forward residual as well as the correction size.
    For ChebyMap, measure input accuracy against domain widths so zero and very large translated coordinates do not distort the stopping rule; scale output residuals consistently with those input tolerances and the Jacobian.
    Document this ChebyMap-specific meaning of `TolInverse` without silently changing PolyMap's tolerance units.
@@ -125,7 +125,7 @@ Boost provides [Chebyshev derivative and Clenshaw evaluation routines](https://w
    Document that enabling the new default changes inverse availability for existing forward-only square ChebyMaps.
    `TranInverse=1` indicates an available algorithm, not convergence or uniqueness at every target.
 
-6. Audit derived caches after coefficient or normalization replacement, including `astPolyTran`, copying, merging and serialization.
+6. Audit derived caches after coefficient or normalisation replacement, including `astPolyTran`, copying, merging and serialisation.
    PolyMap already drops its Jacobian on copy but copies `lintrunc`; a subsequent fit can make that affine cache stale.
    Invalidate both caches when the forward definition changes.
    Review lock propagation and memory accounting for cached children, not just their destruction.
@@ -136,11 +136,11 @@ Boost provides [Chebyshev derivative and Clenshaw evaluation routines](https://w
    Add release notes explaining the default and failure semantics.
    Keep the TPN override diagnosis correction separate from the feature.
 
-**PolyMap behavior that must be treated explicitly.**
+**PolyMap behaviour that must be treated explicitly.**
 Its existing solver uses only relative correction length for convergence, has no damping, passes BAD Jacobian/residual values to `palDmat` without an explicit precheck, and returns its last iterate when the iteration budget runs out.
 A probe of `f(x)=x*x`, target `4`, `NiterInverse=1` returns `2.5` with residual `2.25`.
 Consequently, reusing it unchanged would not provide the failure contract proposed above.
-Keep legacy PolyMap exhaustion/tolerance behavior initially; apply the finite-domain safeguards through the new domain-aware path.
+Keep legacy PolyMap exhaustion/tolerance behaviour initially; apply the finite-domain safeguards through the new domain-aware path.
 Any global change to PolyMap's contract should be a separate tested change.
 
 Four iterations may suffice for weak distortions but is not a general convergence guarantee.
@@ -173,7 +173,7 @@ This prevents a matching forward/inverse error from passing a round-trip-only te
    Targets outside the image must fail even where the square-root formula still has a real algebraic solution outside the domain.
 
 2. A coupled 2D map made from two polynomial shears, giving an explicit polynomial inverse and higher-order/mixed terms.
-   Normalize physical axes independently, for example `z=x/5-1` for `[0,10]` and `w=(y+3)/4-1` for `[-3,5]`.
+   Normalise physical axes independently, for example `z=x/5-1` for `[0,10]` and `w=(y+3)/4-1` for `[-3,5]`.
    Choose `a=1/8`, `b=1/16` and define
 
    `u = z + a*T3(w)`
@@ -188,7 +188,7 @@ This prevents a matching forward/inverse error from passing a round-trip-only te
 
    `x = 5*(z+1)`, `y = 4*(w+1)-3`.
 
-   Each shear is globally invertible; their composition has normalized Jacobian determinant one.
+   Each shear is globally invertible; their composition has normalised Jacobian determinant one.
    Thus this is a nonlinear, coupled, nonsingular reference with no branch-selection ambiguity.
    A single ChebyMap represents the composition exactly, using
 
@@ -205,7 +205,7 @@ This prevents a matching forward/inverse error from passing a round-trip-only te
 
    A simpler single-shear variant (`b=0`) isolates cross-axis derivatives and permits testing arbitrary Chebyshev orders with the same explicit inverse.
 
-The reference formulas were checked over 101 quadratic samples and a 101-by-101 normalized 2D grid.
+The reference formulas were checked over 101 quadratic samples and a 101-by-101 normalised 2D grid.
 These are planning checks of the formulas and the expanded forward coefficients, not a test of the as-yet unimplemented iterative inverse.
 
 **Acceptance tests.**
@@ -222,7 +222,7 @@ These are planning checks of the formulas and the expanded forward coefficients,
 - Unreachable outputs, singular points, multiple roots, too-small iteration budgets, BAD inputs, non-finite values and mixed valid/invalid batches.
   Reject false convergence at a boundary.
   Require BAD for unsolved points.
-- Attribute defaults and set/clear behavior, explicit/fitted inverse priority, missing forward coefficients, unequal dimensions, inverted objects and ordinary-polynomial forward transformations inside ChebyMap.
+- Attribute defaults and set/clear behaviour, explicit/fitted inverse priority, missing forward coefficients, unequal dimensions, inverted objects and ordinary-polynomial forward transformations inside ChebyMap.
 - Copy and Channel round trips before/after warming caches; fit a new forward transformation after warming the affine cache; verify independent copies, cleanup and thread-lock transfer where the test infrastructure supports it.
 - Run C/Fortran ChebyMap and PolyMap tests and the transform/simplification oracle suite.
   Review changed outputs individually.
@@ -234,12 +234,12 @@ The remaining engineering risk is bounded nonlinear convergence and compatibilit
 
 **Implementation and validation.**
 
-The implementation uses the shared PolyMap solver with protected hooks, first-kind derivative caches, normalized affine seeds and bounded Newton steps.
+The implementation uses the shared PolyMap solver with protected hooks, first-kind derivative caches, normalised affine seeds and bounded Newton steps.
 It preserves the unbounded PolyMap convergence contract.
 Cache invalidation, memory accounting and thread-lock propagation are covered.
 Reconstructed endpoints are moved inward by representable values when rounding would otherwise put them outside the forward evaluator's domain.
 
-The new tests include independent analytic quadratic and coupled polynomial shear inverses in one, two and three dimensions; independent derivative checks through degree 12; domain boundaries and large offsets; invalid targets and exhaustion; attributes; legacy ordinary-polynomial ChebyMaps; copying, serialization, refitting and warmed-cache thread transfer.
+The new tests include independent analytic quadratic and coupled polynomial shear inverses in one, two and three dimensions; independent derivative checks through degree 12; domain boundaries and large offsets; invalid targets and exhaustion; attributes; legacy ordinary-polynomial ChebyMaps; copying, serialisation, refitting and warmed-cache thread transfer.
 
 Validation on macOS:
 
@@ -252,7 +252,7 @@ Validation on macOS:
 - The new test is registered in both CMake and Automake.
   Validation used CMake; a separate Automake build was not run.
 
-No performance improvement is claimed; cold/warm timing benchmarks remain future work if cache expansion or inverse throughput needs optimization.
+No performance improvement is claimed; cold/warm timing benchmarks remain future work if cache expansion or inverse throughput needs optimisation.
 The independent affine simplification bug from PR #80 and inaccurate TPN fixture round trips remain separate work.
 The TPN exclusions are retained with their diagnosis corrected.
 

@@ -175,7 +175,7 @@ static void bounded_solver( int *status ) {
    cm = astAnnul( cm );
 
 /* The same polynomial as an unbounded PolyMap retains its historical
-   last-iterate behavior. */
+   last-iterate behaviour. */
    pm = astPolyMap( 1, 1, 3, mono, 0, NULL, "NiterInverse=1", status );
    astTran1( pm, 1, target+3, 0, got );
    check( got[0] != AST__BAD && isfinite(got[0]), "Legacy PolyMap exhaustion" );
@@ -783,7 +783,7 @@ git commit -m "Step a ChebyMap inverse off a singular seed before giving up"
 
 ---
 
-### Task 6: Raise the ChebyMap NiterInverse default and pin default behavior
+### Task 6: Raise the ChebyMap NiterInverse default and pin default behaviour
 
 **Files:**
 - Modify: `src/chebymap.c` (new `GetNiterInverse` override, vtab init, prologue History)
@@ -1094,7 +1094,7 @@ Expected: FAIL at 620 (upper bound evaluates to BAD).
 
 Rename `IterBounds` to `AxisBounds` everywhere in `src/chebymap.c` (prototype, definition, prologue name, the two calls in `GetIterDomain`).
 Delete the line `if( !( lo <= hi ) ) return 0;`.
-Change the prologue Purpose to "Recover the evaluable interval on one axis from a Chebyshev normalization."
+Change the prologue Purpose to "Recover the evaluable interval on one axis from a Chebyshev normalisation."
 
 In `ChebyDomain`, replace both `scale[iax] != 0.0 ? (…)/scale : AST__BAD` blocks (lines 401-408 and 421-428) with:
 
@@ -1340,13 +1340,13 @@ Use this check and require zero output:
 grep -nP '(?<!e\.g|i\.e|etc|vs|\d)\. [A-Z]' docs/plans/PLAN-chebymap-iterative-inverse.md
 ```
 
-Replace `centre` with `center`, `normalisation` with `normalization`, `behaviour` with `behavior`, `initialise` with `initialize` in that file.
+Keep the British spelling of the repository (centre, normalisation, behaviour, initialise) in that file.
 Add a closing section "Follow-up (2026-09-10)" that names the spec `docs/superpowers/specs/2026-09-10-chebymap-inverse-review-fixes-design.md` and states that the bounded algorithm now lives in `src/chebymap.c`.
 
 - [ ] **Step 2: Fix `PLAN.md`**
 
-Replace `behaviour` with `behavior` on line 87.
-Run `grep -n 'behaviour\|centre\|normalis' PLAN.md` and expect no output.
+Keep the British spelling of `PLAN.md`.
+Run `grep -n 'behavior\|center\|normaliz' PLAN.md` and expect no output.
 
 - [ ] **Step 3: Update `ast.news`**
 

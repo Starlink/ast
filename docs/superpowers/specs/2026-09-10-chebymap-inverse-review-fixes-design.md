@@ -10,7 +10,7 @@ The branch gives ChebyMap an iterative inverse by extending PolyMap's `IterInver
 The bounded and unbounded Newton algorithms now share one function in `src/polymap.c`, with `if( bounded )` branches interleaved through it, and the bounded-only helper `IterSteps` also lives in `src/polymap.c`.
 
 Several review findings are direct consequences of that arrangement.
-The two algorithms have different stopping conventions, different exhaustion behavior, and different needs for `NiterInverse`, yet they share one default and one set of attribute checks.
+The two algorithms have different stopping conventions, different exhaustion behaviour, and different needs for `NiterInverse`, yet they share one default and one set of attribute checks.
 The remaining findings are independent defects: a FitsChan SIP writer regression, an all-BAD result at a singular seed, inconsistent `IterInverse` attribute semantics, silent all-BAD output for unusable tolerances, tests that cannot fail, an oracle that was not regenerated, two definitions of the evaluable domain in one class, redundant work on the hot path, and documentation conventions not followed.
 
 ## Class-boundary decision
@@ -20,7 +20,7 @@ The bounded algorithm belongs to ChebyMap, and it is moved to `src/chebymap.c`.
 `IterInverse` becomes the single protected virtual method of PolyMap for evaluating the original inverse transformation by iteration.
 PolyMap's implementation returns to the unbounded algorithm as it stood on `master`, with the branch's two genuine bug fixes retained (discarding a partly built Jacobian after an error, and invalidating cached Jacobian and initial-guess Mappings when coefficients change).
 ChebyMap overrides `IterInverse` with the bounded algorithm.
-When the forward series has no Chebyshev normalization (a legacy ChebyMap holding an ordinary polynomial), the override calls the parent implementation.
+When the forward series has no Chebyshev normalisation (a legacy ChebyMap holding an ordinary polynomial), the override calls the parent implementation.
 
 The protected hooks `astGetJacobian` and `astLinearGuess` stay.
 They are clean per-class overrides with no guards, `ast_tester/testchebyinverse.c` exercises them directly, and both algorithms consume them the same way.
@@ -28,7 +28,7 @@ The protected hook `astGetIterDomain` is removed from the PolyMap vtab and heade
 ChebyMap's `GetIterDomain` becomes a static helper in `src/chebymap.c`.
 When it reports no usable domain on some axis, ChebyMap's `IterInverse` calls the parent implementation, which is what the branch does today.
 The Jacobian and initial-guess caches stay in the PolyMap structure (`jacobian`, `lintrunc`), because PolyMap's copy, delete, lock and size code already manages them and subclasses access parent members directly throughout AST.
-`IterSteps` moves to `src/chebymap.c` unchanged in behavior.
+`IterSteps` moves to `src/chebymap.c` unchanged in behaviour.
 The tests in `ast_tester/testchebyinverse.c` that drove the bounded solver through a fake PolyMap subclass with a `GetIterDomain` hook are rewritten to drive it through a ChebyMap on the box [-1, 1] with the same polynomial expressed in the Chebyshev basis.
 The tests that called `astGetIterDomain` use the public `astChebyDomain`, which after F8 reports the same evaluable bounds.
 
@@ -96,7 +96,7 @@ The README under `ast_tester/fixtures/oracle/` records the new rule.
 `IterBounds` is renamed `AxisBounds` and becomes the only way `src/chebymap.c` reconstructs a bound from a scale and offset.
 `ChebyDomain` (behind the public `astChebyDomain`), ChebyMap's `PolyTran` with NULL bounds, and the static `GetIterDomain` use it.
 Bounds move inward by at most a few ulps, so a bound returned by `astChebyDomain` always evaluates without BAD.
-An axis whose normalization describes no usable interval (zero or non-finite scale, or an interval too narrow to hold a representable evaluable value) is reported by `astChebyDomain` as `AST__BAD` on that axis, which the zero-scale case already did.
+An axis whose normalisation describes no usable interval (zero or non-finite scale, or an interval too narrow to hold a representable evaluable value) is reported by `astChebyDomain` as `AST__BAD` on that axis, which the zero-scale case already did.
 The unreachable `!( lo <= hi )` test is removed; the two `fabs` checks stay.
 
 ### F9. Hot path
@@ -121,7 +121,7 @@ The hand-rolled `x == AST__BAD || !isfinite(x)` predicates in the moved code use
 ## Testing
 
 Every task runs the existing ChebyMap, PolyMap, threads, FitsChan and oracle tests in the developer build with warnings and sanitizers enabled.
-New behavior is pinned in `ast_tester/testchebyinverse.c`, `ast_tester/testchebymap.c`, `ast_tester/testpolymap.c` and `ast_tester/testfitschan.c`.
+New behaviour is pinned in `ast_tester/testchebyinverse.c`, `ast_tester/testchebymap.c`, `ast_tester/testpolymap.c` and `ast_tester/testfitschan.c`.
 
 ## Out of scope
 

@@ -67,7 +67,7 @@ static void derivatives( int *status ) {
    }
 
 /* Cross terms, duplicate orders, cancellation and a constant output.
-   F = (3*T3(z)*T2(w), 2*T4(t), 7), with different axis normalizations. */
+   F = (3*T3(z)*T2(w), 2*T4(t), 7), with different axis normalisations. */
    {
       double lo[] = { 0, -3, 10 }, hi[] = { 10, 5, 12 };
       double coeffs[] = { 4, 1, 3, 2, 0, -1, 1, 3, 2, 0,
@@ -99,7 +99,7 @@ static void seeds( int *status ) {
    AstMapping *guess = astLinearGuess( cm );
    astTran1( guess, 3, target, 0, got );
    near( got[0], 0, "Affine seed lower endpoint" );
-   near( got[1], 1, "Affine seed physical normalization" );
+   near( got[1], 1, "Affine seed physical normalisation" );
    near( got[2], 10, "Affine seed upper endpoint" );
    guess = astAnnul( guess );
    astInvert( cm );
@@ -189,7 +189,7 @@ static void caches( int *status ) {
    cm = astAnnul( cm );
 
 /* Legacy ChebyMap dumps can define ordinary polynomials by omitting
-   normalization coefficients. Their inverse uses the parent hooks. */
+   normalisation coefficients. Their inverse uses the parent hooks. */
    loaded = astFromString( " Begin ChebyMap\n Nin = 1\n IsA Mapping\n"
                           " MPF1 = 1\n NCF1 = 1\n CF1 = 2\n PF1 = 1\n"
                           " IsA PolyMap\n End ChebyMap\n" );
@@ -203,7 +203,7 @@ static void caches( int *status ) {
       loaded = astAnnul( loaded );
    }
 
-/* A normalization whose evaluable interval is narrower than the spacing of
+/* A normalisation whose evaluable interval is narrower than the spacing of
    the representable values around it has no usable domain: the bounds
    recovered from it cannot be moved to positions the forward evaluator
    accepts. */
@@ -273,7 +273,7 @@ static void bounded_solver( int *status ) {
    cm = astAnnul( cm );
 
 /* The same polynomial as an unbounded PolyMap retains its historical
-   last-iterate behavior. */
+   last-iterate behaviour. */
    pm = astPolyMap( 1, 1, 3, mono, 0, NULL, "NiterInverse=1", status );
    astTran1( pm, 1, target+3, 0, got );
    check( got[0] != AST__BAD && isfinite(got[0]), "Legacy PolyMap exhaustion" );
