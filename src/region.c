@@ -348,6 +348,14 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        any other class of Region, which read beyond its end if the other
 *        class was the larger, as an StcObsDataLocation is than an
 *        StcSearchLocation.
+*     8-DEC-2026 (TIMJ):
+*        Mask<X>: when masking the inside of the Region, assign the mask
+*        value to each pixel that the Region itself classifies as inside,
+*        rather than leaving unchanged each pixel inside the negated
+*        Region. The Closed attribute applies to the negated Region too,
+*        so boundary pixels of a closed Region were masked by neither the
+*        inside nor the outside mask, and boundary pixels of an open Region
+*        were masked by both.
 *class--
 
 *  Implementation Notes:
@@ -6127,8 +6135,11 @@ static AstDim Mask##X( AstRegion *this, AstMapping *map, int inside, int ndim, \
 \
 /* Local Variables: */ \
    AstDim *lbndg;                /* Pointer to array holding lower grid bounds */ \
+   AstDim *pos;                  /* Grid indices of current bounding box pixel */ \
+   AstDim *stride;               /* Vector index increment for each grid axis */ \
    AstDim *ubndg;                /* Pointer to array holding upper grid bounds */ \
    AstDim ipix;                  /* Loop counter for pixel index */ \
+   AstDim ipixg;                 /* Loop counter for bounding box pixel index */ \
    AstDim npix;                  /* Number of pixels in supplied array */ \
    AstDim npixg;                 /* Number of pixels in bounding box */ \
    AstDim result;                /* Result value to return */ \
@@ -6142,6 +6153,8 @@ static AstDim Mask##X( AstRegion *this, AstMapping *map, int inside, int ndim, \
    double *ubndgd;               /* Pointer to array holding upper grid bounds */ \
    double dhi;                   /* Expanded upper bound of Region on an axis */ \
    double dlo;                   /* Expanded lower bound of Region on an axis */ \
+   unsigned char *flags;         /* Inside (0) or outside (1) flag per box pixel */ \
+   unsigned char *zeros;         /* Array of zeros to resample into "flags" */ \
    int idim;                     /* Loop counter for coordinate dimensions */ \
    int nax;                      /* Number of Region axes */ \
    int nin;                      /* Number of Mapping input coordinates */ \
@@ -6306,22 +6319,75 @@ static AstDim Mask##X( AstRegion *this, AstMapping *map, int inside, int ndim, \
             out = in; \
          } \
 \
-/* Temporarily invert the Region if required. The Region Transform methods \
-   leave interior points unchanged and assign AST__BAD to exterior points. \
-   This is the opposite of what we want (which is to leave exterior \
-   points unchanged and assign VAL to interior points), so we negate the \
-   region if the inside is to be assigned the value VAL.*/ \
-         if( inside ) astNegate( used_region ); \
+/* The Region Transform methods leave interior points unchanged and assign \
+   AST__BAD to exterior points. So if the exterior is to be assigned the \
+   value VAL, invoke astResample to mask just the region inside the \
+   bounding box found above (specified by lbndg and ubndg), since all the \
+   points outside this box will already contain their required value. */ \
+         if( !inside ) { \
+            result += astResample8##X( used_region, ndim, lbnd, ubnd, in, NULL, AST__NEAREST, \
+                                       NULL, NULL, 0, 0.0, 100, val, ndim, \
+                                       lbnd, ubnd, lbndg, ubndg, out, NULL ); \
 \
-/* Invoke astResample to mask just the region inside the bounding box found \
-   above (specified by lbndg and ubndg), since all the points outside this \
-   box will already contain their required value. */ \
-         result += astResample8##X( used_region, ndim, lbnd, ubnd, in, NULL, AST__NEAREST, \
-                                    NULL, NULL, 0, 0.0, 100, val, ndim, \
-                                    lbnd, ubnd, lbndg, ubndg, out, NULL ); \
+/* If the interior is to be assigned the value VAL, the Region cannot \
+   simply be negated, since the Closed attribute applies to the negated \
+   Region too: a point on the boundary of a closed Region is inside both \
+   the Region and its negation, and a point on the boundary of an open \
+   Region is inside neither. Instead, use astResample to flag each pixel \
+   in the bounding box as inside (zero) or outside (one) the Region \
+   itself, by resampling an array of zeros with a bad value of one. */ \
+         } else { \
+            zeros = astCalloc( (size_t) npixg, sizeof( unsigned char ) ); \
+            flags = astMalloc( sizeof( unsigned char )*(size_t) npixg ); \
+            pos = astMalloc( sizeof( AstDim )*(size_t) ndim ); \
+            stride = astMalloc( sizeof( AstDim )*(size_t) ndim ); \
+            if( astOK ) { \
+               (void) astResample8UB( used_region, ndim, lbndg, ubndg, zeros, \
+                                      NULL, AST__NEAREST, NULL, NULL, 0, 0.0, \
+                                      100, 1, ndim, lbndg, ubndg, lbndg, \
+                                      ubndg, flags, NULL ); \
 \
-/* Revert to the original setting of the Negated attribute. */ \
-         if( inside ) astNegate( used_region ); \
+/* Find the index within the supplied array of the first pixel in the \
+   bounding box, and the change in index for a step along each grid axis. \
+   The first grid axis varies fastest. */ \
+               ipix = 0; \
+               for( idim = 0; idim < ndim; idim++ ) { \
+                  stride[ idim ] = ( idim == 0 ) ? 1 : \
+                                   stride[ idim - 1 ]*( ubnd[ idim - 1 ] - lbnd[ idim - 1 ] + 1 ); \
+                  pos[ idim ] = lbndg[ idim ]; \
+                  ipix += ( lbndg[ idim ] - lbnd[ idim ] )*stride[ idim ]; \
+               } \
+\
+/* Visit each pixel in the bounding box. Assign VAL to each pixel flagged \
+   as inside the Region. Copy the supplied value to each pixel flagged as \
+   outside the Region if the output array is not the supplied array (i.e. \
+   it is the temporary array pre-filled with VAL above). */ \
+               for( ipixg = 0; ipixg < npixg; ipixg++ ) { \
+                  if( flags[ ipixg ] == 0 ) { \
+                     out[ ipix ] = val; \
+                     result++; \
+                  } else if( out != in ) { \
+                     out[ ipix ] = in[ ipix ]; \
+                  } \
+\
+/* Move on to the next pixel in the bounding box, wrapping round to the \
+   start of the box on each axis that has reached its end. */ \
+                  for( idim = 0; idim < ndim; idim++ ) { \
+                     if( pos[ idim ] < ubndg[ idim ] ) { \
+                        pos[ idim ]++; \
+                        ipix += stride[ idim ]; \
+                        break; \
+                     } \
+                     ipix -= ( pos[ idim ] - lbndg[ idim ] )*stride[ idim ]; \
+                     pos[ idim ] = lbndg[ idim ]; \
+                  } \
+               } \
+            } \
+            zeros = astFree( zeros ); \
+            flags = astFree( flags ); \
+            pos = astFree( pos ); \
+            stride = astFree( stride ); \
+         } \
 \
 /* If required, copy the output data from the temporary output array to \
    the supplied array, and then free the temporary output array. */ \

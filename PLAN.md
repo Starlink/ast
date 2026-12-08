@@ -91,6 +91,16 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   positive root of an even quartic, the solver against the closed-form
   inverses of a cubic and of a two-dimensional quadratic shear, and cache
   transfer through copy, dump and astPolyTran.
+- Batch 16: testmaskboundary — checks that astMask honours the Closed
+  attribute. Box, Interval, Circle, Ellipse, Polygon and PointList Regions
+  (and CmpRegions with components of differing Closed values) are placed so
+  that their boundaries pass through pixel centres, and for every combination
+  of Closed and Negated the "inside" and "outside" masks must be complements
+  of each other, with the returned counts matching them. At unit scale the
+  "inside" mask must also equal the membership given by astTran2; scaled by
+  10, the bounding boxes exceed the 1024 pixels above which astResample
+  simplifies the Region. Also checks that astMask leaves Closed and Negated
+  unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
