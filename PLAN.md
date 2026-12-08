@@ -112,6 +112,17 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   reproduced: a Polygon in a SkyFrame masked through a TAN Mapping with 0.1
   arcsecond pixels, whose edges pass 4.8E-11 radians outside 40 pixel
   centres. Also checks that astMask leaves Closed and Negated unchanged.
+- Batch 17: testmocboundary — checks that a Moc made by astAddRegion honours
+  the Closed attribute of the Region at cell centres on its boundary. A
+  Polygon with edges along the equator and along two meridians puts 11
+  HEALPix order-5 cell centres on its boundary. It is used as supplied,
+  negated and with its vertices in clockwise order, and so is the sky outside
+  it and a second Polygon (a CmpRegion that is not negated but extends beyond
+  the box round its boundary), for both values of Closed and with MinOrder
+  both equal to MaxOrder and at its default. At every cell centre in the
+  equatorial zone, found from the HEALPix ring formulae, the Moc must agree
+  with astTran2 on the Region. Also checks that astAddRegion leaves Closed
+  and Negated unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
