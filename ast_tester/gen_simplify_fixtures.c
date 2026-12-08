@@ -1165,6 +1165,31 @@ static void gen_chebymap_fixtures(const char *dir) {
     }
 }
 
+/* ===== PolyMap fixtures ===== */
+
+static void gen_polymap_fixtures(const char *dir) {
+    printf("PolyMap fixtures:\n");
+
+    /* polymap-01: standalone forward-only PolyMap whose outputs both ignore
+     * the second input -> no simplification.
+     *
+     * out1 = x and out2 = x*x, so the Jacobian column for y has no terms
+     * and the matrix is singular everywhere. The fixture gives the
+     * transform oracle the iterative inverse of such a PolyMap, which must
+     * return bad positions rather than fail. */
+    {
+        double coeff_f[] = {
+            /* (coeff, out_axis, px, py) */
+            1.0, 1, 1, 0,
+            1.0, 2, 2, 0,
+        };
+        AstPolyMap *pm = astPolyMap(2, 2, 2, coeff_f, 0, NULL, " ");
+        write_negative_fixture(dir, "neg_polymap_unused_input",
+                                (AstMapping*)pm);
+        pm = astAnnul(pm);
+    }
+}
+
 /* ===== SwitchMap fixtures ===== */
 
 static void gen_switchmap_fixtures(const char *dir) {
@@ -3759,6 +3784,22 @@ static void gen_audit_gap_fixtures(const char *dir) {
         cm = astAnnul(cm);
     }
 
+    /* A forward-only ChebyMap whose output carries a constant term far
+       larger than its variation across the box: 1e10 + 0.5*T_1(z) over
+       [0,10]. Being linear it reduces to a WinMap, as above; the fixture
+       is here for the transform oracle, which records the iterative
+       inverse of the ChebyMap itself. That inverse must judge the slope
+       against the non-constant coefficients rather than the constant. */
+    {
+        double lbnd[] = {0.0};
+        double ubnd[] = {10.0};
+        double coeff_f[] = {1.0e10, 1.0, 0.0,  0.5, 1.0, 1.0};
+        AstChebyMap *cm = astChebyMap(1, 1, 2, coeff_f, 0, NULL,
+                                      lbnd, ubnd, NULL, NULL, " ");
+        write_fixture(dir, "cheby_large_offset", (AstMapping*)cm);
+        cm = astAnnul(cm);
+    }
+
     /* A WcsMap whose projection type is AST__WCSBAD, which MapMerge replaces
        with a UnitMap without reference to its neighbours (wcsmap.c:3095-3105).
        astWcsMap rejects AST__WCSBAD (wcsmap.c:5824), so the only way to build
@@ -4785,6 +4826,7 @@ int main(void) {
     gen_sphmap_fixtures(dir);
     gen_pcdmap_fixtures(dir);
     gen_chebymap_fixtures(dir);
+    gen_polymap_fixtures(dir);
     gen_switchmap_fixtures(dir);
     gen_tranmap_extra_fixtures(dir);
     gen_matrix_cascade_fixtures(dir);

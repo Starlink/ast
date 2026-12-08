@@ -64,7 +64,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   viewport with no PLplot dependency. Same .head/.attr/.fattr/.box fixtures
   as Batch 10.
 
-**Coverage gap tests (2 default):**
+**Coverage gap tests (3 default):**
 - Batch 13: testresample — exercises astResampleD/F/I across 10 interpolation
   schemes (NEAREST, LINEAR, SINC, SINCSINC, SINCCOS, SINCGAUSS, GAUSS, SOMB,
   SOMBCOS, BLOCKAVE), plus bad-pixel handling, variance propagation,
@@ -79,6 +79,18 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   maps great circles to straight lines. The CAR and TAN GRID<->SKY FrameSets are
   embedded as native serialised strings (read back with astFromString) so the
   test does not depend on the FitsChan class.
+- Batch 15: testchebyinverse — exercises the protected building blocks of the
+  ChebyMap iterative inverse (astGetJacobian and astLinearGuess), the
+  evaluable domain reported by the public astChebyDomain, and the bounded
+  solver in the ChebyMap class. Built
+  with INTERNAL_HEADERS because it calls protected methods; checks the
+  Chebyshev derivative basis against an independent T_n' = n U_(n-1)
+  reference, the affine seed, endpoint and degenerate iteration domains, the
+  bad-value and exhaustion behaviour of the bounded solver against the
+  historical unbounded one, the singular-seed path against the closed-form
+  positive root of an even quartic, the solver against the closed-form
+  inverses of a cubic and of a two-dimensional quadratic shear, and cache
+  transfer through copy, dump and astPolyTran.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
@@ -247,7 +259,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   The row's level (gate, residual, report) says which checks may fail it; GRIDGEOM_DROP removes the longest polyline first as a self-test of check B.
 - gen_proj_heads — writes the headers of the projection sweep under fixtures/plot/proj and prints the matching rows of geometry.txt; the headers are committed and this program exists so that they can be regenerated.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
-  It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error (through the attribute, the constructor options and a dump), and that the iterative inverse of a forward-only PolyMap still inverts it.
+  It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error through the attribute and the constructor options while a dump recording one still loads with the value unset, and that the iterative inverse of a forward-only PolyMap still inverts it.
+  A dump recording a negative NiterInverse or a TolInverse that is not positive and finite also loads, with both treated as unset.
 - testsplinemapedge — SplineMap values on the edges of the area covered by its knots.
   A bilinear and a constant SplineMap with a single knot interval on each axis, and SplineMaps with one interval on one axis and two on the other, must give the exact spline value on every edge and corner, and AST__BAD just outside.
   A SplineMap whose knots are all equal on one axis covers no area and must give AST__BAD rather than NaN.
