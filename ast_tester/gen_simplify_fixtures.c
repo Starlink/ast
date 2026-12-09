@@ -1163,6 +1163,73 @@ static void gen_chebymap_fixtures(const char *dir) {
                                 (AstMapping*)cm);
         cm = astAnnul(cm);
     }
+
+    /* chebymap-03: standalone degree-3 2D ChebyMap with the iterative
+     * inverse selected → no simplification.
+     *
+     * Nothing to simplify; the fixture gives the transform oracle a
+     * bounded ChebyMap iterative inverse that converges at every sampled
+     * point. The series is a slightly distorted rotation of a 4096-pixel
+     * square, so every forward output lies inside the box when mapped
+     * back, and gen_transform_oracle samples the inputs over the box. */
+    {
+        double coeff_f[] = {
+            /* (coeff, out_axis, px, py) */
+            -1024.0, 1, 1, 0,
+            -1773.6, 1, 0, 1,
+             0.9,    1, 2, 0,
+            -0.4,    1, 1, 1,
+             0.3,    1, 0, 2,
+             0.05,   1, 3, 0,
+            -1773.6, 2, 1, 0,
+             1024.0, 2, 0, 1,
+            -0.7,    2, 2, 0,
+             0.2,    2, 1, 1,
+             0.6,    2, 0, 2,
+            -0.04,   2, 0, 3,
+        };
+        double lbnd[] = {-2048.0, -2048.0};
+        double ubnd[] = { 2048.0,  2048.0};
+        AstChebyMap *cm = astChebyMap(2, 2, 12, coeff_f, 0, NULL,
+                                       lbnd, ubnd, NULL, NULL, " ");
+        astSetI(cm, "IterInverse", 1);
+        write_negative_fixture(dir, "neg_chebymap_iterinverse_2d",
+                                (AstMapping*)cm);
+        cm = astAnnul(cm);
+    }
+
+    /* chebymap-04: standalone degree-2 3D ChebyMap with the iterative
+     * inverse selected → no simplification.
+     *
+     * As chebymap-03, in three dimensions: a near-identity series on
+     * [-8, 8]^3 whose Jacobian is well conditioned everywhere, so the
+     * bounded Newton iteration converges at every sampled point and the
+     * oracle records a three-dimensional ChebyMap iterative inverse. */
+    {
+        double coeff_f[] = {
+            /* (coeff, out_axis, px, py, pz) */
+            1.0,  1, 1, 0, 0,
+            0.05, 1, 0, 1, 0,
+            0.02, 1, 2, 0, 0,
+            0.01, 1, 0, 1, 1,
+            1.0,  2, 0, 1, 0,
+            0.05, 2, 0, 0, 1,
+            0.02, 2, 0, 2, 0,
+            0.01, 2, 1, 0, 1,
+            1.0,  3, 0, 0, 1,
+            0.05, 3, 1, 0, 0,
+            0.02, 3, 0, 0, 2,
+            0.01, 3, 1, 1, 0,
+        };
+        double lbnd[] = {-8.0, -8.0, -8.0};
+        double ubnd[] = { 8.0,  8.0,  8.0};
+        AstChebyMap *cm = astChebyMap(3, 3, 12, coeff_f, 0, NULL,
+                                       lbnd, ubnd, NULL, NULL, " ");
+        astSetI(cm, "IterInverse", 1);
+        write_negative_fixture(dir, "neg_chebymap_iterinverse_3d",
+                                (AstMapping*)cm);
+        cm = astAnnul(cm);
+    }
 }
 
 /* ===== PolyMap fixtures ===== */
@@ -1185,6 +1252,34 @@ static void gen_polymap_fixtures(const char *dir) {
         };
         AstPolyMap *pm = astPolyMap(2, 2, 2, coeff_f, 0, NULL, " ");
         write_negative_fixture(dir, "neg_polymap_unused_input",
+                                (AstMapping*)pm);
+        pm = astAnnul(pm);
+    }
+
+    /* polymap-02: standalone degree-2 3D PolyMap with the iterative
+     * inverse selected -> no simplification.
+     *
+     * Nothing to simplify; the fixture gives the transform oracle an
+     * unbounded PolyMap iterative inverse in three dimensions that
+     * converges at every sampled point. The series is a near-identity
+     * whose quadratic terms stay small over [-4, 4]^3, the range
+     * gen_transform_oracle samples. */
+    {
+        double coeff_f[] = {
+            /* (coeff, out_axis, px, py, pz) */
+            1.0,    1, 1, 0, 0,
+            0.01,   1, 2, 0, 0,
+            0.005,  1, 0, 1, 1,
+            1.0,    2, 0, 1, 0,
+            0.01,   2, 0, 2, 0,
+           -0.005,  2, 1, 0, 1,
+            1.0,    3, 0, 0, 1,
+            0.01,   3, 0, 0, 2,
+            0.005,  3, 1, 1, 0,
+        };
+        AstPolyMap *pm = astPolyMap(3, 3, 9, coeff_f, 0, NULL, " ");
+        astSetI(pm, "IterInverse", 1);
+        write_negative_fixture(dir, "neg_polymap_iterinverse_3d",
                                 (AstMapping*)pm);
         pm = astAnnul(pm);
     }

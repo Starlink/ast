@@ -88,8 +88,10 @@ all of this, and any later change, is held to today's results.
   this work (both its sections) and is deleted in its own commit, since
   `docs/issues` holds open issues only.
 - Fixtures added to `ast_tester/fixtures/simplify` need a row in
-  `simplify/cases.txt`, an entry in `fixtures/DIST_MANIFEST`, and sections in
-  `simplify_fixtures.oracle`, or the coverage scan fails.
+  `simplify/cases.txt` and sections in `simplify_fixtures.oracle`, or the
+  coverage scan fails.
+  Only `simplify/cases.txt` is in the default distribution; the dumps and the
+  oracle are not.
 
 ## Approaches considered
 
@@ -276,7 +278,7 @@ and all-high corners, which would otherwise fall outside the domain by a
 rounding error on some hosts.
 Each gets a range in `transform_oracle_domains.txt` equal to its box (the
 PolyMap one a box inside which every sampled point converges), with a comment
-saying so, a `yes` row in `simplify/cases.txt`, and a `DIST_MANIFEST` entry.
+saying so, and a `yes` row in `simplify/cases.txt`.
 `gen_simplify_fixtures` writes every fixture to a fixed relative path, so it
 is run from a temporary directory and only the three new dumps are copied
 into the tree.
