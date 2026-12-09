@@ -41,16 +41,22 @@
 *     numbers of pixels in each, and that astMask leaves the Closed and
 *     Negated attributes of the supplied Region as it found them.  The
 *     inside mask is also compared with the membership given by astTran2
-*     on the original Region, with two exceptions at scale 10.  Simplifying
-*     the Ellipse rounds its parameters, so a pixel centre exactly on its
-*     boundary can lie on either side of the boundary of the simplified
-*     Ellipse that astMask uses.  For the triangle, astTran2 reports four
-*     pixel centres beyond its vertex at (55.5, 4.5) as inside it, because
-*     they lie on the line from the Polygon's interior reference point
-*     through that vertex and the Polygon Transform method counts the
-*     boundary crossings along that line wrongly; astMask treats them as
-*     outside, correctly, because they lie outside the bounding box of the
-*     Polygon.
+*     on the original Region.  For a Polygon that comparison is confined to
+*     the pixel centres within the bounding box of the Polygon, because the
+*     Polygon Transform method counts the boundary crossings wrongly along
+*     a line from the Polygon's interior reference point through a vertex
+*     and can report points beyond the vertex as inside (see
+*     docs/issues/2026-12-08-polygon-vertex-ray-crossing.md).  Which points
+*     it misreports depends on rounding: with one compiler it is four pixel
+*     centres beyond the vertex of the triangle at (55.5, 4.5), with others
+*     it is the 20 pixel centres on a diagonal of the square beyond one of
+*     its vertices at scale 10.  The vertices of both Polygons are at the
+*     corners of their bounding boxes, so every such point is outside the
+*     box, where astMask does not consult the Region at all.  The one
+*     exception is the Ellipse at scale 10: simplifying it rounds its
+*     parameters, so a pixel centre exactly on its boundary can lie on
+*     either side of the boundary of the simplified Ellipse that astMask
+*     uses, and its inside mask is not compared with astTran2 there.
 *
 *     The case reported in issue 125 is also tested: a Polygon in a
 *     SkyFrame masked through the Mapping of a TAN projection with 0.1
@@ -130,9 +136,9 @@ int main( void ) {
 *  defines it multiplied by "s", on each of the "ngrid" grids given by
 *  "lbnd" and "ubnd".  "simplified" should be non-zero if the bounding
 *  boxes of the Regions hold more than 1024 pixels at this scale, so that
-*  astMask uses simplified Regions; the inside masks of the Ellipse and the
-*  triangle are then not compared with astTran2 (see the Description).  The
-*  pixel centres named below are those at unit scale.
+*  astMask uses simplified Regions; the inside mask of the Ellipse is then
+*  not compared with astTran2 (see the Description).  The pixel centres
+*  named below are those at unit scale.
 */
 static void checkShapes( double s, int simplified, int ngrid,
                          const int lbnd[][ 2 ], const int ubnd[][ 2 ],
@@ -166,12 +172,11 @@ static void checkShapes( double s, int simplified, int ngrid,
 
 /* Polygon vertices, stored as [axis][vertex]: a square with the same edges
    as the box, and a triangle whose sloping edge (x+y=6) passes through the
-   pixel centres (1,5), (2,4), (3,3), (4,2) and (5,1).  The vertices of the
-   triangle are not at pixel centres, so that at unit scale no pixel centre
-   lies on a line from the Polygon's interior reference point through a
-   vertex, along which the Polygon Transform method counts the boundary
-   crossings wrongly.  At scale 10 four pixel centres beyond the vertex at
-   (55.5, 4.5) do lie on such a line (see the Description). */
+   pixel centres (1,5), (2,4), (3,3), (4,2) and (5,1).  The vertices of
+   both lie at the corners of their bounding boxes, so the points beyond a
+   vertex on a line from the Polygon's interior reference point, along
+   which the Polygon Transform method may count the boundary crossings
+   wrongly, all lie outside the box (see the Description). */
    const double sq[ 2 ][ 4 ] = { { 1.0*s, 5.0*s, 5.0*s, 1.0*s },
                                  { 1.0*s, 1.0*s, 5.0*s, 5.0*s } };
    const double tri[ 2 ][ 3 ] = { { 0.75*s, 5.55*s, 0.75*s },
@@ -207,8 +212,8 @@ static void checkShapes( double s, int simplified, int ngrid,
                 ubnd, status );
    checkRegion( "Polygon (square)", s, square, NULL, 1, 1, ngrid, lbnd, ubnd,
                 status );
-   checkRegion( "Polygon (triangle)", s, triangle, NULL, 1, !simplified,
-                ngrid, lbnd, ubnd, status );
+   checkRegion( "Polygon (triangle)", s, triangle, NULL, 1, 1, ngrid, lbnd,
+                ubnd, status );
 
 /* Closed has no effect on a PointList, so only Negated is varied. */
    checkRegion( "PointList", s, pointlist, NULL, 0, 1, ngrid, lbnd, ubnd,
@@ -402,9 +407,10 @@ static void checkRegion( const char *name, double s, AstRegion *reg,
 *  Check that the inside and outside masks of a Region over the given grid
 *  are complements of each other, and, if "usetran" is non-zero, that the
 *  inside mask holds exactly the pixel centres that astTran2 reports as
-*  inside the Region.  "map" is the Mapping from the Frame of the Region
-*  to grid coordinates, or NULL if the Region is defined in grid
-*  coordinates.
+*  inside the Region.  For a Polygon only the pixel centres within its
+*  bounding box are compared with astTran2 (see the Description).  "map"
+*  is the Mapping from the Frame of the Region to grid coordinates, or NULL
+*  if the Region is defined in grid coordinates.
 */
 static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
                        int usetran, const int lbnd[ 2 ], const int ubnd[ 2 ],
@@ -415,14 +421,25 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
    double *ty;
    double *x;
    double *y;
+   double px;
+   double py;
+   double rlbnd[ 2 ];
+   double rubnd[ 2 ];
+   double tol;
+   AstFrame *frm;
    int *min;
    int *mout;
    int closed_before;
    int closed_set_before;
+   int compare;
    int i;
+   int inside;
+   int ispoly;
    int ix;
    int iy;
+   int j;
    int nboth;
+   int ncompared;
    int negated_before;
    int nin;
    int nneither;
@@ -432,6 +449,7 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
    int nsetout;
    int ntrue;
    int wrong;
+   int wrongpix[ 5 ];
 
    if( *status != 0 ) return;
 
@@ -444,6 +462,7 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
    ty = astMalloc( sizeof( double )*(size_t) npix );
    min = astMalloc( sizeof( int )*(size_t) npix );
    mout = astMalloc( sizeof( int )*(size_t) npix );
+   frm = NULL;
 
    if( astOK ) {
 
@@ -470,6 +489,24 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
          astTran2( reg, npix, x, y, 1, tx, ty );
       }
 
+/* For a Polygon, compare only the pixel centres within its bounding box,
+   where its Transform method is reliable (see the Description).  The
+   bounds are those of the un-negated Region whatever its Negated
+   attribute.  The tolerance admits a pixel centre on the edge of the box
+   and excludes the next pixel centre beyond it, whether the box is in
+   grid coordinates or in radians on the sky.  Distances along each axis
+   are measured by the Region's Frame, so that a longitude near 180
+   degrees compares correctly whichever side of it the Mapping places a
+   value. */
+      ispoly = astIsAPolygon( reg );
+      rlbnd[ 0 ] = rlbnd[ 1 ] = rubnd[ 0 ] = rubnd[ 1 ] = 0.0;
+      tol = 0.0;
+      if( usetran && ispoly ) {
+         astGetRegionBounds( reg, rlbnd, rubnd );
+         frm = astGetRegionFrame( reg );
+         tol = map ? 1.0E-9 : 1.0E-6;
+      }
+
       closed_set_before = astTest( reg, "Closed" );
       closed_before = astGetI( reg, "Closed" );
       negated_before = astGetI( reg, "Negated" );
@@ -481,6 +518,7 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
       nsetout = 0;
       nboth = 0;
       nneither = 0;
+      ncompared = 0;
       ntrue = 0;
       wrong = 0;
       for( i = 0; i < npix; i++ ) {
@@ -489,9 +527,26 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
          if( min[ i ] && mout[ i ] ) nboth++;
          if( !min[ i ] && !mout[ i ] ) nneither++;
          if( usetran ) {
-            int inside = ( tx[ i ] != AST__BAD );
-            if( inside ) ntrue++;
-            if( ( min[ i ] != 0 ) != inside ) wrong++;
+            compare = 1;
+            if( ispoly ) {
+               px = map ? sx[ i ] : x[ i ];
+               py = map ? sy[ i ] : y[ i ];
+               if( astAxDistance( frm, 1, rlbnd[ 0 ], px ) < -tol ||
+                   astAxDistance( frm, 1, px, rubnd[ 0 ] ) < -tol ||
+                   astAxDistance( frm, 2, rlbnd[ 1 ], py ) < -tol ||
+                   astAxDistance( frm, 2, py, rubnd[ 1 ] ) < -tol ) {
+                  compare = 0;
+               }
+            }
+            if( compare ) {
+               ncompared++;
+               inside = ( tx[ i ] != AST__BAD );
+               if( inside ) ntrue++;
+               if( ( min[ i ] != 0 ) != inside ) {
+                  if( wrong < 5 ) wrongpix[ wrong ] = i;
+                  wrong++;
+               }
+            }
          }
       }
 
@@ -503,8 +558,13 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
          }
          if( wrong ) {
             nfail++;
-            printf( "%s, %d pixels: %d inside; inside mask wrong at %d\n",
-                    label, npix, ntrue, wrong );
+            printf( "%s, %d pixels (%d compared): %d inside; inside mask "
+                    "wrong at %d, the first at", label, npix, ncompared,
+                    ntrue, wrong );
+            for( j = 0; j < wrong && j < 5; j++ ) {
+               printf( " (%g,%g)", x[ wrongpix[ j ] ], y[ wrongpix[ j ] ] );
+            }
+            printf( "\n" );
          }
          if( nin != nset || nout != nsetout ) {
             nfail++;
@@ -521,6 +581,7 @@ static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
       }
    }
 
+   if( frm ) frm = astAnnul( frm );
    x = astFree( x );
    y = astFree( y );
    sx = astFree( sx );
