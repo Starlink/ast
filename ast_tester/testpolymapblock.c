@@ -26,8 +26,8 @@
 *       - the inverse coefficients, through the Invert attribute;
 *       - the iterative inverse, which applies the forward transformation to
 *         every point at once;
-*       - a ChebyMap, whose powers are Chebyshev polynomials and which
-*         therefore always evaluates one point at a time;
+*       - a ChebyMap, whose powers are Chebyshev polynomials formed for a
+*         block by its own method (testchebymapblock covers it fully);
 *       - exactly sixteen and fifteen points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
@@ -343,8 +343,8 @@ static void test_inverses( void ) {
    pm = astAnnul( pm );
 }
 
-/* A ChebyMap always evaluates one point at a time; the two paths must
-   still agree, trivially. */
+/* A ChebyMap forms its Chebyshev powers for a block through its own
+   method; the two paths must still agree. */
 static void test_chebymap( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
    const double lbnd[ 2 ] = { -2048.0, -2048.0 };
