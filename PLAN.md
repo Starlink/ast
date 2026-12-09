@@ -119,10 +119,16 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   negated and with its vertices in clockwise order, and so is the sky outside
   it and a second Polygon (a CmpRegion that is not negated but extends beyond
   the box round its boundary), for both values of Closed and with MinOrder
-  both equal to MaxOrder and at its default. At every cell centre in the
-  equatorial zone, found from the HEALPix ring formulae, the Moc must agree
-  with astTran2 on the Region. Also checks that astAddRegion leaves Closed
-  and Negated unchanged.
+  both equal to MaxOrder and at its default. A Polygon ringing the north
+  pole, searched in an XPH projection whose gore boundaries cut cells in
+  half, covers the test points that are not on the sky when the cells
+  outside it are found. At every one of the 12288 order-5 cell centres,
+  found from the HEALPix ring formulae, the Moc must agree with astTran2 on
+  the Region. With MinOrder two orders above MaxOrder, the Moc must hold
+  every cell all of whose MinOrder centres are inside the Region and no cell
+  none of which are, judged from a Moc at the finer order, for the Region
+  and its negation. Also checks that astAddRegion leaves Closed and Negated
+  unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
