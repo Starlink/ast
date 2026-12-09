@@ -291,3 +291,5 @@ build, and the level-1-sized block of the Rust port is kept.
 - Follow-ups, each its own change: a blocked ChebyMap recurrence; dropping
   the `if( pow > 0 )` branch from the per-point loop for a point whose powers
   are all good, which the Rust port measured at 53 to 38 ns per point.
+  Both are done by the ChebyMap speed-up,
+  `docs/superpowers/specs/2026-12-09-chebymap-speed-up-design.md`.
