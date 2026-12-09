@@ -29,7 +29,12 @@
 *     factor of 10, so that its bounding box holds more than 1024 pixels.
 *     astMask resamples only the bounding box, and astResample simplifies
 *     the Region before using it when it resamples more than 1024 pixels,
-*     so this exercises that path.
+*     so this exercises that path.  Finally the Box and the Circle are
+*     scaled up by a factor of 180, so that their bounding boxes hold more
+*     than 500000 pixels: astMask classifies the pixels in the bounding box
+*     a chunk of at most 262144 at a time, so this masks each of them in
+*     three chunks of about 240 rows, two of which end part way through
+*     the Region.
 *
 *     At every scale the test checks that the inside and outside masks are
 *     complements of each other, that the values astMask returns are the
@@ -58,6 +63,8 @@ static int nfail = 0;
 static void checkShapes( double s, int simplified, int ngrid,
                          const int lbnd[][ 2 ], const int ubnd[][ 2 ],
                          int *status );
+static void checkChunks( double s, const int lbnd[ 2 ], const int ubnd[ 2 ],
+                         int *status );
 static void checkRegion( const char *name, double s, AstRegion *reg,
                          int setclosed, int usetran, int ngrid,
                          const int lbnd[][ 2 ], const int ubnd[][ 2 ],
@@ -77,6 +84,12 @@ int main( void ) {
    const int lbnd10[ 1 ][ 2 ] = { { -10, -10 } };
    const int ubnd10[ 1 ][ 2 ] = { { 70, 70 } };
 
+/* A grid for the Box and Circle scaled up by a factor of 180, whose
+   bounding boxes then hold more than 500000 pixels and are masked in
+   several chunks. */
+   const int lbnd180[ 2 ] = { -5, -5 };
+   const int ubnd180[ 2 ] = { 905, 905 };
+
    int status_value = 0;
    int *status = &status_value;
 
@@ -85,6 +98,7 @@ int main( void ) {
 
    checkShapes( 1.0, 0, 2, lbnd1, ubnd1, status );
    checkShapes( 10.0, 1, 1, lbnd10, ubnd10, status );
+   checkChunks( 180.0, lbnd180, ubnd180, status );
 
    astEnd;
 
@@ -196,6 +210,38 @@ static void checkShapes( double s, int simplified, int ngrid,
                 (AstRegion *) astCmpRegion( closed_box, open_circle, AST__OR,
                                             " " ), 0, 1, ngrid, lbnd, ubnd,
                 status );
+
+   astEnd;
+}
+
+/*
+*  Check the masks of the Box and the Circle, with every coordinate that
+*  defines them multiplied by "s", on the single grid given by "lbnd" and
+*  "ubnd".  At a large enough scale astMask classifies the pixels in the
+*  bounding box of each Region in several chunks.
+*/
+static void checkChunks( double s, const int lbnd[ 2 ], const int ubnd[ 2 ],
+                         int *status ) {
+   AstFrame *frm;
+   AstRegion *box;
+   AstRegion *circle;
+   const double c1[ 2 ] = { 1.0*s, 1.0*s };
+   const double c2[ 2 ] = { 5.0*s, 5.0*s };
+   const double centre[ 2 ] = { 3.0*s, 3.0*s };
+   const double radius[ 1 ] = { 2.0*s };
+
+   if( *status != 0 ) return;
+
+   astBegin;
+
+   frm = astFrame( 2, "Domain=GRID" );
+   box = (AstRegion *) astBox( frm, 1, c1, c2, NULL, " " );
+   circle = (AstRegion *) astCircle( frm, 1, centre, radius, NULL, " " );
+
+   checkRegion( "Box", s, box, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
+                (const int (*)[ 2 ]) ubnd, status );
+   checkRegion( "Circle", s, circle, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
+                (const int (*)[ 2 ]) ubnd, status );
 
    astEnd;
 }

@@ -102,8 +102,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   1024 pixels above which astResample simplifies the Region; the astTran2
   comparison is then skipped for the Ellipse (simplification rounds its
   parameters) and the triangle (astTran2 misreports four pixel centres on
-  the line from the interior reference point through a vertex). Also checks
-  that astMask leaves Closed and Negated unchanged.
+  the line from the interior reference point through a vertex). The Box and
+  Circle are also scaled by 180 so that astMask classifies their bounding
+  boxes in several chunks. Also checks that astMask leaves Closed and
+  Negated unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
