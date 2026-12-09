@@ -674,7 +674,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
   README lists them, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1089 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1092 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the
