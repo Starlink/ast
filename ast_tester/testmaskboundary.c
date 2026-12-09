@@ -18,27 +18,34 @@
 *     directly as the grid coordinate system (no Mapping is supplied to
 *     astMask), and is placed so that its boundary passes exactly through
 *     several pixel centres.  Every combination of the Closed and Negated
-*     attributes is tested.  A CmpRegion whose components have different
-*     Closed values is tested with only the Negated attribute varied, since
-*     setting Closed on a CmpRegion also sets it on both components.
+*     attributes is tested, except for a PointList, on which Closed has no
+*     effect (its GetClosed method returns the opposite of Negated), and a
+*     CmpRegion whose components have different Closed values, since
+*     setting Closed on a CmpRegion also sets it on both components.  For
+*     those only the Negated attribute is varied.
 *
 *     At unit scale each Region is tested on a grid just larger than the
-*     Region and on a much larger grid, and the inside mask is compared
-*     with astTran2.  Each Region is also scaled up by a factor of 10, so
-*     that its bounding box holds more than 1024 pixels.  astMask resamples
-*     only the bounding box, and astResample simplifies the Region before
-*     using it when it resamples more than 1024 pixels, so this exercises
-*     that path.  At that scale the masks are not compared with astTran2:
-*     simplifying an Ellipse rounds its parameters, which can move a pixel
-*     centre that is exactly on its boundary to one side or the other, and
-*     the Polygon Transform method reports some pixel centres outside the
-*     scaled square as inside it (those on a line from its interior
-*     reference point through a vertex), whereas astMask treats every
-*     point outside the bounding box as outside the Region.  At every scale
-*     the test checks that the inside and outside masks are complements of
-*     each other, that the values astMask returns are the numbers of pixels
-*     in each, and that astMask leaves the Closed and Negated attributes of
-*     the supplied Region as it found them.
+*     Region and on a much larger grid.  Each Region is also scaled up by a
+*     factor of 10, so that its bounding box holds more than 1024 pixels.
+*     astMask resamples only the bounding box, and astResample simplifies
+*     the Region before using it when it resamples more than 1024 pixels,
+*     so this exercises that path.
+*
+*     At every scale the test checks that the inside and outside masks are
+*     complements of each other, that the values astMask returns are the
+*     numbers of pixels in each, and that astMask leaves the Closed and
+*     Negated attributes of the supplied Region as it found them.  The
+*     inside mask is also compared with the membership given by astTran2
+*     on the original Region, with two exceptions at scale 10.  Simplifying
+*     the Ellipse rounds its parameters, so a pixel centre exactly on its
+*     boundary can lie on either side of the boundary of the simplified
+*     Ellipse that astMask uses.  For the triangle, astTran2 reports four
+*     pixel centres beyond its vertex at (55.5, 4.5) as inside it, because
+*     they lie on the line from the Polygon's interior reference point
+*     through that vertex and the Polygon Transform method counts the
+*     boundary crossings along that line wrongly; astMask treats them as
+*     outside, correctly, because they lie outside the bounding box of the
+*     Polygon.
 *
 *     This test has no Fortran original.
 */
@@ -48,7 +55,7 @@
 
 static int nfail = 0;
 
-static void checkShapes( double s, int usetran, int ngrid,
+static void checkShapes( double s, int simplified, int ngrid,
                          const int lbnd[][ 2 ], const int ubnd[][ 2 ],
                          int *status );
 static void checkRegion( const char *name, double s, AstRegion *reg,
@@ -76,8 +83,8 @@ int main( void ) {
    astWatch( status );
    astBegin;
 
-   checkShapes( 1.0, 1, 2, lbnd1, ubnd1, status );
-   checkShapes( 10.0, 0, 1, lbnd10, ubnd10, status );
+   checkShapes( 1.0, 0, 2, lbnd1, ubnd1, status );
+   checkShapes( 10.0, 1, 1, lbnd10, ubnd10, status );
 
    astEnd;
 
@@ -92,11 +99,13 @@ int main( void ) {
 /*
 *  Check the masks of each kind of Region, with every coordinate that
 *  defines it multiplied by "s", on each of the "ngrid" grids given by
-*  "lbnd" and "ubnd".  The inside mask is compared with astTran2 if
-*  "usetran" is non-zero.  The pixel centres named below are those at unit
-*  scale.
+*  "lbnd" and "ubnd".  "simplified" should be non-zero if the bounding
+*  boxes of the Regions hold more than 1024 pixels at this scale, so that
+*  astMask uses simplified Regions; the inside masks of the Ellipse and the
+*  triangle are then not compared with astTran2 (see the Description).  The
+*  pixel centres named below are those at unit scale.
 */
-static void checkShapes( double s, int usetran, int ngrid,
+static void checkShapes( double s, int simplified, int ngrid,
                          const int lbnd[][ 2 ], const int ubnd[][ 2 ],
                          int *status ) {
    AstFrame *frm;
@@ -129,10 +138,11 @@ static void checkShapes( double s, int usetran, int ngrid,
 /* Polygon vertices, stored as [axis][vertex]: a square with the same edges
    as the box, and a triangle whose sloping edge (x+y=6) passes through the
    pixel centres (1,5), (2,4), (3,3), (4,2) and (5,1).  The vertices of the
-   triangle are not at pixel centres at either scale, so that no pixel
-   centre lies on a line from the Polygon's interior reference point
-   through a vertex; the crossing count used by the Polygon Transform
-   method is ambiguous for such points. */
+   triangle are not at pixel centres, so that at unit scale no pixel centre
+   lies on a line from the Polygon's interior reference point through a
+   vertex, along which the Polygon Transform method counts the boundary
+   crossings wrongly.  At scale 10 four pixel centres beyond the vertex at
+   (55.5, 4.5) do lie on such a line (see the Description). */
    const double sq[ 2 ][ 4 ] = { { 1.0*s, 5.0*s, 5.0*s, 1.0*s },
                                  { 1.0*s, 1.0*s, 5.0*s, 5.0*s } };
    const double tri[ 2 ][ 3 ] = { { 0.75*s, 5.55*s, 0.75*s },
@@ -160,18 +170,18 @@ static void checkShapes( double s, int usetran, int ngrid,
    pointlist = (AstRegion *) astPointList( frm, 2, 2, 2,
                                            (const double *) pts, NULL, " " );
 
-   checkRegion( "Box", s, box, 1, usetran, ngrid, lbnd, ubnd, status );
-   checkRegion( "Interval", s, interval, 1, usetran, ngrid, lbnd, ubnd,
+   checkRegion( "Box", s, box, 1, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "Interval", s, interval, 1, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "Circle", s, circle, 1, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "Ellipse", s, ellipse, 1, !simplified, ngrid, lbnd, ubnd,
                 status );
-   checkRegion( "Circle", s, circle, 1, usetran, ngrid, lbnd, ubnd, status );
-   checkRegion( "Ellipse", s, ellipse, 1, usetran, ngrid, lbnd, ubnd,
+   checkRegion( "Polygon (square)", s, square, 1, 1, ngrid, lbnd, ubnd,
                 status );
-   checkRegion( "Polygon (square)", s, square, 1, usetran, ngrid, lbnd,
-                ubnd, status );
-   checkRegion( "Polygon (triangle)", s, triangle, 1, usetran, ngrid, lbnd,
-                ubnd, status );
-   checkRegion( "PointList", s, pointlist, 1, usetran, ngrid, lbnd, ubnd,
-                status );
+   checkRegion( "Polygon (triangle)", s, triangle, 1, !simplified, ngrid,
+                lbnd, ubnd, status );
+
+/* Closed has no effect on a PointList, so only Negated is varied. */
+   checkRegion( "PointList", s, pointlist, 0, 1, ngrid, lbnd, ubnd, status );
 
 /* A CmpRegion combining a closed Box with an open Circle. */
    closed_box = astCopy( box );
@@ -180,12 +190,12 @@ static void checkShapes( double s, int usetran, int ngrid,
    astSet( open_circle, "Closed=0" );
    checkRegion( "CmpRegion (closed Box AND open Circle)", s,
                 (AstRegion *) astCmpRegion( closed_box, open_circle, AST__AND,
-                                            " " ), 0, usetran, ngrid, lbnd,
-                ubnd, status );
+                                            " " ), 0, 1, ngrid, lbnd, ubnd,
+                status );
    checkRegion( "CmpRegion (closed Box OR open Circle)", s,
                 (AstRegion *) astCmpRegion( closed_box, open_circle, AST__OR,
-                                            " " ), 0, usetran, ngrid, lbnd,
-                ubnd, status );
+                                            " " ), 0, 1, ngrid, lbnd, ubnd,
+                status );
 
    astEnd;
 }

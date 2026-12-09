@@ -95,12 +95,15 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   attribute. Box, Interval, Circle, Ellipse, Polygon and PointList Regions
   (and CmpRegions with components of differing Closed values) are placed so
   that their boundaries pass through pixel centres, and for every combination
-  of Closed and Negated the "inside" and "outside" masks must be complements
-  of each other, with the returned counts matching them. At unit scale the
-  "inside" mask must also equal the membership given by astTran2; scaled by
-  10, the bounding boxes exceed the 1024 pixels above which astResample
-  simplifies the Region. Also checks that astMask leaves Closed and Negated
-  unchanged.
+  of Closed and Negated (Negated only for a PointList, which ignores Closed)
+  the "inside" and "outside" masks must be complements of each other, with
+  the returned counts matching them, and the "inside" mask must equal the
+  membership given by astTran2. Scaled by 10, the bounding boxes exceed the
+  1024 pixels above which astResample simplifies the Region; the astTran2
+  comparison is then skipped for the Ellipse (simplification rounds its
+  parameters) and the triangle (astTran2 misreports four pixel centres on
+  the line from the interior reference point through a vertex). Also checks
+  that astMask leaves Closed and Negated unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging
