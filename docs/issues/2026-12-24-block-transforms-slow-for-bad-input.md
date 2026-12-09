@@ -2,7 +2,7 @@
 
 **Status:** open
 **Date:** 24 December 2026
-**Affects:** `src/polymap.c` and `src/matrixmap.c`, and `src/chebymap.c` as changed by pull request 128.
+**Affects:** `src/polymap.c`, `src/matrixmap.c` and `src/chebymap.c`.
 
 ## Summary
 
