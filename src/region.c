@@ -355,7 +355,8 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        Region. The Closed attribute applies to the negated Region too,
 *        so boundary pixels of a closed Region were masked by neither the
 *        inside nor the outside mask, and boundary pixels of an open Region
-*        were masked by both.
+*        were masked by both. The astMask prologue now says that boundary
+*        pixels follow the Closed attribute whatever the value of Negated.
 *class--
 
 *  Implementation Notes:
@@ -5983,10 +5984,14 @@ f        .FALSE.
 c        "val",
 f        VAL,
 *        and all other pixels are left unchanged. Note, the Negated
-*        attribute of the Region is used to determine which pixel are
-*        inside the Region and which are outside. So the inside of a Region
-*        which has not been negated is the same as the outside of the
-*        corresponding negated Region.
+*        attribute of the Region is used to determine which pixels are
+*        inside the Region and which are outside, and the Closed attribute
+*        determines whether a pixel whose centre lies exactly on the
+*        boundary of the Region is inside it. Negating a Region does not
+*        change its Closed attribute, so the boundary pixels of a closed
+*        Region are inside both the Region and its negation. Masking the
+*        inside of a Region therefore differs from masking the outside of
+*        the corresponding negated Region at pixel centres on the boundary.
 *
 *        For types of Region such as PointList which have zero volume,
 *        pixel centres will rarely fall exactly within the Region. For
