@@ -8300,10 +8300,12 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
 /* If the CellList is to collect the cells outside the Region, the ROI
    is the set of points on the sky that the Region does not contain. The
    Region gives bad values both for a point outside it and for a point
-   that has no position on the sky, which is in an unused part of the
-   projection. Such a point has bad coordinates in the HPX12 projection
-   (see UsedChildren), so transform the test points into HPX12 to find
-   them. */
+   that is not on the sky, so transform the test points into HPX12 to
+   tell the two apart: a point that is not on the sky, in a gore of the
+   projection or in the unused half of a cell cut by a gore boundary of an
+   XPH projection, has bad HPX12 coordinates (see UsedChildren). A point
+   in an unused copy of a cell of an HPX projection is on the sky and is
+   moved to the used copy, so it is tested like any other point. */
                if( clist->outside ) {
                   ps4 = astTransform( clist->maps[ order ], ps1, 1, NULL );
                   ptr4 = astGetPoints( ps4 );
