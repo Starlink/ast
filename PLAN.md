@@ -104,8 +104,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   parameters) and the triangle (astTran2 misreports four pixel centres on
   the line from the interior reference point through a vertex). The Box and
   Circle are also scaled by 180 so that astMask classifies their bounding
-  boxes in several chunks. Also checks that astMask leaves Closed and
-  Negated unchanged.
+  boxes in several chunks, and the case from issue 125 is reproduced: a
+  Polygon in a SkyFrame masked through a TAN Mapping with 0.1 arcsecond
+  pixels, whose edges pass 4.8E-11 radians outside 40 pixel centres. Also
+  checks that astMask leaves Closed and Negated unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging

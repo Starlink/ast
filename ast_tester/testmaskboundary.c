@@ -52,6 +52,18 @@
 *     outside, correctly, because they lie outside the bounding box of the
 *     Polygon.
 *
+*     The case reported in issue 125 is also tested: a Polygon in a
+*     SkyFrame masked through the Mapping of a TAN projection with 0.1
+*     arcsecond pixels.  The Polygon is a square whose edges lie 1.0E-4
+*     pixels, about 4.8E-11 radians, outside the pixel centres at x and y
+*     of 5 and 15.  A SkyFrame treats a point within 1.0E-10 radians of an
+*     edge as on the edge, so those 40 pixel centres are inside the Polygon
+*     only if it is closed, which the test confirms with astTran2 before
+*     masking.  The grid is 20 by 20 pixels, small enough that astMask does
+*     not simplify the Polygon, as in the report.  Here the inside mask is
+*     compared with astTran2 applied to the pixel centres transformed on to
+*     the sky.
+*
 *     This test has no Fortran original.
 */
 
@@ -66,11 +78,13 @@ static void checkShapes( double s, int simplified, int ngrid,
 static void checkChunks( double s, const int lbnd[ 2 ], const int ubnd[ 2 ],
                          int *status );
 static void checkRegion( const char *name, double s, AstRegion *reg,
-                         int setclosed, int usetran, int ngrid,
-                         const int lbnd[][ 2 ], const int ubnd[][ 2 ],
-                         int *status );
-static void checkGrid( const char *label, AstRegion *reg, int usetran,
-                       const int lbnd[ 2 ], const int ubnd[ 2 ], int *status );
+                         AstMapping *map, int setclosed, int usetran,
+                         int ngrid, const int lbnd[][ 2 ],
+                         const int ubnd[][ 2 ], int *status );
+static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
+                       int usetran, const int lbnd[ 2 ], const int ubnd[ 2 ],
+                       int *status );
+static void checkSky( int *status );
 
 int main( void ) {
 
@@ -99,6 +113,7 @@ int main( void ) {
    checkShapes( 1.0, 0, 2, lbnd1, ubnd1, status );
    checkShapes( 10.0, 1, 1, lbnd10, ubnd10, status );
    checkChunks( 180.0, lbnd180, ubnd180, status );
+   checkSky( status );
 
    astEnd;
 
@@ -184,18 +199,20 @@ static void checkShapes( double s, int simplified, int ngrid,
    pointlist = (AstRegion *) astPointList( frm, 2, 2, 2,
                                            (const double *) pts, NULL, " " );
 
-   checkRegion( "Box", s, box, 1, 1, ngrid, lbnd, ubnd, status );
-   checkRegion( "Interval", s, interval, 1, 1, ngrid, lbnd, ubnd, status );
-   checkRegion( "Circle", s, circle, 1, 1, ngrid, lbnd, ubnd, status );
-   checkRegion( "Ellipse", s, ellipse, 1, !simplified, ngrid, lbnd, ubnd,
+   checkRegion( "Box", s, box, NULL, 1, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "Interval", s, interval, NULL, 1, 1, ngrid, lbnd, ubnd,
                 status );
-   checkRegion( "Polygon (square)", s, square, 1, 1, ngrid, lbnd, ubnd,
+   checkRegion( "Circle", s, circle, NULL, 1, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "Ellipse", s, ellipse, NULL, 1, !simplified, ngrid, lbnd,
+                ubnd, status );
+   checkRegion( "Polygon (square)", s, square, NULL, 1, 1, ngrid, lbnd, ubnd,
                 status );
-   checkRegion( "Polygon (triangle)", s, triangle, 1, !simplified, ngrid,
-                lbnd, ubnd, status );
+   checkRegion( "Polygon (triangle)", s, triangle, NULL, 1, !simplified,
+                ngrid, lbnd, ubnd, status );
 
 /* Closed has no effect on a PointList, so only Negated is varied. */
-   checkRegion( "PointList", s, pointlist, 0, 1, ngrid, lbnd, ubnd, status );
+   checkRegion( "PointList", s, pointlist, NULL, 0, 1, ngrid, lbnd, ubnd,
+                status );
 
 /* A CmpRegion combining a closed Box with an open Circle. */
    closed_box = astCopy( box );
@@ -204,12 +221,12 @@ static void checkShapes( double s, int simplified, int ngrid,
    astSet( open_circle, "Closed=0" );
    checkRegion( "CmpRegion (closed Box AND open Circle)", s,
                 (AstRegion *) astCmpRegion( closed_box, open_circle, AST__AND,
-                                            " " ), 0, 1, ngrid, lbnd, ubnd,
-                status );
+                                            " " ), NULL, 0, 1, ngrid, lbnd,
+                ubnd, status );
    checkRegion( "CmpRegion (closed Box OR open Circle)", s,
                 (AstRegion *) astCmpRegion( closed_box, open_circle, AST__OR,
-                                            " " ), 0, 1, ngrid, lbnd, ubnd,
-                status );
+                                            " " ), NULL, 0, 1, ngrid, lbnd,
+                ubnd, status );
 
    astEnd;
 }
@@ -238,10 +255,102 @@ static void checkChunks( double s, const int lbnd[ 2 ], const int ubnd[ 2 ],
    box = (AstRegion *) astBox( frm, 1, c1, c2, NULL, " " );
    circle = (AstRegion *) astCircle( frm, 1, centre, radius, NULL, " " );
 
-   checkRegion( "Box", s, box, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
+   checkRegion( "Box", s, box, NULL, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
                 (const int (*)[ 2 ]) ubnd, status );
-   checkRegion( "Circle", s, circle, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
+   checkRegion( "Circle", s, circle, NULL, 1, 1, 1, (const int (*)[ 2 ]) lbnd,
                 (const int (*)[ 2 ]) ubnd, status );
+
+   astEnd;
+}
+
+/*
+*  Check the masks of a Polygon in a SkyFrame through the Mapping of a TAN
+*  projection with 0.1 arcsecond pixels, on a 20 by 20 pixel grid.  The
+*  Polygon is a square whose edges lie "eps" pixels outside the pixel
+*  centres at x and y of 5 and 15, with "eps" small enough that those
+*  centres are within the 1.0E-10 radian tolerance inside which a SkyFrame
+*  treats a point as on an edge.
+*/
+static void checkSky( int *status ) {
+   AstFitsChan *fc;
+   AstFrame *sky;
+   AstFrameSet *fs;
+   AstMapping *sky2grid;
+   AstRegion *copy;
+   AstRegion *poly;
+   const double eps = 1.0E-4;
+   const int lbnd[ 1 ][ 2 ] = { { 1, 1 } };
+   const int ubnd[ 1 ][ 2 ] = { { 20, 20 } };
+   double gx[ 4 ];
+   double gy[ 4 ];
+   double px;
+   double py;
+   double sx[ 4 ];
+   double sy[ 4 ];
+   double tx;
+   double ty;
+   double v[ 2 ][ 4 ];
+   int closed;
+   int i;
+
+   if( *status != 0 ) return;
+
+   astBegin;
+
+/* The TAN projection: the tangent point is at the centre of the grid. */
+   fc = astFitsChan( NULL, NULL, " " );
+   astPutFits( fc, "CTYPE1  = 'RA---TAN'", 0 );
+   astPutFits( fc, "CTYPE2  = 'DEC--TAN'", 0 );
+   astPutFits( fc, "CRPIX1  = 10.5", 0 );
+   astPutFits( fc, "CRPIX2  = 10.5", 0 );
+   astPutFits( fc, "CRVAL1  = 180.0", 0 );
+   astPutFits( fc, "CRVAL2  = 30.0", 0 );
+   astPutFits( fc, "CDELT1  = -2.7777777777778E-5", 0 );
+   astPutFits( fc, "CDELT2  = 2.7777777777778E-5", 0 );
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   sky = astGetFrame( fs, AST__CURRENT );
+   sky2grid = astGetMapping( fs, AST__CURRENT, AST__BASE );
+
+/* The vertices of the square, transformed from grid coordinates on to the
+   sky. The interior of a Polygon in a SkyFrame is the smaller of the two
+   areas its edges enclose, whatever the order of its vertices. */
+   gx[ 0 ] = 5.0 - eps;
+   gy[ 0 ] = 5.0 - eps;
+   gx[ 1 ] = 15.0 + eps;
+   gy[ 1 ] = 5.0 - eps;
+   gx[ 2 ] = 15.0 + eps;
+   gy[ 2 ] = 15.0 + eps;
+   gx[ 3 ] = 5.0 - eps;
+   gy[ 3 ] = 15.0 + eps;
+   astTran2( sky2grid, 4, gx, gy, 0, sx, sy );
+   for( i = 0; i < 4; i++ ) {
+      v[ 0 ][ i ] = sx[ i ];
+      v[ 1 ][ i ] = sy[ i ];
+   }
+   poly = (AstRegion *) astPolygon( sky, 4, 4, (const double *) v, NULL,
+                                    " " );
+
+/* Confirm that the pixel centre (5,10) is on an edge: inside the Polygon
+   if it is closed, and outside if it is open. */
+   px = 5.0;
+   py = 10.0;
+   astTran2( sky2grid, 1, &px, &py, 0, &sx[ 0 ], &sy[ 0 ] );
+   for( closed = 0; closed < 2; closed++ ) {
+      copy = astCopy( poly );
+      astSet( copy, "Closed=%d", closed );
+      astTran2( copy, 1, sx, sy, 1, &tx, &ty );
+      if( astOK && ( tx != AST__BAD ) != closed ) {
+         nfail++;
+         printf( "Polygon in a SkyFrame, Closed=%d: pixel centre (5,10) is "
+                 "%s the Polygon, so is not on its edge\n", closed,
+                 ( tx != AST__BAD ) ? "inside" : "outside" );
+      }
+      copy = astAnnul( copy );
+   }
+
+   checkRegion( "Polygon in a SkyFrame through a TAN Mapping", 1.0, poly,
+                sky2grid, 1, 1, 1, lbnd, ubnd, status );
 
    astEnd;
 }
@@ -249,12 +358,14 @@ static void checkChunks( double s, const int lbnd[ 2 ], const int ubnd[ 2 ],
 /*
 *  Check the masks of a Region and its negation, with Closed set to zero and
 *  to one if "setclosed" is non-zero, or left as supplied otherwise, on each
-*  of the "ngrid" grids given by "lbnd" and "ubnd".
+*  of the "ngrid" grids given by "lbnd" and "ubnd".  "map" is the Mapping
+*  from the Frame of the Region to grid coordinates, or NULL if the Region
+*  is defined in grid coordinates.
 */
 static void checkRegion( const char *name, double s, AstRegion *reg,
-                         int setclosed, int usetran, int ngrid,
-                         const int lbnd[][ 2 ], const int ubnd[][ 2 ],
-                         int *status ) {
+                         AstMapping *map, int setclosed, int usetran,
+                         int ngrid, const int lbnd[][ 2 ],
+                         const int ubnd[][ 2 ], int *status ) {
    AstRegion *copy;
    char label[ 200 ];
    int closed;
@@ -279,8 +390,8 @@ static void checkRegion( const char *name, double s, AstRegion *reg,
          }
          if( negated ) astNegate( copy );
          for( igrid = 0; igrid < ngrid; igrid++ ) {
-            checkGrid( label, copy, usetran, lbnd[ igrid ], ubnd[ igrid ],
-                       status );
+            checkGrid( label, copy, map, usetran, lbnd[ igrid ],
+                       ubnd[ igrid ], status );
          }
          copy = astAnnul( copy );
       }
@@ -291,10 +402,15 @@ static void checkRegion( const char *name, double s, AstRegion *reg,
 *  Check that the inside and outside masks of a Region over the given grid
 *  are complements of each other, and, if "usetran" is non-zero, that the
 *  inside mask holds exactly the pixel centres that astTran2 reports as
-*  inside the Region.
+*  inside the Region.  "map" is the Mapping from the Frame of the Region
+*  to grid coordinates, or NULL if the Region is defined in grid
+*  coordinates.
 */
-static void checkGrid( const char *label, AstRegion *reg, int usetran,
-                       const int lbnd[ 2 ], const int ubnd[ 2 ], int *status ) {
+static void checkGrid( const char *label, AstRegion *reg, AstMapping *map,
+                       int usetran, const int lbnd[ 2 ], const int ubnd[ 2 ],
+                       int *status ) {
+   double *sx;
+   double *sy;
    double *tx;
    double *ty;
    double *x;
@@ -322,6 +438,8 @@ static void checkGrid( const char *label, AstRegion *reg, int usetran,
    npix = ( ubnd[ 0 ] - lbnd[ 0 ] + 1 )*( ubnd[ 1 ] - lbnd[ 1 ] + 1 );
    x = astMalloc( sizeof( double )*(size_t) npix );
    y = astMalloc( sizeof( double )*(size_t) npix );
+   sx = astMalloc( sizeof( double )*(size_t) npix );
+   sy = astMalloc( sizeof( double )*(size_t) npix );
    tx = astMalloc( sizeof( double )*(size_t) npix );
    ty = astMalloc( sizeof( double )*(size_t) npix );
    min = astMalloc( sizeof( int )*(size_t) npix );
@@ -342,15 +460,22 @@ static void checkGrid( const char *label, AstRegion *reg, int usetran,
       }
 
 /* The Region's Transform method defines membership: it leaves points inside
-   the Region unchanged and sets points outside it to AST__BAD. */
-      if( usetran ) astTran2( reg, npix, x, y, 1, tx, ty );
+   the Region unchanged and sets points outside it to AST__BAD.  If the
+   Region is not defined in grid coordinates, the pixel centres are first
+   transformed into its Frame through the inverse of the Mapping. */
+      if( usetran && map ) {
+         astTran2( map, npix, x, y, 0, sx, sy );
+         astTran2( reg, npix, sx, sy, 1, tx, ty );
+      } else if( usetran ) {
+         astTran2( reg, npix, x, y, 1, tx, ty );
+      }
 
       closed_set_before = astTest( reg, "Closed" );
       closed_before = astGetI( reg, "Closed" );
       negated_before = astGetI( reg, "Negated" );
 
-      nin = astMaskI( reg, NULL, 1, 2, lbnd, ubnd, min, 1 );
-      nout = astMaskI( reg, NULL, 0, 2, lbnd, ubnd, mout, 1 );
+      nin = astMaskI( reg, map, 1, 2, lbnd, ubnd, min, 1 );
+      nout = astMaskI( reg, map, 0, 2, lbnd, ubnd, mout, 1 );
 
       nset = 0;
       nsetout = 0;
@@ -398,6 +523,8 @@ static void checkGrid( const char *label, AstRegion *reg, int usetran,
 
    x = astFree( x );
    y = astFree( y );
+   sx = astFree( sx );
+   sy = astFree( sy );
    tx = astFree( tx );
    ty = astFree( ty );
    min = astFree( min );
