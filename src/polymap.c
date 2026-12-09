@@ -284,6 +284,10 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        flags the points to evaluate again one at a time, so that a
 *        sub-class that over-rides astPolyPowers can use the blocked loop
 *        by over-riding astPolyPowersBlock as well.
+*     9-DEC-2026 (TIMJ):
+*        IterInverse solves each Newton step with the new astPolySolve,
+*        which performs the elimination of palDmat without building the
+*        inverse matrix, so the solutions are unchanged bit for bit.
 *class--
 */
 
@@ -313,7 +317,6 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include "unitmap.h"             /* Unit mappings */
 #include "shiftmap.h"            /* Shift of origin mappings */
 #include "cminpack/cminpack.h"   /* Levenberg - Marquardt minimization */
-#include "pal.h"                 /* SLALIB function definitions */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -2670,13 +2673,11 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    double **ptr_out;
    double **ptr_in;
    double *pa;
-   double det;
    double maxerr;
    double vlensq;
    double xlensq;
    double xx;
    int *flags;
-   int *iw;
    int fwd;
    int icol;
    int icoord;
@@ -2756,9 +2757,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Allocate memory to hold the offset vector. */
    vec = astMalloc( sizeof( double )*ncoord );
-
-/* Allocate memory to hold work space for palDmat. */
-   iw = astMalloc( sizeof( int )*ncoord );
 
 /* Check pointers can be used safely. */
    if( astOK ) {
@@ -2842,7 +2840,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Find the corresponding offset from the current input position to the required
    input position. */
-               palDmat( ncoord, mat, vec, &det, &sing, iw );
+               sing = astPolySolve( ncoord, mat, vec );
 
 /* If the matrix was singular, the input position cannot be evaluated so
    store a bad value for it and indicate it has converged. */
@@ -2878,7 +2876,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Free resources. */
    vec = astFree( vec );
-   iw = astFree( iw );
    mat = astFree( mat );
    flags = astFree( flags );
    work = astAnnul( work );
@@ -5123,6 +5120,132 @@ static void PolyPowersBlock( AstPolyMap *this, double **work, int stride,
          wprev = wp;
       }
    }
+}
+
+int astPolySolve_( int n, double *mat, double *vec, int *status ){
+/*
+*+
+*  Name:
+*     astPolySolve
+
+*  Purpose:
+*     Solve the linear system of a Newton step.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "polymap.h"
+*     int astPolySolve( int n, double *mat, double *vec )
+
+*  Class Membership:
+*     PolyMap member function.
+
+*  Description:
+*     This function solves the "n" simultaneous linear equations
+*     "mat.x = vec" for "x", as the iterative inverses of PolyMap and
+*     ChebyMap require at every point of every Newton step. It performs
+*     the Gauss-Jordan elimination of palDmat with the same partial
+*     pivoting, the same two singularity tests against 1.0E-20 (on the
+*     pivot magnitude and on the running determinant) and the same
+*     arithmetic, so the solution it returns is palDmat's bit for bit, but
+*     it omits the work palDmat does to build the inverse matrix, which the
+*     Newton step does not use.
+
+*  Parameters:
+*     n
+*        The number of equations and unknowns.
+*     mat
+*        Pointer to an array of "n*n" doubles holding the matrix, row by
+*        row. It is overwritten.
+*     vec
+*        Pointer to an array of "n" doubles holding the right-hand side.
+*        On exit, if the function returns zero, it holds the solution.
+*        It is overwritten in either case.
+
+*  Returned Value:
+*     Zero if the system was solved, and non-zero if the matrix is
+*     singular (or the global error status is set), in which case the
+*     contents of "vec" are undefined.
+*-
+*/
+
+/* Local Constants: */
+   const double SFA = 1.0E-20;   /* Singularity threshold, as in palDmat */
+
+/* Local Variables: */
+   double *arow;                 /* Pointer to the pivot row */
+   double *brow;                 /* Pointer to another row */
+   double amx;                   /* Largest magnitude in the pivot column */
+   double det;                   /* Running determinant */
+   double r;                     /* Reciprocal of the pivot */
+   double t;                     /* Temporary value */
+   double yk;                    /* Scaled right-hand side of the pivot row */
+   int i;                        /* Row index */
+   int imx;                      /* Row holding the largest magnitude */
+   int j;                        /* Column index */
+   int k;                        /* Index of the pivot row and column */
+
+/* Check the global error status. */
+   if ( !astOK ) return 1;
+
+/* Loop round each column, eliminating it from every row but its pivot
+   row. */
+   det = 1.0;
+   for( k = 0, arow = mat; k < n; k++, arow += n ) {
+
+/* Find the row, at or below the diagonal, holding the largest magnitude in
+   this column. */
+      amx = fabs( arow[ k ] );
+      imx = k;
+      for( i = k + 1, brow = arow + n; i < n; i++, brow += n ) {
+         t = fabs( brow[ k ] );
+         if( t > amx ) {
+            amx = t;
+            imx = i;
+         }
+      }
+      if( amx < SFA ) return 1;
+
+/* Bring that row to the diagonal, swapping the corresponding elements of
+   the right-hand side and changing the sign of the determinant. */
+      if( imx != k ) {
+         brow = mat + (size_t) imx*(size_t) n;
+         for( j = 0; j < n; j++ ) {
+            t = arow[ j ];
+            arow[ j ] = brow[ j ];
+            brow[ j ] = t;
+         }
+         t = vec[ k ];
+         vec[ k ] = vec[ imx ];
+         vec[ imx ] = t;
+         det = -det;
+      }
+
+/* Accumulate the determinant and test it, as palDmat does. */
+      det *= arow[ k ];
+      if( fabs( det ) < SFA ) return 1;
+
+/* Scale the pivot row by the reciprocal of the pivot. palDmat stores the
+   reciprocal in the pivot slot and scales every other column of the row;
+   only the columns after the pivot feed the solution, so only they are
+   scaled here, by the same multiplication. */
+      r = 1.0/arow[ k ];
+      for( j = k + 1; j < n; j++ ) arow[ j ] *= r;
+      yk = vec[ k ]*r;
+      vec[ k ] = yk;
+
+/* Eliminate this column from every other row, again touching only the
+   columns after the pivot and the right-hand side. */
+      for( i = 0, brow = mat; i < n; i++, brow += n ) {
+         if( i != k ) {
+            for( j = k + 1; j < n; j++ ) brow[ j ] -= brow[ k ]*arow[ j ];
+            vec[ i ] -= brow[ k ]*yk;
+         }
+      }
+   }
+
+   return 0;
 }
 
 static AstPolyMap *PolyTran( AstPolyMap *this, int forward, double acc,

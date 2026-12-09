@@ -124,6 +124,9 @@
 *        Add the protected astPolyPowersBlock method, which fills the rows
 *        of powers for a block of points and flags the points the blocked
 *        loop must evaluate again one at a time.
+*     9-DEC-2026 (TIMJ):
+*        Add the protected astPolySolve function, which solves the linear
+*        system of a Newton step without forming the inverse matrix.
 *-
 */
 
@@ -295,6 +298,7 @@ void astShowPoly_( AstPolyMap *, int * );
    AstPolyMap *astMergeShift_( AstPolyMap *, AstShiftMap *, int, int, int * );
    void astPolyPowers_( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
    void astPolyPowersBlock_( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
+   int astPolySolve_( int, double *, double *, int * );
    void astFitPoly1DInit_( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
    void astFitPoly2DInit_( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
 
@@ -383,6 +387,7 @@ astShowPoly_(astCheckPolyMap(this),STATUS_PTR)
         astINVOKE(V,astPolyPowers_(astCheckPolyMap(this),work,ncoord,mxpow,ptr,point,fwd,STATUS_PTR))
 #define astPolyPowersBlock(this,work,stride,ncoord,mxpow,ptr,start,npoint,fwd,redo) \
         astINVOKE(V,astPolyPowersBlock_(astCheckPolyMap(this),work,stride,ncoord,mxpow,ptr,start,npoint,fwd,redo,STATUS_PTR))
+#define astPolySolve(n,mat,vec) astPolySolve_(n,mat,vec,STATUS_PTR)
 #define astFitPoly1DInit(this,forward,table,data,scales) \
         astINVOKE(V,astFitPoly1DInit_(astCheckPolyMap(this),forward,table,data,scales,STATUS_PTR))
 #define astFitPoly2DInit(this,forward,table,data,scales) \
