@@ -363,6 +363,9 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        array, so the memory it needs no longer grows with the size of
 *        the array. It no longer resamples an array into itself, and no
 *        longer uses the flags from a resampling that failed.
+*        The 4-byte astMask<X> interface returns zero, rather than an
+*        uninitialised value, if it cannot allocate its 8-byte copies of
+*        the bounds.
 *class--
 
 *  Implementation Notes:
@@ -14345,7 +14348,8 @@ int astMask4##X##_( AstRegion *this, AstMapping *map, int inside, int ndim, \
    int i; \
    int result; \
 \
-   if ( !astOK ) return 0; \
+   result = 0; \
+   if ( !astOK ) return result; \
 \
    lbnd8 = astMalloc( ndim*sizeof(AstDim) ); \
    ubnd8 = astMalloc( ndim*sizeof(AstDim) ); \
