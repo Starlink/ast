@@ -300,6 +300,15 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        astConvert, and astAddPixelMask<X> used to align the grid Frames
 *        of the array and the HEALPix projection instead and add the
 *        wrong cells.
+*     8-DEC-2026 (TIMJ):
+*        astAddRegion: when the cells outside the Region are to be found
+*        and negated (because the Region is negated or extends beyond the
+*        box round its boundary), test the cells against the Region as
+*        supplied and collect those it does not contain, rather than
+*        collecting the cells inside the negated Region. The Closed
+*        attribute applies to the negated Region too, so a cell whose
+*        centre was on the boundary of a closed Region was left out of the
+*        Moc, and one on the boundary of an open Region was included.
 *class--
 */
 
@@ -451,6 +460,7 @@ typedef struct CellList {
    size_t nbkey[ AST__MXORDHPX + 1 ];    /* Number of keys at each order */
    int brad[ AST__MXORDHPX + 1 ];        /* Cells either side of a boundary cell to treat as boundary */
    int boundary;                         /* Are the boundary cells known? */
+   int outside;                          /* Collect the cells outside the Region? */
 } CellList;
 
 
@@ -2704,6 +2714,7 @@ f        The global status.
    int64_t *pr;             /* Point to next range in "that" */
    int64_t ihigh;           /* High bound of range at maxorder */
    int64_t ilow;            /* Low bound of range at maxorder */
+   int complement;          /* Find the cells outside the Region and negate them? */
    AstDim npix;             /* Number of pixels in bounding box */
    AstDim npix_min;         /* Number of pixels in smallest bounding box */
    double dnpix;            /* Number of pixels in bounding box */
@@ -2789,7 +2800,10 @@ f        The global status.
 /* We proceed only if a SkyFrame was found. */
       if( picked ) {
 
-/* Record the Nagated flag for the Region then set it false. */
+/* Record the Negated flag for the Region then set it false, so that
+   RegionBeyondBox and the boundary mesh below see the un-negated Region.
+   The flag is reinstated on the mapped Region before its cells are
+   found. */
          negated = astGetNegated( picked );
          astClearNegated( picked );
 
@@ -3003,20 +3017,20 @@ f        The global status.
          gubnd_min[ 1 ] += 1;
 
 /* The box found above bounds the boundary of the Region, and so bounds
-   the Region only if the Region is the area inside its boundary. A
+   the un-negated Region only if that is the area inside its boundary. A
    Region that covers more than about half the sky can instead be the
-   area outside its boundary in the chosen projection. If the Region
-   extends beyond the box, look instead for the cells of the area inside
-   the boundary, which is the complement of the Region and is bounded by
-   the box, and negate the result, as is done for a Region whose Negated
-   attribute is set. Searching the whole grid of the projection instead
-   would take time and memory in proportion to the number of cells at
-   order "minorder", which can be billions. */
+   area outside its boundary in the chosen projection, and then extends
+   beyond the box. The Region as supplied is bounded by the box if it is
+   not negated and does not extend beyond the box, or if it is negated
+   and the un-negated Region does extend beyond the box. Otherwise the
+   area that the Region does not contain is bounded by the box, so look
+   instead for the cells of that area and negate the result. Searching
+   the whole grid of the projection instead would take time and memory
+   in proportion to the number of cells at order "minorder", which can be
+   billions. */
+         complement = negated;
          if( RegionBeyondBox( mapped_min, maps[ minorder ], glbnd_min,
-                              gubnd_min, status ) ) {
-            astNegate( mapped_min );
-            negated = !negated;
-         }
+                              gubnd_min, status ) ) complement = !complement;
 
 /* Initialise a CellList structure holding the grid coords of the cells
    to add into the Moc at each order. This also holds Mappings from
@@ -3042,17 +3056,28 @@ f        The global status.
             }
          }
 
+/* Reinstate the Negated flag on the mapped Region, so that the cells are
+   tested against the Region as supplied. To find the cells of the area
+   that the Region does not contain, PutCell collects the cells whose
+   test points the Region does not contain. Testing against the negation
+   of the Region instead would give a different result for points on the
+   boundary, since the Closed attribute applies to a negated Region too:
+   a point on the boundary of a closed Region is inside both the Region
+   and its negation. */
+         astSetNegated( mapped_min, negated );
+         clist.outside = complement;
+
 /* Add to the Moc any parts of the cells in the best bounding box that
-   are within the Region. */
+   are within the Region, or outside it if "complement" is set. */
          PutBox( this, maps, glbnd_min, gubnd_min, minorder, &clist, 0,
                  mapped_min, cmode, "astAddRegion", status );
 
 /* Convert all the grid coords stored in "clist" into nested indices at
    order "maxorder" and incorporate them into the current contents of the
-   Moc. */
-         IncorporateCells( this, &clist, oversample, negated, cmode, "astAddRegion", status );
+   Moc, negating them first if they are the cells outside the Region. */
+         IncorporateCells( this, &clist, oversample, complement, cmode, "astAddRegion", status );
 
-/* Reinstate the original value of the Nagated flag for the Region. */
+/* Reinstate the original value of the Negated flag for the Region. */
          astSetNegated( picked, negated );
 
 /* Free resources. */
@@ -8063,7 +8088,9 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
 *        all orders, at the centre of the cells that are inside the region
 *        of interest. The contents of this structure are updated on exit to
 *        hold any parts of the supplied cell that are inside the region of
-*        intertest.
+*        intertest. If "regtype" is 0 and the "outside" field of the
+*        structure is non-zero, the region of interest is the set of
+*        points on the sky that the Region does not contain.
 *     regtype
 *        Indicates how the region of interest is defined:
 *        0: By an AST Region object. The outputs of "map" should be in
@@ -8104,6 +8131,7 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
    AstDim *ilist;
    AstDim *jlist;
    AstDim icell;
+   AstDim ipoint;
    AstDim ixc;
    AstDim iyc;
    AstDim nput;
@@ -8111,9 +8139,11 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
    AstPointSet *ps2;
    AstPointSet *ps1;
    AstPointSet *ps3;
+   AstPointSet *ps4;
    AstRegion *region;
    double **ptr3;
    double **ptr1;
+   double **ptr4;
    double *px;
    double *py;
    int *bstate;
@@ -8266,6 +8296,28 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
                   }
                }
                ps3 = astAnnul( ps3 );
+
+/* If the CellList is to collect the cells outside the Region, the ROI
+   is the set of points on the sky that the Region does not contain. The
+   Region gives bad values both for a point outside it and for a point
+   that is not on the sky, so transform the test points into HPX12 to
+   tell the two apart: a point that is not on the sky, in a gore of the
+   projection or in the unused half of a cell cut by a gore boundary of an
+   XPH projection, has bad HPX12 coordinates (see UsedChildren). A point
+   in an unused copy of a cell of an HPX projection is on the sky and is
+   moved to the used copy, so it is tested like any other point. */
+               if( clist->outside ) {
+                  ps4 = astTransform( clist->maps[ order ], ps1, 1, NULL );
+                  ptr4 = astGetPoints( ps4 );
+                  if( astOK ) {
+                     for( ipoint = 0; ipoint < npoint*psize; ipoint++ ) {
+                        inside[ ipoint ] = !inside[ ipoint ] &&
+                                           ptr4[ 0 ][ ipoint ] != AST__BAD &&
+                                           ptr4[ 1 ][ ipoint ] != AST__BAD;
+                     }
+                  }
+                  ps4 = astAnnul( ps4 );
+               }
 
 /* If the ROI is defined by a pixel array, see which of the positions
    correspond to selected pixels in the array and fill the "inside"
