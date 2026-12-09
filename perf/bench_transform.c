@@ -253,8 +253,10 @@ static void unique_labels( char labels[][LABEL_LEN], int *n ) {
                 break;
             }
         }
+        /* record_entry terminates every label within LABEL_LEN, so the
+           whole field can be copied, terminator included. */
         if( !found && *n < MAX_SUM_ENTRIES )
-            strncpy( labels[(*n)++], g_sum[i].label, LABEL_LEN - 1 );
+            memcpy( labels[(*n)++], g_sum[i].label, LABEL_LEN );
     }
 }
 
@@ -320,8 +322,7 @@ static int read_baseline( const char *path ) {
                 record_entry( g_base, &g_nbase, cur_label, cur_N,
                               times[ ntimes / 2 ] );
             }
-            strncpy( cur_label, label, LABEL_LEN - 1 );
-            cur_label[ LABEL_LEN - 1 ] = '\0';
+            snprintf( cur_label, sizeof cur_label, "%s", label );
             cur_N = (size_t)N;
             ntimes = 0;
         }
