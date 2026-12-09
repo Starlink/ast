@@ -349,16 +349,16 @@ static int test_masks( void ) {
    below = (AstRegion *) astInterval( astFrame( 1, " " ), bad, seven, NULL,
                                       " " );
 
-/* A pixel on the edge of a closed Region is in neither the Region nor its
-   negation, so it is not changed in either case. */
+/* A pixel on the edge of a closed Region is inside the Region, so it is
+   changed when masking the inside and not when masking the outside. */
    nfail += check_mask( "Masking outside an Interval with no upper limit",
                         above, NULL, 0, 2, "1100000000" );
    nfail += check_mask( "Masking inside an Interval with no upper limit",
-                        above, NULL, 1, 7, "0001111111" );
+                        above, NULL, 1, 8, "0011111111" );
    nfail += check_mask( "Masking outside an Interval with no lower limit",
                         below, NULL, 0, 3, "0000000111" );
    nfail += check_mask( "Masking inside an Interval with no lower limit",
-                        below, NULL, 1, 6, "1111110000" );
+                        below, NULL, 1, 7, "1111111000" );
 
 /* A PointList uses its own function, which went on to use the Region for
    the grid after reporting that the grid had the wrong number of

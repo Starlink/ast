@@ -91,6 +91,27 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   positive root of an even quartic, the solver against the closed-form
   inverses of a cubic and of a two-dimensional quadratic shear, and cache
   transfer through copy, dump and astPolyTran.
+- Batch 16: testmaskboundary — checks that astMask honours the Closed
+  attribute. Box, Interval, Circle, Ellipse, Polygon and PointList Regions
+  (and CmpRegions with components of differing Closed values) are placed so
+  that their boundaries pass through pixel centres, and for every combination
+  of Closed and Negated (Negated only for a PointList, which ignores Closed)
+  the "inside" and "outside" masks must be complements of each other, with
+  the returned counts matching them, and the "inside" mask must equal the
+  membership given by astTran2. For a Polygon that comparison covers only
+  the pixel centres within its bounding box, because astTran2 can misreport
+  points beyond a vertex on the line from the interior reference point
+  through it, and which points depends on the compiler (four beyond a vertex
+  of the triangle here, 20 on a diagonal of the square elsewhere); the
+  vertices sit at the corners of the bounding boxes so all such points are
+  outside them. Scaled by 10, the bounding boxes exceed the 1024 pixels
+  above which astResample simplifies the Region; the astTran2 comparison is
+  then skipped for the Ellipse (simplification rounds its parameters). The
+  Box and Circle are also scaled by 180 so that astMask classifies their
+  bounding boxes in several chunks, and the case from issue 125 is
+  reproduced: a Polygon in a SkyFrame masked through a TAN Mapping with 0.1
+  arcsecond pixels, whose edges pass 4.8E-11 radians outside 40 pixel
+  centres. Also checks that astMask leaves Closed and Negated unchanged.
 
 **Plot3D coverage (32 default):**
 - Batch 15: testgrf3dlog + testplot3dlog + 28 × plot3dlog_* cases — a logging

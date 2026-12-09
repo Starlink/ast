@@ -1,0 +1,1 @@
+astMask<X> no longer allocates a copy of the whole data array when it masks the outside of a Region, or the inside of a negated Region. It now classifies the pixels within the bounding box of the Region a chunk at a time and writes directly into the supplied array, so it needs only a small fixed amount of workspace however large the array.
