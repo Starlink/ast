@@ -115,6 +115,7 @@ C_TESTS = \
     testrebin_c \
     testrebinseq_c \
     testregions_c \
+    testmaskboundary_c \
     testresimp \
     testskyframe_c \
     testspecflux_c \
@@ -302,6 +303,9 @@ testrebinseq_c_LDADD   = $(CTEST_LDADD)
 testregions_c_SOURCES  = testregions.c
 testregions_c_CFLAGS   = $(AM_CFLAGS)
 testregions_c_LDADD    = $(CTEST_LDADD)
+testmaskboundary_c_SOURCES = testmaskboundary.c
+testmaskboundary_c_CFLAGS  = $(AM_CFLAGS)
+testmaskboundary_c_LDADD   = $(CTEST_LDADD)
 
 testskyframe_c_SOURCES = testskyframe.c
 testskyframe_c_CFLAGS  = $(AM_CFLAGS)
