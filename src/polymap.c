@@ -288,6 +288,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        IterInverse solves each Newton step with the new astPolySolve,
 *        which performs the elimination of palDmat without building the
 *        inverse matrix, so the solutions are unchanged bit for bit.
+*     9-DEC-2026 (TIMJ):
+*        TransformLoopScalar tests the powers of a point once and, when
+*        they are all good, accumulates its terms with no per-input tests,
+*        multiplying by the exact 1.0 of a zero power, which leaves the
+*        results unchanged bit for bit.
 *class--
 */
 
@@ -6597,6 +6602,7 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
    int *ncoeff;                  /* Pointer to no. of coefficients */
    int ico;                      /* Coefficient index */
    int in_coord;                 /* Index of input coordinate */
+   int allgood;                  /* Are the powers of every input good? */
    int nc;                       /* No. of coefficients in polynomial */
    int out_coord;                /* Index of output coordinate */
    int own_work;                 /* Was the workspace allocated here? */
@@ -6669,60 +6675,103 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
          astPolyPowers( this, work, ncoord_in, mxpow, ptr_in, point,
                         forward );
 
-/* Loop round each output. */
-         for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+/* Are the powers of every input good? astPolyPowers stores a bad value
+   for every power, from the first up, of an input that is bad, or that a
+   ChebyMap finds outside its box, so the first power tells. An input of
+   which no term uses a power has no first power to test, and does not
+   matter. */
+         allgood = 1;
+         for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+            if( mxpow[ in_coord ] > 0 && work[ in_coord ][ 1 ] == AST__BAD ) {
+               allgood = 0;
+               break;
+            }
+         }
+
+/* If they are, accumulate the terms of each output with no test on any
+   input. The zero power of every input is exactly 1.0, and multiplying by
+   it leaves the term unchanged bit for bit, so a term uses the same
+   multiplications in the same order as the loop below, which skips the
+   zero powers, and the results are identical. */
+         if( allgood ) {
+            for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+               outval = 0.0;
+               outcof = coeff[ out_coord ];
+               outpow = power[ out_coord ];
+               nc = ncoeff[ out_coord ];
+               for ( ico = 0; ico < nc && outval != AST__BAD;
+                     ico++, outcof++, outpow++ ) {
+                  term = *outcof;
+                  if( term == AST__BAD ) {
+                     outval = AST__BAD;
+                  } else {
+                     for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+                        term *= work[ in_coord ][ (*outpow)[ in_coord ] ];
+                     }
+                     outval += term;
+                  }
+               }
+               ptr_out[ out_coord ][ point ] = outval;
+            }
+
+/* Otherwise some power is bad, so apply the rules for bad values: an
+   output is bad if any of its terms uses a non-zero power of a bad input,
+   or has a bad coefficient. Loop round each output. */
+         } else {
+            for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
 
 /* Initialise the output value. */
-            outval = 0.0;
+               outval = 0.0;
 
 /* Get pointers to the coefficients and powers for this output. */
-            outcof = coeff[ out_coord ];
-            outpow = power[ out_coord ];
+               outcof = coeff[ out_coord ];
+               outpow = power[ out_coord ];
 
 /* Loop round all polynomial coefficients.*/
-            nc = ncoeff[ out_coord ];
-            for ( ico = 0; ico < nc && outval != AST__BAD;
-                  ico++, outcof++, outpow++ ) {
+               nc = ncoeff[ out_coord ];
+               for ( ico = 0; ico < nc && outval != AST__BAD;
+                     ico++, outcof++, outpow++ ) {
 
 /* Initialise the current term to be equal to the value of the coefficient.
    If it is bad, store a bad output value. */
-               term = *outcof;
-               if( term == AST__BAD ) {
-                  outval = AST__BAD;
+                  term = *outcof;
+                  if( term == AST__BAD ) {
+                     outval = AST__BAD;
 
 /* Otherwise, loop round all inputs */
-               } else {
-                  for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+                  } else {
+                     for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
 
 /* Get the power of the current input axis value used by the current
    coefficient. If it is zero, pass on. */
-                     pow = (*outpow)[ in_coord ];
-                     if( pow > 0 ) {
+                        pow = (*outpow)[ in_coord ];
+                        if( pow > 0 ) {
 
 /* Get the axis value raised to the appropriate power. */
-                        xp = work[ in_coord ][ pow ];
+                           xp = work[ in_coord ][ pow ];
 
 /* If bad, set the output value bad and break. */
-                        if( xp == AST__BAD ) {
-                           outval = AST__BAD;
-                           break;
+                           if( xp == AST__BAD ) {
+                              outval = AST__BAD;
+                              break;
 
 /* Otherwise multiply the current term by the exponentiated axis value. */
-                        } else {
-                           term *= xp;
+                           } else {
+                              term *= xp;
+                           }
                         }
                      }
                   }
-               }
 
 /* Increment the output value by the current term of the polynomial. */
-               if( outval != AST__BAD ) outval += term;
+                  if( outval != AST__BAD ) outval += term;
 
-            }
+               }
 
 /* Store the output value. */
-            ptr_out[ out_coord ][ point ] = outval;
+               ptr_out[ out_coord ][ point ] = outval;
 
+            }
          }
       }
    }
