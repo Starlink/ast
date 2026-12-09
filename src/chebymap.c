@@ -237,6 +237,12 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        failed to recover. Once an earlier axis had reported an error, a
 *        later failure fell through to a comparison of bounds that were
 *        never written.
+*     9-DEC-2026 (TIMJ):
+*        Over-ride astPolyPowersBlock to form the Chebyshev polynomials of
+*        each input for a whole block of points, flagging and counting the
+*        points outside the box or with a bad input for evaluation one at a
+*        time, so that a ChebyMap is evaluated through PolyMap's blocked
+*        loop and gives the same results bit for bit.
 *     10-DEC-2026 (TIMJ):
 *        FitPoly1DInit and FitPoly2DInit: initialise the scale and offset,
 *        which are not set if the bounding box has zero width.
@@ -302,6 +308,7 @@ static int class_check;
 static size_t (* parent_getobjsize)( AstObject *, int * );
 static int (* parent_equal)( AstObject *, AstObject *, int * );
 static void (* parent_polypowers)( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
+static int (* parent_polypowersblock)( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
 static AstPolyMap *(*parent_polytran)( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
 static AstPolyMap **(*parent_getjacobian)( AstPolyMap *, int * );
 static AstMapping *(*parent_linearguess)( AstPolyMap *, int * );
@@ -387,6 +394,7 @@ static void Copy( const AstObject *, AstObject *, int * );
 static void Delete( AstObject *obj, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void PolyPowers( AstPolyMap *, double **, int, const int *, double **, int, int, int *);
+static int PolyPowersBlock( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
 static void FitPoly1DInit( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
 static void FitPoly2DInit( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
 
@@ -2687,6 +2695,8 @@ void astInitChebyMapVtab_(  AstChebyMapVtab *vtab, const char *name, int *status
 
    parent_polypowers = polymap->PolyPowers;
    polymap->PolyPowers = PolyPowers;
+   parent_polypowersblock = polymap->PolyPowersBlock;
+   polymap->PolyPowersBlock = PolyPowersBlock;
 
    parent_polytran = polymap->PolyTran;
    polymap->PolyTran = PolyTran;
@@ -2856,6 +2866,159 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
          }
       }
    }
+}
+
+static int PolyPowersBlock( AstPolyMap *this_polymap, double **work,
+                            int stride, int ncoord, const int *mxpow,
+                            double **ptr, int start, int npoint, int fwd,
+                            int *redo, int *status ){
+/*
+*  Name:
+*     PolyPowersBlock
+
+*  Purpose:
+*     Find the required powers of the input axis values for a block of points.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "chebymap.h"
+*     int PolyPowersBlock( AstPolyMap *this, double **work, int stride,
+*                          int ncoord, const int *mxpow, double **ptr,
+*                          int start, int npoint, int fwd, int *redo,
+*                          int *status )
+
+*  Class Membership:
+*     ChebyMap member function (over-rides the astPolyPowersBlock protected
+*     method inherited from the PolyMap class).
+
+*  Description:
+*     This function is used by the blocked transformation loop to form the
+*     "powers" of the input axis values at every point of a block of
+*     points at once. For a ChebyMap the "powers" are Chebyshev polynomials
+*     of the first kind evaluated at the input axis values scaled and
+*     shifted into the range [-1,+1], exactly as PolyPowers forms them for
+*     a single point. A point whose input is bad, or falls outside the
+*     bounding box of the transformation, is flagged for evaluation one
+*     point at a time, which applies the rules for such points.
+
+*  Parameters:
+*     this
+*        Pointer to the PolyMap.
+*     work
+*        An array of "ncoord" pointers, each pointing to the zero-power
+*        row of one input. Row "p" of input "i" starts at
+*        "work[i] + p*stride", and each input has at least
+*        "max(2,mxpow[i]+1)" rows. The zero-power row holds 1.0 at every
+*        point on entry and is not written. On exit rows 1 to "mxpow[i]"
+*        hold the required values for the first "npoint" points of the
+*        block.
+*     stride
+*        The number of doubles between the starts of consecutive rows.
+*     ncoord
+*        The number of axes.
+*     mxpow
+*        Pointer to an array holding the maximum power required of each
+*        axis value. Should have "ncoord" elements.
+*     ptr
+*        An array of "ncoord" pointers, each pointing to an array holding
+*        the axis values. Each of these arrays of axis values must have
+*        at least "start+npoint" elements.
+*     start
+*        The zero based index within "ptr" of the first point of the block.
+*     npoint
+*        The number of points in the block.
+*     fwd
+*        Do the supplied coefficients define the forward transformation of
+*        the ChebyMap?
+*     redo
+*        Pointer to an array of "npoint" ints. On exit, each is 1 if the
+*        corresponding point must be evaluated again one at a time, and 0
+*        otherwise.
+
+*  Returned Value:
+*     The number of points flagged in "redo".
+*/
+
+/* Local Variables; */
+   AstChebyMap *this;
+   const double *xvec;
+   double *offsets;
+   double *scales;
+   double *t1;
+   double *tp;
+   double *tprev;
+   double *tprev2;
+   double x;
+   int bad;
+   int coord;
+   int ip;
+   int nredo;
+   int point;
+
+/* Check the local error status. */
+   if ( !astOK ) return 0;
+
+/* Get a pointer to the ChebyMap structure. */
+   this = (AstChebyMap *) this_polymap;
+
+/* As in PolyPowers, a transformation whose scale array pointer is NULL is
+   a standard polynomial, so invoke the implementation of the parent class
+   (PolyMap). */
+   if( (fwd && !this->scale_f) || (!fwd && !this->scale_i) ) {
+      return (*parent_polypowersblock)( this_polymap, work, stride, ncoord,
+                                        mxpow, ptr, start, npoint, fwd, redo,
+                                        status );
+   }
+
+   scales = fwd ? this->scale_f : this->scale_i;
+   offsets = fwd ? this->offset_f : this->offset_i;
+
+/* No point is flagged until an input is found to be bad or outside the
+   box. */
+   for( point = 0; point < npoint; point++ ) redo[ point ] = 0;
+
+/* Loop over all input axes. */
+   for( coord = 0; coord < ncoord; coord++ ) {
+      xvec = ptr[ coord ] + start;
+
+/* The Chebyshev function of degree one is the input axis value scaled and
+   shifted into the range [-1,+1]. Store it at every point of the block,
+   and flag any point whose input is bad or falls outside that range (as a
+   NaN does). Store zero for a flagged point: its values are not used, but
+   arithmetic on the AST__BAD flag value, or the recurrence outside the
+   range, could overflow and so raise a floating-point exception. */
+      t1 = work[ coord ] + stride;
+      for( point = 0; point < npoint; point++ ) {
+         bad = ( xvec[ point ] == AST__BAD );
+         x = bad ? 0.0 : xvec[ point ];
+         x = x*scales[ coord ] + offsets[ coord ];
+         bad |= !( fabs( x ) <= 1.0 );
+         t1[ point ] = bad ? 0.0 : x;
+         redo[ point ] |= bad;
+      }
+
+/* Form the remaining Chebyshev polynomial values at every point of the
+   block using the standard recurrence relation, as PolyPowers does for a
+   single point: Tn+1(x') = 2.x'.Tn(x') - Tn-1(x'). */
+      tprev2 = work[ coord ];
+      tprev = t1;
+      for( ip = 2; ip <= mxpow[ coord ]; ip++ ) {
+         tp = tprev + stride;
+         for( point = 0; point < npoint; point++ ) {
+            tp[ point ] = 2.0*t1[ point ]*tprev[ point ] - tprev2[ point ];
+         }
+         tprev2 = tprev;
+         tprev = tp;
+      }
+   }
+
+/* Count the flagged points, so that the caller can skip a block without
+   any. */
+   nredo = 0;
+   for( point = 0; point < npoint; point++ ) nredo += redo[ point ];
+   return nredo;
 }
 
 static AstPolyMap *PolyTran( AstPolyMap *this_polymap, int forward, double acc,
