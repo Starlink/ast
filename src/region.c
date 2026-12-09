@@ -6393,7 +6393,8 @@ static AstDim Mask##X( AstRegion *this, AstMapping *map, int inside, int ndim, \
 \
 /* astResample simplifies the Region it is given when it resamples more \
    than 1024 pixels. If the box is split into chunks, simplify the Region \
-   once here so that every chunk is classified by the same Region. */ \
+   once here so that every chunk is classified by the same Region. \
+   astResample finds this Region already simplified and uses it as it is. */ \
          if( nchunk > 1 ) { \
             simple = astSimplify( used_region ); \
          } else { \
