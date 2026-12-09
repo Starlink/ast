@@ -265,6 +265,19 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        coefficient. It created a PolyMap with no forward transformation,
 *        so the iterative inverse of a PolyMap whose outputs all ignore one
 *        input reported an error instead of returning bad positions.
+*     2-DEC-2026 (TIMJ):
+*        The blocked evaluation is taken from the SIMD-vectorised PolyMap
+*        of Starlink/ast pull request 51 with its pragmas, build gate and
+*        UseSIMD switch removed, since the loop order alone is faster in
+*        the default build. On extraction: a point with a bad input is
+*        evaluated again by TransformLoopScalar after its block, so that
+*        an output whose terms use no non-zero power of the bad input
+*        stays good, as in the per-point loop; a zero coefficient is not
+*        skipped, so that a term that overflows gives the same result as
+*        the per-point loop; the rows of powers and the term are one
+*        allocation; and Transform uses the per-point loop when an output
+*        array is also an input array, which the blocked loop cannot
+*        handle.
 *class--
 */
 
@@ -1390,19 +1403,6 @@ static void FitPoly1DInit( AstPolyMap *this, int forward, double **table,
 *        Array holding the scaling factors for the two columns of the table.
 *        Multiplying the table values by the scale factor produces PolyMap
 *        input or output axis values.
-*     2-DEC-2026 (TIMJ):
-*        The blocked evaluation is taken from the SIMD-vectorised PolyMap
-*        of Starlink/ast pull request 51 with its pragmas, build gate and
-*        UseSIMD switch removed, since the loop order alone is faster in
-*        the default build. On extraction: a point with a bad input is
-*        evaluated again by TransformLoopScalar after its block, so that
-*        an output whose terms use no non-zero power of the bad input
-*        stays good, as in the per-point loop; a zero coefficient is not
-*        skipped, so that a term that overflows gives the same result as
-*        the per-point loop; the rows of powers and the term are one
-*        allocation; and Transform uses the per-point loop when an output
-*        array is also an input array, which the blocked loop cannot
-*        handle.
 *-
 */
 
