@@ -1,6 +1,6 @@
 # The XML corpus
 
-Each row is an Object written through an XmlChan, a document the XmlChan reader refuses, or a document holding several Objects that it reads in turn, held to the expectation files beside it.
+Each row is an Object written through an XmlChan, a document the XmlChan reader refuses, a document holding several Objects that it reads in turn, or an IVOA (STC-X) document read once, held to the expectation files beside it.
 The C library's tree, `ast_tester/fixtures/xml/`, is the source of the files: the C library writes them, and the Rust port of AST, at `crates/starlink-ast/tests/fixtures/xml/`, copies them byte for byte.
 Two programs check them: `ast_tester/check_xml_corpus.c`, one `xml_corpus_<name>` ctest for each row, checks the C library, and `crates/starlink-ast/tests/test_xmlchan_corpus.rs` checks the Rust port.
 The NATIVE and QUOTED formats are covered, and the IVOA (STC-X) readers through the `ivoa` rows.
@@ -76,6 +76,16 @@ The error files and the warnings files are compared exactly.
 
 - A comment or processing instruction outside every element crashes the C reader when the document has no prologue yet, as `ReadContent` in `xml.c` reads `(*doc)->prolog->dtdec` without checking that there is a prologue, and the root element of a document that has been read is removed, so this holds after the first Object as well as before it.
   `wrapped/two-objects.xml` therefore starts with an XML declaration, which makes the prologue.
+- `ivoa/teststc-eg1.xml` to `teststc-eg10.xml` are the ten documents of the `teststc` program (`ast_tester/fixtures/programs/teststc/`), `ivoa/jniast-chandra.xml` and `ivoa/jniast-m81kpno.xml` are the two STC-X documents of the Java interface's test cases (`ChandraSTCResource.xml` and `M81KPNO.xml`), copied byte for byte, and `ivoa/corruptinput-stc.xml` is the document `testcorruptinput.c` reads, one line of its `stc[]` array to each line.
+- `ivoa/jniast-chandra.xml` is `teststc-eg1.xml` but for one element, written `<crd:Timescale>` where `teststc-eg1.xml` has `<crd:TimeScale>`.
+  C gives the same Object and the same five warnings for both: their `.native` and `.warnings` files are identical, so the misspelt element makes no difference to what is read.
+- `rejected/teststc-eg1-strict.xml` is `teststc-eg1.xml` read with `Strict=1`, which turns the warning about a second `<Size>` element in a `<Position2D>` into an error.
+- `rejected/stc-long-unit.xml`, `stc-long-timescale.xml` and `stc-long-time.xml` are `ivoa/corruptinput-stc.xml` with, in turn, its spectral unit (line 10), its time scale (line 3) and its start time (line 13) replaced by 300 `x` characters, as `testcorruptinput.c` does.
+  Each is refused with `AST__BADIN`, and the message quotes the text cut short.
+- The STC-X element names the `ivoa` rows contain (the prefix of a namespace left off) are: AllSky, AstroCoordArea, AstroCoordSystem, AstroCoords, BARYCENTER, Box, CatalogEntryLocation, Center, Circle, Coord2VecInterval, CoordScalarInterval, DopplerDefinition, Equinox, Error, Error2, Error2Ref, ErrorRef, FK4, GALACTIC, GEO, HiLimit, HiLimit2Vec, ICRS, ISOTime, JDTime, LoLimit, LoLimit2Vec, Name, ObsDataLocation, ObservationLocation, ObservatoryLocation, PixSize, PixSize2, PixelCoordArea, PixelCoordFrame, PixelCoordSystem, PixelSpace, Polygon, Position, Position2D, Position3D, PositionInterval, Radius, Redshift, RedshiftFrame, RedshiftInterval, Region, Resolution, Resolution2, SPHERICAL, SUPER, SearchLocation, Size, Size2, Size2Ref, SmallCircle, SpaceFrame, Spectral, SpectralFrame, SpectralInterval, StartTime, StopTime, STCResourceProfile, TOPOCENTER, Time, TimeFrame, TimeInstant, TimeInterval, TimeScale, Timescale, Value, Value2, Value2Ref, Value3, ValueRef and Vertex.
+  No row has a document containing Convex, Coord3VecInterval, Ellipse, Intersection, Negation, Union, Sphere or PosAngle, or `MJDTime` or any other `AstronTime` form besides `ISOTime` and `JDTime`, so the readers of those are not reached by any row.
+  `Redshift` appears only with a `<ValueRef>` (`teststc-eg2` and `teststc-eg3`, whose warnings show the reference ignored), so no row reaches the `<Value>` branch of the Redshift reader.
+  These readers are left for a later request for STC-X 1.33 support.
 - `rejected/bad-int.xml` has the `_isa` element that ends the Mapping's values, so that `Nin` is read by the Mapping loader and fails as an integer; without it the value belongs to the ZoomMap and is reported as an element not recognised.
 - `rejected/text-before-skip1.xml` is refused at Skip 1 as at Skip 0, as character data outside every element is refused whatever Skip is.
 - `rejected/ivoa-sibling-skip1.xml` is passed over at Skip 1, but its namespace makes IVOA the format default, so the Frame after it is read by the IVOA readers, which have none for it.

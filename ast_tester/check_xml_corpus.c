@@ -832,8 +832,8 @@ static void corpus_row( const char *dir, const char *name, Row *row ) {
             have_n = 1;
          } else {
             fprintf( stderr, "%s: corpus.txt gives the field \"%s\", which "
-                     "is not one of kind=, skip=, strict=, format= or n=\n", name,
-                     word );
+                     "is not one of kind=, skip=, strict=, format= or n=\n",
+                     name, word );
             exit( 2 );
          }
       }
