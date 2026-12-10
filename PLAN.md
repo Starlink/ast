@@ -563,6 +563,30 @@ AST, whose StcsChan is held to the same files.
   `unit` or at its type, and the `SPHER3` and `UNITSPHER` flavours) are
   not in the corpus; the Rust port records them.
 
+## XML corpus
+
+`fixtures/xml/` holds Objects written through an XmlChan and documents read
+by one, one row each in `corpus.txt`, with the files that say what writing
+and reading each gives; its `README.md` gives the layout.  The tree is
+shared, byte for byte, with the Rust port of AST, whose XmlChan is held to
+the same files.
+
+- `check_xml_corpus <fixtures-dir> <name>` checks one row: for an object
+  row, the XML written in eight settings (`.<setting>.xml`) and that each
+  reads back to the Object's Native dump (`.native`); for a rejected row,
+  the error and message in its `.error` file; for a wrapped row, the Native
+  dump of each Object read in turn (`.<k>.native`) and that the read after
+  the last gives nothing.  The comparison is by the rule of
+  `compare_dumps.c`, which it includes, as for the STC-S corpus.
+- One ctest per row, `xml_corpus_<name>`, registered from `corpus.txt` at
+  configure time, with `xml_corpus_negative` (a one-space change to an
+  indented file is rejected) and `xml_corpus_write` (the capture
+  reproduces the committed files and removes stale ones).
+- The corpus found that a comment or processing instruction outside every
+  element crashes the reader when the document has no prologue
+  (`ReadContent` in `xml.c`); `wrapped/two-objects.xml` starts with an XML
+  declaration to avoid it.
+
 The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
 It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.
 - `teststcschan_c` compares the PROPS KeyMap of its third document with

@@ -561,6 +561,99 @@ if(_stcs_ok)
 else()
     ast_add_skipped_test(stcs_corpus)
 endif()
+
+# The XML corpus: one test per row of fixtures/xml/corpus.txt, each checking
+# that the library writes, reads or refuses the row's XML as its expectation
+# files say (fixtures/xml/README.md).  The Rust port of AST is held to the
+# same files.  corpus.txt is read at configure time, so a change to it
+# reconfigures.  Its comments are removed before the text is split into
+# lines, as a comment may contain a semicolon, which would split a CMake
+# list.
+add_executable(check_xml_corpus check_xml_corpus.c)
+target_include_directories(check_xml_corpus PRIVATE ${TEST_INCLUDES})
+target_link_libraries(check_xml_corpus PRIVATE ${TEST_LIBS})
+target_compile_definitions(check_xml_corpus PRIVATE HAVE_CONFIG_H)
+set_target_properties(check_xml_corpus PROPERTIES C_STANDARD 11)
+ast_apply_dev_options(check_xml_corpus)
+add_dependencies(check_xml_corpus ast_stage_fixtures)
+ast_fixture_status("xml" "xml/corpus.txt" _xml_ok)
+if(_xml_ok)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${AST_FIXTURE_SOURCE_ROOT}/xml/corpus.txt")
+    file(READ "${AST_FIXTURE_SOURCE_ROOT}/xml/corpus.txt" _xml_text)
+    string(REGEX REPLACE "#[^\n]*" "" _xml_text "${_xml_text}")
+    string(REPLACE "\n" ";" _xml_rows "${_xml_text}")
+    foreach(_row IN LISTS _xml_rows)
+        string(STRIP "${_row}" _row)
+        if(_row STREQUAL "")
+            continue()
+        endif()
+        string(REGEX MATCH "^[^ \t]+" _xml_name "${_row}")
+        # The input of the row: the .native dump of an object row, the
+        # document of a rejected or wrapped one.
+        if(_row MATCHES "kind=rejected")
+            set(_xml_input "xml/rejected/${_xml_name}.xml")
+        elseif(_row MATCHES "kind=wrapped")
+            set(_xml_input "xml/wrapped/${_xml_name}.xml")
+        else()
+            set(_xml_input "xml/${_xml_name}.native")
+        endif()
+        # Called for its check alone: a row whose input is missing stops the
+        # configuration, as the corpus is distributed whole, so the status
+        # it returns is not needed.
+        ast_fixture_status("xml/corpus.txt" "${_xml_input}" _doc_ok)
+        add_test(NAME xml_corpus_${_xml_name}
+                 COMMAND check_xml_corpus "${AST_FIXTURE_BINARY_ROOT}"
+                         "${_xml_name}"
+                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        if(AST_ENABLE_SANITIZERS)
+            set_tests_properties(xml_corpus_${_xml_name} PROPERTIES
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endforeach()
+    # Recapture the expectation files of every row from the library, in the
+    # source tree, going on past a row that fails and naming the failures at
+    # the end.  The inputs, the documents and corpus.txt are left as they
+    # are.
+    add_custom_target(regen_xml_corpus
+                      COMMAND "${CMAKE_COMMAND}"
+                              -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                              -DFIXTURES=${AST_FIXTURE_SOURCE_ROOT}
+                              -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_regen.cmake"
+                      WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+                      COMMENT "Recapture every XML corpus row from the library")
+    add_dependencies(regen_xml_corpus check_xml_corpus)
+    # The checker must also reject a real difference: the indented XML of
+    # one Object with one space of indentation removed.
+    add_test(NAME xml_corpus_negative
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                     -DSRC=${AST_FIXTURE_BINARY_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/xml_corpus_negative
+                     -DNAME=frameset
+                     -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_negative.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(xml_corpus_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+    # Capturing a row from its input alone must reproduce its committed
+    # expectation files.
+    add_test(NAME xml_corpus_write
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                     -DCOMPARE=$<TARGET_FILE:compare_dumps>
+                     -DSRC=${AST_FIXTURE_SOURCE_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/xml_corpus_write
+                     -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_write_test.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(xml_corpus_write PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(xml_corpus)
+endif()
 ast_add_test(testregions_c SOURCES testregions.c)
 
 ast_add_test(testwcsmap_c SOURCES testwcsmap.c)
