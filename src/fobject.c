@@ -82,6 +82,8 @@
 *        Replace astSetPermMap within DEBUG blocks by astBeginPM/astEndPM.
 *     13-OCT-2011 (DSB):
 *        Added AST_TUNEC.
+*     10-DEC-2026 (TIMJ):
+*        AST_VERSION: declare an empty parameter list as (void).
 *-
 */
 
@@ -157,7 +159,7 @@ F77_INTEGER_FUNCTION(ast_clone)( INTEGER(THIS),
    return RESULT;
 }
 
-F77_INTEGER_FUNCTION(ast_version)( ) {
+F77_INTEGER_FUNCTION(ast_version)( void ) {
    int status_value = 0;
    int *STATUS = &status_value;
    int *status = &status_value;

@@ -50,6 +50,9 @@
 *     13-NOV-2003 (DSB):
 *        Made SourceWrap and SinkWrap into protected functions rather
 *        than private functions, so that they can be used in fxmlchan.c
+*     10-DEC-2026 (TIMJ):
+*        Give the SOURCE and SINK arguments of AST_CHANNEL a full prototype
+*        and call the source function through a cast via void (*)( void ).
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from
@@ -356,7 +359,8 @@ char *astSourceWrap_( const char *(* source)( void ), int *status ) {
    subroutine and then invoke it. Transfer the AST error status to and
    from the subroutine's error status argument. */
    STATUS = astStatus;
-   ( *(void (*)( F77_INTEGER_TYPE * )) source )( INTEGER_ARG(&STATUS) );
+   ( *(void (*)( F77_INTEGER_TYPE * )) (void (*)( void )) source )(
+      INTEGER_ARG(&STATUS) );
    astSetStatus( STATUS );
 
 /* This should result in a pointer to a dynamic string containing the
@@ -376,8 +380,8 @@ char *astSourceWrap_( const char *(* source)( void ), int *status ) {
 /* FORTRAN interface functions. */
 /* ============================ */
 /* These functions implement the remainder of the FORTRAN interface. */
-F77_INTEGER_FUNCTION(ast_channel)( void (* SOURCE)(),
-                                   void (* SINK)(),
+F77_INTEGER_FUNCTION(ast_channel)( void (* SOURCE)( void ),
+                                   void (* SINK)( void ),
                                    CHARACTER(OPTIONS),
                                    INTEGER(STATUS)
                                    TRAIL(OPTIONS) ) {

@@ -785,6 +785,8 @@ f     - Title: The Plot title drawn using AST_GRID
 *     10-DEC-2026 (TIMJ):
 *        Declare astPlotId_ locally (-Wmissing-prototypes) and make the
 *        TextLabels prototype agree with its definition (-Warray-parameter).
+*     10-DEC-2026 (TIMJ):
+*        GrfSet: declare the wrapper pointer with a (void) parameter list.
 *class--
 */
 
@@ -18025,7 +18027,7 @@ f     - YB( 4 ) = REAL (Returned) - Returned holding the y coordinate of
    const char *class;      /* Object class */
    const char *method;     /* Current method */
    int ifun;               /* Index into grf function list */
-   void (* wrapper)();     /* Wrapper function for C Grf routine*/
+   void (* wrapper)( void ); /* Wrapper function for C Grf routine*/
 
 /* Check the global error status. */
    if ( !astOK ) return;

@@ -64,6 +64,9 @@
 *        Added AST_SETFITS<X>
 *     7-OCT-2005 (DSB):
 *        Added AST_GETFITS<X>
+*     10-DEC-2026 (TIMJ):
+*        Give SOURCE and SINK full prototypes and call them through casts
+*        via void (*)( void ).
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from
@@ -167,7 +170,8 @@ static void SinkWrap( void (* sink)( const char * ), const char *line,
    subroutine and then invoke it. Transfer the AST error status to and
    from the subroutine's error status argument. */
    STATUS = astStatus;
-   ( ( void (*)( F77_CHARACTER_TYPE *, F77_INTEGER_TYPE *, F77_TRAIL_TYPE ) ) sink )(
+   ( ( void (*)( F77_CHARACTER_TYPE *, F77_INTEGER_TYPE *, F77_TRAIL_TYPE ) )
+     (void (*)( void )) sink )(
       CHARACTER_ARG(CARD), INTEGER_ARG(&STATUS) TRAIL_ARG(CARD) );
    astSetStatus( STATUS );
 }
@@ -234,7 +238,9 @@ static char *SourceWrap( const char *(* source)( void ), int *status ) {
    function and then invoke it. Transfer the AST error status to and
    from the subroutine's error status argument. */
    STATUS = astStatus;
-   retval = ( *(F77_INTEGER_TYPE (*)( F77_CHARACTER_TYPE *, F77_INTEGER_TYPE *, F77_TRAIL_TYPE )) source )(
+   retval = ( *(F77_INTEGER_TYPE (*)( F77_CHARACTER_TYPE *, F77_INTEGER_TYPE *,
+                                      F77_TRAIL_TYPE ))
+      (void (*)( void )) source )(
       CHARACTER_ARG(CARD), INTEGER_ARG(&STATUS) TRAIL_ARG(CARD) );
    astSetStatus( STATUS );
 
@@ -367,8 +373,8 @@ static void TabSourceWrap( void (*tabsource)( void  ),
 /* FORTRAN interface functions. */
 /* ============================ */
 /* These functions implement the remainder of the FORTRAN interface. */
-F77_INTEGER_FUNCTION(ast_fitschan)( F77_INTEGER_TYPE (* SOURCE)(),
-                                    void (* SINK)(),
+F77_INTEGER_FUNCTION(ast_fitschan)( void (* SOURCE)( void ),
+                                    void (* SINK)( void ),
                                     CHARACTER(OPTIONS),
                                     INTEGER(STATUS)
                                     TRAIL(OPTIONS) ) {
@@ -1033,7 +1039,7 @@ F77_SUBROUTINE(ast_puttables)( INTEGER(THIS),
 }
 
 F77_SUBROUTINE(ast_tablesource)( INTEGER(THIS),
-                                 void (* SOURCE)(),
+                                 void (* SOURCE)( void ),
                                  INTEGER(STATUS) ){
    GENPTR_INTEGER(THIS)
    void (* source)( void );
