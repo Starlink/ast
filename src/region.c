@@ -366,6 +366,8 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        The 4-byte astMask<X> interface returns zero, rather than an
 *        uninitialised value, if it cannot allocate its 8-byte copies of
 *        the bounds.
+*     10-DEC-2026 (TIMJ):
+*        Declare astMapRegionId_ locally (-Wmissing-prototypes).
 *class--
 
 *  Implementation Notes:
@@ -14405,6 +14407,7 @@ MAKE_MASK4_(UB,unsigned char)
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
+AstRegion *astMapRegionId_( AstRegion *, AstMapping *, AstFrame *, int * );
 
 /* Special interface function implementations. */
 /* ------------------------------------------- */

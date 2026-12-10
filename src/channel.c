@@ -133,6 +133,9 @@ f     - AST_WRITE: Write an Object to a Channel
 *        needs. It was written with vsprintf into 201 characters on the
 *        stack, which a warning that quoted a long value from the data
 *        being read overflowed.
+*     10-DEC-2026 (TIMJ):
+*        astWriteFlush_: call the member function as a statement rather than
+*        returning its void result (-Wpedantic).
 *class--
 */
 
@@ -6934,7 +6937,8 @@ AstKeyMap *astWarnings_( AstChannel *this, int *status ){
 }
 void astWriteFlush_( AstChannel *this, int *status ){
    if( !astOK ) return;
-   return (**astMEMBER(this,Channel,WriteFlush))( this, status );
+   (**astMEMBER(this,Channel,WriteFlush))( this, status );
+   return;
 }
 
 /* Because of the variable argument list, we need to work a bit harder on

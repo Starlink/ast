@@ -309,6 +309,9 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        attribute applies to the negated Region too, so a cell whose
 *        centre was on the boundary of a closed Region was left out of the
 *        Moc, and one on the boundary of an open Region was included.
+*     10-DEC-2026 (TIMJ):
+*        astGetCell_: call the member function as a statement rather than
+*        returning its void result (-Wpedantic).
 *class--
 */
 
@@ -12592,7 +12595,8 @@ int astTestCell_( AstMoc *this, int order, int64_t npix, int parents, int *statu
 void astGetCell_( AstMoc *this, int icell, int *order, int64_t *npix,
                   int *status ) {
    if ( !astOK ) return;
-   return (**astMEMBER(this,Moc,GetCell))( this, icell, order, npix, status );
+   (**astMEMBER(this,Moc,GetCell))( this, icell, order, npix, status );
+   return;
 }
 
 

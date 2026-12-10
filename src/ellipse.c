@@ -100,6 +100,9 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 *        astBestEllipse: return NULL if no mesh point is at a defined,
 *        non-zero distance from the centre, rather than reading beyond the
 *        end of the mesh.
+*     10-DEC-2026 (TIMJ):
+*        Make the local astEllipseId_ prototype agree with the definition
+*        (-Warray-parameter).
 *class--
 */
 
@@ -188,7 +191,7 @@ static int class_init = 0;       /* Virtual function table initialised? */
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
-AstEllipse *astEllipseId_( void *, int, const double[2], const double[2], const double *, void *, const char *, ... );
+AstEllipse *astEllipseId_( void *, int, const double[2], const double[2], const double[2], void *, const char *, ... );
 
 /* Prototypes for Private Member Functions. */
 /* ======================================== */

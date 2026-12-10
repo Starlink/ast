@@ -179,6 +179,8 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        Dump: write a set Norm component with its set flag, so that it is
 *        read back from a dump; the flag was always zero.
 *        Equal: compare the Norm attribute as well as the encapsulated Plots.
+*     10-DEC-2026 (TIMJ):
+*        Make the Text definition agree with its prototype (-Warray-parameter).
 *class--
 */
 
@@ -6787,7 +6789,7 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 }
 
 static void Text( AstPlot *this_plot, const char *text, const double pos[],
-                  const float up[], const char *just, int *status ){
+                  const float up[2], const char *just, int *status ){
 /*
 *  Name:
 *     Text

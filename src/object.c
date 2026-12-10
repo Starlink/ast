@@ -260,6 +260,10 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *     16-NOV-2026 (TIMJ):
 *        EnvSet: use snprintf to format the name of the environment
 *        variable.
+*     10-DEC-2026 (TIMJ):
+*        Declare astExportId_ and astThreadId_ locally (-Wmissing-prototypes) and
+*        remove an unused declaration of the globals pointer from
+*        astCreatedAtId_ (-Wunused-variable).
 *class--
 */
 
@@ -6318,6 +6322,8 @@ void astImportId_( AstObject *, int * );
 void astSetId_( void *, const char *, ... );
 void astLockId_( AstObject *, int, int * );
 void astUnlockId_( AstObject *, int, int * );
+void astExportId_( AstObject *, int * );
+int astThreadId_( AstObject *, int, int * );
 
 
 /* External Interface Functions. */
@@ -7090,7 +7096,6 @@ c--
 */
 
 /* Local Variables: */
-   astDECLARE_GLOBALS            /* Thread-specific global data */
    int ihandle;                  /* Result to return */
 
 /* Initialise */

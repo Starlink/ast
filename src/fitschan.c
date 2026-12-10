@@ -1707,6 +1707,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        if GrismRate finds no rate for it (the reference ray is not
 *        diffracted, or the grism has no dispersion), as GrismSpecWcs
 *        already did. The undefined or zero rate was passed to a ZoomMap.
+*     10-DEC-2026 (TIMJ):
+*        astFindFits_: make the definition agree with the prototype in
+*        fitschan.h (-Warray-parameter).
 *class--
 */
 
@@ -46621,7 +46624,8 @@ int astKeyFields_( AstFitsChan *this, const char *filter, int maxfld,
            ubnd, lbnd, status );
 }
 
-int astFindFits_( AstFitsChan *this, const char *name, char *card, int inc, int *status ){
+int astFindFits_( AstFitsChan *this, const char *name, char card[ AST__FITSCHAN_FITSCARDLEN + 1 ],
+                  int inc, int *status ){
    if( !astOK ) return 0;
    return (**astMEMBER(this,FitsChan,FindFits))( this, name, card, inc, status );
 }

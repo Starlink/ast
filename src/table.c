@@ -137,6 +137,9 @@ f     - AST_REMOVEROW: Remove a row from a Table
 *        astAddColumn allows. The key of each cell is made from the column
 *        name in a buffer of a fixed size, which a longer name overflowed.
 *        The keys are now made with snprintf.
+*     10-DEC-2026 (TIMJ):
+*        Make the ParseKey prototype agree with its definition
+*        (-Warray-parameter).
 *class--
 */
 
@@ -347,7 +350,7 @@ static int MapGetElemK( AstKeyMap *, const char *, int, int64_t *, int * );
 static int MapGetElemI( AstKeyMap *, const char *, int, int *, int * );
 static int MapGetElemP( AstKeyMap *, const char *, int, void **, int * );
 static int MapGetElemS( AstKeyMap *, const char *, int, short int *, int * );
-static int ParseKey( AstTable *, const char *, int, char *, int *, AstKeyMap **, const char *, int * );
+static int ParseKey( AstTable *, const char *, int, char [ AST__MXCOLNAMLEN + 1 ], int *, AstKeyMap **, const char *, int * );
 static void AddColumn( AstTable *, const char *, int, int, int *, const char *, int * );
 static void AddParameter( AstTable *, const char *, int * );
 static void ColumnShape( AstTable *, const char *, int, int *, int *, int *);

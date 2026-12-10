@@ -782,6 +782,9 @@ f     - Title: The Plot title drawn using AST_GRID
 *        hole in the projection that matches its neighbours in length and
 *        direction is no longer drawn straight.
 
+*     10-DEC-2026 (TIMJ):
+*        Declare astPlotId_ locally (-Wmissing-prototypes) and make the
+*        TextLabels prototype agree with its definition (-Warray-parameter).
 *class--
 */
 
@@ -2391,7 +2394,7 @@ static void RightVector( AstPlot *, float *, float *, float *, float *, const ch
 static void SaveTick( AstPlot *, int, double, double, int, int * );
 static void SetTickValues( AstPlot *, int, int, double *, int, double *, int * );
 static void Text( AstPlot *, const char *, const double [], const float [], const char *, int * );
-static void TextLabels( AstPlot *, int, int *, const char *, const char *, int * );
+static void TextLabels( AstPlot *, int, int [2], const char *, const char *, int * );
 static void Ticker( AstPlot *, int, int, double, double *, double, int, int, EdgeCrossingsStatics **, const char *, const char *, int * );
 static void UpdateConcat( float *, float *, float, float, float, float, float *, float *, float, float, float *, float *, float *, float *, int * );
 
@@ -32222,6 +32225,11 @@ AstKeyMap *astGetGrfContext_( AstPlot *this, int *status ) {
    astINVOKE) alone. In general, they are named after the
    corresponding protected version of the function, but with "Id"
    appended to the name. */
+
+/* The following function has a public prototype only (i.e. no protected
+   prototype), so we must provide a local prototype for use within this
+   module. */
+AstPlot *astPlotId_( void *, const float [4], const double [4], const char *, ... );
 
 /* Special interface function implementations. */
 /* ------------------------------------------- */
