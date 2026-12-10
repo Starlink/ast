@@ -826,7 +826,7 @@ target_link_libraries(normalize_fixture PRIVATE ${TEST_LIBS})
 target_compile_definitions(normalize_fixture PRIVATE HAVE_CONFIG_H)
 ast_apply_dev_options(normalize_fixture)
 
-# --- roundtrip: read a dump and write it straight back ---
+# --- roundtrip: read a dump and write it straight back, or through an XmlChan ---
 #
 # The output must be byte-identical to the input.  This is the only family that
 # can see an attribute lost on load: both simplify families call astSimplify
@@ -840,21 +840,25 @@ ast_apply_dev_options(roundtrip)
 add_dependencies(roundtrip ast_stage_fixtures)
 add_dependencies(simplify compare_dumps)
 
-function(add_roundtrip_test)
-    cmake_parse_arguments(R "" "NAME;FIXTURE" "" ${ARGN})
-    if(NOT R_NAME OR NOT R_FIXTURE)
-        message(FATAL_ERROR "add_roundtrip_test: NAME and FIXTURE required")
+# Each fixture is registered twice.  roundtrip_<name> reads it and dumps it
+# straight back.  roundtrip_xml_<name> writes the Object read through an
+# XmlChan and dumps the Object read back from that XML, which must reproduce
+# the fixture as well: an XmlChan writes every value a Channel writes, doubles
+# with the same digits, so a difference is a value the XML writer or reader
+# lost.  That family is the only place the XmlChan meets every class the
+# fixture tree holds; the XML corpus holds fourteen Objects.
+function(ast_add_roundtrip_variant name fixture via)
+    if(via)
+        set(_test roundtrip_${via}_${name})
+    else()
+        set(_test roundtrip_${name})
     endif()
-    ast_fixture_status("roundtrip" "${R_FIXTURE}" _rt_ok)
-    if(NOT _rt_ok)
-        ast_add_skipped_test(roundtrip_${R_NAME})
-        return()
-    endif()
-    add_test(NAME roundtrip_${R_NAME}
+    add_test(NAME ${_test}
         COMMAND "${CMAKE_COMMAND}"
                 -DROUNDTRIP=$<TARGET_FILE:roundtrip>
-                -DIN_FILE=${AST_FIXTURE_BINARY_ROOT}/${R_FIXTURE}
-                -DOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/roundtrip_${R_NAME}.out
+                -DVIA=${via}
+                -DIN_FILE=${AST_FIXTURE_BINARY_ROOT}/${fixture}
+                -DOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/${_test}.out
                 -P "${CMAKE_SOURCE_DIR}/cmake/run_roundtrip_test.cmake"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -865,9 +869,24 @@ function(add_roundtrip_test)
 # leaks belong to the read path and are the same ones the simplify and wcsconv
 # families already run with detection off.
     if(AST_ENABLE_SANITIZERS)
-        set_tests_properties(roundtrip_${R_NAME} PROPERTIES
+        set_tests_properties(${_test} PROPERTIES
             ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     endif()
+endfunction()
+
+function(add_roundtrip_test)
+    cmake_parse_arguments(R "" "NAME;FIXTURE" "" ${ARGN})
+    if(NOT R_NAME OR NOT R_FIXTURE)
+        message(FATAL_ERROR "add_roundtrip_test: NAME and FIXTURE required")
+    endif()
+    ast_fixture_status("roundtrip" "${R_FIXTURE}" _rt_ok)
+    if(NOT _rt_ok)
+        ast_add_skipped_test(roundtrip_${R_NAME})
+        ast_add_skipped_test(roundtrip_xml_${R_NAME})
+        return()
+    endif()
+    ast_add_roundtrip_variant(${R_NAME} ${R_FIXTURE} "")
+    ast_add_roundtrip_variant(${R_NAME} ${R_FIXTURE} xml)
 endfunction()
 
 # compare_dumps: a dump comparator that tolerates last-bit variation.  It links

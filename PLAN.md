@@ -582,6 +582,21 @@ the same files.
   configure time, with `xml_corpus_negative` (a one-space change to an
   indented file is rejected) and `xml_corpus_write` (the capture
   reproduces the committed files and removes stale ones).
+- Every fixture the `roundtrip_<name>` family dumps straight back is also
+  written through a default XmlChan, read back through another and dumped,
+  by `roundtrip --via xml`, as `roundtrip_xml_<name>`; the dump must be the
+  fixture, byte for byte, as the direct family requires, so a difference is
+  a value the XML writer or reader lost.  This is where the XmlChan meets
+  every class the fixture tree holds, 1058 fixtures against the corpus's
+  fourteen Objects.  Nothing is lost at the defaults, nor, swept by hand
+  with the attributes `--via xml,<attributes>` passes to the writer, with
+  `XmlFormat=quoted`, `Indent=1,Comment=1`, `XmlPrefix=ast`, `Full=1` or
+  `Full=-1`.  With `XmlLength=60` the writer never finishes for 64 of the
+  fixtures: `OutputText` in `xmlchan.c` keeps the last space and quote end
+  across the lines it breaks, so a chunk that begins where the last line
+  broke and runs past the limit without a space or quote, as a run of
+  closing tags does, is broken at its own start, for ever.  The autotools
+  `test_roundtrip.tap` runs the same two rows per fixture.
 - The corpus found that a comment or processing instruction outside every
   element crashes the reader when the document has no prologue
   (`ReadContent` in `xml.c`); `wrapped/two-objects.xml` starts with an XML
