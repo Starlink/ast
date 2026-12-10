@@ -5033,11 +5033,16 @@ static void PolyPowersBlock( AstPolyMap *this, double **work, int stride,
 *
 *     In the base PolyMap class the rows are plain powers of the input
 *     values, formed with the arithmetic astPolyPowers uses for a single
-*     point, and a point is flagged if any of its input values is bad. A
-*     sub-class that over-rides astPolyPowers so that the powers are other
-*     quantities, such as Chebyshev polynomials evaluated at the input
-*     values, must also over-ride this method to form the same quantities
-*     for a block, or astTransform uses the per-point loop for it.
+*     point, and a point is flagged if any of its input values is bad.
+*     This method and astPolyPowers are a pair that must form the same
+*     quantities, so a class that over-rides either of them must over-ride
+*     both: a class whose "powers" are other quantities, such as Chebyshev
+*     polynomials evaluated at the input values, over-rides the two
+*     together. astTransform falls back to the per-point loop only for a
+*     class that over-rides astPolyPowers while inheriting this method from
+*     the base PolyMap class itself; a class that inherits it from an
+*     intermediate class such as ChebyMap gets that class's blocks, which
+*     is why the pair must be over-ridden together.
 
 *  Parameters:
 *     this
@@ -5067,7 +5072,7 @@ static void PolyPowersBlock( AstPolyMap *this, double **work, int stride,
 *     npoint
 *        The number of points in the block.
 *     fwd
-*        Do the supplied coefficients define the foward transformation of
+*        Do the supplied coefficients define the forward transformation of
 *        the PolyMap?
 *     redo
 *        Pointer to an array of "npoint" ints. On exit, each is 1 if the
@@ -6554,9 +6559,10 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
 *     not depend on that input, so an output whose terms all use the zero
 *     power of a bad input stays good.
 *
-*     It is used for small numbers of points, for subclasses whose powers
-*     are not plain powers of the input values, and by TransformLoopBlocked
-*     for the points it cannot handle.
+*     It is used for small numbers of points, for classes that over-ride
+*     astPolyPowers while inheriting astPolyPowersBlock from the base
+*     PolyMap class, when an output array is also an input array, and by
+*     TransformLoopBlocked for the points it cannot handle.
 
 *  Parameters:
 *     this
@@ -7133,11 +7139,12 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
       ptr_out = astGetPoints( result );
 
 /* Use the blocked loop if there are enough points for it to be faster, if
-   the powers can be formed for a block (a sub-class that over-rides
-   astPolyPowers gets the blocked loop by over-riding astPolyPowersBlock
-   along with it, and otherwise uses the per-point loop), and if no output
-   array is also an input array (the blocked loop reads the inputs of a
-   block after writing its outputs). */
+   the powers can be formed for a block (only a class that over-rides
+   astPolyPowers while inheriting astPolyPowersBlock from the base PolyMap
+   class itself is sent to the per-point loop; a class that over-rides
+   either method must over-ride both, so the two loops agree), and if no
+   output array is also an input array (the blocked loop reads the inputs
+   of a block after writing its outputs). */
       if( astOK ) {
          vtab = (AstPolyMapVtab *) astVTAB( this );
          blocked = ( npoint >= POLYMAP_BLOCK_MIN ) &&
