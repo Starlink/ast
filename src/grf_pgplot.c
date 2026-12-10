@@ -73,6 +73,8 @@
 *     10-DEC-2026 (TIMJ):
 *        Give the PGPLOT pgupdt, pgbbuf and pgebuf declarations a (void)
 *        parameter list.
+*     10-DEC-2026 (TIMJ):
+*        ccpgsci: remove the unused copy of the colour index.
 */
 
 /* Macros */
@@ -1471,8 +1473,6 @@ static void ccpgqci(int *ci){
 }
 
 static void ccpgsci(int ci){
-   F77_INTEGER_TYPE CI;
-   CI = (F77_INTEGER_TYPE) ci;
    F77_CALL(pgsci)( INTEGER_ARG(&ci) );
 }
 

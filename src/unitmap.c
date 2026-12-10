@@ -72,6 +72,8 @@ f     The UnitMap class does not define any new routines beyond those
 *        astLoadUnitMap now checks that the numbers of inputs and outputs read
 *        from a dump are equal. The transformation read or wrote beyond the
 *        coordinate arrays otherwise.
+*     10-DEC-2026 (TIMJ):
+*        Remove variables that were set but never read.
 *class--
 */
 
@@ -860,7 +862,6 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 
 /* Local Variables: */
    AstPointSet *result;          /* Pointer to output PointSet */
-   AstUnitMap *map;              /* Pointer to UnitMap to be applied */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
    int coord;                    /* Loop counter for coordinates */
@@ -869,9 +870,6 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
-
-/* Obtain a pointer to the UnitMap. */
-   map = (AstUnitMap *) this;
 
 /* Apply the parent mapping using the stored pointer to the Transform member
    function inherited from the parent Mapping class. This function validates
@@ -950,13 +948,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 */
 
 /* Local Variables: */
-   AstUnitMap *this;             /* Pointer to the UnitMap structure */
 
 /* Check the global error status. */
    if ( !astOK ) return;
-
-/* Obtain a pointer to the UnitMap structure. */
-   this = (AstUnitMap *) this_object;
 
 /* Write out values representing the instance variables for the
    UnitMap class.  Accompany these with appropriate comment strings,

@@ -120,6 +120,8 @@
 *     10-DEC-2026 (TIMJ):
 *        Compare the strcspn result with the token length as unsigned
 *        values.
+*     10-DEC-2026 (TIMJ):
+*        Remove variables that were set but never read.
 */
 
 /* Module Macros. */
@@ -962,7 +964,6 @@ static int ComplicateTree( UnitNode **node, int *status ) {
    UnitNode *node1;
    UnitNode *node2;
    UnitNode *node3;
-   Oper op;
    double con;
    double fk;
    int k;
@@ -988,8 +989,6 @@ static int ComplicateTree( UnitNode **node, int *status ) {
 
 /* Now undo specific simplifications appropriate to the nature of the node at
    the head of the tree. */
-   op = (*node)->opcode;
-
 /* If the head is an OP_MULT node with a constant first argument and
    a "LN" second argument, rearrange the nodes to represent ln(x**k) instead
    of k*ln(x). If k is an integer multiple of "0.1/ln(10)" convert the "ln"

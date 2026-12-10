@@ -1713,6 +1713,8 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     10-DEC-2026 (TIMJ):
 *        Use unsigned counters, or casts of indices already checked to be
 *        non-negative, where they are compared with sizes and lengths.
+*     10-DEC-2026 (TIMJ):
+*        GoodWarns: remove the count of conditions, which was never read.
 *class--
 */
 
@@ -14784,7 +14786,6 @@ static int GoodWarns( const char *value, int *status ){
    const char *c  ;      /* Pointer to next character */
    char buf[100];        /* Buffer for condition name */
    int inword;           /* Are we in a word? */
-   int n;                /* Number of conditions supplied */
    int ret;              /* Returned value */
 
 /* Initialise */
@@ -14804,7 +14805,6 @@ static int GoodWarns( const char *value, int *status ){
    inword = 0;
    buf[ 0 ] = ' ';
    b = buf + 1;
-   n = 0;
    ret = 1;
 
 /* Loop round each character in the supplied string. */
@@ -14820,13 +14820,9 @@ static int GoodWarns( const char *value, int *status ){
 /* Check the word is legal by searching for it in the string of all
    conditions, which should be lower case and have spaces at start and end.
    The word in the buffer is delimited by spaces and so it will not match
-   a substring within a condition. If it is legal increment the number of
-   conditions found. */
-         if( strstr( ALLWARNINGS, buf ) ){
-            n++;
-
-/* Otherwise, report an error and break. */
-         } else {
+   a substring within a condition. If it is not legal, report an error and
+   break. */
+         if( !strstr( ALLWARNINGS, buf ) ){
             ret = 0;
             *(--b) = 0;
             astError( AST__ATTIN, "astSetWarnings(fitschan): Unknown "
