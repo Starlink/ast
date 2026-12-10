@@ -756,7 +756,7 @@ static int test_mappings( void ) {
    the first attempt, it used to give values worked out from quantities
    that had never been calculated. */
    for ( i = 0; i < (int) ( sizeof( badprj )/sizeof( badprj[ 0 ] ) ); i++ ) {
-      wcsmap = astWcsMap( 2, badprj[ i ].type, 1, 2, badprj[ i ].pars );
+      wcsmap = astWcsMap( 2, badprj[ i ].type, 1, 2, "%s", badprj[ i ].pars );
       for ( j = 0; j < 4 && wcsmap; j++ ) {
          astTran2( wcsmap, 1, &xin, &yin, j%2, &xout, &yout );
          if ( astStatus != AST__WCSPA ) {

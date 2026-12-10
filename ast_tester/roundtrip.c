@@ -133,7 +133,7 @@ static AstObject *ViaXml( AstObject *obj, const char *attrs,
       return NULL;
    }
 
-   reader = astXmlChan( Source, NULL, "" );
+   reader = astXmlChan( Source, NULL, " " );
    result = astRead( reader );
    reader = astAnnul( reader );
    if( !result ) {

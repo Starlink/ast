@@ -474,7 +474,7 @@ static void inverse_tests( int *status ) {
    int i, j, n;
    if( *status != 0 ) return;
 
-   cm = astChebyMap( 1, 1, 1, linear, 0, NULL, lo, hi, NULL, NULL, "" );
+   cm = astChebyMap( 1, 1, 1, linear, 0, NULL, lo, hi, NULL, NULL, " " );
    if( !astGetI(cm,"TranInverse") || !astGetI(cm,"IterInverse") ||
        astTest(cm,"IterInverse") ) stopit( 700, status );
    u[0] = -2; u[1] = -1.6; u[2] = 2;
@@ -570,7 +570,7 @@ static void inverse_tests( int *status ) {
 /* A constant forward map: accept an exact solution, reject other targets. */
    {
       double coeffs[] = { 7, 1, 0 };
-      cm = astChebyMap( 1, 1, 1, coeffs, 0, NULL, lo, hi, NULL, NULL, "" );
+      cm = astChebyMap( 1, 1, 1, coeffs, 0, NULL, lo, hi, NULL, NULL, " " );
       u[0] = 7; u[1] = 8;
       astTran1( cm, 2, u, 0, xr );
       inverse_near( xr[0], 5, 1e-12, 740, status );
@@ -581,7 +581,7 @@ static void inverse_tests( int *status ) {
 /* Explicit inverse coefficients remain preferred until iteration is set. */
    {
       double inverse[] = { 42, 1, 0 };
-      cm = astChebyMap( 1, 1, 1, linear, 1, inverse, lo, hi, lo, hi, "" );
+      cm = astChebyMap( 1, 1, 1, linear, 1, inverse, lo, hi, lo, hi, " " );
       if( astGetI(cm,"IterInverse") ) stopit(750,status);
       u[0] = 0;
       astTran1( cm, 1, u, 0, xr );
@@ -679,7 +679,7 @@ static void inverse_tests( int *status ) {
       double blo[] = { -1, -1 }, bhi[] = { 1, 1 };
       double coeffs[] = { 1, 1, 1, 0,  1, 1, 0, 1 };
       double glo[] = { -99, -99 }, ghi[] = { -99, -99 };
-      cm = astChebyMap( 2, 1, 2, coeffs, 0, NULL, blo, bhi, NULL, NULL, "" );
+      cm = astChebyMap( 2, 1, 2, coeffs, 0, NULL, blo, bhi, NULL, NULL, " " );
       astInvert( cm );
       astChebyDomain( cm, 0, glo, ghi );
       inverse_near( glo[0], -1, 1e-12, 810, status );
@@ -696,7 +696,7 @@ static void inverse_tests( int *status ) {
 /* Unsupported configurations must never advertise an iterative inverse. */
    if( *status == 0 ) {
       double coeffs[] = { 1, 1, 1, 0 };
-      cm = astChebyMap( 2, 1, 1, coeffs, 0, NULL, lo, hi, NULL, NULL, "" );
+      cm = astChebyMap( 2, 1, 1, coeffs, 0, NULL, lo, hi, NULL, NULL, " " );
       if( astGetI(cm,"IterInverse") || astGetI(cm,"TranInverse") ) stopit(780,status);
       if( *status == 0 ) {
          astSet( cm, "IterInverse=1" );
@@ -705,7 +705,7 @@ static void inverse_tests( int *status ) {
          if( !expected ) stopit(781,status);
       }
       cm = astAnnul( cm );
-      cm = astChebyMap( 1, 1, 0, NULL, 1, linear, NULL, NULL, lo, hi, "" );
+      cm = astChebyMap( 1, 1, 0, NULL, 1, linear, NULL, NULL, lo, hi, " " );
       if( astGetI(cm,"IterInverse") || astGetI(cm,"TranForward") ) stopit(782,status);
       if( *status == 0 ) {
          astSet( cm, "IterInverse=1" );
