@@ -2909,7 +2909,7 @@ static void PolyPowersBlock( AstPolyMap *this_polymap, double **work,
 *     npoint
 *        The number of points in the block.
 *     fwd
-*        Do the supplied coefficients define the foward transformation of
+*        Do the supplied coefficients define the forward transformation of
 *        the ChebyMap?
 *     redo
 *        Pointer to an array of "npoint" ints. On exit, each is 1 if the

@@ -341,17 +341,21 @@ static int line_has( const char *line, size_t len, const char *key ) {
 }
 
 /* A ChebyMap read from a dump that lacks its scales and offsets, as dumps
-   written before they were recorded do, evaluates plain powers. */
+   written before they were recorded do, evaluates plain powers: bit for
+   bit, it is the PolyMap with the same coefficients. */
 static void test_legacy( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double p1[ MAXPOINT ], p2[ MAXPOINT ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
+   double *pout[ 2 ] = { p1, p2 };
    int np = 600;
    AstChebyMap *cm = make_cheby3();
    char *dump = astToString( cm );
    char *kept = NULL;
    size_t nkept = 0;
    AstChebyMap *legacy;
+   AstPolyMap *pm;
 
    cm = astAnnul( cm );
    if( !dump ) {
@@ -395,6 +399,19 @@ static void test_legacy( void ) {
    if( o1[ 30 ] != AST__BAD || o1[ 31 ] == AST__BAD ) {
       fail( "legacy: bad values are not where the bad input is" );
    }
+
+/* The same points through a PolyMap with the same coefficients must give
+   the same bits, which they would not if the scales had been kept. */
+   pm = astPolyMap( 2, 2, 12, CHEBY3, 0, NULL, " " );
+   astTranP( (AstMapping *) pm, np, 2, in, 1, 2, pout );
+   if( !astOK ) {
+      fail( "legacy: the PolyMap with the same coefficients failed" );
+      astClearStatus;
+   } else if( !same_bits( o1, p1, np ) || !same_bits( o2, p2, np ) ) {
+      fail( "legacy: the outputs differ from those of a PolyMap with the "
+            "same coefficients" );
+   }
+   pm = astAnnul( pm );
    legacy = astAnnul( legacy );
 }
 
