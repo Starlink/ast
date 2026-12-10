@@ -204,6 +204,8 @@ f     - AST_CURRENTTIME: Return the current system time
 *        the end of the result. If the date made by setting fields to zero
 *        cannot be read, as is the case if its month or year is zero, use
 *        the method of the parent class.
+*     10-DEC-2026 (TIMJ):
+*        GetTitle: do not pass a null time scale string to sprintf.
 *class--
 */
 
@@ -3154,6 +3156,7 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
    AstTimeFrame *this;           /* Pointer to TimeFrame structure */
    const char *fmt;              /* Pointer to original Format string */
    const char *result;           /* Pointer to result string */
+   const char *tsstr;            /* Time scale code string */
    double ltoff;                 /* Local Time offset from UTC (hours) */
    double orig;                  /* Time origin (seconds) */
    int fmtSet;                   /* Was Format attribute set? */
@@ -3195,7 +3198,8 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
    Do not do this if the system is BEPOCH since BEPOCH can only be used
    with the TT timescale. */
          if( system != AST__BEPOCH && astTestTimeScale( this ) ) {
-            nc = sprintf( gettitle_buff + pos, " [%s", TimeScaleString( ts, status ) );
+            tsstr = TimeScaleString( ts, status );
+            nc = sprintf( gettitle_buff + pos, " [%s", tsstr ? tsstr : "unknown" );
             pos += nc;
 
 /* For Local Time, include the offset from UTC. */

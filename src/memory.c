@@ -184,6 +184,9 @@
 *        that a block far smaller than requested was returned.
 *     10-DEC-2026 (TIMJ):
 *        astChrMatchN: count the compared characters as an unsigned value.
+*     10-DEC-2026 (TIMJ):
+*        astSscanf_: tell the compiler that the caller's format is not a
+*        string literal (-Wformat-nonliteral).
 */
 
 /* Configuration results. */
@@ -4677,10 +4680,15 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 /* Use the native sscanf with the modified format string. Note, we cannot
    use vsscanf because it is not ANSI C. Instead, we list the pointers
    explicitly. */
+/* The format is newfor, a modified copy of the caller's format, so it
+   cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
             ret = sscanf( str, newfor, ptr[0], ptr[1], ptr[2], ptr[3],
                           ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                           ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                           ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#pragma GCC diagnostic pop
 
 /* Now look through the original format string for conversions specifiers.
    If any %n conversions are found which are preceded by a space, then
@@ -4755,10 +4763,14 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 /* If the format string should not trigger any known problems, use sscanf
    directly. */
       } else if( astOK ) {
+/* The format is supplied by the caller, so it cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
          ret = sscanf( str, fmt, ptr[0], ptr[1], ptr[2], ptr[3],
                        ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                        ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                        ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#pragma GCC diagnostic pop
       }
    }
 

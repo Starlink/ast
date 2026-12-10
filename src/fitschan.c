@@ -1715,6 +1715,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        non-negative, where they are compared with sizes and lengths.
 *     10-DEC-2026 (TIMJ):
 *        GoodWarns: remove the count of conditions, which was never read.
+*     10-DEC-2026 (TIMJ):
+*        Match: tell the compiler that the field width format is built at
+*        run time (-Wformat-nonliteral).
+*        SpecTrans: read a ZPN parameter with a literal format.
+*        SAOTrans: make the buffer for a "COi_j" keyword name large enough
+*        for any integers and write it with snprintf.
 *class--
 */
 
@@ -23645,7 +23651,12 @@ static int Match( const char *test, const char *temp, int maxfld, int *fields,
    if( match && type == 'd' && a > test ){
       if( *nfld < maxfld ){
          sprintf( match_fmt, "%%%dd", (int) ( a - test ) );
+/* The field width of a scanf conversion cannot be supplied as an
+   argument, so the format is built at run time. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
          astSscanf( test, match_fmt, fields + *nfld );
+#pragma GCC diagnostic pop
       }
       (*nfld)++;
    }
@@ -27756,7 +27767,7 @@ static int SAOTrans( AstFitsChan *this, AstFitsChan *out, const char *method,
 #define NC 13
 
 /* Local Variables: */
-   char keyname[10];
+   char keyname[30];
    double co[ 2 ][ NC ];
    double pv;
    int i;
@@ -27787,7 +27798,7 @@ static int SAOTrans( AstFitsChan *this, AstFitsChan *out, const char *method,
 
 /* Get the value of the next "COi_j" keyword. If any of the first 3 values
    are missing on either axis, we assume this is not an SAO header. */
-            sprintf( keyname, "CO%d_%d", i + 1, m + 1 );
+            snprintf( keyname, sizeof( keyname ), "CO%d_%d", i + 1, m + 1 );
             if( !GetValue( this, keyname, AST__FLOAT, &co[ i ][ m ], 0, 1, method,
                            class, status ) ) {
                if( m < 3 ) is_sao = 0;
@@ -33226,8 +33237,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                   sprintf( format, "projp%d=", iproj );
                   start = strstr( watmem, format );
                   if( start ) {
-                     sprintf( format, "projp%d=%%lf", iproj );
-                     if( astSscanf( start, format, &projp ) ){
+                     if( astSscanf( start + strlen( format ), "%lf", &projp ) ){
                         SetValue( ret, FormatKey( "PV", axlat + 1, iproj, ' ', status ),
                                   (void *) &projp, AST__FLOAT,
                                   "ZPN projection parameter", status );

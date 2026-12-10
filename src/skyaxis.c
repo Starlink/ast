@@ -145,6 +145,9 @@ f     only within textual output (e.g. from AST_WRITE).
 *        AxisAbbrev: if no first string is supplied and the second has no
 *        fields, return the second string. The element before the first in
 *        the array of fields was returned.
+*     10-DEC-2026 (TIMJ):
+*        AxisUnformat: tell the compiler that the field width formats are
+*        built at run time (-Wformat-nonliteral).
 *class--
 */
 
@@ -4253,6 +4256,7 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
    int next_id;                  /* Next field ID to use (0 = don't know) */
    int nfield;                   /* Number of fields read */
    int nread;                    /* No. characters read for current field */
+   int nscan;                    /* Number of values read by astSscanf */
    int plus;                     /* Add leading plus sign? */
    int positive;                 /* Value is positive? */
    int sec;                      /* Seconds field required? */
@@ -4420,7 +4424,12 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
 /* Use this format specification to read the field value. If
    successful, increment the string pointer to the next significant
    character. */
+/* The field width of a scanf conversion cannot be supplied as an argument,
+   so the format in "fmtbuf" is built at run time. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
             if ( 1 == astSscanf( s, fmtbuf, field + ifield, &nread ) ) s += nread;
+#pragma GCC diagnostic pop
          }
 
 /* Note the total number of characters read up to the end of the
@@ -4642,9 +4651,14 @@ static int AxisUnformat( AstAxis *this_axis, const char *string,
    and quit if necessary, limiting the string length in the error
    message to include just the significant characters in the value
    read. */
-                     if ( ( 1 == astSscanf( field_start[ ifield ], fmtbuf,
-                                         &testval ) )
-                          && ( testval >= 60.0 ) ) {
+/* The field width of a scanf conversion cannot be supplied as an argument,
+   so the format in "fmtbuf" is built at run time. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+                     nscan = astSscanf( field_start[ ifield ], fmtbuf,
+                                        &testval );
+#pragma GCC diagnostic pop
+                     if ( ( 1 == nscan ) && ( testval >= 60.0 ) ) {
                         nchar = nc - ( string_start - string );
                         for ( i = len = 0; i < nchar; i++ ) {
                            if ( !isspace( (int) string_start[ i ] ) ) {

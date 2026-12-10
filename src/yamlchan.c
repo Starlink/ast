@@ -170,6 +170,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        scalar.
 *     10-DEC-2026 (TIMJ):
 *        Compare character counts with lengths as unsigned values.
+*     10-DEC-2026 (TIMJ):
+*        FmtDouble: return NULL if no buffer is supplied.
 *class--
 */
 
@@ -3105,6 +3107,9 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
    int nc;
    int n1;
    int n2;
+
+/* Nothing can be formatted without a buffer. */
+   if( !buf ) return NULL;
 
 /* If the supplied value was AST__BAD, store the value of macro
    AST__BAD_STRING ("<bad>") in the returned string (truncated if

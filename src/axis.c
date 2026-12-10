@@ -113,6 +113,9 @@ f     only within textual output (e.g. from AST_WRITE).
 *        string. The number of leading spaces was added to it first, so the
 *        search began beyond the end of the string and the length of the
 *        field was too large.
+*     10-DEC-2026 (TIMJ):
+*        AxisFormat: mark the format taken from the Format attribute as
+*        a run-time format for -Wformat-nonliteral.
 *class--
 */
 
@@ -810,12 +813,20 @@ static const char *AxisFormat( AstAxis *this, double value, int *status ) {
          errno = 0;
          if( nc > AST__AXIS_AXISFORMAT_BUFF_LEN ) {
             ncc = 0;
-         } else if( integ ) {
-            ncc = snprintf( axisformat_buff + nc,
-                            sizeof( axisformat_buff ) - nc, fmt, (int) x );
          } else {
-            ncc = snprintf( axisformat_buff + nc,
-                            sizeof( axisformat_buff ) - nc, fmt, x );
+
+/* The format is derived from the user-supplied Format attribute value, so
+   it cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+            if( integ ) {
+               ncc = snprintf( axisformat_buff + nc,
+                               sizeof( axisformat_buff ) - nc, fmt, (int) x );
+            } else {
+               ncc = snprintf( axisformat_buff + nc,
+                               sizeof( axisformat_buff ) - nc, fmt, x );
+            }
+#pragma GCC diagnostic pop
          }
          nc += ncc;
 
