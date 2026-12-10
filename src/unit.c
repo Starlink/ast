@@ -122,6 +122,9 @@
 *        values.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     10-DEC-2026 (TIMJ):
+*        astUnitAnalyser: the powers array has ten elements, one for each
+*        basic unit.
 */
 
 /* Module Macros. */
@@ -5201,7 +5204,7 @@ static int SplitUnit( const char *str, int ls, const char *u, int cs,
    return ret;
 }
 
-double astUnitAnalyser_( const char *in, double powers[9], int *status ){
+double astUnitAnalyser_( const char *in, double powers[NQUANT], int *status ){
 /*
 *+
 *  Name:
@@ -5215,7 +5218,7 @@ double astUnitAnalyser_( const char *in, double powers[9], int *status ){
 
 *  Synopsis:
 *     #include "unit.h"
-*     double astUnitAnalyser_( const char *in, double powers[9] )
+*     double astUnitAnalyser_( const char *in, double powers[10] )
 
 *  Class Membership:
 *     Unit member function.
@@ -5236,7 +5239,8 @@ double astUnitAnalyser_( const char *in, double powers[9], int *status ){
 *        in the array. The returns values represent a system of units which is
 *        a scaled form of the supplied units, expressed in the basic units of
 *        m, kg, s, rad, K, count, adu, photon, mag and pixel. For instance, a
-*        returned array of [1,0,-2,0,0,0,0,0,0] would represent "m/s**2".
+*        returned array of [0,1,-2,0,0,0,0,0,0,0] would represent "m/s**2". The
+*        array must have room for ten values; the tenth is the power of pixel.
 
 *  Returned Value:
 *     A scaling factor for the supplied units. The is the value, in the
