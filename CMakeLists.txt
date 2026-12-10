@@ -114,6 +114,7 @@ option(AST_WITH_EXTERNAL_PAL "Use external PAL/ERFA libraries" OFF)
 option(AST_WITH_EXTERNAL_CMINPACK "Use external CMINPACK library" OFF)
 option(AST_WITH_MEMDEBUG "Enable AST memory leak debugging" OFF)
 option(AST_ENABLE_WARNINGS "Enable extra compiler warnings for development builds" OFF)
+option(AST_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (needs AST_ENABLE_WARNINGS)" OFF)
 option(AST_ENABLE_SANITIZERS "Enable address/undefined sanitizers for supported compilers" OFF)
 option(AST_ENABLE_COVERAGE "Enable compiler coverage instrumentation for supported compilers" OFF)
 option(AST_ENABLE_HUGE_TEST "Build the huge manual stress test converted from testhuge.f" OFF)
@@ -139,6 +140,9 @@ set(AST_SANITIZER_LINK_FLAGS)
 set(AST_COVERAGE_COMPILE_FLAGS)
 set(AST_COVERAGE_LINK_FLAGS)
 
+# -Wno-unused-parameter is part of the profile because AST's virtual-method
+# signatures leave `this` and `status` unused in many implementations by
+# design; the warning would fire hundreds of times without finding a defect.
 if(AST_ENABLE_WARNINGS)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         list(APPEND AST_WARNING_FLAGS
@@ -150,6 +154,7 @@ if(AST_ENABLE_WARNINGS)
             -Wstrict-prototypes
             -Wmissing-prototypes
             -Wstringop-overflow=2
+            -Wno-unused-parameter
         )
     elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
         list(APPEND AST_WARNING_FLAGS
@@ -160,10 +165,16 @@ if(AST_ENABLE_WARNINGS)
             -Wformat-security
             -Wstrict-prototypes
             -Wmissing-prototypes
+            -Wno-unused-parameter
         )
     else()
         message(WARNING "AST_ENABLE_WARNINGS is ON, but no warning profile is defined for compiler ${CMAKE_C_COMPILER_ID}")
     endif()
+    if(AST_WARNINGS_AS_ERRORS AND AST_WARNING_FLAGS)
+        list(APPEND AST_WARNING_FLAGS -Werror)
+    endif()
+elseif(AST_WARNINGS_AS_ERRORS)
+    message(STATUS "AST_WARNINGS_AS_ERRORS has no effect without AST_ENABLE_WARNINGS")
 endif()
 
 if(AST_ENABLE_SANITIZERS)
@@ -1059,6 +1070,12 @@ if(AST_BUILD_FORTRAN)
         src/fyamlchan.c
     )
     list(APPEND AST_SOURCES ${AST_FORTRAN_SOURCES})
+    # These files define entry points that are declared only on the Fortran
+    # side, so no C header supplies a prototype for them.
+    if(AST_WARNING_FLAGS)
+        set_source_files_properties(${AST_FORTRAN_SOURCES} src/grf3d_pgplot.c
+            PROPERTIES COMPILE_OPTIONS "-Wno-missing-prototypes")
+    endif()
 endif()
 
 add_library(ast SHARED ${AST_SOURCES})
@@ -1133,10 +1150,12 @@ foreach(_target ast ast-static)
 
     if(HAVE_YAML)
         target_link_libraries(${_target} PRIVATE ${YAML_LIBRARY})
-        target_include_directories(${_target} PRIVATE ${YAML_INCLUDE_DIR})
+        # SYSTEM keeps third-party headers out of the warning profile;
+        # Homebrew's prefix on macOS is not a system directory for Apple clang.
+        target_include_directories(${_target} SYSTEM PRIVATE ${YAML_INCLUDE_DIR})
     elseif(HAVE_FYAML)
         target_link_libraries(${_target} PRIVATE ${FYAML_LINK_LIBRARIES})
-        target_include_directories(${_target} PRIVATE ${FYAML_INCLUDE_DIRS})
+        target_include_directories(${_target} SYSTEM PRIVATE ${FYAML_INCLUDE_DIRS})
     endif()
 endforeach()
 if(AST_WITH_EXTERNAL_PAL)
@@ -1188,7 +1207,8 @@ endif()
 
 if(PLPLOT_FOUND)
     add_library(ast_grf_plplot STATIC src/grf_plplot.c)
-    target_include_directories(ast_grf_plplot PRIVATE ${SATELLITE_INCLUDES} ${PLPLOT_INCLUDE_DIRS})
+    target_include_directories(ast_grf_plplot PRIVATE ${SATELLITE_INCLUDES})
+    target_include_directories(ast_grf_plplot SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_compile_definitions(ast_grf_plplot PRIVATE HAVE_CONFIG_H)
     set_target_properties(ast_grf_plplot PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_dependencies(ast_grf_plplot ast_codegen)
@@ -1214,7 +1234,8 @@ if(PLPLOT_FOUND)
     endif()
 
     add_library(ast_grf3d_plplot STATIC src/grf3d_plplot.c)
-    target_include_directories(ast_grf3d_plplot PRIVATE ${SATELLITE_INCLUDES} ${PLPLOT_INCLUDE_DIRS})
+    target_include_directories(ast_grf3d_plplot PRIVATE ${SATELLITE_INCLUDES})
+    target_include_directories(ast_grf3d_plplot SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_compile_definitions(ast_grf3d_plplot PRIVATE HAVE_CONFIG_H)
     set_target_properties(ast_grf3d_plplot PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_dependencies(ast_grf3d_plplot ast_codegen)
