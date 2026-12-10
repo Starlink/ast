@@ -563,6 +563,46 @@ AST, whose StcsChan is held to the same files.
   `unit` or at its type, and the `SPHER3` and `UNITSPHER` flavours) are
   not in the corpus; the Rust port records them.
 
+## XML corpus
+
+`fixtures/xml/` holds Objects written through an XmlChan and documents read
+by one, one row each in `corpus.txt`, with the files that say what writing
+and reading each gives; its `README.md` gives the layout.  The tree is
+shared, byte for byte, with the Rust port of AST, whose XmlChan is held to
+the same files.
+
+- `check_xml_corpus <fixtures-dir> <name>` checks one row: for an object
+  row, the XML written in eight settings (`.<setting>.xml`) and that each
+  reads back to the Object's Native dump (`.native`); for a rejected row,
+  the error and message in its `.error` file; for a wrapped row, the Native
+  dump of each Object read in turn (`.<k>.native`) and that the read after
+  the last gives nothing.  The comparison is by the rule of
+  `compare_dumps.c`, which it includes, as for the STC-S corpus.
+- One ctest per row, `xml_corpus_<name>`, registered from `corpus.txt` at
+  configure time, with `xml_corpus_negative` (a one-space change to an
+  indented file is rejected) and `xml_corpus_write` (the capture
+  reproduces the committed files and removes stale ones).
+- Every fixture the `roundtrip_<name>` family dumps straight back is also
+  written through a default XmlChan, read back through another and dumped,
+  by `roundtrip --via xml`, as `roundtrip_xml_<name>`; the dump must be the
+  fixture, byte for byte, as the direct family requires, so a difference is
+  a value the XML writer or reader lost.  This is where the XmlChan meets
+  every class the fixture tree holds, 1058 fixtures against the corpus's
+  fourteen Objects.  Nothing is lost at the defaults, nor, swept by hand
+  with the attributes `--via xml,<attributes>` passes to the writer, with
+  `XmlFormat=quoted`, `Indent=1,Comment=1`, `XmlPrefix=ast`, `Full=1` or
+  `Full=-1`, and with `XmlLength=60` since `OutputText` in `xmlchan.c`
+  was fixed: it kept the last space and quote end across the lines it
+  broke, so a chunk that began where the last line broke and ran past the
+  limit without a space or quote, as a run of closing tags does, was
+  broken at its own start, for ever, for 64 of the fixtures.  The corpus
+  row `cmpmap-deep` and `testxmlchan.c` pin the fix.  The autotools
+  `test_roundtrip.tap` runs the same two rows per fixture.
+- The corpus found that a comment or processing instruction outside every
+  element crashes the reader when the document has no prologue
+  (`ReadContent` in `xml.c`); `wrapped/two-objects.xml` starts with an XML
+  declaration to avoid it.
+
 The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
 It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.
 - `teststcschan_c` compares the PROPS KeyMap of its third document with

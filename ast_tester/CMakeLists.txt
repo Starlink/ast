@@ -561,6 +561,99 @@ if(_stcs_ok)
 else()
     ast_add_skipped_test(stcs_corpus)
 endif()
+
+# The XML corpus: one test per row of fixtures/xml/corpus.txt, each checking
+# that the library writes, reads or refuses the row's XML as its expectation
+# files say (fixtures/xml/README.md).  The Rust port of AST is held to the
+# same files.  corpus.txt is read at configure time, so a change to it
+# reconfigures.  Its comments are removed before the text is split into
+# lines, as a comment may contain a semicolon, which would split a CMake
+# list.
+add_executable(check_xml_corpus check_xml_corpus.c)
+target_include_directories(check_xml_corpus PRIVATE ${TEST_INCLUDES})
+target_link_libraries(check_xml_corpus PRIVATE ${TEST_LIBS})
+target_compile_definitions(check_xml_corpus PRIVATE HAVE_CONFIG_H)
+set_target_properties(check_xml_corpus PROPERTIES C_STANDARD 11)
+ast_apply_dev_options(check_xml_corpus)
+add_dependencies(check_xml_corpus ast_stage_fixtures)
+ast_fixture_status("xml" "xml/corpus.txt" _xml_ok)
+if(_xml_ok)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${AST_FIXTURE_SOURCE_ROOT}/xml/corpus.txt")
+    file(READ "${AST_FIXTURE_SOURCE_ROOT}/xml/corpus.txt" _xml_text)
+    string(REGEX REPLACE "#[^\n]*" "" _xml_text "${_xml_text}")
+    string(REPLACE "\n" ";" _xml_rows "${_xml_text}")
+    foreach(_row IN LISTS _xml_rows)
+        string(STRIP "${_row}" _row)
+        if(_row STREQUAL "")
+            continue()
+        endif()
+        string(REGEX MATCH "^[^ \t]+" _xml_name "${_row}")
+        # The input of the row: the .native dump of an object row, the
+        # document of a rejected or wrapped one.
+        if(_row MATCHES "kind=rejected")
+            set(_xml_input "xml/rejected/${_xml_name}.xml")
+        elseif(_row MATCHES "kind=wrapped")
+            set(_xml_input "xml/wrapped/${_xml_name}.xml")
+        else()
+            set(_xml_input "xml/${_xml_name}.native")
+        endif()
+        # Called for its check alone: a row whose input is missing stops the
+        # configuration, as the corpus is distributed whole, so the status
+        # it returns is not needed.
+        ast_fixture_status("xml/corpus.txt" "${_xml_input}" _doc_ok)
+        add_test(NAME xml_corpus_${_xml_name}
+                 COMMAND check_xml_corpus "${AST_FIXTURE_BINARY_ROOT}"
+                         "${_xml_name}"
+                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        if(AST_ENABLE_SANITIZERS)
+            set_tests_properties(xml_corpus_${_xml_name} PROPERTIES
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endforeach()
+    # Recapture the expectation files of every row from the library, in the
+    # source tree, going on past a row that fails and naming the failures at
+    # the end.  The inputs, the documents and corpus.txt are left as they
+    # are.
+    add_custom_target(regen_xml_corpus
+                      COMMAND "${CMAKE_COMMAND}"
+                              -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                              -DFIXTURES=${AST_FIXTURE_SOURCE_ROOT}
+                              -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_regen.cmake"
+                      WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+                      COMMENT "Recapture every XML corpus row from the library")
+    add_dependencies(regen_xml_corpus check_xml_corpus)
+    # The checker must also reject a real difference: the indented XML of
+    # one Object with one space of indentation removed.
+    add_test(NAME xml_corpus_negative
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                     -DSRC=${AST_FIXTURE_BINARY_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/xml_corpus_negative
+                     -DNAME=frameset
+                     -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_negative.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(xml_corpus_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+    # Capturing a row from its input alone must reproduce its committed
+    # expectation files.
+    add_test(NAME xml_corpus_write
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_xml_corpus>
+                     -DCOMPARE=$<TARGET_FILE:compare_dumps>
+                     -DSRC=${AST_FIXTURE_SOURCE_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/xml_corpus_write
+                     -P "${CMAKE_SOURCE_DIR}/cmake/xml_corpus_write_test.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(xml_corpus_write PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(xml_corpus)
+endif()
 ast_add_test(testregions_c SOURCES testregions.c)
 
 ast_add_test(testwcsmap_c SOURCES testwcsmap.c)
@@ -733,7 +826,7 @@ target_link_libraries(normalize_fixture PRIVATE ${TEST_LIBS})
 target_compile_definitions(normalize_fixture PRIVATE HAVE_CONFIG_H)
 ast_apply_dev_options(normalize_fixture)
 
-# --- roundtrip: read a dump and write it straight back ---
+# --- roundtrip: read a dump and write it straight back, or through an XmlChan ---
 #
 # The output must be byte-identical to the input.  This is the only family that
 # can see an attribute lost on load: both simplify families call astSimplify
@@ -747,21 +840,25 @@ ast_apply_dev_options(roundtrip)
 add_dependencies(roundtrip ast_stage_fixtures)
 add_dependencies(simplify compare_dumps)
 
-function(add_roundtrip_test)
-    cmake_parse_arguments(R "" "NAME;FIXTURE" "" ${ARGN})
-    if(NOT R_NAME OR NOT R_FIXTURE)
-        message(FATAL_ERROR "add_roundtrip_test: NAME and FIXTURE required")
+# Each fixture is registered twice.  roundtrip_<name> reads it and dumps it
+# straight back.  roundtrip_xml_<name> writes the Object read through an
+# XmlChan and dumps the Object read back from that XML, which must reproduce
+# the fixture as well: an XmlChan writes every value a Channel writes, doubles
+# with the same digits, so a difference is a value the XML writer or reader
+# lost.  That family is the only place the XmlChan meets every class the
+# fixture tree holds; the XML corpus holds fourteen Objects.
+function(ast_add_roundtrip_variant name fixture via)
+    if(via)
+        set(_test roundtrip_${via}_${name})
+    else()
+        set(_test roundtrip_${name})
     endif()
-    ast_fixture_status("roundtrip" "${R_FIXTURE}" _rt_ok)
-    if(NOT _rt_ok)
-        ast_add_skipped_test(roundtrip_${R_NAME})
-        return()
-    endif()
-    add_test(NAME roundtrip_${R_NAME}
+    add_test(NAME ${_test}
         COMMAND "${CMAKE_COMMAND}"
                 -DROUNDTRIP=$<TARGET_FILE:roundtrip>
-                -DIN_FILE=${AST_FIXTURE_BINARY_ROOT}/${R_FIXTURE}
-                -DOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/roundtrip_${R_NAME}.out
+                -DVIA=${via}
+                -DIN_FILE=${AST_FIXTURE_BINARY_ROOT}/${fixture}
+                -DOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/${_test}.out
                 -P "${CMAKE_SOURCE_DIR}/cmake/run_roundtrip_test.cmake"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -772,9 +869,24 @@ function(add_roundtrip_test)
 # leaks belong to the read path and are the same ones the simplify and wcsconv
 # families already run with detection off.
     if(AST_ENABLE_SANITIZERS)
-        set_tests_properties(roundtrip_${R_NAME} PROPERTIES
+        set_tests_properties(${_test} PROPERTIES
             ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     endif()
+endfunction()
+
+function(add_roundtrip_test)
+    cmake_parse_arguments(R "" "NAME;FIXTURE" "" ${ARGN})
+    if(NOT R_NAME OR NOT R_FIXTURE)
+        message(FATAL_ERROR "add_roundtrip_test: NAME and FIXTURE required")
+    endif()
+    ast_fixture_status("roundtrip" "${R_FIXTURE}" _rt_ok)
+    if(NOT _rt_ok)
+        ast_add_skipped_test(roundtrip_${R_NAME})
+        ast_add_skipped_test(roundtrip_xml_${R_NAME})
+        return()
+    endif()
+    ast_add_roundtrip_variant(${R_NAME} ${R_FIXTURE} "")
+    ast_add_roundtrip_variant(${R_NAME} ${R_FIXTURE} xml)
 endfunction()
 
 # compare_dumps: a dump comparator that tolerates last-bit variation.  It links
