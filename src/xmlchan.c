@@ -108,6 +108,14 @@ f     The XmlChan class does not define any new routines beyond those
 *        Format the messages that quote text from the document being read
 *        with snprintf. Long text where a unit, a time scale, a time or an
 *        element name was expected wrote beyond the end of the buffer.
+*     10-DEC-2026 (TIMJ):
+*        OutputText forgets the last space and closing quote of a line once
+*        the line is written, carries an open quote over to the next line,
+*        and breaks a line that has neither space nor quote after its last
+*        '>' before splitting it at the limit. A chunk that began where the
+*        last line broke and ran past XmlLength with no space or quote of
+*        its own, as a run of closing tags does, was broken at its own
+*        start, for ever.
 *class--
 
 * Further STC work:
@@ -6061,9 +6069,12 @@ static void OutputText( AstXmlChan *this, const char *text, int mxlen, int *stat
    char *breakat;                /* Pointer to terminating character */
    char *c;                      /* Pointer to start of next chunk */
    char *lastend;                /* Pointer to last closing quote */
+   char *lastgt;                 /* Pointer to character after last '>' */
    char *lastspace;              /* Pointer to last whitespace character */
    char *linestart;              /* Pointer to start of current line */
+   char newquote;                /* Quote character open where line breaks */
    char quote;                   /* Opening quote character */
+   char spacequote;              /* Quote character open at last space */
    char tt;                      /* Character temporarily replaced by 0 */
    int len;                      /* Length of current line */
 
@@ -6078,7 +6089,9 @@ static void OutputText( AstXmlChan *this, const char *text, int mxlen, int *stat
    } else {
       c = (char *) text - 1;
       quote = 0;
+      spacequote = 0;
       lastend = NULL;
+      lastgt = NULL;
       lastspace = NULL;
       len = 0;
       linestart = (char *) text;
@@ -6088,9 +6101,14 @@ static void OutputText( AstXmlChan *this, const char *text, int mxlen, int *stat
 
 /* Note if we are currently inside a quoted string. Remember the quote
    character (" or ') so that we can look out for the corresponding
-   closing quote. Note the position of the previous quote end. */
+   closing quote. Note the position of the previous quote end, and of the
+   character following the previous '>' outside any quote. */
          if( !quote ) {
-            if( *c == '\"' || *c == '\'' ) quote = *c;
+            if( *c == '\"' || *c == '\'' ) {
+               quote = *c;
+            } else if( *c == '>' ) {
+               lastgt = c + 1;
+            }
          } else {
             if( *c == quote ) {
                quote = 0;
@@ -6098,25 +6116,45 @@ static void OutputText( AstXmlChan *this, const char *text, int mxlen, int *stat
             }
          }
 
-/* Note the position of hte previous space. */
-         if( isspace( *c ) ) lastspace = c;
+/* Note the position of the previous space, and whether a quote was open
+   there. */
+         if( isspace( *c ) ) {
+            lastspace = c;
+            spacequote = quote;
+         }
 
 /* If we have exceeded the maximum allowed line length, split it. If we
    are inside a quote, we split it at the last quote end (if any). If we
    are not in a quote, we split it at the last space, or the last quote
-   end (which ever is closest). To cover the case where the end quote is
-   first character beyoind the limit, reduce the limit a bit. */
+   end (which ever is closest). Failing those, we split it after the last
+   '>', and failing that at the current character. Only the current line
+   is considered: the positions noted while writing earlier lines are
+   forgotten when each line is written (below), as a break at or before
+   the start of the current line would make no progress. To cover the
+   case where the end quote is first character beyond the limit, reduce
+   the limit a bit. Note the quote character (if any) that is open where
+   the line breaks, since the next line starts inside it. */
          len++;
+         newquote = 0;
          if( len >= mxlen - 2 ) {
             if( !quote || !lastend ) {
                if( lastend && lastspace ){
-                  breakat = ( lastend > lastspace ) ? lastend + 1: lastspace;
+                  if( lastend > lastspace ) {
+                     breakat = lastend + 1;
+                  } else {
+                     breakat = lastspace;
+                     newquote = spacequote;
+                  }
                } else if( lastend ){
                   breakat = lastend + 1;
                } else if( lastspace ){
                   breakat = lastspace;
+                  newquote = spacequote;
+               } else if( lastgt ){
+                  breakat = lastgt;
                } else {
                   breakat = c;
+                  newquote = quote;
                }
             } else {
                breakat = lastend + 1;
@@ -6136,14 +6174,17 @@ static void OutputText( AstXmlChan *this, const char *text, int mxlen, int *stat
 /* Write out the newly terminated chunk. */
             astPutNextText( this, linestart );
 
-/* Move on to ths start of the next chunk, decrement the number of characters
-   remaining, and re-instate the character previously over-written by
-   zero. */
+/* Move on to the start of the next chunk, decrement the number of characters
+   remaining, re-instate the character previously over-written by zero,
+   and forget the positions noted in the line just written. */
             c = breakat;
             linestart = c;
             *c = tt;
             len = 0;
-            quote = 0;
+            quote = newquote;
+            lastend = NULL;
+            lastgt = NULL;
+            lastspace = NULL;
          }
       }
 

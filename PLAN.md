@@ -591,11 +591,12 @@ the same files.
   fourteen Objects.  Nothing is lost at the defaults, nor, swept by hand
   with the attributes `--via xml,<attributes>` passes to the writer, with
   `XmlFormat=quoted`, `Indent=1,Comment=1`, `XmlPrefix=ast`, `Full=1` or
-  `Full=-1`.  With `XmlLength=60` the writer never finishes for 64 of the
-  fixtures: `OutputText` in `xmlchan.c` keeps the last space and quote end
-  across the lines it breaks, so a chunk that begins where the last line
-  broke and runs past the limit without a space or quote, as a run of
-  closing tags does, is broken at its own start, for ever.  The autotools
+  `Full=-1`, and with `XmlLength=60` since `OutputText` in `xmlchan.c`
+  was fixed: it kept the last space and quote end across the lines it
+  broke, so a chunk that began where the last line broke and ran past the
+  limit without a space or quote, as a run of closing tags does, was
+  broken at its own start, for ever, for 64 of the fixtures.  The corpus
+  row `cmpmap-deep` and `testxmlchan.c` pin the fix.  The autotools
   `test_roundtrip.tap` runs the same two rows per fixture.
 - The corpus found that a comment or processing instruction outside every
   element crashes the reader when the document has no prologue

@@ -71,6 +71,8 @@ The error files are compared exactly.
 - `rejected/text-before-skip1.xml` is refused at Skip 1 as at Skip 0, as character data outside every element is refused whatever Skip is.
 - `rejected/ivoa-sibling-skip1.xml` is passed over at Skip 1, but its namespace makes IVOA the format default, so the Frame after it is read by the IVOA readers, which have none for it.
 - `wrapped/wrapper-prefix.xml` holds the `prefix` text of `zoommap`, `frameset` and `polygon` inside a `doc` element that declares the AST namespace on the prefix `a`, with the prefix of each element renamed to match and the declaration of each Object removed.
+- `cmpmap-deep` ends in seven closing tags, 66 characters with no space or quote in them, longer than the `len60` limit.
+  `OutputText` in `xmlchan.c` breaks a line at the latest space or closing quote before the limit, and, when the line has neither, after its last `>`; it used to keep the space and quote of the line before and break such a run at its own start, for ever.
 - The `full1` files hold the `RefCnt` and `Nobj` values of the Objects written, which are the counts the C library holds when the checker writes them.
 - The `.native` inputs were written once, through a default Channel, by a program that is not part of the tree, from the Objects below.
 
@@ -82,6 +84,7 @@ The error files are compared exactly.
 | `interval-bad` | `astInterval(astFrame(2, ""), {0, 0}, {1, AST__BAD}, NULL, "")` |
 | `keymap` | `astKeyMap("")` with `astMapPut0C` "S" "text", `astMapPut0I` "I" 3, `astMapPut0D` "D" 1.5, `astMapPut1D` "V" {1, 2, 3} and `astMapPut0A` "O" `astZoomMap(1, 2.0, "")` |
 | `cmpmap3` | `astCmpMap(astCmpMap(astZoomMap(2, 2.0, ""), astShiftMap(2, {1, 2}, ""), 1, ""), astWinMap(2, {0, 0}, {1, 1}, {0, 0}, {2, 3}, ""), 1, "")` |
+| `cmpmap-deep` | `astZoomMap(1, 7.0, "")`, wrapped six times in `astCmpMap(astZoomMap(1, k, ""), m, 1, "")` for k from 6 down to 1 |
 | `skyframe` | `astSkyFrame("System=FK4,Equinox=B1950,Epoch=1985.5,Format(1)=dms.2,Label(2)=Dec")` |
 | `specframe` | `astSpecFrame("System=FREQ,Unit=GHz,RestFreq=345.8 GHz,StdOfRest=LSRK")` |
 | `timeframe` | `astTimeFrame("System=MJD,TimeScale=TAI,TimeOrigin=51544.0")` |

@@ -8,6 +8,7 @@ zoommap              kind=object    # a ZoomMap
 interval-bad         kind=object    # an Interval with one unbounded limit, for <bad>
 keymap               kind=object    # string, integer, double, vector and Object entries
 cmpmap3              kind=object    # a CmpMap of three Mappings
+cmpmap-deep          kind=object    # a ZoomMap in six CmpMaps, whose closing tags outrun XmlLength=60
 skyframe             kind=object    # a SkyFrame with several attributes set
 specframe            kind=object    # a SpecFrame
 timeframe            kind=object    # a TimeFrame
