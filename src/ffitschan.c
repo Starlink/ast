@@ -67,6 +67,9 @@
 *     10-DEC-2026 (TIMJ):
 *        Give SOURCE and SINK full prototypes and call them through casts
 *        via void (*)( void ).
+*     10-DEC-2026 (TIMJ):
+*        AST_FINDFITS and AST_GETFITS<X>: use unsigned loop counters
+*        when copying into Fortran character arguments.
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from
@@ -506,7 +509,7 @@ F77_LOGICAL_FUNCTION(ast_findfits)( INTEGER(THIS),
    GENPTR_CHARACTER(CARD)
    GENPTR_LOGICAL(INC)
    F77_LOGICAL_TYPE(RESULT);
-   int i, len;
+   size_t i, len;
    char *name;
    char card[ 81 ];
    int inc;
@@ -519,7 +522,7 @@ F77_LOGICAL_FUNCTION(ast_findfits)( INTEGER(THIS),
                F77_TRUE : F77_FALSE;
       i = 0;
       if ( astOK && F77_ISTRUE(RESULT) ) {
-         len = (int) strlen( card );
+         len = strlen( card );
          for( i = 0; i < CARD_length && i < len; i++ ) CARD[i] = card[i];
       }
       for( ; i < CARD_length; i++ ) CARD[i] = ' ';
@@ -912,7 +915,7 @@ F77_LOGICAL_FUNCTION(ast_getfits##f)( INTEGER(THIS), \
    F77_LOGICAL_TYPE(RESULT); \
 \
    char *name; \
-   int i, len; \
+   size_t i, len; \
    char *value; \
 \
    astAt( "AST_GETFITS"#F, NULL, 0 ); \
@@ -922,7 +925,7 @@ F77_LOGICAL_FUNCTION(ast_getfits##f)( INTEGER(THIS), \
       RESULT = astGetFits##X( astI2P( *THIS ), name, &value ) ? \
                F77_TRUE : F77_FALSE; \
       if ( astOK && F77_ISTRUE(RESULT) ) { \
-         len = (int) strlen( value ); \
+         len = strlen( value ); \
          for( i = 0; i < VALUE_length && i < len; i++ ) VALUE[i] = value[i]; \
       } else { \
          i = 0; \

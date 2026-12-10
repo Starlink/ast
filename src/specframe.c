@@ -182,6 +182,9 @@ f     - AST_GETREFPOS: Get reference position in any celestial system
 *     16-NOV-2026 (TIMJ):
 *        Dump: use snprintf to format the name and comment of the item that
 *        holds the preferred units for a System.
+*     10-DEC-2026 (TIMJ):
+*        Dump: use an unsigned loop counter for the length of the
+*        UsedUnits keyword names.
 *class--
 */
 
@@ -6536,7 +6539,7 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    double dval;                  /* Double value */
    int i;                        /* Loop count */
    int ival;                     /* int value */
-   int j;                        /* Loop count */
+   size_t j;                       /* Loop count */
    int set;                      /* Attribute value set? */
 
 /* Check the global error status. */

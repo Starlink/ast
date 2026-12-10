@@ -182,6 +182,8 @@
 *        if the total size requested, including the memory header, cannot
 *        be represented by a size_t. Previously the size wrapped round, so
 *        that a block far smaller than requested was returned.
+*     10-DEC-2026 (TIMJ):
+*        astChrMatchN: count the compared characters as an unsigned value.
 */
 
 /* Configuration results. */
@@ -1667,7 +1669,7 @@ int astChrMatchN_( const char *str1, const char *str2, size_t n, int *status ) {
 
 /* Local Variables: */
    int match;                    /* Strings match? */
-   int nc;                       /* Number of characters compared so far */
+   size_t nc;                    /* Number of characters compared so far */
 
 /* Check the global error status. */
    if ( !astOK ) return 0;

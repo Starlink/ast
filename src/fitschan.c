@@ -1710,6 +1710,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     10-DEC-2026 (TIMJ):
 *        astFindFits_: make the definition agree with the prototype in
 *        fitschan.h (-Warray-parameter).
+*     10-DEC-2026 (TIMJ):
+*        Use unsigned counters, or casts of indices already checked to be
+*        non-negative, where they are compared with sizes and lengths.
 *class--
 */
 
@@ -6328,7 +6331,7 @@ static int CheckFitsName( AstFitsChan *this, const char *name,
 
 /* If the name is filled entirely with whitespace, then the name is acceptable
    as the special case. Otherwise, we need to do more checks. */
-         if( c - name - 1 < n ){
+         if( (size_t)( c - name - 1 ) < n ){
 
 /* Indicate that the supplied name is not blank. */
             ret = 1;
@@ -8379,7 +8382,7 @@ static int ComBlock( AstFitsChan *this, int incr, const char *method,
    have a complete comment block and leave the loop. Allow spaces to be
    included. Exclude the "AST" strings at begining and end from the check. */
             ret = 1;
-            for( i = 3; i < len - 3; i++ ) {
+            for( i = 3; (size_t) i < len - 3; i++ ) {
                if( text[ i ] != del && text[ i ] != ' ' ) {
                   ret = 0;
                   break;
@@ -12044,8 +12047,8 @@ static void FreeItem( double ****item, int *status ){
 */
 
 /* Local Variables: */
-   int si;               /* Integer co-ordinate version index */
-   int j;                /* Intermediate co-ordinate axis index */
+   size_t si;            /* Integer co-ordinate version index */
+   size_t j;             /* Intermediate co-ordinate axis index */
    int oldstatus;        /* Old error status value */
    int oldreport;        /* Old error reporting value */
 
@@ -12138,9 +12141,9 @@ static void FreeItemC( char *****item, int *status ){
 */
 
 /* Local Variables: */
-   int si;               /* Integer co-ordinate version index */
-   int i;                /* Intermediate co-ordinate axis index */
-   int jm;               /* Pixel co-ordinate axis or parameter index */
+   size_t si;            /* Integer co-ordinate version index */
+   size_t i;             /* Intermediate co-ordinate axis index */
+   size_t jm;             /* Pixel co-ordinate axis or parameter index */
    int oldstatus;        /* Old error status value */
    int oldreport;        /* Old error reporting value */
 
@@ -13718,15 +13721,15 @@ static double GetItem( double ****item, int i, int jm, char s, char *name,
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Find the number of intermediate axes in the supplied array.
    Only proceed if it encompasses the requested intermediate axis. */
-         if( astSizeOf( (void *) (*item)[si] )/sizeof(double *) > i ){
+         if( astSizeOf( (void *) (*item)[si] )/sizeof(double *) > (size_t) i ){
 
 /* Find the number of pixel axes or parameters in the supplied array.
    Only proceed if it encompasses the requested index. */
-            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(double) > jm ){
+            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(double) > (size_t) jm ){
 
 /* Return the required keyword value. */
                ret = (*item)[si][i][jm];
@@ -13872,7 +13875,7 @@ static int GetMaxJM( double ****item, char s, int *status ){
 
 /* Local Variables: */
    int jm;               /* Number of parameters/pixel axes */
-   int i;                /* Intermediate axis index */
+   size_t i;             /* Intermediate axis index */
    int ret;              /* Returned axis index */
    int si;               /* Integer co-ordinate version index */
 
@@ -13904,7 +13907,7 @@ static int GetMaxJM( double ****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -13979,7 +13982,7 @@ static int GetMaxJMC( char *****item, char s, int *status ){
 
 /* Local Variables: */
    int jm;               /* Number of parameters/pixel axes */
-   int i;                /* Intermediate axis index */
+   size_t i;             /* Intermediate axis index */
    int ret;              /* Returned axis index */
    int si;               /* Integer co-ordinate version index */
 
@@ -14011,7 +14014,7 @@ static int GetMaxJMC( char *****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(char ***) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(char ***) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -14112,7 +14115,7 @@ static int GetMaxI( double ****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -14314,15 +14317,15 @@ static char *GetItemC( char *****item, int i, int jm, char s, char *name,
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(char ***) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(char ***) > (size_t) si ){
 
 /* Find the number of intermediate axes in the supplied array.
    Only proceed if it encompasses the requested intermediate axis. */
-         if( astSizeOf( (void *) (*item)[si] )/sizeof(char **) > i ){
+         if( astSizeOf( (void *) (*item)[si] )/sizeof(char **) > (size_t) i ){
 
 /* Find the number of pixel axes or parameters in the supplied array.
    Only proceed if it encompasses the requested index. */
-            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(char *) > jm ){
+            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(char *) > (size_t) jm ){
 
 /* Return the required keyword value. */
                ret = (*item)[si][i][jm];
@@ -27656,7 +27659,7 @@ static void RoundFString( char *text, int width, int fitsrnd, int *status ){
    there was no rounding. */
       c = ltext;
       if( *c == ' ' ) c++;
-      if( astChrLen( c ) <= len0 ) strcpy( text, c );
+      if( astChrLen( c ) <= (size_t) len0 ) strcpy( text, c );
 
 
 /* Free local resources. */
@@ -28739,7 +28742,7 @@ static void SetItem( double ****item, int i, int jm, char s, double val, int *st
 */
 
 /* Local Variables: */
-   int el;               /* Array index */
+   size_t el;            /* Array index */
    int nel;              /* Number of elements in array */
    int si;               /* Integer co-ordinate version index */
 
@@ -28901,7 +28904,7 @@ static void SetItemC( char *****item, int i, int jm, char s, const char *val,
 */
 
 /* Local Variables: */
-   int el;               /* Array index */
+   size_t el;            /* Array index */
    int nel;              /* Number of elements in array */
    int si;               /* Integer co-ordinate version index */
 
@@ -33724,7 +33727,7 @@ int Split( AstFitsChan *this, const char *card, char **name, char **value,
    keyword name (not strictly legal, but a warning will have been issued
    by CheckFitsName in such cases). */
                d = strchr( card + FITSNAMLEN, '/' );
-               if( !d || ( d - card ) >= nc ){
+               if( !d || (size_t)( d - card ) >= nc ){
                   ncv = nc - FITSNAMLEN - 1;
                   d = NULL;
                } else {

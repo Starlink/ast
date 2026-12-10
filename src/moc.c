@@ -312,6 +312,9 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *     10-DEC-2026 (TIMJ):
 *        astGetCell_: call the member function as a statement rather than
 *        returning its void result (-Wpedantic).
+*     10-DEC-2026 (TIMJ):
+*        Use an unsigned range counter where it is compared with the
+*        number of ranges.
 *class--
 */
 
@@ -5803,7 +5806,7 @@ static void GetNorm( AstMoc *this, const char *method, int *status ){
 /* Local Variables: */
    int maxorder;
    int order;
-   int irange;
+   size_t irange;
    int moclen;
    size_t nnew;
    size_t nrange;

@@ -363,8 +363,12 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        not valid for its month is still accepted.
 *     10-DEC-2026 (TIMJ):
 *        astAxNorm_: call the member function as a statement rather than
-*        returning its void result (-Wpedantic). Correct the local prototype
-*        of astPickAxesId_ so that it declares that function (-Wmissing-prototypes).
+*        returning its void result (-Wpedantic). Correct the local
+*        prototype of astPickAxesId_ so that it declares that function
+*        (-Wmissing-prototypes).
+*     10-DEC-2026 (TIMJ):
+*        Compare the astUnformat result with the remaining string length
+*        as unsigned values.
 *class--
 */
 
@@ -10534,7 +10538,7 @@ L1:
 
 /* Convert the string to a radians value before use. */
       ival = astUnformat( skyframe, 1, setting + off2, &dval );
-      if ( ival == astChrLen( setting ) - off2  ) {
+      if ( (size_t) ival == astChrLen( setting ) - off2  ) {
          astSetObsLat( this, dval*sign );
 
 /* Report an error if the string value wasn't recognised. */
@@ -10574,7 +10578,7 @@ L1:
 
 /* Convert the string to a radians value before use. */
       ival = astUnformat( skyframe, 1, setting + off2, &dval );
-      if ( ival == astChrLen( setting ) - off2  ) {
+      if ( (size_t) ival == astChrLen( setting ) - off2  ) {
          astSetObsLon( this, dval*sign );
 
 /* Report an error if the string value wasn't recognised. */

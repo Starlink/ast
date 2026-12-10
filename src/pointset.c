@@ -81,6 +81,8 @@
 *        allocating and filling an array of the stated size. Also
 *        initialise every earlier element of the accuracy array when the
 *        first accuracy is read, where the last of them was missed.
+*     10-DEC-2026 (TIMJ):
+*        Use unsigned loop counters when filling the NaN values.
 */
 
 /* Module Macros. */
@@ -1686,7 +1688,7 @@ double astCheckNaN_( double value ) {
    Setting all bits to 1 produces a quiet NaN. */
    if( ast_nan == 0.0 ) {
       unsigned char *p;
-      int i;
+      size_t i;
       LOCK_MUTEX1
       p = (unsigned char *) &ast_nan;
       for( i = 0; i < sizeof( ast_nan ); i++ ) *(p++) = 255;
@@ -1739,7 +1741,7 @@ float astCheckNaNF_( float value ) {
    Setting all bits to 1 produces a quiet NaN. */
    if( ast_nanf == 0.0 ) { 
       unsigned char *p; 
-      int i; 
+      size_t i;
       LOCK_MUTEX1 
       p = (unsigned char *) &ast_nanf; 
       for( i = 0; i < sizeof( ast_nanf ); i++ ) *(p++) = 255; 

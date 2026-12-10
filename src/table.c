@@ -140,6 +140,9 @@ f     - AST_REMOVEROW: Remove a row from a Table
 *     10-DEC-2026 (TIMJ):
 *        Make the ParseKey prototype agree with its definition
 *        (-Warray-parameter).
+*     10-DEC-2026 (TIMJ):
+*        Compare the character count from the cell key parse with the key
+*        length as unsigned values.
 *class--
 */
 
@@ -3644,7 +3647,7 @@ static int ParseKey( AstTable *this, const char *key, int report,
    column name and row number. */
    nctot = 0;
    if( 1 == astSscanf( key, "%*[^(]%n(%d) %n", &collen, irow, &nctot )
-       && ( nctot >= strlen( key ) ) ) {
+       && ( (size_t) nctot >= strlen( key ) ) ) {
 
 /* Check the column name is not too long. */
       if( collen > AST__MXCOLNAMLEN ) {

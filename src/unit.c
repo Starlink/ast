@@ -117,6 +117,9 @@
 *        astUnitMapper: leave the loop over the basic units if an error has
 *        been reported. The trees for the next unit could not be made, and
 *        the NULL pointers were dereferenced.
+*     10-DEC-2026 (TIMJ):
+*        Compare the strcspn result with the token length as unsigned
+*        values.
 */
 
 /* Module Macros. */
@@ -485,7 +488,7 @@ static const char *CleanExp( const char *exp, int *status ) {
    Any alphabetical word followed by a sign and a digit is taken as
    <word>^<sign><digit>. */
       if( l > 1 && *t != '-' && *t != '+' &&
-          strcspn( t, "0123456789" ) == l - 1 ) {
+          strcspn( t, "0123456789" ) == (size_t)( l - 1 ) ) {
          nt = astMalloc( l + 2 );
          if( nt ) {
             strcpy( nt, t );

@@ -102,6 +102,9 @@ f     The FluxFrame class does not define any new routines beyond those
 *     16-NOV-2026 (TIMJ):
 *        Dump and astLoadFluxFrame: use snprintf to format the name of the
 *        item that holds the preferred units for a System.
+*     10-DEC-2026 (TIMJ):
+*        Dump and Load: use an unsigned loop counter for the length of
+*        the UsedUnits keyword names.
 *class--
 */
 
@@ -3820,7 +3823,7 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    char comm[ 80 ];              /* Buffer for comment */
    double dval;                  /* Double value */
    int i;                        /* Loop count */
-   int j;                        /* Loop count */
+   size_t j;                       /* Loop count */
    int set;                      /* Attribute value set? */
 
 /* Check the global error status. */
@@ -4195,7 +4198,7 @@ AstFluxFrame *astLoadFluxFrame_( void *mem, size_t size, AstFluxFrameVtab *vtab,
    char buff[ 20 ];              /* Buffer for item name */
    char *sval;                   /* Pointer to string value */
    int i;                        /* Loop count */
-   int j;                        /* Get a pointer to the thread specific global data structure. */
+   size_t j;                       /* Get a pointer to the thread specific global data structure. */
 
 /* Loop count */
    int sys;                      /* System value */

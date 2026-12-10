@@ -490,6 +490,9 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *     10-DEC-2026 (TIMJ):
 *        Correct the local prototypes of astDecomposeId_ and astMapBoxId_ so
 *        that they declare those functions (-Wmissing-prototypes).
+*     10-DEC-2026 (TIMJ):
+*        Compare loop counters with the linear fit size as unsigned
+*        values.
 *class--
 */
 
@@ -10736,7 +10739,7 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;
@@ -14946,7 +14949,7 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;
@@ -21210,7 +21213,7 @@ static void TranGridAdaptively( AstMapping *this, int ncoord_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;

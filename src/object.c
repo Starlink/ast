@@ -264,6 +264,8 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        Declare astExportId_ and astThreadId_ locally (-Wmissing-prototypes) and
 *        remove an unused declaration of the globals pointer from
 *        astCreatedAtId_ (-Wunused-variable).
+*     10-DEC-2026 (TIMJ):
+*        FromStringSource: hold the line length as an unsigned value.
 *class--
 */
 
@@ -4729,7 +4731,7 @@ static const char *FromStringSource( void ){
    StringData *data;     /* Data passed to the sink function */
    char *nl;             /* Pointer to next newline character */
    int *status;          /* Pointer to local status value */
-   int nc;               /* Number of characters to read from serialisation */
+   size_t nc;             /* Number of characters to read from serialisation */
    int status_value;     /* Local status value */
 
 /* Set up the local status */
@@ -4747,7 +4749,7 @@ static const char *FromStringSource( void ){
    nl = strchr( data->ptr, '\n' );
 
 /* Get the number of characters to copy. */
-   nc = nl ? nl - data->ptr : strlen( data->ptr );
+   nc = nl ? (size_t)( nl - data->ptr ) : strlen( data->ptr );
 
 /* Copy them into the returned buffer, including an extra character for
    the terminating null. */

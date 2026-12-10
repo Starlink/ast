@@ -116,6 +116,9 @@ f     The XmlChan class does not define any new routines beyond those
 *        last line broke and ran past XmlLength with no space or quote of
 *        its own, as a run of closing tags does, was broken at its own
 *        start, for ever.
+*     10-DEC-2026 (TIMJ):
+*        Compare the astUnformat character count with the string length
+*        as unsigned values.
 *class--
 
 * Further STC work:
@@ -2034,7 +2037,7 @@ static double AstronTimeReader( AstXmlChan *this, AstXmlElement *elem,
          if( !astTestSystem( frm ) ) astSetSystem( frm, AST__MJD );
          iso = astXmlGetValue( scan->el[0][0], 0 );
          astClearTimeOrigin( cfrm );
-         if( iso && astUnformat( cfrm, 0, iso, &val ) != strlen( iso ) ) {
+         if( iso && (size_t) astUnformat( cfrm, 0, iso, &val ) != strlen( iso ) ) {
             snprintf( buff, sizeof( buff ),
                       "contains unsupported ISO time format \"%s\"",
                       iso );

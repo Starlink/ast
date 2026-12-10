@@ -53,6 +53,9 @@
 *     10-DEC-2026 (TIMJ):
 *        Give the SOURCE and SINK arguments of AST_CHANNEL a full prototype
 *        and call the source function through a cast via void (*)( void ).
+*     10-DEC-2026 (TIMJ):
+*        AST_GETLINE and AST_PUTLINE: compare character counts as unsigned
+*        values.
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from
@@ -138,7 +141,7 @@ f--
    GENPTR_INTEGER(L)
 
 /* Local Variables: */
-   int i;                        /* Loop counter for characters */
+   size_t i;                      /* Loop counter for characters */
 
 /* Set the error context and watch the STATUS value. */
    astAt( "AST_GETLINE", NULL, 0 );
@@ -233,7 +236,7 @@ f--
    is not negative, limit the number of characters to the length of
    the character variable supplied. */
       if ( l >= 0 ) {
-         if ( l > LINE_length ) l = LINE_length;
+         if ( (size_t) l > LINE_length ) l = LINE_length;
 
 /* Create a dynamic string and fill it with the incoming data. Store
    the resulting pointer, which will be picked up by the SourceWrap

@@ -168,6 +168,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        scalar. The ASDF ndarray schema requires a sequence for inline
 *        data, and a KeyMap cannot tell a vector of one element from a
 *        scalar.
+*     10-DEC-2026 (TIMJ):
+*        Compare character counts with lengths as unsigned values.
 *class--
 */
 
@@ -3110,7 +3112,7 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
    is too short to hold a full formatted value. */
    if( dval == AST__BAD || buflen < EXTRA + MINDIG ) {
       nc = strlen( AST__BAD_STRING );
-      if( nc > buflen - 1 ) nc = buflen - 1;
+      if( (size_t) nc > buflen - 1 ) nc = buflen - 1;
       strncpy( buf, AST__BAD_STRING, nc );
       buf[ nc ] = 0;
 
@@ -9615,7 +9617,7 @@ static AstMapping *ReadRotateSequence3d( AstKeyMap *km, int *status ){
 
 /* Get the axes about which to rotate. */
       axes_order = Get0C( km, "axes_order", 0, NULL, status );
-      if( axes_order && strlen( axes_order) != nang && astOK ){
+      if( axes_order && strlen( axes_order) != (size_t) nang && astOK ){
          astError( AST__BYAML, "astRead(YamlChan): Expected %d characters "
                    "in axes_order ('%s') but got %d.", status, nang,
                    axes_order, (int) strlen( axes_order) );

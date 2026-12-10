@@ -787,6 +787,9 @@ f     - Title: The Plot title drawn using AST_GRID
 *        TextLabels prototype agree with its definition (-Warray-parameter).
 *     10-DEC-2026 (TIMJ):
 *        GrfSet: declare the wrapper pointer with a (void) parameter list.
+*     10-DEC-2026 (TIMJ):
+*        Use unsigned label lengths, and compare escape sequence
+*        lengths as unsigned values.
 *class--
 */
 
@@ -6284,7 +6287,7 @@ static char **CheckLabels2( AstPlot *this, AstFrame *frame, int axis,
    const char *label;        /* Pointer to formatted tick value */
    double val[ 2 ];          /* Workspace for normalizing */
    int i;                    /* Tick index */
-   int llen;                 /* Number of characters in curent label */
+   size_t llen;               /* Number of characters in curent label */
    int ok;                   /* Are the old labels OK to be used? */
 
 /* Check the global status. */
@@ -6321,7 +6324,7 @@ static char **CheckLabels2( AstPlot *this, AstFrame *frame, int axis,
 
 /* Store the new label. */
             list[ i ] = (char *) astStore( NULL, (void *) label,
-                                           (size_t) (llen + 1) );
+                                           llen + 1 );
          }
       }
 
@@ -19703,7 +19706,7 @@ static int HasEscapes( const char *text, int *status ) {
 /* If not, there must be an escape sequence later in the string if the
    number of characters skipped by the above call to astFindEscape is less
    than the length of the string. */
-   } else if( nc < strlen( text ) ) {
+   } else if( (size_t) nc < strlen( text ) ) {
       result = 1;
    }
 
