@@ -3,22 +3,23 @@
 Each row is an Object written through an XmlChan, a document the XmlChan reader refuses, or a document holding several Objects that it reads in turn, held to the expectation files beside it.
 The C library's tree, `ast_tester/fixtures/xml/`, is the source of the files: the C library writes them, and the Rust port of AST, at `crates/starlink-ast/tests/fixtures/xml/`, copies them byte for byte.
 Two programs check them: `ast_tester/check_xml_corpus.c`, one `xml_corpus_<name>` ctest for each row, checks the C library, and `crates/starlink-ast/tests/test_xmlchan_corpus.rs` checks the Rust port.
-Only the NATIVE and QUOTED formats are covered; the IVOA (STC-X) readers are not.
+The NATIVE and QUOTED formats are covered, and the IVOA (STC-X) readers through the `ivoa` rows.
 
 ## Layout
 
 `corpus.txt` has one row per case, its fields separated by white space, with `#` starting a comment that runs to the end of the line:
 
 ```text
-<name> kind=object|rejected|wrapped [skip=0|1] [format=native|quoted|ivoa] [n=<count>]
+<name> kind=object|rejected|wrapped|ivoa [skip=0|1] [strict=0|1] [format=native|quoted|ivoa] [n=<count>]
 ```
 
 - `kind`: what the row is, which decides where its files are and what is checked (below).
-- `skip`: the Skip attribute of the XmlChan that reads a rejected or wrapped document; 0 when the row does not give it.
+- `skip`: the Skip attribute of the XmlChan that reads a rejected, wrapped or `ivoa` document; 0 when the row does not give it.
+- `strict`: the Strict attribute of that XmlChan; left unset when the row does not give it, and then the checker does not set it.
 - `format`: the XmlFormat attribute of that XmlChan; left unset when the row does not give it.
 - `n`: the number of Objects a wrapped document holds, given for a wrapped row and for no other.
 
-Names are unique across the three kinds.
+Names are unique across the four kinds.
 
 The files of an `object` row, in this directory:
 
@@ -48,6 +49,12 @@ The files of a `wrapped` row, in `wrapped/`:
 - `<name>.xml`: the document, read through one XmlChan with the row's Skip as many times as the row's `n`.
 - `<name>.<k>.native`, for k from 1 to `n`: the k-th Object read, as a default Channel writes it.
 
+The files of an `ivoa` row, in `ivoa/`:
+
+- `<name>.xml`: the document, read through one XmlChan with the row's Skip, Strict and XmlFormat.
+- `<name>.native`: the Object the read gives, as a default Channel writes it.
+- `<name>.warnings`: the texts of `astWarnings` of that XmlChan after the read, the value of `Warning_1`, then of `Warning_2`, and so on, each followed by a newline; the file is empty when the read leaves no warnings.
+
 The dumps use the extension `.native`, not `.ast`, because every `.ast` file in the fixture tree is taken for a transform fixture by the transform oracle's coverage test.
 
 ## Comparison
@@ -59,9 +66,11 @@ The C checker takes the message of an `.error` file to be the first one the erro
 
 A wrapped document reads as its expectations when its `n` reads give Objects whose dumps are its `.<k>.native` files, in turn, and the read after the last gives no Object and no error.
 
+An `ivoa` document reads as its expectations when its read gives an Object whose dump is the `.native` file, the warnings of the XmlChan are the `.warnings` file, and the read after the Object gives no Object and no error.
+
 The texts are compared by the rule of the STC-S corpus (`fixtures/stcs/README.md`): every numeric token by AST's own `astEQUAL` tolerance, as `compare_dumps.c` implements it, and every other token, and the white space between tokens, exactly, trailing spaces and the final newline included, each line being split on single spaces.
 The files were captured on Linux x86_64, where they are also byte-exact.
-The error files are compared exactly.
+The error files and the warnings files are compared exactly.
 
 ## Notes on documents
 
@@ -106,6 +115,6 @@ build-dev/ast_tester/check_xml_corpus --write ast_tester/fixtures <name>
 ```
 
 The first recaptures every row, going on past a row whose capture fails and naming the failed rows at the end; the second recaptures one row.
-Each writes the row's files into the source tree, removes the files the name would have as a row of another kind, and the `.<k>.native` files of a wrapped row beyond its `n`, and then checks the row as the ctest would, so a capture that disagrees with itself fails on the spot.
+Each writes the row's files into the source tree (the `.native` and `.warnings` files of an `ivoa` row among them), removes the files the name would have as a row of another kind, and the `.<k>.native` files of a wrapped row beyond its `n`, and then checks the row as the ctest would, so a capture that disagrees with itself fails on the spot.
 Neither writes the `.native` inputs, the documents or `corpus.txt`: a new row is added by hand, with its input.
 A regenerated file that differs from the committed one is a change in what the writer or the reader does, to be explained before it is committed, and the Rust port takes the committed files as they are.

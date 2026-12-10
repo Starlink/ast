@@ -590,11 +590,13 @@ if(_xml_ok)
         endif()
         string(REGEX MATCH "^[^ \t]+" _xml_name "${_row}")
         # The input of the row: the .native dump of an object row, the
-        # document of a rejected or wrapped one.
+        # document of a rejected, wrapped or ivoa one.
         if(_row MATCHES "kind=rejected")
             set(_xml_input "xml/rejected/${_xml_name}.xml")
         elseif(_row MATCHES "kind=wrapped")
             set(_xml_input "xml/wrapped/${_xml_name}.xml")
+        elseif(_row MATCHES "kind=ivoa")
+            set(_xml_input "xml/ivoa/${_xml_name}.xml")
         else()
             set(_xml_input "xml/${_xml_name}.native")
         endif()

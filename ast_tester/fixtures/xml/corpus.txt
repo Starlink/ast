@@ -41,3 +41,4 @@ unterminated-quote   kind=rejected  skip=0  # an attribute value whose quote is 
 # Documents holding several Objects, read in turn.
 two-objects          kind=wrapped   skip=0  n=2  # two Objects at the top level
 wrapper-prefix       kind=wrapped   skip=1  n=3  # three Objects in a foreign wrapper
+teststc-eg1          kind=ivoa                    # teststc.c Example 1 and 1b: an STCResourceProfile with five warnings

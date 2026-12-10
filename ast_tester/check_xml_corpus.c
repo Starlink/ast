@@ -26,18 +26,25 @@
  *   - wrapped: xml/wrapped/<name>.xml, read through one XmlChan with the
  *     row's Skip, must give the row's n Objects in turn, the Native dump of
  *     the k-th through a default Channel being xml/wrapped/<name>.<k>.native,
- *     and the read after the last must give no Object and no error.
+ *     and the read after the last must give no Object and no error;
+ *   - ivoa: xml/ivoa/<name>.xml, read through one XmlChan with the row's
+ *     Skip, Strict (when the row sets it) and XmlFormat, must give an
+ *     Object whose Native dump through a default Channel is
+ *     xml/ivoa/<name>.native and whose astWarnings are the text of
+ *     xml/ivoa/<name>.warnings, and the read after it must give no Object
+ *     and no error.
  *
  * The texts are compared by the rule of compare_dumps.c, which is included
  * here so that the rule has one definition: every numeric token by AST's
  * own astEQUAL, every other token and the white space between tokens
  * exactly, on every platform, as check_stcs_corpus.c compares them.  The
- * error files are compared exactly.
+ * error files and the warnings files are compared exactly.
  *
  * With --write, <fixtures-dir> is the source root of the fixtures and the
  * expectation files of the row are captured from the library before they
  * are checked: the .<setting>.xml files of an object row, the .error file
- * of a rejected row and the .<k>.native files of a wrapped row.  The files
+ * of a rejected row, the .<k>.native files of a wrapped row and the
+ * .native and .warnings files of an ivoa row.  The files
  * the name would have as a row of another kind are removed, as are the
  * .<k>.native files of a wrapped row beyond its n, and the exit status is
  * that of the check that follows.  The .native inputs, the documents and
@@ -91,17 +98,18 @@ static const Setting SETTINGS[] = {
 #define NSETTINGS ( (int) ( sizeof( SETTINGS ) / sizeof( SETTINGS[ 0 ] ) ) )
 
 /* The kinds of row. */
-typedef enum { KIND_OBJECT, KIND_REJECTED, KIND_WRAPPED } Kind;
+typedef enum { KIND_OBJECT, KIND_REJECTED, KIND_WRAPPED, KIND_IVOA } Kind;
 
 /* The subdirectory of xml/ holding the files of each kind of row. */
-static const char *const KIND_DIRS[] = { "", "rejected/", "wrapped/" };
+static const char *const KIND_DIRS[] = { "", "rejected/", "wrapped/", "ivoa/" };
 
-/* A row of corpus.txt: its kind, Skip, XmlFormat (empty when the row
-   gives none) and, for a wrapped row, the number of Objects its document
-   holds. */
+/* A row of corpus.txt: its kind, Skip, Strict (set when the row gives
+   strict=1), XmlFormat (empty when the row gives none) and, for a wrapped
+   row, the number of Objects its document holds. */
 typedef struct {
    Kind kind;
    int skip;
+   int strict;
    char format[ 16 ];
    int n;
 } Row;
@@ -359,6 +367,10 @@ static void remove_other_kinds( const char *dir, Kind kind ) {
    }
    if( kind != KIND_REJECTED ) remove_expectation( dir, KIND_REJECTED, "error" );
    if( kind != KIND_WRAPPED ) remove_wrapped_from( dir, 1 );
+   if( kind != KIND_IVOA ) {
+      remove_expectation( dir, KIND_IVOA, "native" );
+      remove_expectation( dir, KIND_IVOA, "warnings" );
+   }
 }
 
 /* The C name of the error code "code". */
@@ -429,12 +441,16 @@ static int failed( const char *what ) {
    return 1;
 }
 
-/* The XmlChan attributes of a read with the row's Skip and XmlFormat. */
+/* The XmlChan attributes of a read with the row's Skip, Strict (given
+   only when the row sets it) and XmlFormat. */
 static void read_options( const Row *row, char *buf, size_t size ) {
-   if( row->format[ 0 ] ) {
-      snprintf( buf, size, "Skip=%d,XmlFormat=%s", row->skip, row->format );
-   } else {
-      snprintf( buf, size, "Skip=%d", row->skip );
+   int n = snprintf( buf, size, "Skip=%d", row->skip );
+
+   if( row->strict && n >= 0 && (size_t) n < size ) {
+      n += snprintf( buf + n, size - n, ",Strict=1" );
+   }
+   if( row->format[ 0 ] && n >= 0 && (size_t) n < size ) {
+      snprintf( buf + n, size - n, ",XmlFormat=%s", row->format );
    }
 }
 
@@ -674,7 +690,83 @@ static void check_wrapped( const char *dir, const Row *row ) {
    text_free( &doc );
 }
 
-/* Find the row of corpus.txt for "name" and return its kind, Skip,
+/* The text of the warnings of "ch": the value of Warning_1, Warning_2 and
+   so on, each followed by a newline, and empty when there are none.
+   Appended to "t". */
+static void warnings_text( AstXmlChan *ch, Text *t ) {
+   AstKeyMap *warnings = astWarnings( ch );
+   char key[ 32 ];
+   const char *value;
+   int n;
+   int k;
+
+   if( warnings ) {
+      n = astMapSize( warnings );
+      for( k = 1; k <= n; k++ ) {
+         snprintf( key, sizeof key, "Warning_%d", k );
+         if( astMapGet0C( warnings, key, &value ) ) {
+            text_append( t, value );
+            text_append( t, "\n" );
+         } else {
+            fail( "astWarnings has no %s of its %d entries", key, n );
+         }
+      }
+      warnings = astAnnul( warnings );
+   }
+}
+
+/* The checks of an ivoa row: the document read through one XmlChan gives
+   an Object dumped as its .native file, the warnings of the channel are
+   its .warnings file exactly, and the read after the Object gives no
+   Object and no error. */
+static void check_ivoa( const char *dir, const Row *row ) {
+   char options[ 64 ];
+   char path[ 4096 ];
+   AstXmlChan *ch;
+   AstObject *obj;
+   Text doc;
+   Text t;
+   char *copy;
+
+   read_options( row, options, sizeof options );
+   corpus_path( path, sizeof path, dir, KIND_IVOA, docname, "xml" );
+   read_file( path, &doc );
+   if( writing ) remove_other_kinds( dir, KIND_IVOA );
+
+   copy = start_source( doc.text );
+   ch = astXmlChan( source, NULL, "%s", options );
+   obj = astRead( ch );
+   if( !failed( "reading the document" ) ) {
+      if( !obj ) {
+         fail( "the read gives no Object" );
+      } else {
+         text_init( &t );
+         dump( obj, &t );
+         if( !failed( "dumping the Object read" ) ) {
+            check_text( t.text, dir, KIND_IVOA, "native", 0 );
+         }
+         text_free( &t );
+         obj = astAnnul( obj );
+
+         text_init( &t );
+         warnings_text( ch, &t );
+         check_text( t.text, dir, KIND_IVOA, "warnings", 1 );
+         text_free( &t );
+
+         obj = astRead( ch );
+         if( !failed( "the read after the Object" ) && obj ) {
+            fail( "the read after the Object gives a %s",
+                  astGetC( obj, "Class" ) );
+         }
+         if( obj ) obj = astAnnul( obj );
+      }
+   }
+   ch = astAnnul( ch );
+   end_source( copy );
+   text_free( &doc );
+}
+
+/* Find the row of corpus.txt for "name" and return its kind, Skip, Strict,
    XmlFormat and n in "row". */
 static void corpus_row( const char *dir, const char *name, Row *row ) {
    char path[ 4096 ];
@@ -686,6 +778,7 @@ static void corpus_row( const char *dir, const char *name, Row *row ) {
 
    row->kind = KIND_OBJECT;
    row->skip = 0;
+   row->strict = 0;
    row->format[ 0 ] = '\0';
    row->n = 0;
 
@@ -722,8 +815,14 @@ static void corpus_row( const char *dir, const char *name, Row *row ) {
          } else if( !strcmp( word, "kind=wrapped" ) ) {
             row->kind = KIND_WRAPPED;
             have_kind = 1;
+         } else if( !strcmp( word, "kind=ivoa" ) ) {
+            row->kind = KIND_IVOA;
+            have_kind = 1;
          } else if( !strcmp( word, "skip=0" ) || !strcmp( word, "skip=1" ) ) {
             row->skip = word[ 5 ] - '0';
+         } else if( !strcmp( word, "strict=0" ) ||
+                    !strcmp( word, "strict=1" ) ) {
+            row->strict = word[ 7 ] - '0';
          } else if( !strcmp( word, "format=native" ) ||
                     !strcmp( word, "format=quoted" ) ||
                     !strcmp( word, "format=ivoa" ) ) {
@@ -733,7 +832,7 @@ static void corpus_row( const char *dir, const char *name, Row *row ) {
             have_n = 1;
          } else {
             fprintf( stderr, "%s: corpus.txt gives the field \"%s\", which "
-                     "is not one of kind=, skip=, format= or n=\n", name,
+                     "is not one of kind=, skip=, strict=, format= or n=\n", name,
                      word );
             exit( 2 );
          }
@@ -788,8 +887,10 @@ int main( int argc, char *argv[] ) {
       check_object( dir );
    } else if( row.kind == KIND_REJECTED ) {
       check_rejected( dir, &row );
-   } else {
+   } else if( row.kind == KIND_WRAPPED ) {
       check_wrapped( dir, &row );
+   } else {
+      check_ivoa( dir, &row );
    }
 
    astEnd;
