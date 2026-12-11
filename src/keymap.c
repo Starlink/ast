@@ -281,6 +281,9 @@ f     - AST_MAPTYPE: Return the data type of a named entry in a map
 *        In astLoadKeyMap, limit the size of the hash table that a dump
 *        can ask for, and do not create a table from the SizeGuess value.
 *        A dump that stated a table size of INT_MAX used 24 GB.
+*     10-DEC-2026 (TIMJ):
+*        Declare the astMap*AId_ functions locally (-Wmissing-prototypes).
+*        astMapGetC_: remove line continuations left over from a macro.
 *class--
 */
 
@@ -553,6 +556,10 @@ static int class_init = 0;         /* Virtual function table initialised? */
    protected prototypes), so we must provide local prototypes for use
    within this module. */
 AstKeyMap *astKeyMapId_( const char *, ... );
+int astMapGet0AId_( AstKeyMap *, const char *, AstObject **, int * );
+int astMapGet1AId_( AstKeyMap *, const char *, int, int *, AstObject **, int * );
+void astMapPut1AId_( AstKeyMap *, const char *, int, AstObject *const [], const char *, int * );
+int astMapGetElemAId_( AstKeyMap *, const char *, int, AstObject **, int * );
 
 /* Prototypes for Private Member Functions. */
 /* ======================================== */
@@ -11618,9 +11625,9 @@ MAKE_MAPGET0_(P,void *)
 #undef MAKE_MAPGET0_
 
 
-int astMapGetC_( AstKeyMap *this, const char *key, const char **value, int *status ){ \
-   if ( !astOK ) return 0; \
-   return (**astMEMBER(this,KeyMap,MapGetC))(this,key,value, status ); \
+int astMapGetC_( AstKeyMap *this, const char *key, const char **value, int *status ){
+   if ( !astOK ) return 0;
+   return (**astMEMBER(this,KeyMap,MapGetC))(this,key,value, status );
 }
 
 

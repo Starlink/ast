@@ -356,7 +356,9 @@ const char *astPRJrev_errmsg[] = {
 
 /*==========================================================================*/
 
-int astPRJset(const char pcode[4], struct AstPrjPrm *prj)
+/* Differs from upstream wcslib 2.9, which declares the bound as pcode[4]
+   here but pcode[] in proj.h. */
+int astPRJset(const char pcode[], struct AstPrjPrm *prj)
 
 {
    /* Set pointers to the forward and reverse projection routines. */

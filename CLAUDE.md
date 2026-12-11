@@ -26,15 +26,17 @@ For a developer-oriented build with extra warnings and sanitizers enabled:
 cmake -B build-dev \
   -DCMAKE_BUILD_TYPE=Debug \
   -DAST_ENABLE_WARNINGS=ON \
-  -DAST_ENABLE_SANITIZERS=ON
+  -DAST_ENABLE_SANITIZERS=ON \
+  -DAST_WARNINGS_AS_ERRORS=ON
 cmake --build build-dev
 ctest --test-dir build-dev --output-on-failure
 ```
 
 always make sure that any code you add does not trigger new warnings
 and that it also passes the sanitization tests. The AST C source
-is not warnings clean with full warnings enabled but your changes
-should not add to the problem.
+builds without warnings under this profile with both gcc and clang.
+CI annotates any new warning on the pull request, and two jobs fail
+on one, so a change must keep it that way.
 
 ## Architecture
 

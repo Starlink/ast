@@ -1707,6 +1707,18 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        if GrismRate finds no rate for it (the reference ray is not
 *        diffracted, or the grism has no dispersion), as GrismSpecWcs
 *        already did. The undefined or zero rate was passed to a ZoomMap.
+*     11-DEC-2026 (TIMJ):
+*        Copy fixed-width CTYPE segments and the Domain text with memcpy and
+*        an explicit length, not strncpy. Match: tell the compiler that the
+*        field width format is built at run time (-Wformat-nonliteral).
+*        SpecTrans: read a ZPN parameter with a literal format. SAOTrans and
+*        DSSToStore: size the keyword name buffers like the other formatted
+*        keyword names and write them with snprintf. GoodWarns: remove the
+*        count of conditions, which was never read. astFindFits_: make the
+*        definition agree with the prototype in fitschan.h
+*        (-Warray-parameter). Use unsigned counters, or casts of indices
+*        already checked to be non-negative, where they are compared with
+*        sizes and lengths.
 *class--
 */
 
@@ -6325,7 +6337,7 @@ static int CheckFitsName( AstFitsChan *this, const char *name,
 
 /* If the name is filled entirely with whitespace, then the name is acceptable
    as the special case. Otherwise, we need to do more checks. */
-         if( c - name - 1 < n ){
+         if( (size_t)( c - name - 1 ) < n ){
 
 /* Indicate that the supplied name is not blank. */
             ret = 1;
@@ -8376,7 +8388,7 @@ static int ComBlock( AstFitsChan *this, int incr, const char *method,
    have a complete comment block and leave the loop. Allow spaces to be
    included. Exclude the "AST" strings at begining and end from the check. */
             ret = 1;
-            for( i = 3; i < len - 3; i++ ) {
+            for( i = 3; (size_t) i < len - 3; i++ ) {
                if( text[ i ] != del && text[ i ] != ' ' ) {
                   ret = 0;
                   break;
@@ -9952,7 +9964,7 @@ static void DSSToStore( AstFitsChan *this, FitsStore *store,
 /* Local Variables: */
    char *text;         /* Pointer to textual keyword value */
    char pltdecsn[11];  /* First 10 non-blank characters from PLTDECSN keyword */
-   char keyname[10];   /* Buffer for keyword name */
+   char keyname[ FITSNAMLEN + 20 ];/* Buffer for keyword name */
    double amdx[20];    /* AMDXi keyword value */
    double amdy[20];    /* AMDYi keyword value */
    double cnpix1;      /* CNPIX1 keyword value */
@@ -10012,10 +10024,10 @@ static void DSSToStore( AstFitsChan *this, FitsStore *store,
 /* Get the polynomial co-efficients. These can be defaulted if they are
    missing, so do not report an error. */
    for( i = 0; i < 20; i++ ){
-      (void) sprintf( keyname, "AMDX%d", i + 1 );
+      snprintf( keyname, sizeof( keyname ), "AMDX%d", i + 1 );
       amdx[i] = AST__BAD;
       GetValue( this, keyname, AST__FLOAT, amdx + i, 0, 1, method, class, status );
-      (void) sprintf( keyname, "AMDY%d", i + 1 );
+      snprintf( keyname, sizeof( keyname ), "AMDY%d", i + 1 );
       amdy[i] = AST__BAD;
       GetValue( this, keyname, AST__FLOAT, amdy + i, 0, 1, method, class, status );
    }
@@ -12041,8 +12053,8 @@ static void FreeItem( double ****item, int *status ){
 */
 
 /* Local Variables: */
-   int si;               /* Integer co-ordinate version index */
-   int j;                /* Intermediate co-ordinate axis index */
+   size_t si;            /* Integer co-ordinate version index */
+   size_t j;             /* Intermediate co-ordinate axis index */
    int oldstatus;        /* Old error status value */
    int oldreport;        /* Old error reporting value */
 
@@ -12135,9 +12147,9 @@ static void FreeItemC( char *****item, int *status ){
 */
 
 /* Local Variables: */
-   int si;               /* Integer co-ordinate version index */
-   int i;                /* Intermediate co-ordinate axis index */
-   int jm;               /* Pixel co-ordinate axis or parameter index */
+   size_t si;            /* Integer co-ordinate version index */
+   size_t i;             /* Intermediate co-ordinate axis index */
+   size_t jm;             /* Pixel co-ordinate axis or parameter index */
    int oldstatus;        /* Old error status value */
    int oldreport;        /* Old error reporting value */
 
@@ -13715,15 +13727,15 @@ static double GetItem( double ****item, int i, int jm, char s, char *name,
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Find the number of intermediate axes in the supplied array.
    Only proceed if it encompasses the requested intermediate axis. */
-         if( astSizeOf( (void *) (*item)[si] )/sizeof(double *) > i ){
+         if( astSizeOf( (void *) (*item)[si] )/sizeof(double *) > (size_t) i ){
 
 /* Find the number of pixel axes or parameters in the supplied array.
    Only proceed if it encompasses the requested index. */
-            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(double) > jm ){
+            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(double) > (size_t) jm ){
 
 /* Return the required keyword value. */
                ret = (*item)[si][i][jm];
@@ -13869,7 +13881,7 @@ static int GetMaxJM( double ****item, char s, int *status ){
 
 /* Local Variables: */
    int jm;               /* Number of parameters/pixel axes */
-   int i;                /* Intermediate axis index */
+   size_t i;             /* Intermediate axis index */
    int ret;              /* Returned axis index */
    int si;               /* Integer co-ordinate version index */
 
@@ -13901,7 +13913,7 @@ static int GetMaxJM( double ****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -13976,7 +13988,7 @@ static int GetMaxJMC( char *****item, char s, int *status ){
 
 /* Local Variables: */
    int jm;               /* Number of parameters/pixel axes */
-   int i;                /* Intermediate axis index */
+   size_t i;             /* Intermediate axis index */
    int ret;              /* Returned axis index */
    int si;               /* Integer co-ordinate version index */
 
@@ -14008,7 +14020,7 @@ static int GetMaxJMC( char *****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(char ***) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(char ***) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -14109,7 +14121,7 @@ static int GetMaxI( double ****item, char s, int *status ){
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(double **) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(double **) > (size_t) si ){
 
 /* Check that the pointer to the array of intermediate axis values is not null. */
          if( (*item)[si] ){
@@ -14311,15 +14323,15 @@ static char *GetItemC( char *****item, int i, int jm, char s, char *name,
 /* Find the number of coordinate versions in the supplied array.
    Only proceed if it encompasses the requested co-ordinate
    version. */
-      if( astSizeOf( (void *) *item )/sizeof(char ***) > si ){
+      if( astSizeOf( (void *) *item )/sizeof(char ***) > (size_t) si ){
 
 /* Find the number of intermediate axes in the supplied array.
    Only proceed if it encompasses the requested intermediate axis. */
-         if( astSizeOf( (void *) (*item)[si] )/sizeof(char **) > i ){
+         if( astSizeOf( (void *) (*item)[si] )/sizeof(char **) > (size_t) i ){
 
 /* Find the number of pixel axes or parameters in the supplied array.
    Only proceed if it encompasses the requested index. */
-            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(char *) > jm ){
+            if( astSizeOf( (void *) (*item)[si][i] )/sizeof(char *) > (size_t) jm ){
 
 /* Return the required keyword value. */
                ret = (*item)[si][i][jm];
@@ -14778,7 +14790,6 @@ static int GoodWarns( const char *value, int *status ){
    const char *c  ;      /* Pointer to next character */
    char buf[100];        /* Buffer for condition name */
    int inword;           /* Are we in a word? */
-   int n;                /* Number of conditions supplied */
    int ret;              /* Returned value */
 
 /* Initialise */
@@ -14798,7 +14809,6 @@ static int GoodWarns( const char *value, int *status ){
    inword = 0;
    buf[ 0 ] = ' ';
    b = buf + 1;
-   n = 0;
    ret = 1;
 
 /* Loop round each character in the supplied string. */
@@ -14814,13 +14824,9 @@ static int GoodWarns( const char *value, int *status ){
 /* Check the word is legal by searching for it in the string of all
    conditions, which should be lower case and have spaces at start and end.
    The word in the buffer is delimited by spaces and so it will not match
-   a substring within a condition. If it is legal increment the number of
-   conditions found. */
-         if( strstr( ALLWARNINGS, buf ) ){
-            n++;
-
-/* Otherwise, report an error and break. */
-         } else {
+   a substring within a condition. If it is not legal, report an error and
+   break. */
+         if( !strstr( ALLWARNINGS, buf ) ){
             ret = 0;
             *(--b) = 0;
             astError( AST__ATTIN, "astSetWarnings(fitschan): Unknown "
@@ -23643,7 +23649,12 @@ static int Match( const char *test, const char *temp, int maxfld, int *fields,
    if( match && type == 'd' && a > test ){
       if( *nfld < maxfld ){
          sprintf( match_fmt, "%%%dd", (int) ( a - test ) );
+/* The field width of a scanf conversion cannot be supplied as an
+   argument, so the format is built at run time. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
          astSscanf( test, match_fmt, fields + *nfld );
+#pragma GCC diagnostic pop
       }
       (*nfld)++;
    }
@@ -27653,7 +27664,7 @@ static void RoundFString( char *text, int width, int fitsrnd, int *status ){
    there was no rounding. */
       c = ltext;
       if( *c == ' ' ) c++;
-      if( astChrLen( c ) <= len0 ) strcpy( text, c );
+      if( astChrLen( c ) <= (size_t) len0 ) strcpy( text, c );
 
 
 /* Free local resources. */
@@ -27754,7 +27765,7 @@ static int SAOTrans( AstFitsChan *this, AstFitsChan *out, const char *method,
 #define NC 13
 
 /* Local Variables: */
-   char keyname[10];
+   char keyname[ FITSNAMLEN + 20 ];
    double co[ 2 ][ NC ];
    double pv;
    int i;
@@ -27785,7 +27796,7 @@ static int SAOTrans( AstFitsChan *this, AstFitsChan *out, const char *method,
 
 /* Get the value of the next "COi_j" keyword. If any of the first 3 values
    are missing on either axis, we assume this is not an SAO header. */
-            sprintf( keyname, "CO%d_%d", i + 1, m + 1 );
+            snprintf( keyname, sizeof( keyname ), "CO%d_%d", i + 1, m + 1 );
             if( !GetValue( this, keyname, AST__FLOAT, &co[ i ][ m ], 0, 1, method,
                            class, status ) ) {
                if( m < 3 ) is_sao = 0;
@@ -28736,7 +28747,7 @@ static void SetItem( double ****item, int i, int jm, char s, double val, int *st
 */
 
 /* Local Variables: */
-   int el;               /* Array index */
+   size_t el;            /* Array index */
    int nel;              /* Number of elements in array */
    int si;               /* Integer co-ordinate version index */
 
@@ -28898,7 +28909,7 @@ static void SetItemC( char *****item, int i, int jm, char s, const char *val,
 */
 
 /* Local Variables: */
-   int el;               /* Array index */
+   size_t el;            /* Array index */
    int nel;              /* Number of elements in array */
    int si;               /* Integer co-ordinate version index */
 
@@ -30976,6 +30987,7 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    int defdate;             /* Can the date keywords be defaulted? */
    int found;               /* Was a TIMESYS keyword found? */
    int i;                   /* Character count */
+   size_t nc;               /* Length of an axis symbol, at most 4 */
    int isys;                /* Celestial coordinate system */
    int latax;               /* Index of latitude axis in SkyFrame */
    int lonax;               /* Index of longitude axis in SkyFrame */
@@ -31160,12 +31172,19 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
                lonsym = "UNLN";
             }
 
-            strncpy( lontype, lonsym, 4 );
-            for( i = strlen( lonsym ); i < 4; i++ ) {
+/* The symbols are exactly four characters long. They are copied into
+   the fixed-width CTYPE fields without a terminator, which the caller
+   adds. */
+            nc = strlen( lonsym );
+            if( nc > 4 ) nc = 4;
+            memcpy( lontype, lonsym, nc );
+            for( i = (int) nc; i < 4; i++ ) {
                lontype[ i ] = '-';
             }
-            strncpy( lattype, latsym, 4 );
-            for( i = strlen( latsym ); i < 4; i++ ) {
+            nc = strlen( latsym );
+            if( nc > 4 ) nc = 4;
+            memcpy( lattype, latsym, nc );
+            for( i = (int) nc; i < 4; i++ ) {
                lattype[ i ] = '-';
             }
          }
@@ -32451,7 +32470,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                      } else {
                         sprj[ 4 ] = 0;
                      }
-                     strncpy( spectype + 4, sprj, 4 );
+/* The projection code is always four characters long. It is copied into
+   the fixed-width field of spectype, which is already terminated by the
+   snprintf above. */
+                     memcpy( spectype + 4, sprj, 4 );
                      cval = spectype;
                      SetValue( ret, FormatKey( "CTYPE", j + 1, -1, s, status ),
                               (void *) &cval, AST__STRING, NULL, status );
@@ -33224,8 +33246,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                   sprintf( format, "projp%d=", iproj );
                   start = strstr( watmem, format );
                   if( start ) {
-                     sprintf( format, "projp%d=%%lf", iproj );
-                     if( astSscanf( start, format, &projp ) ){
+                     if( astSscanf( start + strlen( format ), "%lf", &projp ) ){
                         SetValue( ret, FormatKey( "PV", axlat + 1, iproj, ' ', status ),
                                   (void *) &projp, AST__FLOAT,
                                   "ZPN projection parameter", status );
@@ -33721,7 +33742,7 @@ int Split( AstFitsChan *this, const char *card, char **name, char **value,
    keyword name (not strictly legal, but a warning will have been issued
    by CheckFitsName in such cases). */
                d = strchr( card + FITSNAMLEN, '/' );
-               if( !d || ( d - card ) >= nc ){
+               if( !d || (size_t)( d - card ) >= nc ){
                   ncv = nc - FITSNAMLEN - 1;
                   d = NULL;
                } else {
@@ -40177,9 +40198,12 @@ static AstMapping *WcsOthers( AstFitsChan *this, FitsStore *store, char s,
             if( ckeyval && astChrLen( ckeyval ) > 0 ) {
                if( newdom ) {
                   char tmpbuf[ 600 ];
+                  size_t tmplen;
                   snprintf( tmpbuf, sizeof(tmpbuf), "%s-%s", newdom, buf2 );
-                  strncpy( buf, tmpbuf, sizeof(buf) );
-                  buf[ sizeof(buf) - 1 ] = '\0';
+                  tmplen = strlen( tmpbuf );
+                  if( tmplen > sizeof(buf) - 1 ) tmplen = sizeof(buf) - 1;
+                  memcpy( buf, tmpbuf, tmplen );
+                  buf[ tmplen ] = '\0';
                } else {
                   snprintf( buf, sizeof(buf), "%s", buf2 );
                   newdom = buf;
@@ -46621,7 +46645,8 @@ int astKeyFields_( AstFitsChan *this, const char *filter, int maxfld,
            ubnd, lbnd, status );
 }
 
-int astFindFits_( AstFitsChan *this, const char *name, char *card, int inc, int *status ){
+int astFindFits_( AstFitsChan *this, const char *name, char card[ AST__FITSCHAN_FITSCARDLEN + 1 ],
+                  int inc, int *status ){
    if( !astOK ) return 0;
    return (**astMEMBER(this,FitsChan,FindFits))( this, name, card, inc, status );
 }

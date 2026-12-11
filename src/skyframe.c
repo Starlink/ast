@@ -407,6 +407,10 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        that has no length. A box of zero width needed an unlimited number
 *        of parallels, which was converted to an int, and the loop over
 *        them could take tens of seconds.
+*     10-DEC-2026 (TIMJ):
+*        NormalPoints: initialise the centre of the largest longitude gap.
+*        Compare the astUnformat character count with the string length as
+*        unsigned values.
 *class--
 */
 
@@ -7584,7 +7588,7 @@ static AstPointSet *NormalPoints( AstFrame *this_frame, AstPointSet *in, int con
    int ilast;                    /* Index of last non-empty bin */
    int ingap;                    /* Currently in a gap? */
    int maxgap;                   /* Length of largest gap found so far */
-   int maxgap_centre;            /* Index at centre of largest gap found so far */
+   int maxgap_centre = 0;        /* Index at centre of largest gap found so far */
    int npoint;                   /* Number of points to transform */
    int point;                    /* Loop counter for points */
 
@@ -9133,7 +9137,7 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
       if( setting[ offset + nc ] == ',' ) {
          nc++;
          nc += astUnformat( this, 1, setting + offset + nc, &dval2 );
-         if( nc == strlen( setting + offset ) ) {
+         if( (size_t) nc == strlen( setting + offset ) ) {
             astSetSkyRef( this, 0, dval1 );
             astSetSkyRef( this, 1, dval2 );
             ok = 1;
@@ -9187,7 +9191,7 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
       if( setting[ offset + nc ] == ',' ) {
          nc++;
          nc += astUnformat( this, 1, setting + offset + nc, &dval2 );
-         if( nc == strlen( setting + offset ) ) {
+         if( (size_t) nc == strlen( setting + offset ) ) {
             astSetSkyRefP( this, 0, dval1 );
             astSetSkyRefP( this, 1, dval2 );
             ok = 1;

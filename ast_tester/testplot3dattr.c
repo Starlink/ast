@@ -20,6 +20,8 @@
 *     and compared by astEqual, while an unset or cleared component stays
 *     unset.
 *
+*     astText accepts the three-component up vector a Plot3D takes.
+*
 *     Built as C11 because it serialises to Native form.
 */
 
@@ -220,6 +222,34 @@ static void test_equal_sees_norm( void ) {
    astEnd;
 }
 
+/* A Plot3D takes a three-component up vector.  Norm is set so that the
+   text is passed to the grf3d module, whose log output reads all three
+   components. */
+static void test_text_three_component_up( void ) {
+   float gbox[6] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
+   double bbox[6] = { 0.5, 0.5, 0.5, 10.5, 10.5, 10.5 };
+   double pos[3] = { 5.0, 5.0, 5.0 };
+   float up[3] = { 0.0f, 0.5f, 1.0f };
+   AstPlot3D *p;
+   FILE *fp = tmpfile();
+
+   if( !fp ) {
+      fail( "tmpfile", "cannot create the grf3d log file" );
+      return;
+   }
+
+   astGrf3DLogInit( fp );
+   astBegin;
+   p = astPlot3D( astFrame( 3, " " ), gbox, bbox, " " );
+   astSet( p, "Norm(1)=0,Norm(2)=0,Norm(3)=1" );
+   astText( p, "label", pos, up, "CC" );
+   expect_ok( "astText with a three-component up vector" );
+   astEnd;
+   astGrf3DLogClose();
+   fclose( fp );
+   astGrf3DLogInit( NULL );
+}
+
 int main( void ) {
    astWatch( &status );
 
@@ -229,6 +259,7 @@ int main( void ) {
    test_plane_suffixes();
    test_norm_round_trip();
    test_equal_sees_norm();
+   test_text_three_component_up();
 
    astGrfLogClose();
    astGrf3DLogClose();

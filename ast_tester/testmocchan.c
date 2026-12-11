@@ -150,6 +150,25 @@ static void checkZeroLineLen( int *status ) {
    astClearStatus;
 }
 
+/* A MocChan writes only Mocs. Writing any other Object returns zero
+   without an error and writes nothing. */
+static void checkWriteNonMoc( int *status ) {
+   AstFrame *frm;
+   AstMocChan *mch;
+   int ret;
+
+   if( *status != 0 ) return;
+   frm = astFrame( 2, " " );
+   mch = astMocChan( NULL, sink, " " );
+   filelen = 0;
+   ret = astWrite( mch, frm );
+   if( !astOK || ret != 0 || filelen != 0 )
+      stopit( "Error non-Moc 1", status );
+   astClearStatus;
+   astAnnul( mch );
+   astAnnul( frm );
+}
+
 static void sink( const char *line ) {
    if( filelen < MXLINE && line && line[0] ) {
       strncpy( files[filelen], line, LINELEN - 1 );
@@ -276,6 +295,7 @@ int main( void ) {
    checkLoadMasterDump( "backcompat_json.ast", "JSON", status );
    checkZeroLineLen( status );
    checkLoadNegativeLineLen( status );
+   checkWriteNonMoc( status );
 
    astEnd;
 

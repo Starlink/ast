@@ -102,6 +102,10 @@ f     The FluxFrame class does not define any new routines beyond those
 *     16-NOV-2026 (TIMJ):
 *        Dump and astLoadFluxFrame: use snprintf to format the name of the
 *        item that holds the preferred units for a System.
+*     10-DEC-2026 (TIMJ):
+*        Match: initialise the index of the matching target axis. Dump and
+*        Load: use an unsigned loop counter for the length of the UsedUnits
+*        keyword names. Remove variables that were set but never read.
 *class--
 */
 
@@ -322,16 +326,12 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 
 /* Local Variables: */
    AstFluxFrame *this;           /* Pointer to the FluxFrame structure */
-   int len;                      /* Length of attrib string */
 
 /* Check the global error status. */
    if ( !astOK ) return;
 
 /* Obtain a pointer to the FluxFrame structure. */
    this = (AstFluxFrame *) this_object;
-
-/* Obtain the length of the "attrib" string. */
-   len = strlen( attrib );
 
 /* Check the attribute name and clear the appropriate attribute. */
 
@@ -922,7 +922,6 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    AstFluxFrame *this;           /* Pointer to the FluxFrame structure */
    const char *result;           /* Pointer value to return */
    double dval;                  /* Attribute value */
-   int len;                      /* Length of attrib string */
 
 /* Initialise. */
    result = NULL;
@@ -935,9 +934,6 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 
 /* Obtain a pointer to the FluxFrame structure. */
    this = (AstFluxFrame *) this_object;
-
-/* Obtain the length of the attrib string. */
-   len = strlen( attrib );
 
 /* Compare "attrib" with each recognised attribute name in turn,
    obtaining the value of the required attribute. If necessary, write
@@ -2412,7 +2408,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int iaxis0;                   /* Axis index underlying axis 0 */
    int iaxis;                    /* Axis index */
    int match;                    /* Coordinate conversion possible? */
-   int target_axis0;             /* Index of FluxFrame axis in the target */
+   int target_axis0 = -1;        /* Index of FluxFrame axis in the target */
    int target_naxes;             /* Number of target axes */
 
 /* Initialise the returned values. */
@@ -2722,7 +2718,6 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
    double dval;                  /* Floating point attribute value */
    int len;                      /* Length of setting string */
    int nc;                       /* No. of characters read */
-   int ulen;                     /* Used length of setting string */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -2732,9 +2727,6 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 
 /* Obtain the length of the setting string. */
    len = strlen( setting );
-
-/* Obtain the used length of the setting string. */
-   ulen = astChrLen( setting );
 
 /* Test for each recognised attribute in turn, using "astSscanf" to parse the
    setting string and extract the attribute value (or an offset to it in the
@@ -3028,7 +3020,6 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
    AstFluxFrame *temp;        /* Pointer to copy of target FluxFrame */
    AstSystemType align_sys;   /* System in which to align the FluxFrames */
    int match;                 /* Coordinate conversion is possible? */
-   int report;                /* Report errors if FluxFrames cannot be aligned? */
 
 /* Initialise the returned values. */
    *map = NULL;
@@ -3051,10 +3042,6 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
 /* Form the result from a copy of the target. */
       *result = astCopy( target );
 
-/* Initialise a flag to indicate that MakeFluxMapping should not report
-   errors if no Mapping can be created. */
-      report = 0;
-
 /* If required, overlay the template attributes on to the result FluxFrame.
    Also get the system in which to align the two FluxFrames. These are the
    values from the template (if there is a template). */
@@ -3062,14 +3049,6 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
          astOverlay( template, template_axes, *result );
          if( astIsAFluxFrame( template ) ) {
             align_sys = astGetAlignSystem( template );
-
-/* Since we now know that both the template and target are FluxFrames, it
-   should usually be possible to convert betwen them. If conversion is
-   *not* possible then the user will probably be interested in knowing the
-   reason why conversion is not possible. Therefore, indicate that
-   MakeFluxMapping should report errors if no Mapping can be created. */
-            report = 1;
-
          } else {
             align_sys = astGetAlignSystem( target );
          }
@@ -3442,7 +3421,6 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 
 /* Local Variables: */
    AstFluxFrame *this;           /* Pointer to the FluxFrame structure */
-   int len;                      /* Length of attrib string */
    int result;                   /* Result value to return */
 
 /* Initialise. */
@@ -3453,9 +3431,6 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 
 /* Obtain a pointer to the FluxFrame structure. */
    this = (AstFluxFrame *) this_object;
-
-/* Obtain the length of the attrib string. */
-   len = strlen( attrib );
 
 /* Check the attribute name and test the appropriate attribute. */
 
@@ -3820,7 +3795,7 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    char comm[ 80 ];              /* Buffer for comment */
    double dval;                  /* Double value */
    int i;                        /* Loop count */
-   int j;                        /* Loop count */
+   size_t j;                       /* Loop count */
    int set;                      /* Attribute value set? */
 
 /* Check the global error status. */
@@ -4195,7 +4170,7 @@ AstFluxFrame *astLoadFluxFrame_( void *mem, size_t size, AstFluxFrameVtab *vtab,
    char buff[ 20 ];              /* Buffer for item name */
    char *sval;                   /* Pointer to string value */
    int i;                        /* Loop count */
-   int j;                        /* Get a pointer to the thread specific global data structure. */
+   size_t j;                       /* Get a pointer to the thread specific global data structure. */
 
 /* Loop count */
    int sys;                      /* System value */

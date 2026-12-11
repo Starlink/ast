@@ -1,0 +1,2 @@
+Reading an invalid ASDF file with a YamlChan could crash after reporting the error, for instance when a rotate3d transform has no phi angle, when the steps of a wcs are not objects, or when an equinox or obstime is given as a plain number rather than a time.
+astRead now reports the error and returns a null pointer.

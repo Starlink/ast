@@ -124,10 +124,10 @@ static int roundtrip( AstFrameSet *fs, const char *encoding,
       int found = 0;
 
       if( !strcmp( expect_key, "CTYPE" ) ) {
-         char trykey[9];
+         char trykey[32];
          int iax;
          for( iax = 1; iax <= 9 && !found; iax++ ) {
-            sprintf( trykey, "CTYPE%d", iax );
+            snprintf( trykey, sizeof trykey, "CTYPE%d", iax );
             astClear( fc, "Card" );
             if( astGetFitsS( fc, trykey, &got_val ) &&
                 !strcmp( got_val, expect_val ) ) found = 1;
@@ -1366,7 +1366,7 @@ static void testgrismorder( int errbase, double morder, int *status ) {
 
    if( !astOK ) return;
 
-   fc = astFitsChan( NULL, NULL, "" );
+   fc = astFitsChan( NULL, NULL, " " );
    astPutFits( fc, "CTYPE1  = 'WAVE-GRI'", 0 );
    astPutFits( fc, "CRVAL1  =            5.0E-7", 0 );
    astPutFits( fc, "CRPIX1  =                1.0", 0 );

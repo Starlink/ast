@@ -75,6 +75,8 @@ f     The SpecFluxFrame class does not define any new routines beyond those
 *     13-NOV-2026 (TIMJ):
 *        GetTitle: do not write beyond the end of the buffer when the
 *        Labels of the two component Frames are long.
+*     10-DEC-2026 (TIMJ):
+*        Remove variables that were set but never read.
 *class--
 */
 
@@ -467,9 +469,7 @@ void astInitSpecFluxFrameVtab_(  AstSpecFluxFrameVtab *vtab, const char *name, i
 
 /* Local Variables: */
    astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
-   AstObjectVtab *object;        /* Pointer to Object component of Vtab */
    AstFrameVtab *frame;          /* Pointer to Frame component of Vtab */
-   AstMappingVtab *mapping;      /* Pointer to Mapping component of Vtab */
 
 /* Check the local error status. */
    if ( !astOK ) return;
@@ -495,9 +495,7 @@ void astInitSpecFluxFrameVtab_(  AstSpecFluxFrameVtab *vtab, const char *name, i
 
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
-   object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
-   mapping = (AstMappingVtab *) vtab;
 
 /* Store replacement pointers for methods which will be over-ridden by
    new member functions implemented here. */
@@ -1705,13 +1703,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 */
 
 /* Local Variables: */
-   AstSpecFluxFrame *this;            /* Pointer to the SpecFluxFrame structure */
 
 /* Check the global error status. */
    if ( !astOK ) return;
-
-/* Obtain a pointer to the SpecFluxFrame structure. */
-   this = (AstSpecFluxFrame *) this_object;
 
 /* Write out values representing the instance variables for the
    SpecFluxFrame class.  Accompany these with appropriate comment strings,

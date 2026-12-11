@@ -113,6 +113,12 @@ f     only within textual output (e.g. from AST_WRITE).
 *        string. The number of leading spaces was added to it first, so the
 *        search began beyond the end of the string and the length of the
 *        field was too large.
+*     10-DEC-2026 (TIMJ):
+*        AxisFormat: mark the format taken from the Format attribute as
+*        a run-time format for -Wformat-nonliteral.
+*     11-DEC-2026 (TIMJ):
+*        Format values with snprintf into the size of the buffer rather
+*        than sprintf (-Wdeprecated-declarations on macOS).
 *class--
 */
 
@@ -810,12 +816,20 @@ static const char *AxisFormat( AstAxis *this, double value, int *status ) {
          errno = 0;
          if( nc > AST__AXIS_AXISFORMAT_BUFF_LEN ) {
             ncc = 0;
-         } else if( integ ) {
-            ncc = snprintf( axisformat_buff + nc,
-                            sizeof( axisformat_buff ) - nc, fmt, (int) x );
          } else {
-            ncc = snprintf( axisformat_buff + nc,
-                            sizeof( axisformat_buff ) - nc, fmt, x );
+
+/* The format is derived from the user-supplied Format attribute value, so
+   it cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+            if( integ ) {
+               ncc = snprintf( axisformat_buff + nc,
+                               sizeof( axisformat_buff ) - nc, fmt, (int) x );
+            } else {
+               ncc = snprintf( axisformat_buff + nc,
+                               sizeof( axisformat_buff ) - nc, fmt, x );
+            }
+#pragma GCC diagnostic pop
          }
          nc += ncc;
 
@@ -1784,7 +1798,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    if ( !strcmp( attrib, "digits" ) ) {
       digits = astGetAxisDigits( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", digits );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          digits );
          result = getattrib_buff;
       }
 
@@ -1793,7 +1808,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "direction" ) ) {
       direction = astGetAxisDirection( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", direction );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          direction );
          result = getattrib_buff;
       }
 
@@ -1802,7 +1818,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "top" ) ) {
       dval = astGetAxisTop( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
          result = getattrib_buff;
       }
 
@@ -1811,7 +1828,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "bottom" ) ) {
       dval = astGetAxisBottom( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
          result = getattrib_buff;
       }
 
@@ -1905,7 +1923,8 @@ static const char *GetDefaultFormat( AstAxis *this, int *status ){
 
 /* Create the default format value and store it in the "format_buff"
    static variable. */
-   (void) sprintf( getdefaultformat_buff, "%%1.%dG", astGetAxisDigits( this ) );
+   (void) snprintf( getdefaultformat_buff, sizeof( getdefaultformat_buff ),
+                    "%%1.%dG", astGetAxisDigits( this ) );
 
 /* Return a pointer to the "format_buff" static variable. */
    return getdefaultformat_buff;
@@ -2258,7 +2277,7 @@ static char *ParseAxisFormat( const char *fmt0, int digs, int *log, int *sign,
 
 /* Put the precision into the new string, following the field width. */
             b = new + ( a - result );
-            b += sprintf( b, ".%d", digs );
+            b += snprintf( b, rlen + 22 - ( b - new ), ".%d", digs );
 
 /* Copy the remainder of the original format string to the new format
    string. */
@@ -3059,7 +3078,7 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    if( lab && strcmp( lab, sval ) ) {
       (void) snprintf( comment, sizeof( comment ), "Axis units (%s)", lab );
    } else {
-      (void) sprintf( comment, "Axis units" );
+      strcpy( comment, "Axis units" );
    }
 
 /* Write out the Unit value. */

@@ -782,6 +782,14 @@ f     - Title: The Plot title drawn using AST_GRID
 *        hole in the projection that matches its neighbours in length and
 *        direction is no longer drawn straight.
 
+*     10-DEC-2026 (TIMJ):
+*        Overlap: store no bounding box for a label that DrawText does not
+*        draw. TickMarks: initialise the reference value for the other axis.
+*        GVec: check both components of the supplied vector for AST__BAD.
+*        Declare astPlotId_ locally (-Wmissing-prototypes), make the
+*        TextLabels prototype agree with its definition (-Warray-parameter),
+*        declare the GrfSet wrapper pointer with a (void) parameter list, and
+*        compare label and escape sequence lengths as unsigned values.
 *class--
 */
 
@@ -2391,7 +2399,7 @@ static void RightVector( AstPlot *, float *, float *, float *, float *, const ch
 static void SaveTick( AstPlot *, int, double, double, int, int * );
 static void SetTickValues( AstPlot *, int, int, double *, int, double *, int * );
 static void Text( AstPlot *, const char *, const double [], const float [], const char *, int * );
-static void TextLabels( AstPlot *, int, int *, const char *, const char *, int * );
+static void TextLabels( AstPlot *, int, int [2], const char *, const char *, int * );
 static void Ticker( AstPlot *, int, int, double, double *, double, int, int, EdgeCrossingsStatics **, const char *, const char *, int * );
 static void UpdateConcat( float *, float *, float, float, float, float, float *, float *, float, float, float *, float *, float *, float *, int * );
 
@@ -6279,7 +6287,7 @@ static char **CheckLabels2( AstPlot *this, AstFrame *frame, int axis,
    const char *label;        /* Pointer to formatted tick value */
    double val[ 2 ];          /* Workspace for normalizing */
    int i;                    /* Tick index */
-   int llen;                 /* Number of characters in curent label */
+   size_t llen;               /* Number of characters in curent label */
    int ok;                   /* Are the old labels OK to be used? */
 
 /* Check the global status. */
@@ -6316,7 +6324,7 @@ static char **CheckLabels2( AstPlot *this, AstFrame *frame, int axis,
 
 /* Store the new label. */
             list[ i ] = (char *) astStore( NULL, (void *) label,
-                                           (size_t) (llen + 1) );
+                                           llen + 1 );
          }
       }
 
@@ -18022,7 +18030,7 @@ f     - YB( 4 ) = REAL (Returned) - Returned holding the y coordinate of
    const char *class;      /* Object class */
    const char *method;     /* Current method */
    int ifun;               /* Index into grf function list */
-   void (* wrapper)();     /* Wrapper function for C Grf routine*/
+   void (* wrapper)( void ); /* Wrapper function for C Grf routine*/
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -19604,7 +19612,7 @@ static int GVec( AstPlot *this, AstMapping *mapping, double *phy,
 /* If both vectors are defined and of comparable length, return the
    vector which is most nearly parallel to the supplied vector. Note, we
    assume that the supplied vector [dx,dy] is a unit vector. */
-            } else if( *dx != AST__BAD && *dx != AST__BAD ){
+            } else if( *dx != AST__BAD && *dy != AST__BAD ){
                if( ( dx1*(*dx) + dy1*(*dy) )/dd1 >
                    ( dx2*(*dx) + dy2*(*dy) )/dd2 ){
                   *dx = dx1;
@@ -19698,7 +19706,7 @@ static int HasEscapes( const char *text, int *status ) {
 /* If not, there must be an escape sequence later in the string if the
    number of characters skipped by the above call to astFindEscape is less
    than the length of the string. */
-   } else if( nc < strlen( text ) ) {
+   } else if( (size_t) nc < strlen( text ) ) {
       result = 1;
    }
 
@@ -23578,6 +23586,12 @@ static int Overlap( AstPlot *this, int mode, int esc, const char *text, float x,
 
 /* Check the global status. */
    if( !astOK ) return ret;
+
+/* DrawText returns no bounding box for the cases it does not draw (no
+   text, a bad reference position or a zero up-vector). Such a label
+   occupies no space, so it overlaps nothing and is not stored. */
+   if( !text || !text[ 0 ] || x == AST__BAD || y == AST__BAD ||
+       ( upx == 0.0 && upy == 0.0 ) ) return ret;
 
 /* Get the bounds of the box containing the new label. */
    DrawText( this, 0, esc, text, x, y, just, upx, upy,
@@ -27553,7 +27567,7 @@ static TickInfo *TickMarks( AstPlot *this, int axis, double *cen, double *gap,
    double *ticks;      /* Pointer to major tick mark values */
    double *minticks;   /* Pointer to minor tick mark values */
    double junk;        /* Unused value */
-   double refval;      /* Value for other axis to use when normalizing */
+   double refval = AST__BAD; /* Value for other axis to use when normalizing */
    double used_gap;    /* The gap size actually used */
    int bot_digits;     /* Digits value which makes labels as short as possible */
    int digits;         /* New Digits value */
@@ -32222,6 +32236,11 @@ AstKeyMap *astGetGrfContext_( AstPlot *this, int *status ) {
    astINVOKE) alone. In general, they are named after the
    corresponding protected version of the function, but with "Id"
    appended to the name. */
+
+/* The following function has a public prototype only (i.e. no protected
+   prototype), so we must provide a local prototype for use within this
+   module. */
+AstPlot *astPlotId_( void *, const float [4], const double [4], const char *, ... );
 
 /* Special interface function implementations. */
 /* ------------------------------------------- */

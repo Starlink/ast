@@ -168,6 +168,16 @@ f     The YamlChan class does not define any new routines beyond those
 *        scalar. The ASDF ndarray schema requires a sequence for inline
 *        data, and a KeyMap cannot tell a vector of one element from a
 *        scalar.
+*     10-DEC-2026 (TIMJ):
+*        Write and read the AZP projection, not SZP, as the ASDF
+*        zenithal_perspective transform. WriteFrame: return NULL for a Frame
+*        with no ASDF equivalent. Do not crash on a rotate3d, wcs or time in
+*        an ASDF file that is invalid. FmtDouble: return NULL if no buffer is
+*        supplied. Initialise variables in Read, Write, IsA<Class>, IsPolyMap
+*        and ReadYAMLEvent that the compilers cannot prove assigned, compare
+*        character counts with lengths as unsigned values, copy the bad-value
+*        string with memcpy and an explicit length, and remove the unused
+*        lines_written counter of non-thread-safe builds.
 *class--
 */
 
@@ -403,13 +413,6 @@ static int class_init = 0;       /* Virtual function table initialised? */
 
 /* Buffer returned by GetAttrib. */
 static char getattrib_buff[ GETATTRIB_BUFF_LEN + 1 ];
-
-#if defined( YAML_BACKEND )
-
-/* Number of lines written to the output. */
-static int lines_written = 0;
-
-#endif
 
 #endif
 
@@ -1270,7 +1273,7 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
    AstObject *new;
    AstYamlParser parser;
    AstYamlChan *this;
-   AstKeyMap *values;
+   AstKeyMap *values = NULL;
 
 /* Initialise. */
    new = NULL;
@@ -1878,9 +1881,9 @@ static int Write( AstChannel *this_channel, AstObject *obj, int *status ) {
 #else
 
 /* Local Variables: */
-   AstKeyMap *km;
+   AstKeyMap *km = NULL;
    AstYamlChan *this;
-   const char *key;
+   const char *key = NULL;
    int enc;
    int ret;
    AstYamlEmitter *emitter;
@@ -3104,14 +3107,17 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
    int n1;
    int n2;
 
+/* Nothing can be formatted without a buffer. */
+   if( !buf ) return NULL;
+
 /* If the supplied value was AST__BAD, store the value of macro
    AST__BAD_STRING ("<bad>") in the returned string (truncated if
    the string is too short to hold it). Also do this if the buffer
    is too short to hold a full formatted value. */
    if( dval == AST__BAD || buflen < EXTRA + MINDIG ) {
       nc = strlen( AST__BAD_STRING );
-      if( nc > buflen - 1 ) nc = buflen - 1;
-      strncpy( buf, AST__BAD_STRING, nc );
+      if( (size_t) nc > buflen - 1 ) nc = buflen - 1;
+      memcpy( buf, AST__BAD_STRING, nc );
       buf[ nc ] = 0;
 
    } else {
@@ -4924,9 +4930,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
    AstKeyMap *subkm;
    AstTimeFrame *tfrm;
    char vbuf[ 200 ];
-   const char *value;
-   const char *format;
-   const char *scale;
+   const char *value = NULL;
+   const char *format = NULL;
+   const char *scale = NULL;
    double result;
    int type;
    size_t nc;
@@ -5030,8 +5036,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
 /* Read a numerical MJD value from the value string. */
    nc = astUnformat( tfrm, 0, value, &result );
 
-/* Report an error if the whole string was not read. */
-   if( nc != strlen( value ) && astOK ) {
+/* Report an error if the whole string was not read. The status is tested
+   first since "value" may be NULL if an error has been reported. */
+   if( astOK && nc != strlen( value ) ) {
       astError( AST__BYAML, "astRead(YamlChan): The format of the Time object "
                 "'%s' ('%s') is not supported by AST.", status, name, value );
 
@@ -5505,7 +5512,7 @@ static int IsA##Class( const char *class, int *status ){ \
    int major; \
    int minor; \
    int patch; \
-   int result; \
+   int result = 0; \
 \
 /* Check inherited status and check that a string was supplied. */ \
    if( !astOK || !class ) return 0; \
@@ -5930,7 +5937,7 @@ static AstMapping *IsPolyMap( AstMapping *map, int *status ){
    int i;
    int invert1;
    int invert2;
-   int ischeby;
+   int ischeby = 0;
    int j;
    int ncoeff;
    int ncoeff_this;
@@ -9396,7 +9403,7 @@ static AstMapping *ReadRotate3d( AstKeyMap *km, int *status ){
    AstMapping *totmap;
    AstMapping **maplist;
    AstMapping *result;
-   AstMapping *mm;
+   AstMapping *mm = NULL;
    AstSphMap *sm;
    AstZoomMap *zm;
    const char *dir;
@@ -9615,7 +9622,7 @@ static AstMapping *ReadRotateSequence3d( AstKeyMap *km, int *status ){
 
 /* Get the axes about which to rotate. */
       axes_order = Get0C( km, "axes_order", 0, NULL, status );
-      if( axes_order && strlen( axes_order) != nang && astOK ){
+      if( axes_order && strlen( axes_order) != (size_t) nang && astOK ){
          astError( AST__BYAML, "astRead(YamlChan): Expected %d characters "
                    "in axes_order ('%s') but got %d.", status, nang,
                    axes_order, (int) strlen( axes_order) );
@@ -10134,7 +10141,7 @@ static AstMapping *ReadSkyProjection( AstKeyMap *km, int inunit, int outunit,
          type = AST__ARC;
 
       } else if( strstr( km_class, "/zenithal_perspective-" ) ) {
-         type = AST__SZP;
+         type = AST__AZP;
          pv[ 1 ] = Get0D( km, "mu", 1, 0.0, status );
          pv[ 2 ] = Get0D( km, "gamma", 1, 0.0, status );
          maxm = 2;
@@ -11239,7 +11246,7 @@ static AstFrameSet *ReadWcs( AstYamlChan *this, AstKeyMap *km, int *status ){
 /* Local Variables: */
    AstFrame *frame;
    AstFrameSet *result;
-   AstMapping *map;
+   AstMapping *map = NULL;
    AstMapping *mapnext;
    AstMapping *pmap;
    AstMapping *totmap;
@@ -11491,7 +11498,7 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
 
 /* Local Variables: */
    AstKeyMap *kmval;
-   char *anchor;
+   char *anchor = NULL;
    char *class;
    char *text;
    double dval;
@@ -16019,7 +16026,7 @@ static AstKeyMap *WriteFrame( AstYamlChan *this, AstFrame *obj, int *status ) {
 
 /* Local Variables: */
    const char *class;
-   AstKeyMap *ret;
+   AstKeyMap *ret = NULL;
 
 /* Check the global error status. */
    if( !astOK ) return NULL;
@@ -17357,7 +17364,7 @@ static const char *WcsMapAsdfClass( AstWcsMap *map, AstKeyMap *km_pv,
    } else if( type == AST__ARC ){
       class = "asdf/transform/zenithal_equidistant-1.2.0";
 
-   } else if( type == AST__SZP ){
+   } else if( type == AST__AZP ){
       class = "asdf/transform/zenithal_perspective-1.3.0";
       astMapPut0D( km_pv, "mu", astGetPV( map, ilat, 1 ), NULL );
       astMapPut0D( km_pv, "gamma", astGetPV( map, ilat, 2 ), NULL );

@@ -403,6 +403,7 @@ endif()
 
 # --- Tests using internal headers (#define astCLASS) ---
 ast_add_test(testresimp INTERNAL_HEADERS)
+ast_add_test(testunit INTERNAL_HEADERS)
 ast_add_test(testissimp INTERNAL_HEADERS)
 ast_add_test(testchebyinverse INTERNAL_HEADERS)
 
@@ -1479,7 +1480,7 @@ if(PLPLOT_FOUND)
         EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot> $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot> ${PLPLOT_LIBRARIES}
         TEST_ARGS "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/wcsconv/inputs/lsst.fits-wcs" " " " " "testplotter.pdf"
     )
-    target_include_directories(testplotter PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_include_directories(testplotter SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplotter PRIVATE ${PLPLOT_LIBRARY_DIRS})
 
     ast_add_test(testplot3d_c
@@ -1489,7 +1490,7 @@ if(PLPLOT_FOUND)
         EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot> $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot> ${PLPLOT_LIBRARIES}
         TEST_ARGS "testplot3d.pdf"
     )
-    target_include_directories(testplot3d_c PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_include_directories(testplot3d_c SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplot3d_c PRIVATE ${PLPLOT_LIBRARY_DIRS})
 
     # --- Plotter smoke tests ---
@@ -1598,6 +1599,18 @@ if(AST_BUILD_FORTRAN)
     if(AST_SANITIZER_COMPILE_FLAGS)
         target_compile_options(ast_star_compat PRIVATE ${AST_SANITIZER_COMPILE_FLAGS})
     endif()
+    # The stubs define Starlink entry points whose prototypes live in the
+    # Starlink headers, which this build deliberately does not have.
+    if(AST_WARNING_FLAGS)
+        set_source_files_properties(
+            star_compat/err_standalone.c
+            star_compat/psx_standalone.c
+            star_compat/chr_standalone.c
+            star_compat/cnf_standalone.c
+            star_compat/num_standalone.c
+            PROPERTIES COMPILE_OPTIONS "-Wno-missing-prototypes")
+    endif()
+    ast_apply_dev_options(ast_star_compat)
 
     # Helper: add a Fortran test program and register it with ctest.
     # Test names get a _f suffix to distinguish from C equivalents.

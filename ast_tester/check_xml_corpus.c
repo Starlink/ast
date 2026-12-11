@@ -139,6 +139,8 @@ static int have_error = 0;
 static int nmessages = 0;
 
 /* Record a failed check. */
+static void fail( const char *fmt, ... )
+   __attribute__((format(printf, 1, 2)));
 static void fail( const char *fmt, ... ) {
    va_list ap;
    printf( "%s: ", docname );

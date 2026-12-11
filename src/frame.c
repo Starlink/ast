@@ -361,6 +361,12 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        used by SLALIB, which the function no longer returns, so such a
 *        date was accepted and its value had not been set. A day that is
 *        not valid for its month is still accepted.
+*     10-DEC-2026 (TIMJ):
+*        astAxNorm_: call the member function as a statement rather than
+*        returning its void result (-Wpedantic). Correct the local prototype
+*        of astPickAxesId_ so that it declares that function
+*        (-Wmissing-prototypes). Compare the astUnformat result with the
+*        remaining string length as unsigned values.
 *class--
 */
 
@@ -10530,7 +10536,7 @@ L1:
 
 /* Convert the string to a radians value before use. */
       ival = astUnformat( skyframe, 1, setting + off2, &dval );
-      if ( ival == astChrLen( setting ) - off2  ) {
+      if ( (size_t) ival == astChrLen( setting ) - off2  ) {
          astSetObsLat( this, dval*sign );
 
 /* Report an error if the string value wasn't recognised. */
@@ -10570,7 +10576,7 @@ L1:
 
 /* Convert the string to a radians value before use. */
       ival = astUnformat( skyframe, 1, setting + off2, &dval );
-      if ( ival == astChrLen( setting ) - off2  ) {
+      if ( (size_t) ival == astChrLen( setting ) - off2  ) {
          astSetObsLon( this, dval*sign );
 
 /* Report an error if the string value wasn't recognised. */
@@ -15885,7 +15891,8 @@ double astAxDistance_( AstFrame *this, int axis, double v1, double v2, int *stat
 void astAxNorm_( AstFrame *this, int axis, int oper, int nval, double *values,
                  int *status ){
    if ( !astOK ) return;
-   return (**astMEMBER(this,Frame,AxNorm))( this, axis, oper, nval, values, status );
+   (**astMEMBER(this,Frame,AxNorm))( this, axis, oper, nval, values, status );
+   return;
 }
 double astAxOffset_( AstFrame *this, int axis, double v1, double dist, int *status ) {
    if ( !astOK ) return AST__BAD;
@@ -16039,7 +16046,7 @@ AstPointSet *astNormalPoints_( AstFrame *this, AstPointSet *in,
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
-AstFrame *PickAxesId_( AstFrame *, int, const int[], AstMapping **, int * );
+AstFrame *astPickAxesId_( AstFrame *, int, const int[], AstMapping **, int * );
 AstFrame *astFrameId_( int, const char *, ... );
 const char *astFormatId_( AstFrame *, int, double, int * );
 int astUnformatId_( AstFrame *, int, const char *, double *, int * );

@@ -1,3 +1,7 @@
+/* A translation unit must contain a declaration, and everything else here
+   is only needed for thread-safe builds. */
+#include <stdlib.h>
+
 #if defined( THREAD_SAFE )
 
 #define astCLASS
@@ -5,7 +9,6 @@
 #include "globals.h"
 #include "error.h"
 #include <pthread.h>
-#include <stdlib.h>
 #include <stdio.h>
 
 /* Configuration results. */

@@ -366,6 +366,9 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        The 4-byte astMask<X> interface returns zero, rather than an
 *        uninitialised value, if it cannot allocate its 8-byte copies of
 *        the bounds.
+*     10-DEC-2026 (TIMJ):
+*        OverlapX: initialise the inside flag, which is not set after an
+*        error. Declare astMapRegionId_ locally (-Wmissing-prototypes).
 *class--
 
 *  Implementation Notes:
@@ -7365,7 +7368,7 @@ static int OverlapX( AstRegion *that, AstRegion *this, int *status ){
    int good;                      /* Any good axis values found? */
    int i;                         /* Mesh axis index */
    int iax;                       /* Axis index */
-   int inside1;                   /* The position is inside reg1? */
+   int inside1 = 0;               /* The position is inside reg1? */
    int inside2;                   /* The position is inside reg2? */
    int ip;                        /* Index of point */
    int j;                         /* Mesh point index */
@@ -14405,6 +14408,7 @@ MAKE_MASK4_(UB,unsigned char)
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
+AstRegion *astMapRegionId_( AstRegion *, AstMapping *, AstFrame *, int * );
 
 /* Special interface function implementations. */
 /* ------------------------------------------- */

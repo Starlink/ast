@@ -204,6 +204,10 @@ f     - AST_CURRENTTIME: Return the current system time
 *        the end of the result. If the date made by setting fields to zero
 *        cannot be read, as is the case if its month or year is zero, use
 *        the method of the parent class.
+*     10-DEC-2026 (TIMJ):
+*        GetTitle: do not pass a null time scale string to sprintf. Format,
+*        Match and Unformat: initialise the date separator, the matching
+*        target axis index and the date read from the string.
 *class--
 */
 
@@ -1630,7 +1634,7 @@ static const char *Format( AstFrame *this_frame, int axis, double value, int *st
    AstTimeFrame *this;
    AstTimeScaleType ts;
    char *d;
-   char sep;
+   char sep = ' ';
    char tbuf[ 100 ];
    char sign[ 2 ];
    const char *fmt;
@@ -3154,6 +3158,7 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
    AstTimeFrame *this;           /* Pointer to TimeFrame structure */
    const char *fmt;              /* Pointer to original Format string */
    const char *result;           /* Pointer to result string */
+   const char *tsstr;            /* Time scale code string */
    double ltoff;                 /* Local Time offset from UTC (hours) */
    double orig;                  /* Time origin (seconds) */
    int fmtSet;                   /* Was Format attribute set? */
@@ -3195,7 +3200,8 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
    Do not do this if the system is BEPOCH since BEPOCH can only be used
    with the TT timescale. */
          if( system != AST__BEPOCH && astTestTimeScale( this ) ) {
-            nc = sprintf( gettitle_buff + pos, " [%s", TimeScaleString( ts, status ) );
+            tsstr = TimeScaleString( ts, status );
+            nc = sprintf( gettitle_buff + pos, " [%s", tsstr ? tsstr : "unknown" );
             pos += nc;
 
 /* For Local Time, include the offset from UTC. */
@@ -4178,7 +4184,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int iaxis0;                   /* Axis index underlying axis 0 */
    int iaxis;                    /* Axis index */
    int match;                    /* Coordinate conversion possible? */
-   int target_axis0;             /* Index of TimeFrame axis in the target */
+   int target_axis0 = -1;        /* Index of TimeFrame axis in the target */
    int target_naxes;             /* Number of target axes */
 
 /* Initialise the returned values. */
@@ -6136,10 +6142,10 @@ static int Unformat( AstFrame *this_frame, int axis, const char *string,
    char *old_fmt;
    char *str;
    const char *txt;
-   double mjd;
+   double mjd = AST__BAD;
    double val1;
    int l;
-   int lt;
+   int lt = 0;
    int nc1;
    int nc;
    int ndp;

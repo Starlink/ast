@@ -133,6 +133,12 @@ f     - AST_WRITE: Write an Object to a Channel
 *        needs. It was written with vsprintf into 201 characters on the
 *        stack, which a warning that quoted a long value from the data
 *        being read overflowed.
+*     10-DEC-2026 (TIMJ):
+*        astWriteFlush_: call the member function as a statement rather than
+*        returning its void result (-Wpedantic).
+*     11-DEC-2026 (TIMJ):
+*        Format values with snprintf into the size of the buffer rather
+*        than sprintf (-Wdeprecated-declarations on macOS).
 *class--
 */
 
@@ -979,7 +985,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    if ( !strcmp( attrib, "comment" ) ) {
       comment = astGetComment( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", comment );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          comment );
          result = getattrib_buff;
       }
 
@@ -988,7 +995,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "full" ) ) {
       full = astGetFull( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", full );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          full );
          result = getattrib_buff;
       }
 
@@ -997,7 +1005,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "indent" ) ) {
       indent = astGetIndent( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", indent );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          indent );
          result = getattrib_buff;
       }
 
@@ -1006,7 +1015,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "reportlevel" ) ) {
       report_level = astGetReportLevel( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", report_level );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          report_level );
          result = getattrib_buff;
       }
 
@@ -1015,7 +1025,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "skip" ) ) {
       skip = astGetSkip( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", skip );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          skip );
          result = getattrib_buff;
       }
 
@@ -1034,7 +1045,8 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    } else if ( !strcmp( attrib, "strict" ) ) {
       strict = astGetStrict( this );
       if ( astOK ) {
-         (void) sprintf( getattrib_buff, "%d", strict );
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%d",
+                          strict );
          result = getattrib_buff;
       }
 
@@ -1711,7 +1723,7 @@ f     set to an error value,
 
 /* Loop round all warnings, adding them into the KeyMap. */
       for( i = 0; i < this->nwarn; i++ ){
-         sprintf( key, "Warning_%d", i + 1 );
+         snprintf( key, sizeof( key ), "Warning_%d", i + 1 );
          astMapPut0C( result, key, (this->warnings)[ i ], " " );
       }
    }
@@ -4572,7 +4584,7 @@ static void WriteDouble( AstChannel *this, const char *name,
 /* Format the value as a string and append this. Make sure "-0" isn't
    produced. Use a magic string to represent bad values. */
       if( value != AST__BAD ) {
-         (void) sprintf( buff, "%.*g", AST__DBL_DIG, value );
+         (void) snprintf( buff, sizeof( buff ), "%.*g", AST__DBL_DIG, value );
          if ( !strcmp( buff, "-0" ) ) {
             buff[ 0 ] = '0';
             buff[ 1 ] = '\0';
@@ -4824,7 +4836,7 @@ static void WriteInt( AstChannel *this, const char *name, int set, int helpful,
       line = astAppendString( line, &nc, " = " );
 
 /* Format the value as a decimal string and append this. */
-      (void) sprintf( buff, "%d", value );
+      (void) snprintf( buff, sizeof( buff ), "%d", value );
       line = astAppendString( line, &nc, buff );
 
 /* If required, also append the comment. */
@@ -4965,7 +4977,7 @@ static void WriteInt64( AstChannel *this, const char *name, int set, int helpful
       line = astAppendString( line, &nc, " = " );
 
 /* Format the value as a decimal string and append this. */
-      (void) sprintf( buff, "%" PRId64, value );
+      (void) snprintf( buff, sizeof( buff ), "%" PRId64, value );
       line = astAppendString( line, &nc, buff );
 
 /* If required, also append the comment. */
@@ -6934,7 +6946,8 @@ AstKeyMap *astWarnings_( AstChannel *this, int *status ){
 }
 void astWriteFlush_( AstChannel *this, int *status ){
    if( !astOK ) return;
-   return (**astMEMBER(this,Channel,WriteFlush))( this, status );
+   (**astMEMBER(this,Channel,WriteFlush))( this, status );
+   return;
 }
 
 /* Because of the variable argument list, we need to work a bit harder on

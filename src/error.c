@@ -146,6 +146,8 @@
 *        the stack while the error about it was being reported.
 *     16-NOV-2026 (TIMJ):
 *        astBacktrace: use snprintf to format each line.
+*     10-DEC-2026 (TIMJ):
+*        astGetStatusPtr_: declare an empty parameter list as (void).
 */
 
 /* Define the astCLASS macro (even although this is not a class
@@ -837,7 +839,7 @@ void astGetAt_( const char **routine, const char **file, int *line ){
    *line = current_line;
 }
 
-int *astGetStatusPtr_(){
+int *astGetStatusPtr_( void ){
 /*
 *+
 *  Name:

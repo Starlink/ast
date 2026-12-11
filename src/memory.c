@@ -182,6 +182,12 @@
 *        if the total size requested, including the memory header, cannot
 *        be represented by a size_t. Previously the size wrapped round, so
 *        that a block far smaller than requested was returned.
+*     10-DEC-2026 (TIMJ):
+*        astBeginPM, astEndPM: track the nesting depth of permanent-memory
+*        blocks only in thread-safe builds, where it controls the mutex.
+*        astSscanf_: tell the compiler that the caller's format is not a
+*        string literal (-Wformat-nonliteral). astChrMatchN: count the
+*        compared characters as an unsigned value.
 */
 
 /* Configuration results. */
@@ -549,9 +555,6 @@ static int cache_init = 0;
 
 /* Should the cache be used? */
 static int use_cache = 0;
-
-/* Depth of nesting of astBeginPM/astEndPM blocks */
-static int pm_depth = 0;
 
 #endif
 
@@ -1667,7 +1670,7 @@ int astChrMatchN_( const char *str1, const char *str2, size_t n, int *status ) {
 
 /* Local Variables: */
    int match;                    /* Strings match? */
-   int nc;                       /* Number of characters compared so far */
+   size_t nc;                    /* Number of characters compared so far */
 
 /* Check the global error status. */
    if ( !astOK ) return 0;
@@ -4675,10 +4678,15 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 /* Use the native sscanf with the modified format string. Note, we cannot
    use vsscanf because it is not ANSI C. Instead, we list the pointers
    explicitly. */
+/* The format is newfor, a modified copy of the caller's format, so it
+   cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
             ret = sscanf( str, newfor, ptr[0], ptr[1], ptr[2], ptr[3],
                           ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                           ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                           ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#pragma GCC diagnostic pop
 
 /* Now look through the original format string for conversions specifiers.
    If any %n conversions are found which are preceded by a space, then
@@ -4753,10 +4761,14 @@ int astSscanf_( const char *str, const char *fmt, ...) {
 /* If the format string should not trigger any known problems, use sscanf
    directly. */
       } else if( astOK ) {
+/* The format is supplied by the caller, so it cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
          ret = sscanf( str, fmt, ptr[0], ptr[1], ptr[2], ptr[3],
                        ptr[4], ptr[5], ptr[6], ptr[7], ptr[8], ptr[9],
                        ptr[10], ptr[11], ptr[12], ptr[13], ptr[14],
                        ptr[15], ptr[16], ptr[17], ptr[18], ptr[19] );
+#pragma GCC diagnostic pop
       }
    }
 
@@ -5375,10 +5387,12 @@ void astBeginPM_( int *status ) {
    can proceed safe in the knowledge that the top-level entry in this thread
    has locked the mute, ensuring that no other threads can enter an
    astBeginPM/astEndPM block. The mutex is unlocked by astEndPM. */
+#if defined( THREAD_SAFE )
    if( pm_depth == 0 ) LOCK_PM_MUTEX;
 
 /* Increment the depth of astBeginPM/astEndPM block nesting. */
    pm_depth++;
+#endif
 
 /* The global Perm_Mem flag indicates whether or not subsequent memory
    management functions in this module should store pointers to allocated
@@ -5438,11 +5452,13 @@ void astEndPM_( int *status ) {
    }
 
 /* Decrement the level of nesting of astBeginPM/astEndPM blocks. */
+#if defined( THREAD_SAFE )
    pm_depth--;
 
 /* If this thread has now ended the top level block, unlock the PM
    mutex so that other threads can start an astBeginPM/astEndPM block */
    if( pm_depth == 0 ) UNLOCK_PM_MUTEX;
+#endif
 }
 
 void astFlushMemory_( int leak, int *status ) {

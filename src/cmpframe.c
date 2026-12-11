@@ -265,6 +265,9 @@ f     The CmpFrame class does not define any new routines beyond those
 *        to a copy of itself, because the Frame method tests whether the
 *        conversion between the two Frames is a UnitMap and a Region acting
 *        as a Mapping never is.
+*     10-DEC-2026 (TIMJ):
+*        NormalPoints: initialise the returned PointSet pointer, so that an
+*        error reported before it is set does not annul an invalid pointer.
 *class--
 */
 
@@ -5895,7 +5898,7 @@ static AstPointSet *NormalPoints( AstFrame *this_frame, AstPointSet *in, int con
    AstPointSet *in2;             /* Pointer to input PointSet for frame2 */
    AstPointSet *out1;            /* Pointer to output PointSet for frame1 */
    AstPointSet *out2;            /* Pointer to output PointSet for frame2 */
-   AstPointSet *result;          /* Pointer to returned PointSet */
+   AstPointSet *result = NULL;   /* Pointer to returned PointSet */
    const int *perm;              /* Pointer to axis permutation array */
    int nax;                      /* Number of Frame axes */
    int naxes1;                   /* Number of axes in frame1 */

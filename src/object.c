@@ -260,6 +260,13 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *     16-NOV-2026 (TIMJ):
 *        EnvSet: use snprintf to format the name of the environment
 *        variable.
+*     10-DEC-2026 (TIMJ):
+*        VSet: declare it with a printf format attribute, and mark the edited
+*        format as a run-time format (-Wformat-nonliteral). Declare
+*        astExportId_ and astThreadId_ locally (-Wmissing-prototypes), remove
+*        an unused declaration of the globals pointer from astCreatedAtId_
+*        (-Wunused-variable), and hold the FromStringSource line length as an
+*        unsigned value.
 *class--
 */
 
@@ -491,7 +498,7 @@ static void SetAttrib( AstObject *, const char *, int * );
 static void SetID( AstObject *, const char *, int * );
 static void SetIdent( AstObject *, const char *, int * );
 static void Show( AstObject *, int * );
-static void VSet( AstObject *, const char *, char **, va_list, int * );
+static void VSet( AstObject *, const char *, char **, va_list, int * ) __attribute__((format(printf,2,0)));
 static void EnvSet( AstObject *, int * );
 
 static int GetUseDefs( AstObject *, int * );
@@ -4725,7 +4732,7 @@ static const char *FromStringSource( void ){
    StringData *data;     /* Data passed to the sink function */
    char *nl;             /* Pointer to next newline character */
    int *status;          /* Pointer to local status value */
-   int nc;               /* Number of characters to read from serialisation */
+   size_t nc;             /* Number of characters to read from serialisation */
    int status_value;     /* Local status value */
 
 /* Set up the local status */
@@ -4743,7 +4750,7 @@ static const char *FromStringSource( void ){
    nl = strchr( data->ptr, '\n' );
 
 /* Get the number of characters to copy. */
-   nc = nl ? nl - data->ptr : strlen( data->ptr );
+   nc = nl ? (size_t)( nl - data->ptr ) : strlen( data->ptr );
 
 /* Copy them into the returned buffer, including an extra character for
    the terminating null. */
@@ -4967,7 +4974,12 @@ static void VSet( AstObject *this, const char *settings, char **text,
                      if( !astOK ) break;
                   }
                   va_copy( args2, args );
+/* The format in "buff1" is a copy of the caller's format, edited at run
+   time, so it cannot be a string literal. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
                   nc = vsnprintf( buff2, (size_t) buff_len + 1, buff1, args2 );
+#pragma GCC diagnostic pop
                   va_end( args2 );
                } while( nc > buff_len );
             } else {
@@ -6318,6 +6330,8 @@ void astImportId_( AstObject *, int * );
 void astSetId_( void *, const char *, ... );
 void astLockId_( AstObject *, int, int * );
 void astUnlockId_( AstObject *, int, int * );
+void astExportId_( AstObject *, int * );
+int astThreadId_( AstObject *, int, int * );
 
 
 /* External Interface Functions. */
@@ -7090,7 +7104,6 @@ c--
 */
 
 /* Local Variables: */
-   astDECLARE_GLOBALS            /* Thread-specific global data */
    int ihandle;                  /* Result to return */
 
 /* Initialise */

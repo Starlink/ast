@@ -54,6 +54,8 @@ f     The StcResourceProfile class does not define any new routines beyond those
 *  History:
 *     26-NOV-2004 (DSB):
 *        Original version.
+*     10-DEC-2026 (TIMJ):
+*        Remove variables that were set but never read.
 *class--
 */
 
@@ -175,8 +177,6 @@ void astInitStcResourceProfileVtab_(  AstStcResourceProfileVtab *vtab, const cha
 
 /* Local Variables: */
    astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
-   AstMappingVtab *mapping;      /* Pointer to Mapping component of Vtab */
-   AstStcVtab *stc;        /* Pointer to Stc component of Vtab */
 
 /* Check the local error status. */
    if ( !astOK ) return;
@@ -202,8 +202,6 @@ void astInitStcResourceProfileVtab_(  AstStcResourceProfileVtab *vtab, const cha
 
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
-   mapping = (AstMappingVtab *) vtab;
-   stc = (AstStcVtab *) vtab;
 
 
 /* Store replacement pointers for methods which will be over-ridden by
@@ -267,13 +265,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 */
 
 /* Local Variables: */
-   AstStcResourceProfile *this;                 /* Pointer to the StcResourceProfile structure */
 
 /* Check the global error status. */
    if ( !astOK ) return;
-
-/* Obtain a pointer to the StcResourceProfile structure. */
-   this = (AstStcResourceProfile *) this_object;
 
 /* Write out values representing the instance variables for the
    StcResourceProfile class.  Accompany these with appropriate comment strings,

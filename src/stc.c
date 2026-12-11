@@ -87,6 +87,8 @@ f     - AST_GETSTCNCOORD: Returns the number of AstroCoords elements in an Stc
 *        by a KeyMap holding Regions. The array of KeyMaps now grows as
 *        they are read, rather than being sized by a count taken from the
 *        dump without question.
+*     10-DEC-2026 (TIMJ):
+*        Remove variables that were set but never read.
 *class--
 */
 
@@ -309,16 +311,12 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 
 /* Local Variables: */
    AstStc *this;                 /* Pointer to the Stc structure */
-   int len;                      /* Length of attrib string */
 
 /* Check the global error status. */
    if ( !astOK ) return;
 
 /* Obtain a pointer to the Stc structure. */
    this = (AstStc *) this_object;
-
-/* Obtain the length of the "attrib" string. */
-   len = strlen( attrib );
 
 /* Check the attribute name and clear the appropriate attribute. */
 
@@ -785,7 +783,6 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 /* Local Variables: */
    AstStc *this;                 /* Pointer to the Stc structure */
    const char *result;           /* Pointer value to return */
-   int len;                      /* Length of attrib string */
 
 /* Initialise. */
    result = NULL;
@@ -795,9 +792,6 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 
 /* Obtain a pointer to the Stc structure. */
    this = (AstStc *) this_object;
-
-/* Obtain the length of the attrib string. */
-   len = strlen( attrib );
 
 /* Compare "attrib" with each recognised attribute name in turn,
    obtaining the value of the required attribute. If necessary, write
@@ -2852,8 +2846,6 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 */
 
 /* Local Variables: */
-   AstStc *this;                 /* Pointer to the Stc structure */
-   int len;                      /* Length of attrib string */
    int result;                   /* Result value to return */
 
 /* Initialise. */
@@ -2861,12 +2853,6 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 
 /* Check the global error status. */
    if ( !astOK ) return result;
-
-/* Obtain a pointer to the Stc structure. */
-   this = (AstStc *) this_object;
-
-/* Obtain the length of the attrib string. */
-   len = strlen( attrib );
 
 /* Check the attribute name and test the appropriate attribute. */
 

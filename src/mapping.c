@@ -487,6 +487,12 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        the Mappings were then applied to the wrong numbers of axes.
 *        Also report an error if the Mappings supplied for merging in
 *        series do not fit together, rather than giving them to a class.
+*     10-DEC-2026 (TIMJ):
+*        FindGradient, RebinSeq<X> and astMapMerge_: initialise variables
+*        that are not set after an error or are set on a correlated branch.
+*        Correct the local prototypes of astDecomposeId_ and astMapBoxId_ so
+*        that they declare those functions (-Wmissing-prototypes), and
+*        compare loop counters with the linear fit size as unsigned values.
 *class--
 */
 
@@ -1366,7 +1372,7 @@ static double FindGradient( AstMapping *map, double *at, int ax1, int ax2,
    double gmax;
    double gmin;
    double ret;
-   double x1;
+   double x1 = AST__BAD;
    double x2;
    double x[ RATE_ORDER + 2 ];
    double y1;
@@ -10733,7 +10739,7 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;
@@ -12406,7 +12412,7 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
    astDECLARE_GLOBALS            /* Thread-specific data */ \
    double *w;                    /* Pointer to next weight value */ \
    double mwpip;                 /* Mean weight per input pixel */ \
-   double neff;                  /* Effective number of contributing input pixels */ \
+   double neff = 0.0;            /* Effective number of contributing input pixels */ \
    double newval;                /* New value for mwpip */ \
    double std;                   /* Standard deviation of weights */ \
    double sw2;                   /* Sum of squared weights at output pixel */ \
@@ -14943,7 +14949,7 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;
@@ -21207,7 +21213,7 @@ static void TranGridAdaptively( AstMapping *this, int ncoord_in,
 
 /* If a fit was returned, check there are no bad values in it. */
          if( isLinear ){
-            for( i = 0; i < nfitpar; i++ ){
+            for( i = 0; (size_t) i < nfitpar; i++ ){
                if( linear_fit[ i ] == AST__BAD ) {
                   isLinear = 0;
                   break;
@@ -24569,7 +24575,7 @@ int astMapMerge_( AstMapping *this, int where, int series, int *nmap,
    int iout;
    int nin_new;
    int nin_old;
-   int nmap_old;
+   int nmap_old = 0;
    int nout_new;
    int nout_old;
    int ok_new;
@@ -25259,8 +25265,8 @@ int astQuadApprox_( AstMapping *this,  const double lbnd[2],
 /* The following functions have public prototypes only (i.e. no
    protected prototypes), so we must provide local prototypes for use
    within this module. */
-void DecomposeId_( AstMapping *, AstMapping **, AstMapping **, int *, int *, int *, int * );
-void MapBoxId_( AstMapping *, const double [], const double [], int, int, double *, double *, double [], double [], int * );
+void astDecomposeId_( AstMapping *, AstMapping **, AstMapping **, int *, int *, int *, int * );
+void astMapBoxId_( AstMapping *, const double [], const double [], int, int, double *, double *, double [], double [], int * );
 double astRateId_( AstMapping *, double *, int, int, int * );
 void astMapSplitId_( AstMapping *, int, const int *, int *, AstMapping **,
                      int * );

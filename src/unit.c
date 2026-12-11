@@ -117,6 +117,10 @@
 *        astUnitMapper: leave the loop over the basic units if an error has
 *        been reported. The trees for the next unit could not be made, and
 *        the NULL pointers were dereferenced.
+*     10-DEC-2026 (TIMJ):
+*        astUnitAnalyser: the powers array has ten elements, one for each
+*        basic unit. Compare the strcspn result with the token length as
+*        unsigned values, and remove variables that were set but never read.
 */
 
 /* Module Macros. */
@@ -485,7 +489,7 @@ static const char *CleanExp( const char *exp, int *status ) {
    Any alphabetical word followed by a sign and a digit is taken as
    <word>^<sign><digit>. */
       if( l > 1 && *t != '-' && *t != '+' &&
-          strcspn( t, "0123456789" ) == l - 1 ) {
+          strcspn( t, "0123456789" ) == (size_t)( l - 1 ) ) {
          nt = astMalloc( l + 2 );
          if( nt ) {
             strcpy( nt, t );
@@ -959,7 +963,6 @@ static int ComplicateTree( UnitNode **node, int *status ) {
    UnitNode *node1;
    UnitNode *node2;
    UnitNode *node3;
-   Oper op;
    double con;
    double fk;
    int k;
@@ -985,8 +988,6 @@ static int ComplicateTree( UnitNode **node, int *status ) {
 
 /* Now undo specific simplifications appropriate to the nature of the node at
    the head of the tree. */
-   op = (*node)->opcode;
-
 /* If the head is an OP_MULT node with a constant first argument and
    a "LN" second argument, rearrange the nodes to represent ln(x**k) instead
    of k*ln(x). If k is an integer multiple of "0.1/ln(10)" convert the "ln"
@@ -5199,7 +5200,7 @@ static int SplitUnit( const char *str, int ls, const char *u, int cs,
    return ret;
 }
 
-double astUnitAnalyser_( const char *in, double powers[9], int *status ){
+double astUnitAnalyser_( const char *in, double powers[NQUANT], int *status ){
 /*
 *+
 *  Name:
@@ -5213,7 +5214,7 @@ double astUnitAnalyser_( const char *in, double powers[9], int *status ){
 
 *  Synopsis:
 *     #include "unit.h"
-*     double astUnitAnalyser_( const char *in, double powers[9] )
+*     double astUnitAnalyser_( const char *in, double powers[10] )
 
 *  Class Membership:
 *     Unit member function.
@@ -5234,7 +5235,8 @@ double astUnitAnalyser_( const char *in, double powers[9], int *status ){
 *        in the array. The returns values represent a system of units which is
 *        a scaled form of the supplied units, expressed in the basic units of
 *        m, kg, s, rad, K, count, adu, photon, mag and pixel. For instance, a
-*        returned array of [1,0,-2,0,0,0,0,0,0] would represent "m/s**2".
+*        returned array of [0,1,-2,0,0,0,0,0,0,0] would represent "m/s**2". The
+*        array must have room for ten values; the tenth is the power of pixel.
 
 *  Returned Value:
 *     A scaling factor for the supplied units. The is the value, in the

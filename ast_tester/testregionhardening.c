@@ -602,7 +602,7 @@ static int test_ellipses( void ) {
    const char *fwd[ 2 ] = { "a = qif( x > 0, 5, <bad> )",
                             "b = qif( x > 0, 7, <bad> )" };
    const char *inv[ 2 ] = { "x = a", "y = b" };
-   double angle[ 1 ] = { 0.3 };
+   double angle[ 2 ] = { 0.3, 0.0 };  /* Only the first element is used. */
    double axes[ 2 ] = { 0.2, 0.1 };
    double c1[ 2 ] = { 0.0, 0.0 };
    double c2[ 2 ] = { 10.0, 10.0 };
