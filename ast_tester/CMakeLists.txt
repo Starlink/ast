@@ -427,6 +427,7 @@ ast_add_test(testdssmap)
 ast_add_test(testmoccds)
 ast_add_test(testmocboundary)
 ast_add_test(testunitnorm)
+ast_add_test(testmathmap)
 ast_add_test(testobjectkeymap)
 
 # --- Tests needing data files ---

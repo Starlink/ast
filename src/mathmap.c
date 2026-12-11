@@ -114,6 +114,14 @@ f     The MathMap class does not define any new routines beyond those
 *        inputs, or if any function is missing. The functions are stored
 *        as they are read, so that the memory used no longer depends on
 *        the number of functions the dump claims to hold.
+*     10-DEC-2026 (TIMJ):
+*        Transform(): evaluate any output that is also an input (as when
+*        an array is transformed in place) into workspace, and copy it to
+*        the output array once every function has been evaluated. The
+*        output was used as the first element of the evaluation stack, so
+*        a constant or intermediate value overwrote the input before it
+*        was read, and a later function read an input that an earlier
+*        output had overwritten.
 *class--
 */
 
@@ -5333,11 +5341,15 @@ static AstPointSet *Transform( AstMapping *map, AstPointSet *in,
    AstMathMap *this;             /* Pointer to MathMap to be applied */
    AstPointSet *result;          /* Pointer to output PointSet */
    double **data_ptr;            /* Array of pointers to coordinate data */
+   double *alias;                /* Workspace for outputs that are inputs */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
    double *work;                 /* Workspace for intermediate results */
+   int ialias;                   /* Counter for outputs that are inputs */
    int idata;                    /* Loop counter for data pointer elements */
    int ifun;                     /* Loop counter for functions */
+   int iin;                      /* Loop counter for input coordinates */
+   int nalias;                   /* Number of outputs that are inputs */
    int ncoord_in;                /* Number of coordinates per input point */
    int ncoord_out;               /* Number of coordinates per output point */
    int ndata;                    /* Number of data pointer elements filled */
@@ -5350,6 +5362,7 @@ static AstPointSet *Transform( AstMapping *map, AstPointSet *in,
 /* Initialise variables to avoid "used of uninitialised variable"
    messages from dumb compilers. */
    work = NULL;
+   alias = NULL;
 
 /* Obtain a pointer to the MathMap. */
    this = (AstMathMap *) map;
@@ -5394,6 +5407,28 @@ static AstPointSet *Transform( AstMapping *map, AstPointSet *in,
    data, intermediate results and output data. */
    data_ptr = astMalloc( sizeof( double * ) * (size_t) ( ncoord_in + nfun ) );
 
+/* Count the output coordinate arrays that are also input coordinate
+   arrays, as when the caller transforms an array in place. Each function
+   reads its inputs while it writes its output, and a later function may
+   read an input that an earlier one has written, so each of these
+   outputs is evaluated into workspace and copied to the output array
+   once every function has been evaluated. There is nothing to do if
+   there are no points. */
+   nalias = 0;
+   if ( astOK && npoint > 0 ) {
+      for ( idata = 0; idata < ncoord_out; idata++ ) {
+         for ( iin = 0; iin < ncoord_in; iin++ ) {
+            if ( ptr_out[ idata ] == ptr_in[ iin ] ) {
+               nalias++;
+               break;
+            }
+         }
+      }
+   }
+   if ( nalias ) {
+      alias = astMalloc( sizeof( double ) * (size_t) ( npoint * nalias ) );
+   }
+
 /* We now set up the "data_ptr" array to locate the data to be
    processed. */
    if ( astOK ) {
@@ -5414,9 +5449,18 @@ static AstPointSet *Transform( AstMapping *map, AstPointSet *in,
       }
 
 /* The final elements point at the output coordinate data arrays into
-   which the final results will be written. */
+   which the final results will be written, or at a vector of the
+   workspace for an output array that is also an input array. */
+      ialias = 0;
       for ( idata = 0; idata < ncoord_out; idata++ ) {
-         data_ptr[ ndata++ ] = ptr_out[ idata ];
+         data_ptr[ ndata ] = ptr_out[ idata ];
+         for ( iin = 0; iin < ncoord_in; iin++ ) {
+            if ( ptr_out[ idata ] == ptr_in[ iin ] ) {
+               data_ptr[ ndata ] = alias + ( ialias++ * npoint );
+               break;
+            }
+         }
+         ndata++;
       }
 
 /* Perform coordinate transformation. */
@@ -5439,12 +5483,24 @@ static AstPointSet *Transform( AstMapping *map, AstPointSet *in,
                            forward ? this->fwdstack : this->invstack,
                            data_ptr[ ifun + ncoord_in ], status );
       }
+
+/* Copy the results evaluated into workspace to the output arrays. */
+      if ( nalias && astOK ) {
+         for ( idata = 0; idata < ncoord_out; idata++ ) {
+            ndata = ncoord_in + nfun - ncoord_out + idata;
+            if ( data_ptr[ ndata ] != ptr_out[ idata ] ) {
+               (void) memcpy( ptr_out[ idata ], data_ptr[ ndata ],
+                              sizeof( double ) * (size_t) npoint );
+            }
+         }
+      }
    }
 
 /* Free the array of data pointers and any workspace allocated for
-   intermediate results. */
+   intermediate results or for outputs that are also inputs. */
    data_ptr = astFree( data_ptr );
    if ( nfun > ncoord_out ) work = astFree( work );
+   if ( nalias ) alias = astFree( alias );
 
 /* If an error occurred, then return a NULL pointer. If no output
    PointSet was supplied, also delete any new one that may have been
