@@ -793,6 +793,8 @@ f     - Title: The Plot title drawn using AST_GRID
 *     10-DEC-2026 (TIMJ):
 *        Overlap: store no bounding box for a label that DrawText does not
 *        draw. TickMarks: initialise the reference value for the other axis.
+*     10-DEC-2026 (TIMJ):
+*        GVec: check both components of the supplied vector for AST__BAD.
 *class--
 */
 
@@ -19615,7 +19617,7 @@ static int GVec( AstPlot *this, AstMapping *mapping, double *phy,
 /* If both vectors are defined and of comparable length, return the
    vector which is most nearly parallel to the supplied vector. Note, we
    assume that the supplied vector [dx,dy] is a unit vector. */
-            } else if( *dx != AST__BAD && *dx != AST__BAD ){
+            } else if( *dx != AST__BAD && *dy != AST__BAD ){
                if( ( dx1*(*dx) + dy1*(*dy) )/dd1 >
                    ( dx2*(*dx) + dy2*(*dy) )/dd2 ){
                   *dx = dx1;
