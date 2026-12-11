@@ -200,6 +200,8 @@ f     The StcsChan class does not define any new routines beyond those
 *        FormatValue, GetFmt: pass the precision and style of a number format
 *        as a structure and use "*" precisions, instead of building a
 *        format string (-Wformat-nonliteral).
+*        FormatValue returns an empty string if an error has already
+*        occurred.
 *class--
 */
 
@@ -1074,6 +1076,9 @@ static void FormatValue( char *buf, size_t len, const NumFormat *fmt,
 *        Pointer to the inherited status variable.
 
 */
+
+/* Return an empty string if an error has already occurred. */
+   buf[ 0 ] = 0;
 
 /* Check the global error status. */
    if ( !astOK ) return;
