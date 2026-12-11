@@ -1724,6 +1724,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     10-DEC-2026 (TIMJ):
 *        Copy fixed-width CTYPE segments and the Domain text with memcpy
 *        and an explicit length, not strncpy.
+*     11-DEC-2026 (TIMJ):
+*        DSSToStore: size the buffer for an "AMDXi" or "AMDYi" keyword name
+*        like the other formatted keyword names and write it with snprintf.
 *class--
 */
 
@@ -9969,7 +9972,7 @@ static void DSSToStore( AstFitsChan *this, FitsStore *store,
 /* Local Variables: */
    char *text;         /* Pointer to textual keyword value */
    char pltdecsn[11];  /* First 10 non-blank characters from PLTDECSN keyword */
-   char keyname[10];   /* Buffer for keyword name */
+   char keyname[ FITSNAMLEN + 20 ];/* Buffer for keyword name */
    double amdx[20];    /* AMDXi keyword value */
    double amdy[20];    /* AMDYi keyword value */
    double cnpix1;      /* CNPIX1 keyword value */
@@ -10029,10 +10032,10 @@ static void DSSToStore( AstFitsChan *this, FitsStore *store,
 /* Get the polynomial co-efficients. These can be defaulted if they are
    missing, so do not report an error. */
    for( i = 0; i < 20; i++ ){
-      (void) sprintf( keyname, "AMDX%d", i + 1 );
+      snprintf( keyname, sizeof( keyname ), "AMDX%d", i + 1 );
       amdx[i] = AST__BAD;
       GetValue( this, keyname, AST__FLOAT, amdx + i, 0, 1, method, class, status );
-      (void) sprintf( keyname, "AMDY%d", i + 1 );
+      snprintf( keyname, sizeof( keyname ), "AMDY%d", i + 1 );
       amdy[i] = AST__BAD;
       GetValue( this, keyname, AST__FLOAT, amdy + i, 0, 1, method, class, status );
    }
@@ -27770,7 +27773,7 @@ static int SAOTrans( AstFitsChan *this, AstFitsChan *out, const char *method,
 #define NC 13
 
 /* Local Variables: */
-   char keyname[30];
+   char keyname[ FITSNAMLEN + 20 ];
    double co[ 2 ][ NC ];
    double pv;
    int i;
