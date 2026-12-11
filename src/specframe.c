@@ -185,6 +185,8 @@ f     - AST_GETREFPOS: Get reference position in any celestial system
 *     10-DEC-2026 (TIMJ):
 *        Dump: use an unsigned loop counter for the length of the
 *        UsedUnits keyword names.
+*     10-DEC-2026 (TIMJ):
+*        Match: initialise the index of the matching target axis.
 *class--
 */
 
@@ -3136,7 +3138,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int iaxis0;                   /* Axis index underlying axis 0 */
    int iaxis;                    /* Axis index */
    int match;                    /* Coordinate conversion possible? */
-   int target_axis0;             /* Index of SpecFrame axis in the target */
+   int target_axis0 = -1;        /* Index of SpecFrame axis in the target */
    int target_naxes;             /* Number of target axes */
 
 /* Initialise the returned values. */

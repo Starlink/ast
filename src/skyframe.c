@@ -410,6 +410,8 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     10-DEC-2026 (TIMJ):
 *        Compare the astUnformat character count with the string length
 *        as unsigned values.
+*     10-DEC-2026 (TIMJ):
+*        NormalPoints: initialise the centre of the largest longitude gap.
 *class--
 */
 
@@ -7587,7 +7589,7 @@ static AstPointSet *NormalPoints( AstFrame *this_frame, AstPointSet *in, int con
    int ilast;                    /* Index of last non-empty bin */
    int ingap;                    /* Currently in a gap? */
    int maxgap;                   /* Length of largest gap found so far */
-   int maxgap_centre;            /* Index at centre of largest gap found so far */
+   int maxgap_centre = 0;        /* Index at centre of largest gap found so far */
    int npoint;                   /* Number of points to transform */
    int point;                    /* Loop counter for points */
 

@@ -125,6 +125,9 @@ f     The SwitchMap class does not define any new routines beyond those
 *        each must be a Mapping, the route Mappings must share their numbers
 *        of inputs and outputs with each other and with the SwitchMap, and
 *        the selector Mappings must match them.
+*     10-DEC-2026 (TIMJ):
+*        Equal, Transform and astSwitchMapId_: initialise the route Invert
+*        flags and the selector Mapping pointers.
 *class--
 */
 
@@ -287,8 +290,8 @@ static int Equal( AstObject *this_object, AstObject *that_object, int *status ) 
    int isinv2;
    int nroute;
    int result;
-   int rinv1;
-   int rinv2;
+   int rinv1 = 0;
+   int rinv2 = 0;
 
 /* Initialise. */
    result = 0;
@@ -1679,7 +1682,7 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    int npoint;
    int nroute;
    int rindex;
-   int rinv;
+   int rinv = 0;
    int selinv;
    int totpop;
 
@@ -2416,8 +2419,8 @@ f     function is invoked with STATUS set to an error value, or if it
 /* Local Variables: */
    astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
    AstSwitchMap *new;            /* Pointer to new SwitchMap */
-   AstMapping *fsmap;            /* Pointer to fwd selector Mapping */
-   AstMapping *ismap;            /* Pointer to inv selector Mapping */
+   AstMapping *fsmap = NULL;     /* Pointer to fwd selector Mapping */
+   AstMapping *ismap = NULL;     /* Pointer to inv selector Mapping */
    AstMapping **routemaps;       /* Array of route Mapping pointers */
    int i;                        /* Route Mappings index */
    va_list args;                 /* Variable argument list */

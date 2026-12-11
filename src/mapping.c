@@ -493,6 +493,9 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *     10-DEC-2026 (TIMJ):
 *        Compare loop counters with the linear fit size as unsigned
 *        values.
+*     10-DEC-2026 (TIMJ):
+*        FindGradient, RebinSeq<X> and astMapMerge_: initialise variables
+*        that are not set after an error or are set on a correlated branch.
 *class--
 */
 
@@ -1372,7 +1375,7 @@ static double FindGradient( AstMapping *map, double *at, int ax1, int ax2,
    double gmax;
    double gmin;
    double ret;
-   double x1;
+   double x1 = AST__BAD;
    double x2;
    double x[ RATE_ORDER + 2 ];
    double y1;
@@ -12412,7 +12415,7 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
    astDECLARE_GLOBALS            /* Thread-specific data */ \
    double *w;                    /* Pointer to next weight value */ \
    double mwpip;                 /* Mean weight per input pixel */ \
-   double neff;                  /* Effective number of contributing input pixels */ \
+   double neff = 0.0;            /* Effective number of contributing input pixels */ \
    double newval;                /* New value for mwpip */ \
    double std;                   /* Standard deviation of weights */ \
    double sw2;                   /* Sum of squared weights at output pixel */ \
@@ -24575,7 +24578,7 @@ int astMapMerge_( AstMapping *this, int where, int series, int *nmap,
    int iout;
    int nin_new;
    int nin_old;
-   int nmap_old;
+   int nmap_old = 0;
    int nout_new;
    int nout_old;
    int ok_new;

@@ -70,6 +70,9 @@
 *     10-DEC-2026 (TIMJ):
 *        AST_FINDFITS and AST_GETFITS<X>: use unsigned loop counters
 *        when copying into Fortran character arguments.
+*     10-DEC-2026 (TIMJ):
+*        TabSourceWrap: clear the source function status before checking the
+*        error status, so that it is never tested unset.
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from
@@ -345,8 +348,8 @@ static void TabSourceWrap( void (*tabsource)( void  ),
 
 /* Invoke the table source function (casting it to the F77 API first) to
    read the table, and store it in the FitsChan. */
+   LSTAT = 0;
    if( astOK ) {
-      LSTAT = 0;
       ( ( void (*)( F77_INTEGER_TYPE *, F77_CHARACTER_TYPE *, F77_INTEGER_TYPE *,
                     F77_INTEGER_TYPE *, F77_INTEGER_TYPE *, F77_TRAIL_TYPE ) ) tabsource )(
            INTEGER_ARG(&THIS_ID), CHARACTER_ARG(EXTNAME), INTEGER_ARG(&EXTVER),

@@ -177,6 +177,9 @@ f     The YamlChan class does not define any new routines beyond those
 *     10-DEC-2026 (TIMJ):
 *        WriteFrame: return NULL for a Frame with no ASDF equivalent. Do not
 *        crash on a rotate3d, wcs or time in an ASDF file that is invalid.
+*     10-DEC-2026 (TIMJ):
+*        Read, Write, IsA<Class>, IsPolyMap and ReadYAMLEvent: initialise
+*        variables that the compilers cannot prove assigned.
 *class--
 */
 
@@ -1279,7 +1282,7 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
    AstObject *new;
    AstYamlParser parser;
    AstYamlChan *this;
-   AstKeyMap *values;
+   AstKeyMap *values = NULL;
 
 /* Initialise. */
    new = NULL;
@@ -1887,9 +1890,9 @@ static int Write( AstChannel *this_channel, AstObject *obj, int *status ) {
 #else
 
 /* Local Variables: */
-   AstKeyMap *km;
+   AstKeyMap *km = NULL;
    AstYamlChan *this;
-   const char *key;
+   const char *key = NULL;
    int enc;
    int ret;
    AstYamlEmitter *emitter;
@@ -5518,7 +5521,7 @@ static int IsA##Class( const char *class, int *status ){ \
    int major; \
    int minor; \
    int patch; \
-   int result; \
+   int result = 0; \
 \
 /* Check inherited status and check that a string was supplied. */ \
    if( !astOK || !class ) return 0; \
@@ -5943,7 +5946,7 @@ static AstMapping *IsPolyMap( AstMapping *map, int *status ){
    int i;
    int invert1;
    int invert2;
-   int ischeby;
+   int ischeby = 0;
    int j;
    int ncoeff;
    int ncoeff_this;
@@ -11504,7 +11507,7 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
 
 /* Local Variables: */
    AstKeyMap *kmval;
-   char *anchor;
+   char *anchor = NULL;
    char *class;
    char *text;
    double dval;

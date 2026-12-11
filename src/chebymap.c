@@ -236,6 +236,9 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        failed to recover. Once an earlier axis had reported an error, a
 *        later failure fell through to a comparison of bounds that were
 *        never written.
+*     10-DEC-2026 (TIMJ):
+*        FitPoly1DInit and FitPoly2DInit: initialise the scale and offset,
+*        which are not set if the bounding box has zero width.
 *class--
 */
 
@@ -722,10 +725,10 @@ static void FitPoly1DInit( AstPolyMap *this_polymap, int forward, double **table
    double *pxp1;
    double maxx;
    double minx;
-   double off;
+   double off = 0.0;
    double pmax;
    double pmin;
-   double scl;
+   double scl = 0.0;
    double x1;
    int k;
    int w1;
@@ -869,12 +872,12 @@ static void FitPoly2DInit( AstPolyMap *this_polymap, int forward, double **table
    double maxy;
    double minx;
    double miny;
-   double off[ 2 ];
+   double off[ 2 ] = { 0.0, 0.0 };
    double pxmax;
    double pxmin;
    double pymax;
    double pymin;
-   double scl[ 2 ];
+   double scl[ 2 ] = { 0.0, 0.0 };
    double x1;
    double x2;
    int k;

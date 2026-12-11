@@ -206,6 +206,9 @@ f     - AST_CURRENTTIME: Return the current system time
 *        the method of the parent class.
 *     10-DEC-2026 (TIMJ):
 *        GetTitle: do not pass a null time scale string to sprintf.
+*     10-DEC-2026 (TIMJ):
+*        Format, Match and Unformat: initialise the date separator, the
+*        matching target axis index and the date read from the string.
 *class--
 */
 
@@ -1632,7 +1635,7 @@ static const char *Format( AstFrame *this_frame, int axis, double value, int *st
    AstTimeFrame *this;
    AstTimeScaleType ts;
    char *d;
-   char sep;
+   char sep = ' ';
    char tbuf[ 100 ];
    char sign[ 2 ];
    const char *fmt;
@@ -4182,7 +4185,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int iaxis0;                   /* Axis index underlying axis 0 */
    int iaxis;                    /* Axis index */
    int match;                    /* Coordinate conversion possible? */
-   int target_axis0;             /* Index of TimeFrame axis in the target */
+   int target_axis0 = -1;        /* Index of TimeFrame axis in the target */
    int target_naxes;             /* Number of target axes */
 
 /* Initialise the returned values. */
@@ -6140,10 +6143,10 @@ static int Unformat( AstFrame *this_frame, int axis, const char *string,
    char *old_fmt;
    char *str;
    const char *txt;
-   double mjd;
+   double mjd = AST__BAD;
    double val1;
    int l;
-   int lt;
+   int lt = 0;
    int nc1;
    int nc;
    int ndp;

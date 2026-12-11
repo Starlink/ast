@@ -107,6 +107,8 @@ f     The FluxFrame class does not define any new routines beyond those
 *        the UsedUnits keyword names.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     10-DEC-2026 (TIMJ):
+*        Match: initialise the index of the matching target axis.
 *class--
 */
 
@@ -2409,7 +2411,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int iaxis0;                   /* Axis index underlying axis 0 */
    int iaxis;                    /* Axis index */
    int match;                    /* Coordinate conversion possible? */
-   int target_axis0;             /* Index of FluxFrame axis in the target */
+   int target_axis0 = -1;        /* Index of FluxFrame axis in the target */
    int target_naxes;             /* Number of target axes */
 
 /* Initialise the returned values. */

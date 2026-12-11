@@ -103,6 +103,8 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 *     10-DEC-2026 (TIMJ):
 *        Make the local astEllipseId_ prototype agree with the definition
 *        (-Warray-parameter).
+*     10-DEC-2026 (TIMJ):
+*        astBestEllipse_: initialise the mesh pointers.
 *class--
 */
 
@@ -271,8 +273,8 @@ AstRegion *astBestEllipse_( AstPointSet *mesh, double *cen, AstRegion *unc, int 
    double **ptr;
    double *ang;
    double *dist;
-   double *px;
-   double *py;
+   double *px = NULL;
+   double *py = NULL;
    double a0;
    double a;
    double aa[2];

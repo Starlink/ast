@@ -790,6 +790,9 @@ f     - Title: The Plot title drawn using AST_GRID
 *     10-DEC-2026 (TIMJ):
 *        Use unsigned label lengths, and compare escape sequence
 *        lengths as unsigned values.
+*     10-DEC-2026 (TIMJ):
+*        Overlap: store no bounding box for a label that DrawText does not
+*        draw. TickMarks: initialise the reference value for the other axis.
 *class--
 */
 
@@ -23587,6 +23590,12 @@ static int Overlap( AstPlot *this, int mode, int esc, const char *text, float x,
 /* Check the global status. */
    if( !astOK ) return ret;
 
+/* DrawText returns no bounding box for the cases it does not draw (no
+   text, a bad reference position or a zero up-vector). Such a label
+   occupies no space, so it overlaps nothing and is not stored. */
+   if( !text || !text[ 0 ] || x == AST__BAD || y == AST__BAD ||
+       ( upx == 0.0 && upy == 0.0 ) ) return ret;
+
 /* Get the bounds of the box containing the new label. */
    DrawText( this, 0, esc, text, x, y, just, upx, upy,
              xbn, ybn, NULL, method, class, status );
@@ -27561,7 +27570,7 @@ static TickInfo *TickMarks( AstPlot *this, int axis, double *cen, double *gap,
    double *ticks;      /* Pointer to major tick mark values */
    double *minticks;   /* Pointer to minor tick mark values */
    double junk;        /* Unused value */
-   double refval;      /* Value for other axis to use when normalizing */
+   double refval = AST__BAD; /* Value for other axis to use when normalizing */
    double used_gap;    /* The gap size actually used */
    int bot_digits;     /* Digits value which makes labels as short as possible */
    int digits;         /* New Digits value */

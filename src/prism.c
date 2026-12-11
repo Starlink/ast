@@ -113,6 +113,8 @@ f     The Prism class does not define any new routines beyond those
 *        They are given its Negated attribute, and the result is changed
 *        afterwards to allow for negation, so the negation of the second
 *        Region was allowed for twice.
+*     10-DEC-2026 (TIMJ):
+*        GetRegionBounds: initialise the axis count of the second Region.
 *class--
 */
 
@@ -1045,7 +1047,7 @@ static void GetRegionBounds( AstRegion *this_region, double *lbnd,
    int iax;                     /* Axis index */
    int nax1;                    /* Number of axes in first component Region */
    int nax1_out;                /* Number of current Frame axes in first component Region */
-   int nax2_out;                /* Number of current Frame axes in second component Region */
+   int nax2_out = 0;            /* Number of current Frame axes in second component Region */
    int nax2;                    /* Number of axes in second component Region */
 
 /* Check the global error status. */

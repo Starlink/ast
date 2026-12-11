@@ -318,6 +318,10 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *     10-DEC-2026 (TIMJ):
 *        AddPixelMask<X>: leave the Moc unchanged after an invalid operation
 *        code, rather than reading an unset flag that could empty it.
+*     10-DEC-2026 (TIMJ):
+*        Initialise variables in AddCell, AddMocData, CombineRanges,
+*        MakeCorners, PutCell and RegBaseMesh that the compilers cannot prove
+*        assigned.
 *class--
 */
 
@@ -833,7 +837,7 @@ f        The global status.
 
 /* Local Variables: */
    int irange;
-   int maxorder;
+   int maxorder = -1;
    int shift;
    int64_t *pr;
    int64_t ihigh;
@@ -1000,8 +1004,8 @@ f     MAXORDER  is negative.
 */
 
 /* Local Variables: */
-   const int *pni;
-   const int64_t *pnk;
+   const int *pni = NULL;
+   const int64_t *pnk = NULL;
    int icell;
    int irange;
    int nold;
@@ -3707,9 +3711,9 @@ static void CombineRanges( AstMoc *this, int cmode, const char *method,
    int ipoint;
    int irange;
    int isstart;
-   int nnew;
+   int nnew = 0;
    int npoint;
-   int64_t *newranges;
+   int64_t *newranges = NULL;
    int64_t *pnew;
    int64_t *pcur;
    int64_t *pw;
@@ -6741,12 +6745,12 @@ static void MakeCorners( AstMoc *this, int order, Cell *cell_foot,
    double *p0;
    double dectol;
    double ratol;
-   int cross;
+   int cross = 0;
    int icell;
    int icorner;
    int lim;
    int ncell;
-   int ncorner;
+   int ncorner = 0;
    int nppf;
    int s1;
    int s2;
@@ -8166,7 +8170,7 @@ static void PutCell( AstMoc *this, AstMapping **map, AstDim ncell, AstDim *ix,
    int allout;
    int bpath;
    int i;
-   int ii;
+   int ii = 0;
    int j;
    int k;
    int npoint;
@@ -8862,11 +8866,11 @@ static AstPointSet *RegBaseMesh( AstRegion *this_region, int *status ){
    int j;
    int maxorder;
    int minorder;
-   int ndis;
+   int ndis = 0;
    int nisolated;
    int npoint;
-   int npoint1;
-   int npoint2;
+   int npoint1 = 0;
+   int npoint2 = 0;
    int order;
    int prev_dist;
    int new_dist;

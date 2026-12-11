@@ -368,6 +368,8 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        the bounds.
 *     10-DEC-2026 (TIMJ):
 *        Declare astMapRegionId_ locally (-Wmissing-prototypes).
+*     10-DEC-2026 (TIMJ):
+*        OverlapX: initialise the inside flag, which is not set after an error.
 *class--
 
 *  Implementation Notes:
@@ -7367,7 +7369,7 @@ static int OverlapX( AstRegion *that, AstRegion *this, int *status ){
    int good;                      /* Any good axis values found? */
    int i;                         /* Mesh axis index */
    int iax;                       /* Axis index */
-   int inside1;                   /* The position is inside reg1? */
+   int inside1 = 0;               /* The position is inside reg1? */
    int inside2;                   /* The position is inside reg2? */
    int ip;                        /* Index of point */
    int j;                         /* Mesh point index */

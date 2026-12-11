@@ -309,6 +309,8 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        Cast: only cast into a sub-class of FrameSet if the FrameSet is an
 *        instance of that sub-class. A FrameSet was copied as if it were a
 *        Plot, which read beyond the end of the FrameSet.
+*     10-DEC-2026 (TIMJ):
+*        GetAllVariants: initialise the returned pointer.
 *class--
 */
 
@@ -6976,7 +6978,7 @@ static const char *GetAllVariants( AstFrameSet *this, int *status ) {
    AstFrame *vfrm;
    AstFrameSet *vfs;
    const char *dom;
-   const char *result;
+   const char *result = NULL;
    int ifrm;
    int nc;
    int icur;

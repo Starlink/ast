@@ -122,6 +122,7 @@ f     The MathMap class does not define any new routines beyond those
 *        a constant or intermediate value overwrote the input before it
 *        was read, and a later function read an input that an earlier
 *        output had overwritten.
+*        ExtractVariables: initialise the end index of the parsed name.
 *class--
 */
 
@@ -3249,7 +3250,7 @@ static void ExtractVariables( const char *method, const char *class,
    int i1;                       /* Loop counter for detecting duplicates */
    int i2;                       /* Loop counter for detecting duplicates */
    int i;                        /* Loop counter for characters */
-   int iend;                     /* Last character index in parsed name */
+   int iend = -1;                /* Last character index in parsed name */
    int ifun;                     /* Loop counter for functions */
    int iuser1;                   /* Function number as known to the user */
    int iuser2;                   /* Function number as known to the user */
