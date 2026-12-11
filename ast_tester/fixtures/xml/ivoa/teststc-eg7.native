@@ -149,10 +149,10 @@
                    Begin PointSet 	# Container for a set of points
                       Npoint = 2 	# Number of points
                       Ncoord = 2 	# Number of coordinates per point
-                      X1 = 0.00030461741978670857 	# Coordinate values...
-                      X2 = 0.00030461741978670857
-                      X3 = 0.00060923485370641291
-                      X4 = 0.00030461741978670786
+                      X1 = 0 	# Coordinate values...
+                      X2 = 0.16557647109660167
+                      X3 = 0.025024952688757252
+                      X4 = 0.16557577484646077
                    End PointSet
                 Unc = 	# Region defining positional uncertainties.
                    Begin Box 	# Axis intervals
@@ -197,10 +197,10 @@
                          Begin PointSet 	# Container for a set of points
                             Npoint = 2 	# Number of points
                             Ncoord = 2 	# Number of coordinates per point
-                            X1 = 0.00030461741978670857 	# Coordinate values...
-                            X2 = 0.00030461741978670857
-                            X3 = 0.00030704148830526518
-                            X4 = 0.00030704148819085762
+                            X1 = 0 	# Coordinate values...
+                            X2 = 0.16557647109660167
+                            X3 = 2.4576808663012371e-06
+                            X4 = 0.16557889516451629
                          End PointSet
                    IsA Region 	# An area within a coordinate system
                    End Box
@@ -361,12 +361,12 @@
                    Begin PointSet 	# Container for a set of points
                       Npoint = 2 	# Number of points
                       Ncoord = 4 	# Number of coordinates per point
-                      X1 = 0.00030461741978707855 	# Coordinate values...
-                      X2 = 0.00030454226462330784
+                      X1 = -1.3357370765021415e-16 	# Coordinate values...
+                      X2 = 0.16557035492767311
                       X3 = 0
                       X4 = 9.5
-                      X5 = 0.00030704148830449545
-                      X6 = 0.00030696633302805467
+                      X5 = 2.4576783543370749e-06
+                      X6 = 0.1655727789955877
                       X7 = 5.7870370370370287e-10
                       X8 = 9.5500000000000007
                    End PointSet
