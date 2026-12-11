@@ -139,10 +139,8 @@ f     - AST_REMOVEROW: Remove a row from a Table
 *        The keys are now made with snprintf.
 *     10-DEC-2026 (TIMJ):
 *        Make the ParseKey prototype agree with its definition
-*        (-Warray-parameter).
-*     10-DEC-2026 (TIMJ):
-*        Compare the character count from the cell key parse with the key
-*        length as unsigned values.
+*        (-Warray-parameter), and compare the character count from the cell
+*        key parse with the key length as unsigned values.
 *class--
 */
 

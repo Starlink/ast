@@ -180,10 +180,9 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        read back from a dump; the flag was always zero.
 *        Equal: compare the Norm attribute as well as the encapsulated Plots.
 *     10-DEC-2026 (TIMJ):
-*        Make the Text definition agree with its prototype (-Warray-parameter).
-*     10-DEC-2026 (TIMJ):
-*        Text: declare the up vector with its documented three components and
-*        complete the description of it in the prologue.
+*        Text: declare the up vector with its documented three components,
+*        complete the description of it in the prologue, and make the
+*        definition agree with the prototype (-Warray-parameter).
 *class--
 */
 

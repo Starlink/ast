@@ -310,18 +310,13 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        centre was on the boundary of a closed Region was left out of the
 *        Moc, and one on the boundary of an open Region was included.
 *     10-DEC-2026 (TIMJ):
-*        astGetCell_: call the member function as a statement rather than
-*        returning its void result (-Wpedantic).
-*     10-DEC-2026 (TIMJ):
-*        Use an unsigned range counter where it is compared with the
-*        number of ranges.
-*     10-DEC-2026 (TIMJ):
 *        AddPixelMask<X>: leave the Moc unchanged after an invalid operation
 *        code, rather than reading an unset flag that could empty it.
-*     10-DEC-2026 (TIMJ):
 *        Initialise variables in AddCell, AddMocData, CombineRanges,
 *        MakeCorners, PutCell and RegBaseMesh that the compilers cannot prove
-*        assigned.
+*        assigned. astGetCell_: call the member function as a statement
+*        rather than returning its void result (-Wpedantic). Use an unsigned
+*        range counter where it is compared with the number of ranges.
 *class--
 */
 

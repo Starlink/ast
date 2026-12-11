@@ -65,14 +65,11 @@
 *     7-OCT-2005 (DSB):
 *        Added AST_GETFITS<X>
 *     10-DEC-2026 (TIMJ):
-*        Give SOURCE and SINK full prototypes and call them through casts
-*        via void (*)( void ).
-*     10-DEC-2026 (TIMJ):
-*        AST_FINDFITS and AST_GETFITS<X>: use unsigned loop counters
-*        when copying into Fortran character arguments.
-*     10-DEC-2026 (TIMJ):
 *        TabSourceWrap: clear the source function status before checking the
-*        error status, so that it is never tested unset.
+*        error status, so that it is never tested unset. Give SOURCE and SINK
+*        full prototypes and call them through casts via void (*)( void ).
+*        AST_FINDFITS and AST_GETFITS<X>: use unsigned loop counters when
+*        copying into Fortran character arguments.
 */
 
 /* Define the astFORTRAN77 macro which prevents error messages from

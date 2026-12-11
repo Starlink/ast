@@ -169,23 +169,15 @@ f     The YamlChan class does not define any new routines beyond those
 *        data, and a KeyMap cannot tell a vector of one element from a
 *        scalar.
 *     10-DEC-2026 (TIMJ):
-*        Compare character counts with lengths as unsigned values.
-*     10-DEC-2026 (TIMJ):
-*        FmtDouble: return NULL if no buffer is supplied.
-*     10-DEC-2026 (TIMJ):
-*        Copy the bad-value string with memcpy and an explicit length.
-*     10-DEC-2026 (TIMJ):
-*        WriteFrame: return NULL for a Frame with no ASDF equivalent. Do not
-*        crash on a rotate3d, wcs or time in an ASDF file that is invalid.
-*     10-DEC-2026 (TIMJ):
-*        Read, Write, IsA<Class>, IsPolyMap and ReadYAMLEvent: initialise
-*        variables that the compilers cannot prove assigned.
-*     10-DEC-2026 (TIMJ):
-*        Remove the static lines_written counter of non-thread-safe builds;
-*        nothing reads or writes it.
-*     10-DEC-2026 (TIMJ):
 *        Write and read the AZP projection, not SZP, as the ASDF
-*        zenithal_perspective transform.
+*        zenithal_perspective transform. WriteFrame: return NULL for a Frame
+*        with no ASDF equivalent. Do not crash on a rotate3d, wcs or time in
+*        an ASDF file that is invalid. FmtDouble: return NULL if no buffer is
+*        supplied. Initialise variables in Read, Write, IsA<Class>, IsPolyMap
+*        and ReadYAMLEvent that the compilers cannot prove assigned, compare
+*        character counts with lengths as unsigned values, copy the bad-value
+*        string with memcpy and an explicit length, and remove the unused
+*        lines_written counter of non-thread-safe builds.
 *class--
 */
 

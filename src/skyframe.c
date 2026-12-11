@@ -408,10 +408,9 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        of parallels, which was converted to an int, and the loop over
 *        them could take tens of seconds.
 *     10-DEC-2026 (TIMJ):
-*        Compare the astUnformat character count with the string length
-*        as unsigned values.
-*     10-DEC-2026 (TIMJ):
 *        NormalPoints: initialise the centre of the largest longitude gap.
+*        Compare the astUnformat character count with the string length as
+*        unsigned values.
 *class--
 */
 

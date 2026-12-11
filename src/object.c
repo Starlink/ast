@@ -261,14 +261,12 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        EnvSet: use snprintf to format the name of the environment
 *        variable.
 *     10-DEC-2026 (TIMJ):
-*        Declare astExportId_ and astThreadId_ locally
-*        (-Wmissing-prototypes) and remove an unused declaration of the
-*        globals pointer from astCreatedAtId_ (-Wunused-variable).
-*     10-DEC-2026 (TIMJ):
-*        FromStringSource: hold the line length as an unsigned value.
-*     10-DEC-2026 (TIMJ):
-*        VSet: declare it with a printf format attribute, and mark the
-*        edited format as a run-time format (-Wformat-nonliteral).
+*        VSet: declare it with a printf format attribute, and mark the edited
+*        format as a run-time format (-Wformat-nonliteral). Declare
+*        astExportId_ and astThreadId_ locally (-Wmissing-prototypes), remove
+*        an unused declaration of the globals pointer from astCreatedAtId_
+*        (-Wunused-variable), and hold the FromStringSource line length as an
+*        unsigned value.
 *class--
 */
 

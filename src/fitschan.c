@@ -1707,26 +1707,18 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        if GrismRate finds no rate for it (the reference ray is not
 *        diffracted, or the grism has no dispersion), as GrismSpecWcs
 *        already did. The undefined or zero rate was passed to a ZoomMap.
-*     10-DEC-2026 (TIMJ):
-*        astFindFits_: make the definition agree with the prototype in
-*        fitschan.h (-Warray-parameter).
-*     10-DEC-2026 (TIMJ):
-*        Use unsigned counters, or casts of indices already checked to be
-*        non-negative, where they are compared with sizes and lengths.
-*     10-DEC-2026 (TIMJ):
-*        GoodWarns: remove the count of conditions, which was never read.
-*     10-DEC-2026 (TIMJ):
-*        Match: tell the compiler that the field width format is built at
-*        run time (-Wformat-nonliteral).
-*        SpecTrans: read a ZPN parameter with a literal format.
-*        SAOTrans: make the buffer for a "COi_j" keyword name large enough
-*        for any integers and write it with snprintf.
-*     10-DEC-2026 (TIMJ):
-*        Copy fixed-width CTYPE segments and the Domain text with memcpy
-*        and an explicit length, not strncpy.
 *     11-DEC-2026 (TIMJ):
-*        DSSToStore: size the buffer for an "AMDXi" or "AMDYi" keyword name
-*        like the other formatted keyword names and write it with snprintf.
+*        Copy fixed-width CTYPE segments and the Domain text with memcpy and
+*        an explicit length, not strncpy. Match: tell the compiler that the
+*        field width format is built at run time (-Wformat-nonliteral).
+*        SpecTrans: read a ZPN parameter with a literal format. SAOTrans and
+*        DSSToStore: size the keyword name buffers like the other formatted
+*        keyword names and write them with snprintf. GoodWarns: remove the
+*        count of conditions, which was never read. astFindFits_: make the
+*        definition agree with the prototype in fitschan.h
+*        (-Warray-parameter). Use unsigned counters, or casts of indices
+*        already checked to be non-negative, where they are compared with
+*        sizes and lengths.
 *class--
 */
 

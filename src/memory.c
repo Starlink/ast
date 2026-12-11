@@ -183,13 +183,11 @@
 *        be represented by a size_t. Previously the size wrapped round, so
 *        that a block far smaller than requested was returned.
 *     10-DEC-2026 (TIMJ):
-*        astChrMatchN: count the compared characters as an unsigned value.
-*     10-DEC-2026 (TIMJ):
-*        astSscanf_: tell the compiler that the caller's format is not a
-*        string literal (-Wformat-nonliteral).
-*     10-DEC-2026 (TIMJ):
 *        astBeginPM, astEndPM: track the nesting depth of permanent-memory
 *        blocks only in thread-safe builds, where it controls the mutex.
+*        astSscanf_: tell the compiler that the caller's format is not a
+*        string literal (-Wformat-nonliteral). astChrMatchN: count the
+*        compared characters as an unsigned value.
 */
 
 /* Configuration results. */

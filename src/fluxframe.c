@@ -103,12 +103,9 @@ f     The FluxFrame class does not define any new routines beyond those
 *        Dump and astLoadFluxFrame: use snprintf to format the name of the
 *        item that holds the preferred units for a System.
 *     10-DEC-2026 (TIMJ):
-*        Dump and Load: use an unsigned loop counter for the length of
-*        the UsedUnits keyword names.
-*     10-DEC-2026 (TIMJ):
-*        Remove variables that were set but never read.
-*     10-DEC-2026 (TIMJ):
-*        Match: initialise the index of the matching target axis.
+*        Match: initialise the index of the matching target axis. Dump and
+*        Load: use an unsigned loop counter for the length of the UsedUnits
+*        keyword names. Remove variables that were set but never read.
 *class--
 */
 

@@ -115,10 +115,8 @@ f     The XmlChan class does not define any new routines beyond those
 *        '>' before splitting it at the limit. A chunk that began where the
 *        last line broke and ran past XmlLength with no space or quote of
 *        its own, as a run of closing tags does, was broken at its own
-*        start, for ever.
-*     10-DEC-2026 (TIMJ):
-*        Compare the astUnformat character count with the string length
-*        as unsigned values.
+*        start, for ever. Compare the astUnformat character count with the
+*        string length as unsigned values.
 *class--
 
 * Further STC work:

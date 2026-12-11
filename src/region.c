@@ -367,9 +367,8 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        uninitialised value, if it cannot allocate its 8-byte copies of
 *        the bounds.
 *     10-DEC-2026 (TIMJ):
-*        Declare astMapRegionId_ locally (-Wmissing-prototypes).
-*     10-DEC-2026 (TIMJ):
-*        OverlapX: initialise the inside flag, which is not set after an error.
+*        OverlapX: initialise the inside flag, which is not set after an
+*        error. Declare astMapRegionId_ locally (-Wmissing-prototypes).
 *class--
 
 *  Implementation Notes:

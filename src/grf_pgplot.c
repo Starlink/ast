@@ -72,9 +72,7 @@
 *        once round() was doing the work.
 *     10-DEC-2026 (TIMJ):
 *        Give the PGPLOT pgupdt, pgbbuf and pgebuf declarations a (void)
-*        parameter list.
-*     10-DEC-2026 (TIMJ):
-*        ccpgsci: remove the unused copy of the colour index.
+*        parameter list. ccpgsci: remove the unused copy of the colour index.
 */
 
 /* Macros */

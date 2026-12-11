@@ -118,13 +118,9 @@
 *        been reported. The trees for the next unit could not be made, and
 *        the NULL pointers were dereferenced.
 *     10-DEC-2026 (TIMJ):
-*        Compare the strcspn result with the token length as unsigned
-*        values.
-*     10-DEC-2026 (TIMJ):
-*        Remove variables that were set but never read.
-*     10-DEC-2026 (TIMJ):
 *        astUnitAnalyser: the powers array has ten elements, one for each
-*        basic unit.
+*        basic unit. Compare the strcspn result with the token length as
+*        unsigned values, and remove variables that were set but never read.
 */
 
 /* Module Macros. */

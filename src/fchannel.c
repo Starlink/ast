@@ -53,7 +53,6 @@
 *     10-DEC-2026 (TIMJ):
 *        Give the SOURCE and SINK arguments of AST_CHANNEL a full prototype
 *        and call the source function through a cast via void (*)( void ).
-*     10-DEC-2026 (TIMJ):
 *        AST_GETLINE and AST_PUTLINE: compare character counts as unsigned
 *        values.
 */

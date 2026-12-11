@@ -205,10 +205,9 @@ f     - AST_CURRENTTIME: Return the current system time
 *        cannot be read, as is the case if its month or year is zero, use
 *        the method of the parent class.
 *     10-DEC-2026 (TIMJ):
-*        GetTitle: do not pass a null time scale string to sprintf.
-*     10-DEC-2026 (TIMJ):
-*        Format, Match and Unformat: initialise the date separator, the
-*        matching target axis index and the date read from the string.
+*        GetTitle: do not pass a null time scale string to sprintf. Format,
+*        Match and Unformat: initialise the date separator, the matching
+*        target axis index and the date read from the string.
 *class--
 */
 

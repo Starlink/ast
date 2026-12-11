@@ -783,18 +783,13 @@ f     - Title: The Plot title drawn using AST_GRID
 *        direction is no longer drawn straight.
 
 *     10-DEC-2026 (TIMJ):
-*        Declare astPlotId_ locally (-Wmissing-prototypes) and make the
-*        TextLabels prototype agree with its definition (-Warray-parameter).
-*     10-DEC-2026 (TIMJ):
-*        GrfSet: declare the wrapper pointer with a (void) parameter list.
-*     10-DEC-2026 (TIMJ):
-*        Use unsigned label lengths, and compare escape sequence
-*        lengths as unsigned values.
-*     10-DEC-2026 (TIMJ):
 *        Overlap: store no bounding box for a label that DrawText does not
 *        draw. TickMarks: initialise the reference value for the other axis.
-*     10-DEC-2026 (TIMJ):
 *        GVec: check both components of the supplied vector for AST__BAD.
+*        Declare astPlotId_ locally (-Wmissing-prototypes), make the
+*        TextLabels prototype agree with its definition (-Warray-parameter),
+*        declare the GrfSet wrapper pointer with a (void) parameter list, and
+*        compare label and escape sequence lengths as unsigned values.
 *class--
 */
 

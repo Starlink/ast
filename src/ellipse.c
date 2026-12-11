@@ -101,10 +101,9 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 *        non-zero distance from the centre, rather than reading beyond the
 *        end of the mesh.
 *     10-DEC-2026 (TIMJ):
-*        Make the local astEllipseId_ prototype agree with the definition
+*        astBestEllipse_: initialise the mesh pointers. Make the local
+*        astEllipseId_ prototype agree with the definition
 *        (-Warray-parameter).
-*     10-DEC-2026 (TIMJ):
-*        astBestEllipse_: initialise the mesh pointers.
 *class--
 */
 

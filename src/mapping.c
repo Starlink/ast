@@ -488,14 +488,11 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        Also report an error if the Mappings supplied for merging in
 *        series do not fit together, rather than giving them to a class.
 *     10-DEC-2026 (TIMJ):
-*        Correct the local prototypes of astDecomposeId_ and astMapBoxId_ so
-*        that they declare those functions (-Wmissing-prototypes).
-*     10-DEC-2026 (TIMJ):
-*        Compare loop counters with the linear fit size as unsigned
-*        values.
-*     10-DEC-2026 (TIMJ):
 *        FindGradient, RebinSeq<X> and astMapMerge_: initialise variables
 *        that are not set after an error or are set on a correlated branch.
+*        Correct the local prototypes of astDecomposeId_ and astMapBoxId_ so
+*        that they declare those functions (-Wmissing-prototypes), and
+*        compare loop counters with the linear fit size as unsigned values.
 *class--
 */
 

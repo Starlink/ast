@@ -83,9 +83,8 @@
 *     13-OCT-2011 (DSB):
 *        Added AST_TUNEC.
 *     10-DEC-2026 (TIMJ):
-*        AST_VERSION: declare an empty parameter list as (void).
-*     10-DEC-2026 (TIMJ):
-*        Use unsigned loop counters when copying into Fortran character
+*        AST_VERSION: declare an empty parameter list as (void). Use
+*        unsigned loop counters when copying into Fortran character
 *        arguments.
 *-
 */

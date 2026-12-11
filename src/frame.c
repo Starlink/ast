@@ -363,12 +363,10 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        not valid for its month is still accepted.
 *     10-DEC-2026 (TIMJ):
 *        astAxNorm_: call the member function as a statement rather than
-*        returning its void result (-Wpedantic). Correct the local
-*        prototype of astPickAxesId_ so that it declares that function
-*        (-Wmissing-prototypes).
-*     10-DEC-2026 (TIMJ):
-*        Compare the astUnformat result with the remaining string length
-*        as unsigned values.
+*        returning its void result (-Wpedantic). Correct the local prototype
+*        of astPickAxesId_ so that it declares that function
+*        (-Wmissing-prototypes). Compare the astUnformat result with the
+*        remaining string length as unsigned values.
 *class--
 */
 
