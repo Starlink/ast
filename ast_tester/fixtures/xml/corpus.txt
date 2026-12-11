@@ -37,7 +37,26 @@ ivoa-sibling-skip1   kind=rejected  skip=1  # an IVOA element passed over makes 
 unclosed-tag         kind=rejected  skip=0  # a start tag the source ends inside
 mismatched-end       kind=rejected  skip=0  # an end tag naming another element
 unterminated-quote   kind=rejected  skip=0  # an attribute value whose quote is not closed
+teststc-eg1-strict   kind=rejected  skip=0  strict=1  # teststc.c Example 1 under Strict=1, which refuses its Position2D
+stc-long-unit        kind=rejected  skip=0  # testcorruptinput.c: corruptinput-stc with a 300 character spectral unit
+stc-long-timescale   kind=rejected  skip=0  # testcorruptinput.c: corruptinput-stc with a 300 character time scale
+stc-long-time        kind=rejected  skip=0  # testcorruptinput.c: corruptinput-stc with a 300 character start time
 
 # Documents holding several Objects, read in turn.
 two-objects          kind=wrapped   skip=0  n=2  # two Objects at the top level
 wrapper-prefix       kind=wrapped   skip=1  n=3  # three Objects in a foreign wrapper
+
+# IVOA (STC-X) documents.
+teststc-eg1          kind=ivoa  # teststc.c Example 1 and 1b: an STCResourceProfile with five warnings
+teststc-eg2          kind=ivoa  # teststc.c Example 2
+teststc-eg3          kind=ivoa  # teststc.c Example 3
+teststc-eg4          kind=ivoa  # teststc.c Example 4
+teststc-eg5          kind=ivoa  # teststc.c Example 5
+teststc-eg6          kind=ivoa  # teststc.c Example 6
+teststc-eg7          kind=ivoa  # teststc.c Example 7
+teststc-eg8          kind=ivoa  # teststc.c Example 8
+teststc-eg9          kind=ivoa  # teststc.c Example 9
+teststc-eg10         kind=ivoa  # teststc.c Example 10
+jniast-chandra       kind=ivoa  # jniast's StcTest.java: ChandraSTCResource.xml
+jniast-m81kpno       kind=ivoa  # jniast's StcTest.java: M81KPNO.xml
+corruptinput-stc     kind=ivoa  # testcorruptinput.c: the stc[] document it reads
