@@ -20439,6 +20439,8 @@ f        The global status.
 *  Notes:
 *     - The Mapping supplied must have the value 1 for both its Nin
 *     and Nout attributes.
+*     - The output array may be the same array as the input array, in
+*     which case the coordinates are transformed in place.
 
 *  Handling of Huge Pixel Arrays:
 *     If the number of points to be transformed exceeds the largest value that
@@ -20571,6 +20573,8 @@ f        The global status.
 *  Notes:
 *     - The Mapping supplied must have the value 2 for both its Nin
 *     and Nout attributes.
+*     - The output arrays must not overlap the input arrays. The result
+*     of transforming the coordinates in place is undefined.
 
 *  Handling of Huge Pixel Arrays:
 *     If the number of points to be transformed exceeds the largest value that
@@ -22136,6 +22140,11 @@ f     Mapping supplied must have the value of NCOORD_IN for its Nin
 f     attribute and the value of NCOORD_OUT for its Nout attribute. If
 f     the inverse transformation is being applied, these values should
 f     be reversed.
+*     - The output array may be the same array as the input array, so
+*     that the coordinates are transformed in place, only if the Mapping
+*     has a single input and a single output. For any other Mapping the
+*     result of supplying overlapping input and output arrays is
+*     undefined.
 
 *  Handling of Huge Pixel Arrays:
 *     If the number of points to be transformed exceeds the largest value that
@@ -22320,6 +22329,11 @@ c++
 *     attribute and the value of "ncoord_out" for its Nout
 *     attribute. If the inverse transformation is being applied, these
 *     values should be reversed.
+*     - The output coordinate arrays may be the same arrays as the input
+*     coordinate arrays, so that the coordinates are transformed in
+*     place, only if the Mapping has a single input and a single output.
+*     For any other Mapping the result of supplying overlapping input and
+*     output arrays is undefined.
 *     - This routine is not available in the Fortran 77 interface to
 *     the AST library.
 

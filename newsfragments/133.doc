@@ -1,0 +1,1 @@
+The documentation of astTran1, astTran2, astTranN and astTranP now says when the output arrays may be the input arrays: a Mapping with one input and one output transforms coordinates in place, and the result of overlapping input and output arrays is otherwise undefined.
