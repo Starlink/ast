@@ -187,6 +187,9 @@
 *     10-DEC-2026 (TIMJ):
 *        astSscanf_: tell the compiler that the caller's format is not a
 *        string literal (-Wformat-nonliteral).
+*     10-DEC-2026 (TIMJ):
+*        astBeginPM, astEndPM: track the nesting depth of permanent-memory
+*        blocks only in thread-safe builds, where it controls the mutex.
 */
 
 /* Configuration results. */
@@ -554,9 +557,6 @@ static int cache_init = 0;
 
 /* Should the cache be used? */
 static int use_cache = 0;
-
-/* Depth of nesting of astBeginPM/astEndPM blocks */
-static int pm_depth = 0;
 
 #endif
 
@@ -5389,10 +5389,12 @@ void astBeginPM_( int *status ) {
    can proceed safe in the knowledge that the top-level entry in this thread
    has locked the mute, ensuring that no other threads can enter an
    astBeginPM/astEndPM block. The mutex is unlocked by astEndPM. */
+#if defined( THREAD_SAFE )
    if( pm_depth == 0 ) LOCK_PM_MUTEX;
 
 /* Increment the depth of astBeginPM/astEndPM block nesting. */
    pm_depth++;
+#endif
 
 /* The global Perm_Mem flag indicates whether or not subsequent memory
    management functions in this module should store pointers to allocated
@@ -5452,11 +5454,13 @@ void astEndPM_( int *status ) {
    }
 
 /* Decrement the level of nesting of astBeginPM/astEndPM blocks. */
+#if defined( THREAD_SAFE )
    pm_depth--;
 
 /* If this thread has now ended the top level block, unlock the PM
    mutex so that other threads can start an astBeginPM/astEndPM block */
    if( pm_depth == 0 ) UNLOCK_PM_MUTEX;
+#endif
 }
 
 void astFlushMemory_( int leak, int *status ) {

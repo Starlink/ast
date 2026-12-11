@@ -110,6 +110,9 @@ f     The Interval class does not define any new routines beyond those
 *        RegCentre: change the limits kept in the Interval structure when
 *        the Interval is moved, and discard the boundary mesh kept by the
 *        parent Region. astRegBaseBox went on returning the old bounds.
+*     10-DEC-2026 (TIMJ):
+*        astInitIntervalVtab: declare the Object component pointer only in
+*        thread-safe builds, where it is used.
 *class--
 */
 
@@ -775,7 +778,9 @@ void astInitIntervalVtab_(  AstIntervalVtab *vtab, const char *name, int *status
 
 /* Local Variables: */
    astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
+#if defined(THREAD_SAFE)
    AstObjectVtab *object;        /* Pointer to Object component of Vtab */
+#endif
    AstMappingVtab *mapping;      /* Pointer to Mapping component of Vtab */
    AstRegionVtab *region;        /* Pointer to Region component of Vtab */
 
@@ -804,11 +809,11 @@ void astInitIntervalVtab_(  AstIntervalVtab *vtab, const char *name, int *status
 
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
-   object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
 #if defined(THREAD_SAFE)
+   object = (AstObjectVtab *) vtab;
    parent_managelock = object->ManageLock;
    object->ManageLock = ManageLock;
 #endif

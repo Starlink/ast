@@ -180,6 +180,9 @@ f     The YamlChan class does not define any new routines beyond those
 *     10-DEC-2026 (TIMJ):
 *        Read, Write, IsA<Class>, IsPolyMap and ReadYAMLEvent: initialise
 *        variables that the compilers cannot prove assigned.
+*     10-DEC-2026 (TIMJ):
+*        Remove the static lines_written counter of non-thread-safe builds;
+*        nothing reads or writes it.
 *class--
 */
 
@@ -415,13 +418,6 @@ static int class_init = 0;       /* Virtual function table initialised? */
 
 /* Buffer returned by GetAttrib. */
 static char getattrib_buff[ GETATTRIB_BUFF_LEN + 1 ];
-
-#if defined( YAML_BACKEND )
-
-/* Number of lines written to the output. */
-static int lines_written = 0;
-
-#endif
 
 #endif
 
