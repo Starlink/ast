@@ -174,6 +174,9 @@ f     The YamlChan class does not define any new routines beyond those
 *        FmtDouble: return NULL if no buffer is supplied.
 *     10-DEC-2026 (TIMJ):
 *        Copy the bad-value string with memcpy and an explicit length.
+*     10-DEC-2026 (TIMJ):
+*        WriteFrame: return NULL for a Frame with no ASDF equivalent. Do not
+*        crash on a rotate3d, wcs or time in an ASDF file that is invalid.
 *class--
 */
 
@@ -4933,9 +4936,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
    AstKeyMap *subkm;
    AstTimeFrame *tfrm;
    char vbuf[ 200 ];
-   const char *value;
-   const char *format;
-   const char *scale;
+   const char *value = NULL;
+   const char *format = NULL;
+   const char *scale = NULL;
    double result;
    int type;
    size_t nc;
@@ -5039,8 +5042,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
 /* Read a numerical MJD value from the value string. */
    nc = astUnformat( tfrm, 0, value, &result );
 
-/* Report an error if the whole string was not read. */
-   if( nc != strlen( value ) && astOK ) {
+/* Report an error if the whole string was not read. The status is tested
+   first since "value" may be NULL if an error has been reported. */
+   if( astOK && nc != strlen( value ) ) {
       astError( AST__BYAML, "astRead(YamlChan): The format of the Time object "
                 "'%s' ('%s') is not supported by AST.", status, name, value );
 
@@ -9405,7 +9409,7 @@ static AstMapping *ReadRotate3d( AstKeyMap *km, int *status ){
    AstMapping *totmap;
    AstMapping **maplist;
    AstMapping *result;
-   AstMapping *mm;
+   AstMapping *mm = NULL;
    AstSphMap *sm;
    AstZoomMap *zm;
    const char *dir;
@@ -11248,7 +11252,7 @@ static AstFrameSet *ReadWcs( AstYamlChan *this, AstKeyMap *km, int *status ){
 /* Local Variables: */
    AstFrame *frame;
    AstFrameSet *result;
-   AstMapping *map;
+   AstMapping *map = NULL;
    AstMapping *mapnext;
    AstMapping *pmap;
    AstMapping *totmap;
@@ -16028,7 +16032,7 @@ static AstKeyMap *WriteFrame( AstYamlChan *this, AstFrame *obj, int *status ) {
 
 /* Local Variables: */
    const char *class;
-   AstKeyMap *ret;
+   AstKeyMap *ret = NULL;
 
 /* Check the global error status. */
    if( !astOK ) return NULL;

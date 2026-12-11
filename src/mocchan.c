@@ -87,6 +87,9 @@ f     The MocChan class does not define any new routines beyond those
 *        astLoadMocChan: apply MocLineLen through its setter, as every
 *        other attribute is, so that a negative value read from a dump
 *        becomes zero rather than a huge buffer length.
+*     10-DEC-2026 (TIMJ):
+*        Write: obtain the MocChan pointer before testing the Object class, so
+*        that writing an Object that is not a Moc does not use it unset.
 *class--
 */
 
@@ -1084,12 +1087,12 @@ static int Write( AstChannel *this_channel, AstObject *object, int *status ) {
 /* Check the global error status. */
    if ( !astOK ) return ret;
 
+/* Obtain a pointer to the MocChan structure. */
+   this = (AstMocChan *) this_channel;
+
 /* This class can only write out Mocs */
    if( astIsAMoc( object ) ) {
       moc = (AstMoc *) object;
-
-/* Obtain a pointer to the MocChan structure. */
-      this = (AstMocChan *) this_channel;
 
 /* See if we should use JSON encoding. If not, we use string encoding. */
       if( astGetMocFormat( this ) == JSON_FORMAT ) {

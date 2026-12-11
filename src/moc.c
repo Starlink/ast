@@ -315,6 +315,9 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *     10-DEC-2026 (TIMJ):
 *        Use an unsigned range counter where it is compared with the
 *        number of ranges.
+*     10-DEC-2026 (TIMJ):
+*        AddPixelMask<X>: leave the Moc unchanged after an invalid operation
+*        code, rather than reading an unset flag that could empty it.
 *class--
 */
 
@@ -2217,7 +2220,7 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
    int maxorder;            /* MOC order for final grid */ \
    int minorder;            /* MOC order for initial grid */ \
    int oversample;          /* Orders by which minorder exceeds maxorder */ \
-   int ok;                  /* At least one selected pixel? */ \
+   int ok = 0;              /* At least one selected pixel? */ \
 \
 /* Check the global error status. */ \
    if ( !astOK ) return; \
@@ -2317,9 +2320,11 @@ static void AddPixelMask##X( AstMoc *this, int cmode, AstFrameSet *wcs, \
       } \
 \
 /* If no pixels are selected, the resulting Moc will be unchanged unless \
-   "cmode" is AST__AND, in which case the resulting Moc will be empty. */ \
+   "cmode" is AST__AND, in which case the resulting Moc will be empty. \
+   If an error has occurred (an invalid "oper" value, for instance), "ok" \
+   is zero and the Moc is left unchanged. */ \
       if( !ok ) { \
-         if( cmode == AST__AND ) { \
+         if( cmode == AST__AND && astOK ) { \
             this->nrange = 0; \
             this->range = astFree( this->range ); \
             ClearCache( this, status ); \

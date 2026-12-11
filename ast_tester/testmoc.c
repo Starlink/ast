@@ -1241,6 +1241,39 @@ static void checkUnknownSystemError( int *status ) {
    moc = astAnnul( moc );
 }
 
+/* An invalid operation code given to astAddPixelMask is reported, and the
+   Moc is left as it was, even when combining with AST__AND. */
+static void checkInvalidOperLeavesMoc( int *status ) {
+   AstFrameSet *iwcs;
+   AstMoc *before;
+   AstMoc *moc;
+   float *data;
+   int dims[ 2 ];
+
+   if( *status != 0 ) return;
+   makeimage( dims, &data, &iwcs, status );
+   moc = astMoc( "MaxOrder=8" );
+   astAddCell( moc, AST__OR, 2, 7 );
+   before = astCopy( moc );
+
+   astAddPixelMaskF( moc, AST__AND, iwcs, 10.0f, 99, 0, 0.0f, data, dims );
+   if( astStatus == AST__OPRIN ) {
+      astClearStatus;
+   } else {
+      stopit( "checkInvalidOperLeavesMoc: astAddPixelMaskF did not report "
+              "AST__OPRIN", status );
+   }
+   if( astOK && !astEqual( moc, before ) ) {
+      stopit( "checkInvalidOperLeavesMoc: astAddPixelMaskF changed the Moc",
+              status );
+   }
+
+   data = astFree( data );
+   iwcs = astAnnul( iwcs );
+   before = astAnnul( before );
+   moc = astAnnul( moc );
+}
+
 /* MOC text that cannot be read leaves the Moc as it was. */
 static void checkParseErrorLeavesMoc( int *status ) {
    const char *text = "{\"1\":[3]";
@@ -1606,6 +1639,7 @@ int main( void ) {
    checkStcCompound( status );
    checkMappedNestedCompound( status );
    checkUnknownSystemError( status );
+   checkInvalidOperLeavesMoc( status );
    checkMocStringErrors( status );
    checkEmptyJson( status );
    checkParseErrorLeavesMoc( status );

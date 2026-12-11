@@ -68,6 +68,8 @@ static void test_fitswcs_imaging_roundtrip( int *status );
 static void test_fitswcs_imaging_handbuilt( int *status );
 
 static void test_parser_error( int *status );
+static void test_corrupt_asdf( int *status );
+static void test_write_unsupported_frame( int *status );
 #endif
 
 
@@ -147,6 +149,8 @@ int main(void){
    test_fitswcs_imaging_roundtrip( status );
    test_fitswcs_imaging_handbuilt( status );
    test_parser_error( status );
+   test_corrupt_asdf( status );
+   test_write_unsupported_frame( status );
 #endif
 
    astEnd;
@@ -1778,6 +1782,83 @@ void test_parser_error( int *status ){
 cleanup:
    astAnnul( ch );
    remove( "testyamlchan_bad.yaml" );
+}
+
+/* Read the named ASDF fixture and check that astRead reports an error
+   whose messages include "expect", without crashing. "num" is the stopit
+   code used. */
+static void read_corrupt_asdf( const char *label, const char *file,
+                               const char *expect, int num, int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   ch = astYamlChan( NULL, NULL, " " );
+   astSet( ch, "SourceFile=%s/fixtures/programs/testyamlchan/%s",
+           fixture_dir(), file );
+
+   err_buf[0] = '\0';
+   astSetPutErr( capture_err );
+   obj = astRead( ch );
+   astSetPutErr( NULL );
+
+   if( astOK || obj || !strstr( err_buf, expect ) ) {
+      printf( "  %s: expected an error containing \"%s\" but got:\n%s",
+              label, expect, err_buf );
+      stopit( num, status );
+   }
+   astClearStatus;
+
+   if( obj ) astAnnul( obj ); /* LCOV_EXCL_LINE */
+   astAnnul( ch );
+}
+
+/* Read ASDF documents that are well-formed YAML but are not valid ASDF
+   WCS descriptions. Each must give an error report rather than a crash:
+   a rotate3d with no "phi" angle, a wcs whose steps are not objects, and
+   a celestial frame whose equinox is a plain number rather than a time. */
+void test_corrupt_asdf( int *status ){
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   read_corrupt_asdf( "rotate3d without phi",
+      "corrupt_rotate3d_no_phi.asdf",
+      "Failed to find property 'phi'", 180, status );
+
+   read_corrupt_asdf( "steps that are not objects",
+      "corrupt_wcs_step_not_object.asdf",
+      "KeyMap key \"steps\"", 182, status );
+
+   read_corrupt_asdf( "numerical equinox",
+      "corrupt_time_as_number.asdf",
+      "The format of the Time object 'equinox' is not supported", 184,
+      status );
+}
+
+/* Write a SpecFrame using the ASDF encoding, which has no equivalent of
+   it. astWrite should return zero without an error and write no object. */
+void test_write_unsupported_frame( int *status ){
+   AstSpecFrame *sf;
+   AstYamlChan *ch;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   sf = astSpecFrame( " " );
+   ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF,SinkFile=testyamlchan_specframe.asdf" );
+   nobj = astWrite( ch, sf );
+   if( !astOK ) {
+      astClearStatus; /* LCOV_EXCL_LINE */
+      stopit( 186, status ); /* LCOV_EXCL_LINE */
+   } else if( nobj != 0 ) {
+      printf( "  astWrite of a SpecFrame with ASDF encoding returned %d\n",
+              nobj );
+      stopit( 187, status );
+   }
+   astAnnul( ch );
+   astAnnul( sf );
+   remove( "testyamlchan_specframe.asdf" );
 }
 
 #endif /* YAML_BACKEND */
