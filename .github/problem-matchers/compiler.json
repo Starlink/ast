@@ -1,0 +1,3 @@
+{ "problemMatcher": [ { "owner": "ast-compiler", "pattern": [ {
+  "regexp": "^(.+?\\.(?:c|h)):(\\d+):(\\d+):\\s+(warning|error):\\s+(.*?)(?:\\s+\\[(-W[^\\]]+)\\])?$",
+  "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5, "code": 6 } ] } ] }

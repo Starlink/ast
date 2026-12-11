@@ -41,22 +41,27 @@ jobs:
             fortran: OFF
             sanitizers: OFF
             c_flags: '-march=x86-64-v3'
-          # Add a Fortran build on each platform (shared only).  The Linux
-          # one also writes GCC's diagnostics as SARIF, alongside the usual
-          # text output, for the "Annotate compiler diagnostics" step.  It
-          # builds the most code with GCC, which is the only compiler here
-          # that can do both at once.
-          - os: ubuntu-latest
+          # Add a Fortran build on each platform (shared only).  These two
+          # jobs gate merging on zero C compiler warnings, so their job names
+          # are what branch protection must list as required checks, and a
+          # change to the runner or compiler pin below is a change to that
+          # setting.  The runners are named explicitly so that a new
+          # "-latest" image cannot change the compilers under the gate; the
+          # Linux job installs and selects GCC 15 for the same reason.
+          - os: ubuntu-26.04
             build_type: Release
             shared_libs: ON
             fortran: ON
             sanitizers: OFF
-            c_flags: '-fdiagnostics-add-output=sarif'
-          - os: macos-latest
+            gate: 'true'
+            cc: gcc-15
+            fc: gfortran-15
+          - os: macos-26
             build_type: Release
             shared_libs: ON
             fortran: ON
             sanitizers: OFF
+            gate: 'true'
           # Debug builds with sanitizers
           - os: ubuntu-latest
             build_type: Debug
@@ -142,6 +147,16 @@ jobs:
       - name: Install numpy and astropy for the wcsdiff ctests
         run: python -m pip install numpy astropy
 
+      #  Only the Linux gate entry sets cc and fc; every other entry leaves
+      #  them unset, so the step is skipped and the runner's default
+      #  compilers are used.
+      - name: Pin the gate compilers
+        if: ${{ matrix.cc }}
+        run: |
+          sudo apt-get install -y ${{ matrix.cc }} ${{ matrix.fc }}
+          echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
+          echo "FC=${{ matrix.fc }}" >> "$GITHUB_ENV"
+
       - name: Configure
         run: >
           cmake -B build
@@ -152,35 +167,35 @@ jobs:
           -DAST_WITH_PTHREADS=${{ matrix.pthreads || 'ON' }}
           -DAST_YAML_BACKEND=${{ matrix.yaml_backend || 'yaml' }}
           -DAST_C_STANDARD=11
+          -DAST_ENABLE_WARNINGS=ON
           "-DCMAKE_C_FLAGS=${{ matrix.c_flags }}"
 
-      - name: Build
-        run: cmake --build build --parallel
+      #  The matcher turns each compiler warning or error in the build log
+      #  into an annotation on the run and the pull request.  GCC and Clang
+      #  share the diagnostic format it matches.
+      - name: Register the compiler problem matcher
+        run: echo "::add-matcher::.github/problem-matchers/compiler.json"
 
-      #  Turn the SARIF files from a build with -fdiagnostics-add-output=sarif
-      #  into workflow annotations, so a new warning shows up on the run and
-      #  the pull request without failing anything.  GCC writes one file per
-      #  source file into the compiler's working directory; CMakeScratch holds
-      #  configure-time probes, some of which are meant to fail.  A header's
-      #  warnings repeat for every file that includes it, hence sort -u.  Jobs
-      #  that do not pass the flag have no SARIF files, and the step prints
-      #  nothing.
-      - name: Annotate compiler diagnostics
+      - name: Build
+        shell: bash
+        run: cmake --build build --parallel 2>&1 | tee build/build.log
+
+      - name: Remove the problem matcher
         if: ${{ !cancelled() }}
+        run: echo "::remove-matcher owner=ast-compiler::"
+
+      #  Report the number of C warnings in the build log.  The two gate jobs
+      #  fail when it is not zero.
+      - name: Count C compiler warnings
+        if: ${{ !cancelled() }}
+        shell: bash
         run: |
-          find build -name '*.sarif' -not -path '*/CMakeScratch/*' \
-            -exec jq -r --arg ws "$GITHUB_WORKSPACE/" '
-            .runs[].results[]
-            | select(.level == "error" or .level == "warning")
-            | .locations[0].physicalLocation as $loc
-            | "::\(.level) file=\($loc.artifactLocation.uri
-                                  | sub("^file://"; "") | ltrimstr($ws)),"
-              + "line=\($loc.region.startLine),"
-              + "col=\($loc.region.startColumn),"
-              + "title=\(.ruleId // .level)::"
-              + (.message.text
-                 | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))
-          ' {} \; | sort -u
+          n=$(grep -cE '^[^ ]+\.(c|h):[0-9]+:[0-9]+: warning:' build/build.log || true)
+          echo "C compiler warnings: $n" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ matrix.gate }}" = "true" ] && [ "$n" -ne 0 ]; then
+            echo "::error::$n C compiler warning(s); this job gates merging on zero"
+            exit 1
+          fi
 
       - name: Test
         run: ctest --test-dir build --output-on-failure --output-junit build/junit.xml
