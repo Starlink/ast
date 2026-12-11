@@ -283,6 +283,8 @@ f     - AST_MAPTYPE: Return the data type of a named entry in a map
 *        A dump that stated a table size of INT_MAX used 24 GB.
 *     10-DEC-2026 (TIMJ):
 *        Declare the astMap*AId_ functions locally (-Wmissing-prototypes).
+*     10-DEC-2026 (TIMJ):
+*        astMapGetC_: remove line continuations left over from a macro.
 *class--
 */
 
@@ -11624,9 +11626,9 @@ MAKE_MAPGET0_(P,void *)
 #undef MAKE_MAPGET0_
 
 
-int astMapGetC_( AstKeyMap *this, const char *key, const char **value, int *status ){ \
-   if ( !astOK ) return 0; \
-   return (**astMEMBER(this,KeyMap,MapGetC))(this,key,value, status ); \
+int astMapGetC_( AstKeyMap *this, const char *key, const char **value, int *status ){
+   if ( !astOK ) return 0;
+   return (**astMEMBER(this,KeyMap,MapGetC))(this,key,value, status );
 }
 
 

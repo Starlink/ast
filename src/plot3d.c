@@ -181,6 +181,9 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        Equal: compare the Norm attribute as well as the encapsulated Plots.
 *     10-DEC-2026 (TIMJ):
 *        Make the Text definition agree with its prototype (-Warray-parameter).
+*     10-DEC-2026 (TIMJ):
+*        Text: declare the up vector with its documented three components and
+*        complete the description of it in the prologue.
 *class--
 */
 
@@ -1340,7 +1343,7 @@ static void SetPlotAttr( AstPlot *, int, int[ 2 ], int * );
 static void SetTickValues( AstPlot *, int, int, double *, int, double *, int * );
 static void SplitFrameSet( AstFrameSet *, AstFrameSet **, int[2], int[2], AstFrameSet **, int[2], int[2], AstFrameSet **, int[2], int[2], int *, int * );
 static void StoreAxisInfo( AstPlot3D *, int[2], int[2], int[2], int[2], int[2], int[2], int * );
-static void Text( AstPlot *, const char *, const double [], const float [2], const char *, int * );
+static void Text( AstPlot *, const char *, const double [], const float [], const char *, int * );
 static void UpdatePlots( AstPlot3D *, int * );
 static void VSet( AstObject *, const char *, char **, va_list, int * );
 
@@ -6789,7 +6792,7 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 }
 
 static void Text( AstPlot *this_plot, const char *text, const double pos[],
-                  const float up[2], const char *just, int *status ){
+                  const float up[], const char *just, int *status ){
 /*
 *  Name:
 *     Text
@@ -6829,11 +6832,11 @@ static void Text( AstPlot *this_plot, const char *text, const double pos[],
 *        the physical coordinates of the point where the reference
 *        position of the text string is to be placed.
 *     up
-*        An array holding the components of a vector in the "up"
-*        direction of the text (in graphical coordinates). For
-*        example, to get horizontal text, the vector {0.0f,1.0f} should
-*        be supplied. "Up" is taken to be the projection of the positive
-*        Z axis onto the plane specified by the current value of the
+*        An array of three values holding the components of a vector in
+*        the "up" direction of the text (in graphical coordinates). The
+*        vector actually used is the projection of the supplied vector
+*        onto the text plane specified by the current value of the
+*        Plot3D's Norm attribute.
 *     just
 *        Pointer to a null-terminated character string identifying the
 *        reference point for the text being drawn. The first character in

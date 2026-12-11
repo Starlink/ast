@@ -172,6 +172,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        Compare character counts with lengths as unsigned values.
 *     10-DEC-2026 (TIMJ):
 *        FmtDouble: return NULL if no buffer is supplied.
+*     10-DEC-2026 (TIMJ):
+*        Copy the bad-value string with memcpy and an explicit length.
 *class--
 */
 
@@ -3118,7 +3120,7 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
    if( dval == AST__BAD || buflen < EXTRA + MINDIG ) {
       nc = strlen( AST__BAD_STRING );
       if( (size_t) nc > buflen - 1 ) nc = buflen - 1;
-      strncpy( buf, AST__BAD_STRING, nc );
+      memcpy( buf, AST__BAD_STRING, nc );
       buf[ nc ] = 0;
 
    } else {

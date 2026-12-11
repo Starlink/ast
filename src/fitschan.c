@@ -1721,6 +1721,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        SpecTrans: read a ZPN parameter with a literal format.
 *        SAOTrans: make the buffer for a "COi_j" keyword name large enough
 *        for any integers and write it with snprintf.
+*     10-DEC-2026 (TIMJ):
+*        Copy fixed-width CTYPE segments and the Domain text with memcpy
+*        and an explicit length, not strncpy.
 *class--
 */
 
@@ -30989,6 +30992,7 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    int defdate;             /* Can the date keywords be defaulted? */
    int found;               /* Was a TIMESYS keyword found? */
    int i;                   /* Character count */
+   size_t nc;               /* Length of an axis symbol, at most 4 */
    int isys;                /* Celestial coordinate system */
    int latax;               /* Index of latitude axis in SkyFrame */
    int lonax;               /* Index of longitude axis in SkyFrame */
@@ -31173,12 +31177,19 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
                lonsym = "UNLN";
             }
 
-            strncpy( lontype, lonsym, 4 );
-            for( i = strlen( lonsym ); i < 4; i++ ) {
+/* The symbols are exactly four characters long. They are copied into
+   the fixed-width CTYPE fields without a terminator, which the caller
+   adds. */
+            nc = strlen( lonsym );
+            if( nc > 4 ) nc = 4;
+            memcpy( lontype, lonsym, nc );
+            for( i = (int) nc; i < 4; i++ ) {
                lontype[ i ] = '-';
             }
-            strncpy( lattype, latsym, 4 );
-            for( i = strlen( latsym ); i < 4; i++ ) {
+            nc = strlen( latsym );
+            if( nc > 4 ) nc = 4;
+            memcpy( lattype, latsym, nc );
+            for( i = (int) nc; i < 4; i++ ) {
                lattype[ i ] = '-';
             }
          }
@@ -32464,7 +32475,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                      } else {
                         sprj[ 4 ] = 0;
                      }
-                     strncpy( spectype + 4, sprj, 4 );
+/* The projection code is always four characters long. It is copied into
+   the fixed-width field of spectype, which is already terminated by the
+   snprintf above. */
+                     memcpy( spectype + 4, sprj, 4 );
                      cval = spectype;
                      SetValue( ret, FormatKey( "CTYPE", j + 1, -1, s, status ),
                               (void *) &cval, AST__STRING, NULL, status );
@@ -40189,9 +40203,12 @@ static AstMapping *WcsOthers( AstFitsChan *this, FitsStore *store, char s,
             if( ckeyval && astChrLen( ckeyval ) > 0 ) {
                if( newdom ) {
                   char tmpbuf[ 600 ];
+                  size_t tmplen;
                   snprintf( tmpbuf, sizeof(tmpbuf), "%s-%s", newdom, buf2 );
-                  strncpy( buf, tmpbuf, sizeof(buf) );
-                  buf[ sizeof(buf) - 1 ] = '\0';
+                  tmplen = strlen( tmpbuf );
+                  if( tmplen > sizeof(buf) - 1 ) tmplen = sizeof(buf) - 1;
+                  memcpy( buf, tmpbuf, tmplen );
+                  buf[ tmplen ] = '\0';
                } else {
                   snprintf( buf, sizeof(buf), "%s", buf2 );
                   newdom = buf;
