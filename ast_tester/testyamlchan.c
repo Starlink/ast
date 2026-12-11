@@ -70,6 +70,8 @@ static void test_fitswcs_imaging_handbuilt( int *status );
 static void test_parser_error( int *status );
 static void test_corrupt_asdf( int *status );
 static void test_write_unsupported_frame( int *status );
+static void test_zenithal_perspective_fixture( int *status );
+static void test_zenithal_perspective_roundtrip( int *status );
 #endif
 
 
@@ -151,6 +153,8 @@ int main(void){
    test_parser_error( status );
    test_corrupt_asdf( status );
    test_write_unsupported_frame( status );
+   test_zenithal_perspective_fixture( status );
+   test_zenithal_perspective_roundtrip( status );
 #endif
 
    astEnd;
@@ -1859,6 +1863,167 @@ void test_write_unsupported_frame( int *status ){
    astAnnul( ch );
    astAnnul( sf );
    remove( "testyamlchan_specframe.asdf" );
+}
+
+/* Return a clone of the first WcsMap found by descending through the
+   CmpMaps that make up "map", or NULL if there is none. */
+static AstMapping *find_wcsmap( AstMapping *map ){
+   AstMapping *map1;
+   AstMapping *map2;
+   AstMapping *result;
+   int series, inv1, inv2;
+
+   if( astIsAWcsMap( map ) ) return astClone( map );
+   if( !astIsACmpMap( map ) ) return NULL;
+
+   astDecompose( map, &map1, &map2, &series, &inv1, &inv2 );
+   result = find_wcsmap( map1 );
+   if( !result ) result = find_wcsmap( map2 );
+   astAnnul( map1 );
+   astAnnul( map2 );
+   return result;
+}
+
+/* Check that the base-to-current Mapping of "obj" (a FrameSet) contains
+   an AZP WcsMap whose latitude-axis projection parameters are mu and
+   gamma. "code" is the first of the three stopit codes used. */
+static void check_azp_wcsmap( AstObject *obj, double mu, double gamma,
+                              const char *label, int code, int *status ){
+   AstMapping *map;
+   AstMapping *wcsmap;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+   wcsmap = find_wcsmap( map );
+   astAnnul( map );
+
+   if( !wcsmap ) {
+      printf( "  %s: no WcsMap found\n", label ); /* LCOV_EXCL_LINE */
+      stopit( code, status ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
+
+   if( astGetI( wcsmap, "WcsType" ) != AST__AZP ) {
+      printf( "  %s: WcsType is %d, expected %d (AZP)\n", label,
+              astGetI( wcsmap, "WcsType" ), AST__AZP ); /* LCOV_EXCL_LINE */
+      stopit( code + 1, status ); /* LCOV_EXCL_LINE */
+
+   } else if( fabs( astGetD( wcsmap, "PV2_1" ) - mu ) > 1.0E-12 ||
+              fabs( astGetD( wcsmap, "PV2_2" ) - gamma ) > 1.0E-12 ) {
+      printf( "  %s: PV2_1 = %.17g and PV2_2 = %.17g, expected %g and %g\n",
+              label, astGetD( wcsmap, "PV2_1" ), astGetD( wcsmap, "PV2_2" ),
+              mu, gamma ); /* LCOV_EXCL_LINE */
+      stopit( code + 2, status ); /* LCOV_EXCL_LINE */
+   }
+
+   astAnnul( wcsmap );
+}
+
+/* Read an ASDF document whose transform is a zenithal_perspective
+   projection (FITS-WCS AZP) with mu = 2 and gamma = 30 degrees. It must
+   give an AZP WcsMap with PV2_1 = 2 and PV2_2 = 30. */
+void test_zenithal_perspective_fixture( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   ch = astYamlChan( NULL, NULL, " " );
+   astSet( ch, "SourceFile=%s/fixtures/programs/testyamlchan/"
+           "zenithal_perspective.asdf", fixture_dir() );
+   obj = astRead( ch );
+   astAnnul( ch );
+
+   if( !obj ) {
+      stopit( 190, status ); return; /* LCOV_EXCL_LINE */
+   }
+
+   check_azp_wcsmap( obj, 2.0, 30.0, "zenithal_perspective.asdf", 191,
+                     status );
+   astAnnul( obj );
+}
+
+/* Write a FrameSet whose Mapping holds a pixel-to-sky WcsMap of the given
+   projection type and PV values to the named ASDF file. Returns the value
+   returned by astWrite. */
+static int write_wcsmap_asdf( int type, const char *pv, const char *file ){
+   AstFrame *frm_in;
+   AstFrame *frm_out;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstYamlChan *ch;
+   int nobj;
+
+   map = (AstMapping *) astWcsMap( 2, type, 1, 2, "%s", pv );
+   astInvert( map );
+   frm_in = astFrame( 2, "Domain=PIXEL" );
+   frm_out = astFrame( 2, "Domain=WORLD" );
+   fs = astFrameSet( frm_in, " " );
+   astAddFrame( fs, AST__BASE, map, frm_out );
+   astAnnul( frm_in );
+   astAnnul( frm_out );
+   astAnnul( map );
+
+   ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF" );
+   astSet( ch, "SinkFile=%s", file );
+   nobj = astWrite( ch, fs );
+   astAnnul( ch );
+   astAnnul( fs );
+   return nobj;
+}
+
+/* Write an AZP WcsMap (mu = 2, gamma = 30 degrees) to ASDF. It must be
+   written as a zenithal_perspective transform holding both parameters,
+   and must read back as an AZP WcsMap with the same PV values. An SZP
+   WcsMap must be written as a slant_zenithal_perspective transform. */
+void test_zenithal_perspective_roundtrip( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+   const char *file = "azp_roundtrip.asdf";
+   const char *szpfile = "szp_write.asdf";
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   if( write_wcsmap_asdf( AST__AZP, "PV2_1=2.0,PV2_2=30.0", file ) != 1 ) {
+      printf( "  astWrite of an AZP WcsMap with ASDF encoding failed\n" ); /* LCOV_EXCL_LINE */
+      stopit( 194, status ); /* LCOV_EXCL_LINE */
+      remove( file ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
+
+   if( !file_contains( file, "!transform/zenithal_perspective-1.3.0" ) ||
+       file_contains( file, "slant_zenithal_perspective" ) ||
+       !file_contains( file, "mu: 2.0" ) ||
+       !file_contains( file, "gamma: 30.0" ) ) {
+      printf( "  %s does not hold a zenithal_perspective transform with "
+              "mu: 2.0 and gamma: 30.0\n", file ); /* LCOV_EXCL_LINE */
+      stopit( 195, status ); /* LCOV_EXCL_LINE */
+   }
+
+   ch = astYamlChan( NULL, NULL, " " );
+   astSet( ch, "SourceFile=%s", file );
+   obj = astRead( ch );
+   astAnnul( ch );
+
+   if( !obj ) {
+      stopit( 196, status ); /* LCOV_EXCL_LINE */
+   } else {
+      check_azp_wcsmap( obj, 2.0, 30.0, file, 197, status );
+      astAnnul( obj );
+   }
+   remove( file );
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   if( write_wcsmap_asdf( AST__SZP, "PV2_1=2.0,PV2_2=10.0,PV2_3=60.0",
+                          szpfile ) != 1 ||
+       !file_contains( szpfile, "!transform/slant_zenithal_perspective-" ) ) {
+      printf( "  An SZP WcsMap was not written as a "
+              "slant_zenithal_perspective transform\n" ); /* LCOV_EXCL_LINE */
+      stopit( 200, status ); /* LCOV_EXCL_LINE */
+   }
+   remove( szpfile );
 }
 
 #endif /* YAML_BACKEND */
