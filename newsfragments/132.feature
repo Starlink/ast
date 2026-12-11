@@ -1,0 +1,1 @@
+AST now builds without warnings under its development warning profile (AST_ENABLE_WARNINGS) with gcc and clang, and the new CMake option AST_WARNINGS_AS_ERRORS makes the compiler treat any warning as an error.
