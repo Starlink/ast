@@ -192,6 +192,15 @@ f     The MatrixMap class does not define any new routines beyond those
 *        astMtrGet now has option to return the expanded matrix.
 *     14-AUG-2020 (DSB):
 *        Added argument "order" to astMtrEuler.
+*     2-JUN-2026 (EMB):
+*        Transform calls TransformLoopScalar, the previous loops, or, for a
+*        full matrix with sixteen or more points, TransformLoopBlocked,
+*        which forms each output a block of points at a time with the loop
+*        over points innermost: the first input's term initialises the
+*        block of outputs and each further input's term is added to it, so
+*        that the compiler can vectorise the loops. A bad input is found by
+*        a scan of each input over the block and is then propagated to the
+*        outputs whose element for that input is non-zero.
 *     19-JUN-2026 (TIMJ):
 *        Fix MapSplit: a kept row could reach the element-copy loop with a
 *        BAD value in one of the selected columns (a BAD element does not
@@ -252,6 +261,18 @@ f     The MatrixMap class does not define any new routines beyond those
 *        for rounding. MatWin uses it, as does the WinMap class, so that the
 *        shift terms no longer depend on which of the two classes swaps
 *        the Mappings.
+*     2-DEC-2026 (TIMJ):
+*        The blocked evaluation is taken from the SIMD-vectorised MatrixMap
+*        of Starlink/ast pull request 51 with its pragmas, build gate and
+*        UseSIMD switch removed, since the loop order alone is faster in
+*        the default build. On extraction: a zero element is not skipped
+*        and the first term is added to 0.0, so that the sign of a zero
+*        output and a non-finite input give the same bits as the per-point
+*        loop; a row with a bad element gives bad outputs directly rather
+*        than sending every point to the per-point loop; the block is a
+*        fixed 256 points; and Transform uses the per-point loop when an
+*        output array is also an input array, which the blocked loop
+*        cannot handle.
 *class--
 */
 
@@ -303,6 +324,11 @@ f     The MatrixMap class does not define any new routines beyond those
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Number of points evaluated together by the blocked loop of a full
+   MatrixMap, and the fewest points for which it is used. */
+#define MATRIXMAP_BLOCK_POINTS 256
+#define MATRIXMAP_BLOCK_MIN 16
 
 /* Module Variables. */
 /* ================= */
@@ -361,6 +387,8 @@ static AstMatrixMap *Multiply( AstMatrixMap *, AstMatrixMap *, int, int * );
 static AstMatrixMap *MtrZoom( AstMatrixMap *, double, int * );
 static AstMatrixMap *MtrRot( AstMatrixMap *, double, const double[], int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
+static void TransformLoopBlocked( AstMatrixMap *, int, int, int, int, double **, double **, int * );
+static void TransformLoopScalar( AstMatrixMap *, int, int, int, int, double **, double **, int * );
 static AstWinMap *MatWin2( AstMatrixMap *, AstWinMap *, int, int, int, int * );
 static double *InvertMatrix( int, int, int, double *, double *, int * );
 static double *MtrGet( AstMatrixMap *, int, int, int *, int * );
@@ -5507,6 +5535,366 @@ static int GetTranInverse( AstMapping *this, int *status ) {
 
 }
 
+static void TransformLoopScalar( AstMatrixMap *this, int forward, int npoint,
+                                 int ncoord_in, int ncoord_out,
+                                 double **ptr_in, double **ptr_out,
+                                 int *status ) {
+/*
+*  Name:
+*     TransformLoopScalar
+
+*  Purpose:
+*     Apply the matrix of a MatrixMap to a set of points, one at a time.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     void TransformLoopScalar( AstMatrixMap *this, int forward, int npoint,
+*                               int ncoord_in, int ncoord_out,
+*                               double **ptr_in, double **ptr_out,
+*                               int *status )
+
+*  Class Membership:
+*     MatrixMap member function.
+
+*  Description:
+*     This function multiplies a set of points by one of the matrices of a
+*     MatrixMap. A full matrix is applied to each point in turn, summing
+*     the products of the input values and the elements of each row of the
+*     matrix. A diagonal matrix scales each input, and a unit matrix copies
+*     each input, an axis at a time; any further outputs are set to zero.
+*
+*     A bad input value makes an output bad unless the matrix element that
+*     would multiply it is zero, in which case the input is ignored, so
+*     that a bad input does not reach outputs that do not depend on it. A
+*     bad matrix element makes its output bad.
+
+*  Parameters:
+*     this
+*        Pointer to the MatrixMap.
+*     forward
+*        Non-zero to apply the forward matrix, zero to apply the inverse
+*        matrix. The Invert attribute of the MatrixMap is ignored.
+*     npoint
+*        The number of points to transform.
+*     ncoord_in
+*        The number of inputs of the matrix being applied.
+*     ncoord_out
+*        The number of outputs of the matrix being applied.
+*     ptr_in
+*        An array of "ncoord_in" pointers, each pointing to an array of
+*        "npoint" input values.
+*     ptr_out
+*        An array of "ncoord_out" pointers, each pointing to an array of
+*        "npoint" elements to receive the output values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   double diag_term;             /* Current diagonal element value */
+   double *indata;               /* Pointer to next input data value */
+   double *matrix;               /* Pointer to start of matrix element array */
+   double *matrix_element;       /* Pointer to current matrix element value */
+   double *outdata;              /* Pointer to next output data value */
+   double sum;                   /* Partial output value */
+   double val;                   /* Data value */
+   int in_coord;                 /* Index of output coordinate */
+   int nax;                      /* Output axes for which input axes exist */
+   int out_coord;                /* Index of output coordinate */
+   int point;                    /* Loop counter for points */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get a pointer to the array holding the required matrix elements, according
+   to the direction of mapping required. */
+   if ( forward ) {
+      matrix = this->f_matrix;
+   } else {
+      matrix = this->i_matrix;
+   }
+
+/* First deal with full MatrixMaps in which all matrix elements are stored. */
+   if( this->form == FULL ){
+
+/* Loop to apply the matrix to each point in turn, checking for
+   (and propagating) bad values in the process. The matrix elements are
+   accessed sequentially in row order. The next matrix element to be
+   used is identified by a pointer which is initialised to point to the
+   first element of the matrix prior to processing each point. */
+      for ( point = 0; point < npoint; point++ ) {
+         matrix_element = matrix;
+
+/* Each output co-ordinate value is created by summing the product of the
+   corresponding input co-ordinates and the elements of one row of the
+   matrix. */
+         for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+            sum = 0.0;
+
+            for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+
+/*  Check the current input coordinate value and the current matrix element.
+    If the coordinate value is bad, then the output value will also be
+    bad unless the matrix element is zero. That is, a zero matrix element
+    results in the input coordinate value being ignored, even if it is bad.
+    This prevents bad input values being propagated to output axes which
+    are independant of the bad input axis. A bad matrix element always results
+    in the output value being bad. In either of these cases, break out of the
+    loop, remembering to advance the pointer to the next matrix element so
+    that it points to the start of the next row ready for doing the next
+    output coordinate. */
+               if ( ( ptr_in[ in_coord ][ point ] == AST__BAD &&
+                                      (*matrix_element) != 0.0 ) ||
+                    (*matrix_element) == AST__BAD ) {
+                  sum = AST__BAD;
+                  matrix_element += ncoord_in - in_coord;
+                  break;
+
+/*  If the input coordinate and the current matrix element are both
+    valid, increment the sum by their product, and step to the next matrix
+    element pointer If we arrive here with a bad input value, then the
+    matrix element must be zero, in which case the running sum is left
+    unchanged. */
+               } else {
+                  if ( ptr_in[ in_coord ][ point ] != AST__BAD ) {
+                     sum += ptr_in[ in_coord ][ point ] * (*matrix_element);
+                  }
+                  matrix_element++;
+               }
+            }
+
+/*  Store the output coordinate value. */
+            ptr_out[ out_coord ][ point ] = sum;
+
+         }
+
+      }
+
+/* Now deal with unit and diagonal MatrixMaps. */
+   } else {
+
+/* Find the number of output axes for which input data is available. */
+      if( ncoord_in < ncoord_out ){
+         nax = ncoord_in;
+      } else {
+         nax = ncoord_out;
+      }
+
+/* For unit matrices, copy the input axes to the corresponding output axes. */
+      if( this->form == UNIT ){
+         for( out_coord = 0; out_coord < nax; out_coord++ ) {
+            (void) memcpy( ptr_out[ out_coord ],
+                           (const void *) ptr_in[ out_coord ],
+                           sizeof( double )*(size_t)npoint );
+         }
+
+/* For diagonal matrices, scale each input axis using the appropriate
+   diagonal element from the matrix, and store in the output. */
+      } else {
+         for( out_coord = 0; out_coord < nax; out_coord++ ){
+            diag_term = matrix[ out_coord ];
+            outdata = ptr_out[ out_coord ];
+            indata = ptr_in[ out_coord ];
+
+            if( diag_term != AST__BAD ){
+               for( point = 0; point < npoint; point++ ){
+                  val = *(indata++);
+                  if( val != AST__BAD ){
+                     *(outdata++) = diag_term*val;
+                  } else {
+                     *(outdata++) = AST__BAD;
+                  }
+               }
+
+            } else {
+               for( point = 0; point < npoint; point++ ){
+                  *(outdata++) = AST__BAD;
+               }
+            }
+         }
+      }
+
+/* If there are any remaining output axes, fill the first one with zeros. */
+      if( nax < ncoord_out ){
+         outdata = ptr_out[ nax ];
+         for( point = 0; point < npoint; point++ ) *(outdata++) = 0.0;
+
+/* Copy this axis to any remaining output axes. */
+         outdata = ptr_out[ nax ];
+         for( out_coord = nax + 1; out_coord < ncoord_out; out_coord++ ) {
+            (void) memcpy( ptr_out[ out_coord ], (const void *) outdata,
+                           sizeof( double )*(size_t)npoint );
+         }
+      }
+   }
+}
+
+static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
+                                  int ncoord_in, int ncoord_out,
+                                  double **ptr_in, double **ptr_out,
+                                  int *status ) {
+/*
+*  Name:
+*     TransformLoopBlocked
+
+*  Purpose:
+*     Apply the full matrix of a MatrixMap to a set of points, a block at
+*     a time.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
+*                                int ncoord_in, int ncoord_out,
+*                                double **ptr_in, double **ptr_out,
+*                                int *status )
+
+*  Class Membership:
+*     MatrixMap member function.
+
+*  Description:
+*     This function multiplies a set of points by one of the matrices of a
+*     MatrixMap, which must be stored in full form, taking the points in
+*     blocks of MATRIXMAP_BLOCK_POINTS with the loop over points innermost.
+*     For each block and each output it forms the product of the first
+*     input and its matrix element at every point of the block, then adds
+*     the product of each further input and its element across the block.
+*     The arithmetic at each point is the same as that of
+*     TransformLoopScalar in the same order, so the results are identical,
+*     but the innermost loops are loops over independent points that the
+*     compiler can vectorise, and the block's inputs stay in cache while
+*     the outputs are accumulated.
+*
+*     The products for a bad input value are nonsense (they are multiples
+*     of the AST__BAD flag value), so after each block each input is
+*     scanned for bad values, and the outputs whose element for a bad input
+*     is non-zero are set bad, as TransformLoopScalar does; an output whose
+*     element for the bad input is zero is unchanged, since the product of
+*     the flag value and zero is a zero, which leaves the sum as it was.
+*     An output whose row of the matrix holds a bad element is set bad at
+*     every point. The scan reads the inputs of a block after its outputs
+*     have been written, so this function must not be used when an output
+*     array is also an input array.
+
+*  Parameters:
+*     this
+*        Pointer to the MatrixMap, whose matrix must be stored in full
+*        form.
+*     forward
+*        Non-zero to apply the forward matrix, zero to apply the inverse
+*        matrix. The Invert attribute of the MatrixMap is ignored.
+*     npoint
+*        The number of points to transform.
+*     ncoord_in
+*        The number of inputs of the matrix being applied.
+*     ncoord_out
+*        The number of outputs of the matrix being applied.
+*     ptr_in
+*        An array of "ncoord_in" pointers, each pointing to an array of
+*        "npoint" input values.
+*     ptr_out
+*        An array of "ncoord_out" pointers, each pointing to an array of
+*        "npoint" elements to receive the output values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   const double *pin;            /* Input values for the current block */
+   const double *row;            /* Elements of the current row of the matrix */
+   double *matrix;               /* Pointer to start of matrix element array */
+   double *pout;                 /* Output values for the current block */
+   double m;                     /* Current matrix element */
+   int blen;                     /* Number of points in the current block */
+   int in_coord;                 /* Index of input coordinate */
+   int nbad;                     /* Number of bad values of an input in a block */
+   int out_coord;                /* Index of output coordinate */
+   int point;                    /* Index of point within the block */
+   int row_bad;                  /* Does the row hold a bad element? */
+   int start;                    /* Index of the first point of the block */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get a pointer to the array holding the required matrix elements, according
+   to the direction of mapping required. */
+   if ( forward ) {
+      matrix = this->f_matrix;
+   } else {
+      matrix = this->i_matrix;
+   }
+
+/* Loop over the blocks of points. */
+   for( start = 0; start < npoint; start += MATRIXMAP_BLOCK_POINTS ) {
+      blen = npoint - start;
+      if( blen > MATRIXMAP_BLOCK_POINTS ) blen = MATRIXMAP_BLOCK_POINTS;
+
+/* Each output is the sum over the inputs of the input value times the
+   element of the output's row of the matrix. */
+      for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+         row = matrix + out_coord*ncoord_in;
+         pout = ptr_out[ out_coord ] + start;
+
+/* A row holding a bad element gives a bad output at every point. */
+         row_bad = 0;
+         for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+            if( row[ in_coord ] == AST__BAD ) row_bad = 1;
+         }
+         if( row_bad ) {
+            for( point = 0; point < blen; point++ ) pout[ point ] = AST__BAD;
+            continue;
+         }
+
+/* The first term initialises the output. It is added to zero, as the
+   per-point loop does, so that a zero product has the same sign. */
+         m = row[ 0 ];
+         pin = ptr_in[ 0 ] + start;
+         for( point = 0; point < blen; point++ ) {
+            pout[ point ] = 0.0 + m*pin[ point ];
+         }
+
+/* Add each further term. A zero element is not skipped, so that an
+   input that is not finite gives the same result as the per-point loop. */
+         for ( in_coord = 1; in_coord < ncoord_in; in_coord++ ) {
+            m = row[ in_coord ];
+            pin = ptr_in[ in_coord ] + start;
+            for( point = 0; point < blen; point++ ) {
+               pout[ point ] += m*pin[ point ];
+            }
+         }
+      }
+
+/* Scan each input of the block for bad values. The scan only counts, so
+   that it vectorises; the points are visited again only if it finds any. */
+      for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         pin = ptr_in[ in_coord ] + start;
+         nbad = 0;
+         for( point = 0; point < blen; point++ ) {
+            nbad += ( pin[ point ] == AST__BAD );
+         }
+         if( !nbad ) continue;
+
+/* A bad input makes bad every output whose element for that input is not
+   zero. The products already summed for such an output are nonsense and
+   are overwritten; an output whose element is zero keeps its sum, to
+   which the product of the flag value and zero added a zero. */
+         for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+            m = matrix[ out_coord*ncoord_in + in_coord ];
+            if( m == 0.0 ) continue;
+            pout = ptr_out[ out_coord ] + start;
+            for( point = 0; point < blen; point++ ) {
+               if( pin[ point ] == AST__BAD ) pout[ point ] = AST__BAD;
+            }
+         }
+      }
+   }
+}
+
 static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
                                int forward, AstPointSet *out, int *status ) {
 /*
@@ -5566,22 +5954,14 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* Local Variables: */
    AstPointSet *result;          /* Pointer to output PointSet */
    AstMatrixMap *map;            /* Pointer to MatrixMap to be applied */
-   double diag_term;             /* Current diagonal element value */
-   double *indata;               /* Pointer to next input data value */
-   double *matrix;               /* Pointer to start of matrix element array */
-   double *matrix_element;       /* Pointer to current matrix element value */
-   double *outdata;              /* Pointer to next output data value */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
-   double sum;                   /* Partial output value */
-   double val;                   /* Data value */
-   int in_coord;                 /* Index of output coordinate */
-   int nax;                      /* Output axes for which input axes exist */
+   int blocked;                  /* Use the blocked loop? */
+   int in_coord;                 /* Index of input coordinate */
    int ncoord_in;                /* Number of coordinates per input point */
    int ncoord_out;               /* Number of coordinates per output point */
    int npoint;                   /* Number of points */
    int out_coord;                /* Index of output coordinate */
-   int point;                    /* Loop counter for points */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
@@ -5611,130 +5991,26 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    direction specified and whether the mapping has been inverted. */
    if ( astGetInvert( map ) ) forward = !forward;
 
-/* Get a pointer to the array holding the required matrix elements, according
-   to the direction of mapping required. */
-   if ( forward ) {
-      matrix = map->f_matrix;
-   } else {
-      matrix = map->i_matrix;
-   }
-
 /* Perform coordinate arithmetic. */
 /* ------------------------------ */
+/* A full matrix is applied to a block of points at a time if there are
+   enough points for that to pay, and if no output array is also an input
+   array (the blocked loop reads the inputs of a block after writing its
+   outputs). Otherwise, and for unit and diagonal matrices, the points are
+   transformed one at a time. */
    if ( astOK ) {
-
-/* First deal with full MatrixMaps in which all matrix elements are stored. */
-      if( map->form == FULL ){
-
-/* Loop to apply the matrix to each point in turn, checking for
-   (and propagating) bad values in the process. The matrix elements are
-   accessed sequentially in row order. The next matrix element to be
-   used is identified by a pointer which is initialised to point to the
-   first element of the matrix prior to processing each point. */
-         for ( point = 0; point < npoint; point++ ) {
-            matrix_element = matrix;
-
-/* Each output co-ordinate value is created by summing the product of the
-   corresponding input co-ordinates and the elements of one row of the
-   matrix. */
-            for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
-               sum = 0.0;
-
-               for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-
-/*  Check the current input coordinate value and the current matrix element.
-    If the coordinate value is bad, then the output value will also be
-    bad unless the matrix element is zero. That is, a zero matrix element
-    results in the input coordinate value being ignored, even if it is bad.
-    This prevents bad input values being propagated to output axes which
-    are independant of the bad input axis. A bad matrix element always results
-    in the output value being bad. In either of these cases, break out of the
-    loop, remembering to advance the pointer to the next matrix element so
-    that it points to the start of the next row ready for doing the next
-    output coordinate. */
-                  if ( ( ptr_in[ in_coord ][ point ] == AST__BAD &&
-                                         (*matrix_element) != 0.0 ) ||
-                       (*matrix_element) == AST__BAD ) {
-                     sum = AST__BAD;
-                     matrix_element += ncoord_in - in_coord;
-                     break;
-
-/*  If the input coordinate and the current matrix element are both
-    valid, increment the sum by their product, and step to the next matrix
-    element pointer If we arrive here with a bad input value, then the
-    matrix element must be zero, in which case the running sum is left
-    unchanged. */
-                  } else {
-                     if ( ptr_in[ in_coord ][ point ] != AST__BAD ) {
-                        sum += ptr_in[ in_coord ][ point ] * (*matrix_element);
-                     }
-                     matrix_element++;
-                  }
-               }
-
-/*  Store the output coordinate value. */
-               ptr_out[ out_coord ][ point ] = sum;
-
-            }
-
+      blocked = ( map->form == FULL ) && ( npoint >= MATRIXMAP_BLOCK_MIN );
+      for( in_coord = 0; blocked && in_coord < ncoord_in; in_coord++ ) {
+         for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+            if( ptr_in[ in_coord ] == ptr_out[ out_coord ] ) blocked = 0;
          }
-
-/* Now deal with unit and diagonal MatrixMaps. */
+      }
+      if( blocked ) {
+         TransformLoopBlocked( map, forward, npoint, ncoord_in, ncoord_out,
+                               ptr_in, ptr_out, status );
       } else {
-
-/* Find the number of output axes for which input data is available. */
-         if( ncoord_in < ncoord_out ){
-            nax = ncoord_in;
-         } else {
-            nax = ncoord_out;
-         }
-
-/* For unit matrices, copy the input axes to the corresponding output axes. */
-         if( map->form == UNIT ){
-            for( out_coord = 0; out_coord < nax; out_coord++ ) {
-               (void) memcpy( ptr_out[ out_coord ],
-                              (const void *) ptr_in[ out_coord ],
-                              sizeof( double )*(size_t)npoint );
-            }
-
-/* For diagonal matrices, scale each input axis using the appropriate
-   diagonal element from the matrix, and store in the output. */
-         } else {
-            for( out_coord = 0; out_coord < nax; out_coord++ ){
-               diag_term = matrix[ out_coord ];
-               outdata = ptr_out[ out_coord ];
-               indata = ptr_in[ out_coord ];
-
-               if( diag_term != AST__BAD ){
-                  for( point = 0; point < npoint; point++ ){
-                     val = *(indata++);
-                     if( val != AST__BAD ){
-                        *(outdata++) = diag_term*val;
-                     } else {
-                        *(outdata++) = AST__BAD;
-                     }
-                  }
-
-               } else {
-                  for( point = 0; point < npoint; point++ ){
-                     *(outdata++) = AST__BAD;
-                  }
-               }
-            }
-         }
-
-/* If there are any remaining output axes, fill the first one with zeros. */
-         if( nax < ncoord_out ){
-            outdata = ptr_out[ nax ];
-            for( point = 0; point < npoint; point++ ) *(outdata++) = 0.0;
-
-/* Copy this axis to any remaining output axes. */
-            outdata = ptr_out[ nax ];
-            for( out_coord = nax + 1; out_coord < ncoord_out; out_coord++ ) {
-               (void) memcpy( ptr_out[ out_coord ], (const void *) outdata,
-                              sizeof( double )*(size_t)npoint );
-            }
-         }
+         TransformLoopScalar( map, forward, npoint, ncoord_in, ncoord_out,
+                              ptr_in, ptr_out, status );
       }
    }
 
