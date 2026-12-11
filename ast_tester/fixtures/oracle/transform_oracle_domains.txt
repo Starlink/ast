@@ -181,3 +181,12 @@ simplify/specmap_pair_cancel.map   100 4000
 # A PolyMap whose inverse is fitted over x in [1, 1.1], the only range in which
 # it approximates the inverse at all.
 simplify/poly_fitted_inverse_cancel.map   1 1.1
+
+# PolyMap and ChebyMap iterative inverses, pinned here because their solver and
+# power evaluation are shared with the forward transformation.  Each fixture is
+# sampled over the box its series is defined on, within which the Newton
+# iteration converges at every point: the ChebyMaps over their own bounds, and
+# the PolyMap over [-4, 4]^3, where its quadratic terms stay small.
+simplify/neg_chebymap_iterinverse_2d.map   -2048 2048
+simplify/neg_chebymap_iterinverse_3d.map   -8 8
+simplify/neg_polymap_iterinverse_3d.map    -4 4

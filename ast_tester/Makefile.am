@@ -98,6 +98,7 @@ C_TESTS = \
     testplotcopy \
     testpolymapblock \
     testmatrixmapblock \
+    testchebymapblock \
     testpolymapinv \
     testsplinemapedge \
     testdssmap \
@@ -190,6 +191,8 @@ testpolymapblock_SOURCES = testpolymapblock.c
 testpolymapblock_LDADD   = $(CTEST_LDADD)
 testmatrixmapblock_SOURCES = testmatrixmapblock.c
 testmatrixmapblock_LDADD   = $(CTEST_LDADD)
+testchebymapblock_SOURCES = testchebymapblock.c
+testchebymapblock_LDADD   = $(CTEST_LDADD)
 testpolymapinv_SOURCES = testpolymapinv.c
 testpolymapinv_LDADD   = $(CTEST_LDADD)
 testsplinemapedge_SOURCES = testsplinemapedge.c

@@ -507,6 +507,19 @@ neg_chebymap_standalone            | simplify/neg_chebymap_standalone.map | simp
 # the iterative inverse of a PolyMap whose Jacobian has a column with no terms,
 # which must give bad positions rather than an error.
 neg_polymap_unused_input           | simplify/neg_polymap_unused_input.map | simplify/neg_polymap_unused_input.map | yes
+# neg_chebymap_iterinverse_2d: a degree-3 2-D ChebyMap on [-2048, 2048]^2 with
+# the iterative inverse selected.  Nothing to simplify; it is here so the
+# transform oracle records a bounded ChebyMap iterative inverse that converges at
+# every sampled point.
+neg_chebymap_iterinverse_2d        | simplify/neg_chebymap_iterinverse_2d.map | simplify/neg_chebymap_iterinverse_2d.map | yes
+# neg_chebymap_iterinverse_3d: a degree-2 3-D ChebyMap on [-8, 8]^3 with the
+# iterative inverse selected, so the oracle also records the three-dimensional
+# bounded iteration.
+neg_chebymap_iterinverse_3d        | simplify/neg_chebymap_iterinverse_3d.map | simplify/neg_chebymap_iterinverse_3d.map | yes
+# neg_polymap_iterinverse_3d: a degree-2 3-D PolyMap with the iterative inverse
+# selected, so the oracle records the unbounded PolyMap iteration in three
+# dimensions with a Jacobian that is well conditioned everywhere.
+neg_polymap_iterinverse_3d         | simplify/neg_polymap_iterinverse_3d.map  | simplify/neg_polymap_iterinverse_3d.map  | yes
 interval_nullregion_merge          | simplify/interval_nullregion_merge.map | simplify/interval_nullregion_merge.simp |
 interval_pointlist_merge           | simplify/interval_pointlist_merge.map | simplify/interval_pointlist_merge.simp |
 interval_unc_fillfactor_merge      | simplify/interval_unc_fillfactor_merge.map | simplify/interval_unc_fillfactor_merge.simp |

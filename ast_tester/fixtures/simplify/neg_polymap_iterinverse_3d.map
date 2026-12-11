@@ -1,0 +1,32 @@
+ Begin PolyMap 	# Polynomial transformation
+    Nin = 3 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 2 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 2 	# Max. power of input 2 in any forward polynomial
+    MPF3 = 2 	# Max. power of input 3 in any forward polynomial
+    NCF1 = 3 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 3 	# No. of coeff.s for forward polynomial 2
+    NCF3 = 3 	# No. of coeff.s for forward polynomial 3
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 0.01 	# Coeff 2 of forward polynomial 1
+    CF3 = 0.0050000000000000001 	# Coeff 3 of forward polynomial 1
+    CF4 = 1 	# Coeff 1 of forward polynomial 2
+    CF5 = 0.01 	# Coeff 2 of forward polynomial 2
+    CF6 = -0.0050000000000000001 	# Coeff 3 of forward polynomial 2
+    CF7 = 1 	# Coeff 1 of forward polynomial 3
+    CF8 = 0.01 	# Coeff 2 of forward polynomial 3
+    CF9 = 0.0050000000000000001 	# Coeff 3 of forward polynomial 3
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 2 	# Power of i/p 1 for coeff 2 of fwd poly 1
+    PF8 = 1 	# Power of i/p 2 for coeff 3 of fwd poly 1
+    PF9 = 1 	# Power of i/p 3 for coeff 3 of fwd poly 1
+    PF11 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    PF14 = 2 	# Power of i/p 2 for coeff 2 of fwd poly 2
+    PF16 = 1 	# Power of i/p 1 for coeff 3 of fwd poly 2
+    PF18 = 1 	# Power of i/p 3 for coeff 3 of fwd poly 2
+    PF21 = 1 	# Power of i/p 3 for coeff 1 of fwd poly 3
+    PF24 = 2 	# Power of i/p 3 for coeff 2 of fwd poly 3
+    PF25 = 1 	# Power of i/p 1 for coeff 3 of fwd poly 3
+    PF26 = 1 	# Power of i/p 2 for coeff 3 of fwd poly 3
+    IterInv = 1 	# Use an iterative inverse
+ End PolyMap

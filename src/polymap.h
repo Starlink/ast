@@ -120,6 +120,13 @@
 *        The astPolyPowers macro names its point argument "point", as its
 *        expansion does. It was named "offset", so the macro could only be
 *        used where a variable called "point" was in scope.
+*     9-DEC-2026 (TIMJ):
+*        Add the protected astPolyPowersBlock method, which fills the rows
+*        of powers for a block of points and flags the points the blocked
+*        loop must evaluate again one at a time.
+*     9-DEC-2026 (TIMJ):
+*        Add the protected astPolySolve function, which solves the linear
+*        system of a Newton step without forming the inverse matrix.
 *-
 */
 
@@ -206,6 +213,7 @@ typedef struct AstPolyMapVtab {
    AstPolyMap *(* MergeShift)( AstPolyMap *, AstShiftMap *, int, int, int * );
    AstPolyMap *(* PolyTran)( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
    void (* PolyPowers)( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
+   void (* PolyPowersBlock)( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
    void (* PolyCoeffs)( AstPolyMap *, int, int, double *, int *, int *);
    void (* FitPoly1DInit)( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
    void (* FitPoly2DInit)( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
@@ -289,6 +297,8 @@ void astShowPoly_( AstPolyMap *, int * );
    void astIterInverse_( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
    AstPolyMap *astMergeShift_( AstPolyMap *, AstShiftMap *, int, int, int * );
    void astPolyPowers_( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
+   void astPolyPowersBlock_( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
+   int astPolySolve_( int, double *, double *, int * );
    void astFitPoly1DInit_( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
    void astFitPoly2DInit_( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
 
@@ -375,6 +385,9 @@ astShowPoly_(astCheckPolyMap(this),STATUS_PTR)
         astINVOKE(O,astMergeShift_(astCheckPolyMap(this),astCheckShiftMap(shift),before,force,STATUS_PTR))
 #define astPolyPowers(this,work,ncoord,mxpow,ptr,point,fwd) \
         astINVOKE(V,astPolyPowers_(astCheckPolyMap(this),work,ncoord,mxpow,ptr,point,fwd,STATUS_PTR))
+#define astPolyPowersBlock(this,work,stride,ncoord,mxpow,ptr,start,npoint,fwd,redo) \
+        astINVOKE(V,astPolyPowersBlock_(astCheckPolyMap(this),work,stride,ncoord,mxpow,ptr,start,npoint,fwd,redo,STATUS_PTR))
+#define astPolySolve(n,mat,vec) astPolySolve_(n,mat,vec,STATUS_PTR)
 #define astFitPoly1DInit(this,forward,table,data,scales) \
         astINVOKE(V,astFitPoly1DInit_(astCheckPolyMap(this),forward,table,data,scales,STATUS_PTR))
 #define astFitPoly2DInit(this,forward,table,data,scales) \
