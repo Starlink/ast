@@ -207,6 +207,16 @@ f     The YamlChan class does not define any new routines beyond those
 *        first elements of the window bounds, the only ones set. The test read
 *        unset values, so whether the domain was given to the ChebyMap directly
 *        or through a WinMap depended on them.
+*     12-DEC-2026 (TIMJ):
+*        ReadRemapAxes: report an error for a mapping index that is negative or
+*        not less than MXDIM, which indexed outside the inperm array.
+*        ReadDivide: initialise the forward KeyMap pointers, which were
+*        annulled unset after an error. ReadCelestialFrame: do not use the
+*        units unless there are two, as the unit array is not filled otherwise.
+*        ReadSequence, GetSequence: return no values after an error, as
+*        documented, since ReadPoly read a ragged domain or window beyond its
+*        end; and ReadSequence stores no more than mxdim dimensions, which a
+*        ragged array with too many axes exceeded.
 *class--
 */
 
@@ -4838,8 +4848,9 @@ static double *GetSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
       }
    }
 
-/* Report a context error. */
+/* Report a context error, and return no values. */
    if( !astOK ) {
+      result = astFree( result );
       astError( AST__BYAML, "astRead(YamlChan): Failed to get a "
                 "sequence from property '%s' in a '%s'.", status, name,
                 GetAsdfClass( km, status ) );
@@ -7221,8 +7232,9 @@ static AstSkyFrame *ReadCelestialFrame( AstKeyMap *km, AstMapping **map,
       unit_buffer = Get1C( km, "unit", 0, -2, unit, &ndim, status );
 
 /* Create any Mapping needed to convert from the celestial_frame units to
-   radians. */
-      if( unit_buffer ) {
+   radians. The "unit" array is not filled if the number of units is
+   wrong. */
+      if( unit_buffer && astOK ) {
 
 /* Get the scale factor for each axis, noting if any scaling is needed
    and whether the factor differs from axis to axis (in which case a
@@ -7704,6 +7716,8 @@ static AstMapping *ReadDivide( AstYamlChan *this, AstKeyMap *km, int *status ){
    mapb      = NULL;
    fork_perm  = NULL;
    intrlv_perm = NULL;
+   map_kms[ 0 ] = NULL;
+   map_kms[ 1 ] = NULL;
 
 /* Check inherited status */
    if( !astOK ) return result;
@@ -9304,9 +9318,19 @@ static AstMapping *ReadRemapAxes( AstKeyMap *km, int *status ){
       maxin = 0;
       for( iin = 0; iin < MXDIM; iin++ ) inperm[ iin ] = -1;
 
-/* For each output axis, get the correspoinding input axis (zero-based). */
+/* For each output axis, get the correspoinding input axis (zero-based).
+   Report an error if it cannot be used as an index into "inperm". */
       for( iout = 0; iout < nout; iout++ ) {
          iin = mapping[ iout ];
+         if( iin < 0 || iin >= MXDIM ) {
+            if( astOK ) {
+               astError( AST__BYAML, "astRead(YamlChan): Property 'mapping' "
+                         "in a '%s' holds %d, which is not an input axis "
+                         "index from 0 to %d.", status,
+                         GetAsdfClass( km, status ), iin, MXDIM - 1 );
+            }
+            break;
+         }
 
 /* Record the largest used input axis index. */
          if( iin > maxin ) maxin = iin;
@@ -10007,10 +10031,13 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
    axes. */
    (*ndim)++;
 
-/* Check the number of axes found is OK. */
-   if( *ndim > mxdim && astOK ) {
-      astError( AST__BYAML, "astRead(YamlChan): The array has %d axes "
-                "- no more than %d are allowed.", status, *ndim, mxdim );
+/* Check the number of axes found is OK. The "dims" array has room for
+   no more than "mxdim" axes, even if an error has already been reported. */
+   if( *ndim > mxdim ) {
+      if( astOK ) {
+         astError( AST__BYAML, "astRead(YamlChan): The array has %d axes "
+                   "- no more than %d are allowed.", status, *ndim, mxdim );
+      }
 
 /* "odims" currently holds the maximum index on each axis, which is one down
    from the length of the axis (except for the last "odims" value, which
@@ -10035,8 +10062,9 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
       }
    }
 
-/* Report a context error. */
+/* Report a context error, and return no values. */
    if( !astOK ) {
+      result = astFree( result );
       astError( AST__BYAML, "astRead(YamlChan): Failed to read a "
                 "sequence.", status );
    }
