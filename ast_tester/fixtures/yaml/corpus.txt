@@ -149,6 +149,7 @@ corrupt-celestial-unit-count kind=rejected
 corrupt-domain-ragged kind=rejected
 corrupt-ndarray-ragged kind=rejected
 corrupt-fitswcs-projection-version kind=rejected
+corrupt-repeated-key-scalar-then-mapping kind=rejected
 
 # The corrupt fixtures of testyamlchan, copied byte for byte and renamed.
 corrupt-rotate3d-no-phi kind=rejected        # corrupt_rotate3d_no_phi.asdf

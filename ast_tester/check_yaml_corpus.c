@@ -67,6 +67,7 @@ static const struct {
    { "AST__INTER", AST__INTER },
    { "AST__LYAML", AST__LYAML },
    { "AST__MPGER", AST__MPGER },
+   { "AST__MPPER", AST__MPPER },
    { "AST__NOTMP", AST__NOTMP },
    { "AST__YAML", AST__YAML },
 };
