@@ -202,6 +202,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        only if it copies each input from the output of the same index, as
 *        when no array is stored; otherwise the two PermMaps are kept in a
 *        TranMap.
+*     12-DEC-2026 (TIMJ):
+*        ReadPoly: for a polynomial of one input with a window, test only the
+*        first elements of the window bounds, the only ones set. The test read
+*        unset values, so whether the domain was given to the ChebyMap directly
+*        or through a WinMap depended on them.
 *class--
 */
 
@@ -9105,9 +9110,11 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 /* If we are creating a ChebyMap and the window is [-1,1] on each axis,
    we can use the domain directly in the ChebyMap constructor rather than
    using a separate WinMap, since the ChebyMap constructor effectively
-   assumes a window of [-1,1] on each axis. */
-         if( isortho && outa[ 0 ] == -1.0 && outa[ 1 ] == -1.0 &&
-                        outb[ 0 ] == 1.0 && outb[ 1 ] == 1.0 ){
+   assumes a window of [-1,1] on each axis. Only the first element of
+   "outa" and "outb" is set when there is a window for a polynomial of
+   one input. */
+         if( isortho && astOK && outa[ 0 ] == -1.0 && outb[ 0 ] == 1.0 &&
+             ( ndim == 1 || ( outa[ 1 ] == -1.0 && outb[ 1 ] == 1.0 ) ) ){
             result = (AstMapping *) astChebyMap( ndim, 1, ncoeff_f, coeff_f, 0,
                                                  NULL, ina, inb, NULL, NULL,
                                                  " ", status );
