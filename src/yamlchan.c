@@ -192,6 +192,9 @@ f     The YamlChan class does not define any new routines beyond those
 *        the index of an input of the transform, either of which wrote outside
 *        the PermMap arrays, and do not use the forward transforms if they
 *        cannot be read, as the KeyMap pointers then annulled were never set.
+*     12-DEC-2026 (TIMJ):
+*        ReadPoly: report an error for a coefficients list of more rows than
+*        the fixed coefficients array holds, which overflowed it.
 *class--
 */
 
@@ -8895,6 +8898,7 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
    int ndimd;
    int ndimw;
    int npair;
+   int nrow;
 
 /* Initialise */
    result = NULL;
@@ -8922,12 +8926,24 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 
 /* Loop round reading each row of coefficients into the local "cof"
    array. Each row is stored in a separate vector entry in the KeyMap.
-   Report an error if the number of columns in a row changes. */
+   Report an error if the number of columns in a row changes, or if there
+   are more rows than the "cofs" array can hold. */
       ncol0 = 0;
       irow = 0;
       cof_ptr = cofs;
       while( astOK ) {
          sprintf( rowname, "coefficients_%d", irow++ );
+         if( irow > MXORD && astMapHasKey( subkm, rowname ) ) {
+            nrow = irow;
+            do {
+               snprintf( rowname, sizeof( rowname ), "coefficients_%d",
+                         nrow++ );
+            } while( astMapHasKey( subkm, rowname ) );
+            astError( AST__BYAML, "astRead(YamlChan): The coefficients "
+                      "array has %d rows - no more than %d are allowed.",
+                      status, nrow - 1, MXORD );
+            break;
+         }
          if( Get1D( subkm, rowname, 1, MXORD, cof_ptr, &ncol, status ) ){
             if( irow == 1 ) {
                ncol0 = ncol;
