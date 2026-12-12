@@ -183,6 +183,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        is not the last step, as for a missing transform. Such a step
 *        left a null Mapping that crashed ReadWcs. ReadWcs: a wcs with
 *        a single step treats it as the last step.
+*     12-DEC-2026 (TIMJ):
+*        ReadCompose, ReadConcatenate: stop if the forward transforms cannot be
+*        read. A missing or empty forward list, or one holding values that are
+*        not transforms, crashed the reader after the error was reported.
 *class--
 */
 
@@ -7363,12 +7367,17 @@ static AstMapping *ReadCompose( AstYamlChan *this, AstKeyMap *km, int *status ){
       if( astOK ) {
 
 /* Get a list of KeyMaps, each holding one of the transforms that are to be
-   applied in series. */
+   applied in series. Nothing more can be done if they could not be
+   read (for instance, if "forward" is missing or holds values that are
+   not transforms), since "map_kms" then holds no KeyMap pointers. */
          Get1A( km, "forward", 0, nmap, map_kms, &nmap, status );
+         if( !astOK ) nmap = 0;
 
 /* Create an AST Mapping from the first transform. */
-         result = ReadTransform( this, map_kms[ 0 ], status );
-         map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         if( nmap > 0 ) {
+            result = ReadTransform( this, map_kms[ 0 ], status );
+            map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         }
 
 /* Loop round each remaining transform. */
          for( imap = 1; imap < nmap; imap++ ) {
@@ -7465,12 +7474,17 @@ static AstMapping *ReadConcatenate( AstYamlChan *this, AstKeyMap *km, int *statu
       if( astOK ) {
 
 /* Get a list of KeyMaps, each holding one of the transforms that are to be
-   applied in parallel. */
+   applied in parallel. Nothing more can be done if they could not be
+   read (for instance, if "forward" is missing or holds values that are
+   not transforms), since "map_kms" then holds no KeyMap pointers. */
          Get1A( km, "forward", 0, nmap, map_kms, &nmap, status );
+         if( !astOK ) nmap = 0;
 
 /* Create an AST Mapping from the first transform. */
-         result = ReadTransform( this, map_kms[ 0 ], status );
-         map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         if( nmap > 0 ) {
+            result = ReadTransform( this, map_kms[ 0 ], status );
+            map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         }
 
 /* Loop round each remaining transform. */
          for( imap = 1; imap < nmap; imap++ ) {
