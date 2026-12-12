@@ -187,6 +187,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        ReadCompose, ReadConcatenate: stop if the forward transforms cannot be
 *        read. A missing or empty forward list, or one holding values that are
 *        not transforms, crashed the reader after the error was reported.
+*     12-DEC-2026 (TIMJ):
+*        ReadFixInputs: report an error for a key that is repeated or is not
+*        the index of an input of the transform, either of which wrote outside
+*        the PermMap arrays, and do not use the forward transforms if they
+*        cannot be read, as the KeyMap pointers then annulled were never set.
 *class--
 */
 
@@ -7946,6 +7951,7 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
    int iin;
    int ikey;
    int iout;
+   int jkey;
    int keys[ MXDIM ];
    int nin;
    int nkey;
@@ -7954,6 +7960,9 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
 
 /* Initialise */
    result = NULL;
+   map = NULL;
+   subkm[ 0 ] = NULL;
+   subkm[ 1 ] = NULL;
 
 /* Check inherited status */
    if( !astOK ) return result;
@@ -7966,11 +7975,12 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
 /* Create the returned Mapping. */
    } else {
 
-/* The "forward" item should be a vector of two KeyMaps. */
+/* The "forward" item should be a vector of two KeyMaps. Nothing more
+   can be done if it is not. */
       Get1A( km, "forward", 0, -2, subkm, &nval, status );
 
 /* Read a Mapping from the first, which should contain a transform. */
-      map = ReadTransform( this, subkm[ 0 ], status );
+      if( astOK ) map = ReadTransform( this, subkm[ 0 ], status );
 
 /* The second should contain two vector items: "keys" and "values". The
    keys list could be strings, but we can only handle integers here. */
@@ -7991,8 +8001,31 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
    above, and combine them in series. */
       } else {
 
-/* Get the number of outputs and inputs for the PermMap. */
+/* Get the number of outputs for the PermMap. */
          nout = astGetNin( map );
+
+/* Each key must name a different input of the Mapping read above. */
+         for( ikey = 0; ikey < nkey && astOK; ikey++ ) {
+            if( keys[ ikey ] < 0 || keys[ ikey ] >= nout ) {
+               astError( AST__BYAML, "astRead(YamlChan): Property 'keys' "
+                         "in a '%s' holds %d, which is not the index of "
+                         "one of the %d inputs of the transform.", status,
+                         GetAsdfClass( km, status ), keys[ ikey ], nout );
+            } else {
+               for( jkey = 0; jkey < ikey; jkey++ ) {
+                  if( keys[ jkey ] == keys[ ikey ] ) {
+                     astError( AST__BYAML, "astRead(YamlChan): Property "
+                               "'keys' in a '%s' holds %d more than once.",
+                               status, GetAsdfClass( km, status ),
+                               keys[ ikey ] );
+                     break;
+                  }
+               }
+            }
+         }
+
+/* Get the number of inputs for the PermMap: one for each input of the
+   Mapping read above that is not fixed. */
          nin = nout - nkey;
 
 /* Allocate memory for the arrays required by the PermMap constructor. */
