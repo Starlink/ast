@@ -57,6 +57,8 @@ The error files are compared exactly.
 - The sky projection rows give the projection with `direction: pix2sky` and an ICRS `celestial_frame` as the output; each projection parameter the reader takes is given a value other than its default.
 - `rotate-sequence-3d-spherical` and `rotate-sequence-3d-cartesian` give the two values of `rotation_type` the reader accepts.
   `rotate3d` gives `direction: native2celestial`, which the reader builds through a FitsChan, and `rotate3d-zxz` gives an Euler axis order, which it builds from the angles directly.
+- `polynomial-ndarray-twelve-rows` is a polynomial of two inputs and degree 11 whose coefficients are an ndarray of twelve rows, each coefficient 100*(r+1) + c + 1 for row r and column c, so the dump shows where each came from: the coefficient for x to the power r and y to the power c must hold that value.
+  The rows were read in alphabetical order of their keys, with rows 10 and 11 before row 2, before the reader copied them in the order of their indices.
 - `value-ndarray` and `value-sequence` give the matrix and translation of an affine transform as ndarrays and as sequences: the matrix as a sequence of sequences, the translation as a flat sequence.
 - `name-id` and `name-ident` are the same document, read with PreserveName 0 and 1: the name of the WCS becomes the ID or the Ident of the FrameSet.
   The name of the ShiftMap becomes its ID or its Ident in the same way, but only the Ident appears in the dump: an ID is not kept when an Object is copied, and the ShiftMap is copied on its way into the FrameSet.

@@ -39,6 +39,7 @@ polynomial-1d kind=object
 polynomial-separable kind=object
 polynomial-cross kind=object
 polynomial-constant kind=object
+polynomial-ndarray-twelve-rows kind=object
 spherical-cartesian kind=object
 
 # One row for each sky projection class.
