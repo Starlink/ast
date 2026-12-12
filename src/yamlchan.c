@@ -7762,6 +7762,14 @@ static AstMapping *ReadDivide( AstYamlChan *this, AstKeyMap *km, int *status ){
          nin  = astGetI( mapa, "Nin" );
          nout = astGetI( mapa, "Nout" );
 
+/* A divide of transforms with no outputs has nothing to divide, and
+   would leave "divmap" null below. */
+         if( nout == 0 && astOK ) {
+            astError( AST__BYAML, "astRead(YamlChan): ASDF divide transform "
+                      "has no outputs to divide (its first transform has "
+                      "none).", status );
+         }
+
 /* Build a ForkMap (PermMap) that duplicates the nin inputs into
    2*nin outputs [x0..x_{nin-1}, x0..x_{nin-1}] so that A and B both
    receive the full input set when applied in parallel. */
