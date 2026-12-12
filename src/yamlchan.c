@@ -195,6 +195,13 @@ f     The YamlChan class does not define any new routines beyond those
 *     12-DEC-2026 (TIMJ):
 *        ReadPoly: report an error for a coefficients list of more rows than
 *        the fixed coefficients array holds, which overflowed it.
+*     12-DEC-2026 (TIMJ):
+*        ReadTransform: when folding a PermMap with an explicit inverse PermMap
+*        that has more outputs than inputs, use only the inperm array the
+*        inverse PermMap stores, which was read beyond its end. It is extended
+*        only if it copies each input from the output of the same index, as
+*        when no array is stored; otherwise the two PermMaps are kept in a
+*        TranMap.
 *class--
 */
 
@@ -10929,10 +10936,12 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
    double *ubnd_i;
    int *inperm;
    int *outperm;
+   int iin;
    int ncoeff_f;
    int ncoeff_i;
    int nel;
    int nin;
+   int ninperm;
    int nout;
 
 /* Initialise */
@@ -11047,15 +11056,44 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
                outperm = astGetOutPerm( result );
 
 /* The number of inputs and the inperm array are defined by the inverse
-   transformation of the inverse Mapping. */
+   transformation of the inverse Mapping. The inperm array stored in the
+   inverse PermMap has one element for each input of the PermMap as it
+   was created, which is its number of outputs now that it is inverted.
+   So get the array with the PermMap returned temporarily to its
+   original state, in which astGetInPerm returns all of it. */
                nin = astGetNin( inverse );
+               astInvert( inverse );
+               ninperm = astGetNin( inverse );
                inperm = astGetInPerm( inverse );
+               astInvert( inverse );
+
+/* If the stored array is shorter than the "nin" elements needed, it can
+   be used only if it is a copy of each input from the output with the
+   same index (as when the PermMap stores no inperm array at all): it is
+   then extended in the same way. Otherwise the PermMaps are not combined,
+   and a TranMap is created below. */
+               if( nin > ninperm && astOK ) {
+                  for( iin = 0; iin < ninperm; iin++ ) {
+                     if( inperm[ iin ] != iin ) break;
+                  }
+                  if( iin < ninperm ) {
+                     inperm = astFree( inperm );
+                  } else {
+                     inperm = astGrow( inperm, nin, sizeof( *inperm ) );
+                     if( astOK ) {
+                        for( iin = ninperm; iin < nin; iin++ ) inperm[ iin ] = iin;
+                     }
+                  }
+               }
 
 /* Annul the original PermMaps and construct the returned PermMap. */
-               result = astAnnul( result );
-               inverse = astAnnul( inverse );
-               new  = (AstMapping *) astPermMap( nin, inperm, nout, outperm,
-                                                 NULL, " ", status );
+               if( inperm ) {
+                  result = astAnnul( result );
+                  inverse = astAnnul( inverse );
+                  new  = (AstMapping *) astPermMap( nin, inperm, nout, outperm,
+                                                    NULL, " ", status );
+               }
+
 /* Free the arrays. */
                outperm = astFree( outperm );
                inperm = astFree( inperm );
