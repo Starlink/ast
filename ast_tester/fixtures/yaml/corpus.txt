@@ -105,6 +105,7 @@ binary-trailer kind=object
 crlf kind=object
 bom kind=object
 multi-step kind=object
+single-step kind=object
 
 # Documents the reader refuses.
 unsupported-transform kind=rejected
@@ -127,6 +128,8 @@ malformed-flow kind=rejected
 bad-indent kind=rejected
 spectral-frame kind=rejected
 composite-frame kind=rejected
+corrupt-step-null-transform kind=rejected
+corrupt-first-step-null-transform kind=rejected
 
 # The corrupt fixtures of testyamlchan, copied byte for byte and renamed.
 corrupt-rotate3d-no-phi kind=rejected        # corrupt_rotate3d_no_phi.asdf

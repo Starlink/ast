@@ -63,6 +63,8 @@ The error files are compared exactly.
 - `binary-trailer` is `shift.asdf` followed, after its `...` line, by bytes that are not UTF-8 (and no null character), standing for the binary blocks of an ASDF file; the read stops at the end of the WCS and never reaches them.
   `crlf` is `shift.asdf` with CRLF line endings, and `bom` is `shift.asdf` with a UTF-8 byte-order mark before its first line; all four give the same dump.
 - `nested-wcs` holds a complete WCS below a top-level `roman` key, as a Roman file does; the reader looks for the WCS only among the entries of the top-level mapping, so it finds none.
+- `corrupt-step-null-transform` gives a null transform on the middle one of three steps, and `corrupt-first-step-null-transform` on the first of two; a step that is not the last needs a transform, and both are refused as a step with no transform is.
+  `single-step` is a wcs whose only step has a null transform: that step is the last, which needs no transform, and it reads as a FrameSet of one Frame.
 - `frame-altaz` and `frame-earth-location` give the observatory's position in metres and in kilometres, and give the same observer position.
 
 ## Notes on the reader
