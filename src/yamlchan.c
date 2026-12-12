@@ -178,6 +178,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        character counts with lengths as unsigned values, copy the bad-value
 *        string with memcpy and an explicit length, and remove the unused
 *        lines_written counter of non-thread-safe builds.
+*     11-DEC-2026 (TIMJ):
+*        ReadStep: report an error for a step with a null transform that
+*        is not the last step, as for a missing transform. Such a step
+*        left a null Mapping that crashed ReadWcs. ReadWcs: a wcs with
+*        a single step treats it as the last step.
 *class--
 */
 
@@ -10742,10 +10747,16 @@ static void ReadStep( AstYamlChan *this, AstKeyMap *km, int report,
    step, reporting an error if not present only if requested. Note the
    number of axes expected for the frame stored in the step.
    A YAML null is stored as the string "null" (not an AstObject), so we
-   check the key type and treat non-object entries as an absent transform. */
+   check the key type and treat non-object entries as an absent transform,
+   reporting the same error as for a missing transform if requested. */
       if( astMapHasKey( km, "transform" ) &&
           astMapType( km, "transform" ) != AST__OBJECTTYPE ) {
          subkm = NULL;
+         if( report && astOK ) {
+            astError( AST__BYAML, "astRead(YamlChan): Failed to find "
+                      "property '%s' in a '%s'.", status, "transform",
+                      GetAsdfClass( km, status ) );
+         }
       } else {
          subkm = Get0A( km, "transform", !report, NULL, "transform", status );
       }
@@ -11279,8 +11290,10 @@ static AstFrameSet *ReadWcs( AstYamlChan *this, AstKeyMap *km, int *status ){
 
 /* Read the first step. Each step has a Frame plus a Mapping from
    that Frame to the Frame in the following step (except for the
-   last step, which should have no Mapping). */
-            ReadStep( this, (AstKeyMap *) steps[ 0 ], 1, 0, NULL, &frame, &map, status );
+   last step, which should have no Mapping). Report an error if the
+   Mapping is missing only if the first step is not also the last. */
+            ReadStep( this, (AstKeyMap *) steps[ 0 ], ( nstep > 1 ), 0, NULL,
+                      &frame, &map, status );
             steps[ 0 ] = astAnnul( steps[ 0 ] );
 
 /* Create a FrameSet containing the above Frame, setting its Ident or ID to
