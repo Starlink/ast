@@ -217,6 +217,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        documented, since ReadPoly read a ragged domain or window beyond its
 *        end; and ReadSequence stores no more than mxdim dimensions, which a
 *        ragged array with too many axes exceeded.
+*     12-DEC-2026 (TIMJ):
+*        ReadSkyProjection: do nothing more after the class test has reported
+*        an unsupported version of a sky projection. The class test passes
+*        such a projection, and the class it then got was NULL, so a
+*        fitswcs_imaging whose projection has such a version crashed.
+*        ReadFrame: the same, for a frame.
 *class--
 */
 
@@ -8194,7 +8200,7 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
    KeyMap rather than using the IsA function since we want to guard against
    attempting to read any of the currently unsupported subclasses of frame
    (e.g. spectral_frame). */
-   } else {
+   } else if( astOK ) {
       km_class = GetAsdfClass( km, status );
       if( strstr( km_class, "/frame" ) ) {
 
@@ -10208,8 +10214,10 @@ static AstMapping *ReadSkyProjection( AstKeyMap *km, int inunit, int outunit,
       astError( AST__BYAML, "astRead(YamlChan): Expected KeyMap to hold "
                 "an ASDF sky projection but got a %s", status, GetAsdfClass(km,status) );
 
-/* Create the returned Mapping. */
-   } else {
+/* Create the returned Mapping. The class test passes for a sky projection
+   whose version it refuses, having reported an error, and the class
+   cannot then be got, so nothing more is done. */
+   } else if( astOK ) {
 
 /* Get the class of the sky projection. For safety, take a permanent copy. */
       km_class = GetAsdfClass( km, status );
