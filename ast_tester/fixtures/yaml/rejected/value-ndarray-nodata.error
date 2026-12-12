@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): ndarray has no 'data' entry - AST can only handle ndarrays that are defined inline.

@@ -1,0 +1,102 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "3-d coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "CARTESIAN_OUT" 	# Coordinate system domain
+#   Lbl1 = "custom:u" 	# Label for axis 1
+#   Lbl2 = "custom:v" 	# Label for axis 2
+#   Lbl3 = "custom:w" 	# Label for axis 3
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+#   Uni3 = "pixel" 	# Units for axis 3
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "CARTESIAN_IN" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Lbl3 = "custom:z" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:z" 	# Axis Label
+                Symbol = "z" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "CARTESIAN_OUT" 	# Coordinate system domain
+#         Lbl1 = "custom:u" 	# Label for axis 1
+#         Lbl2 = "custom:v" 	# Label for axis 2
+#         Lbl3 = "custom:w" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:u" 	# Axis Label
+                Symbol = "u" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:v" 	# Axis Label
+                Symbol = "v" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:w" 	# Axis Label
+                Symbol = "w" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin MatrixMap 	# Matrix transformation
+          Nin = 3 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          M0 = 0.92541657839832336 	# Forward matrix value
+          M1 = 0.16317591116653482 	# Forward matrix value
+          M2 = -0.34202014332566871 	# Forward matrix value
+          M3 = 0.018028311236297251 	# Forward matrix value
+          M4 = 0.8825641192593856 	# Forward matrix value
+          M5 = 0.46984631039295416 	# Forward matrix value
+          M6 = 0.37852230636979245 	# Forward matrix value
+          M7 = -0.44096961052988237 	# Forward matrix value
+          M8 = 0.8137976813493738 	# Forward matrix value
+          IM0 = 0.92541657839832325 	# Inverse matrix value
+          IM1 = 0.018028311236297251 	# Inverse matrix value
+          IM2 = 0.3785223063697925 	# Inverse matrix value
+          IM3 = 0.16317591116653482 	# Inverse matrix value
+          IM4 = 0.8825641192593856 	# Inverse matrix value
+          IM5 = -0.44096961052988232 	# Inverse matrix value
+          IM6 = -0.34202014332566871 	# Inverse matrix value
+          IM7 = 0.46984631039295416 	# Inverse matrix value
+          IM8 = 0.8137976813493738 	# Inverse matrix value
+          Form = "Full" 	# Matrix storage form
+       End MatrixMap
+ End FrameSet
