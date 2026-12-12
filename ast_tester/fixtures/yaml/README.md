@@ -66,6 +66,12 @@ The error files are compared exactly.
 - `corrupt-step-null-transform` gives a null transform on the middle one of three steps, and `corrupt-first-step-null-transform` on the first of two; a step that is not the last needs a transform, and both are refused as a step with no transform is.
   `single-step` is a wcs whose only step has a null transform: that step is the last, which needs no transform, and it reads as a FrameSet of one Frame.
 - `frame-altaz` and `frame-earth-location` give the observatory's position in metres and in kilometres, and give the same observer position.
+- The `corrupt-*` rows from `corrupt-compose-no-forward` to `corrupt-ndarray-ragged` are documents that crashed the reader, or made it read or write outside an array, before it checked what each names; each is now refused with the error given in its `.error` file.
+  A compose with an empty `forward` list is refused as one with none, since an empty YAML sequence is not stored, so it has no row of its own; a fix_inputs key that is negative is refused as `corrupt-fix-inputs-key-out-of-range` is, and a remap_axes index that is negative as `corrupt-remap-axes-index` is.
+- `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap when it can.
+  In `inverse-permmap-more-outputs-folded` the remap_axes is read as a PermMap that stores no inperm array, so it counts as feeding each input from the output of the same index, and the two are folded into one PermMap.
+  In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the result stores an inperm array of another form, which is shorter than the fold needs, so the two are kept in a TranMap.
+- `ortho-polynomial-1d` has a window of [-1, 1], and its domain is given to the ChebyMap; `ortho-polynomial-1d-window` has a window of [0, 2], and is read with a WinMap before the ChebyMap.
 
 ## Notes on the reader
 
@@ -79,6 +85,7 @@ They are kept as captured, and the Rust port follows them.
   `obstime-mjd` is read correctly only because the number is an MJD; `obstime-iso` is read correctly.
   The frame rows therefore give their times with the prefix in the value and no `format`, as `time_equinox` does.
 - `value-ndarray-nodata` is refused, as the reader takes only ndarrays whose data are inline.
+- `ortho-polynomial-1d-window` loses its domain: when a WinMap is needed, `ReadPoly` builds the ChebyMap over [-1, 1] and then builds the WinMap from the window to the same [-1, 1], rather than from the domain, so the WinMap maps [-1, 1] onto [0, 2].
 
 ## Regenerating
 

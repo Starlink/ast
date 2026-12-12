@@ -32,6 +32,7 @@ rotate3d kind=object                    # direction native2celestial
 rotate3d-zxz kind=object                # direction zxz, through palDeuler
 linear1d kind=object
 ortho-polynomial-1d kind=object
+ortho-polynomial-1d-window kind=object
 ortho-polynomial-2d kind=object
 planar2d kind=object
 polynomial-1d kind=object
@@ -98,6 +99,8 @@ value-quantity-vector kind=object
 alias kind=object
 inverse-permmap kind=object
 inverse-polymap kind=object
+inverse-permmap-more-outputs kind=object
+inverse-permmap-more-outputs-folded kind=object
 inverse-tranmap kind=object
 name-id kind=object preservename=0
 name-ident kind=object preservename=1
@@ -130,6 +133,21 @@ spectral-frame kind=rejected
 composite-frame kind=rejected
 corrupt-step-null-transform kind=rejected
 corrupt-first-step-null-transform kind=rejected
+corrupt-compose-no-forward kind=rejected
+corrupt-concatenate-no-forward kind=rejected
+corrupt-compose-forward-of-numbers kind=rejected
+corrupt-concatenate-forward-of-numbers kind=rejected
+corrupt-fix-inputs-no-forward kind=rejected
+corrupt-fix-inputs-one-forward kind=rejected
+corrupt-fix-inputs-forward-of-numbers kind=rejected
+corrupt-fix-inputs-duplicate-keys kind=rejected
+corrupt-fix-inputs-key-out-of-range kind=rejected
+corrupt-polynomial-too-many-rows kind=rejected
+corrupt-remap-axes-index kind=rejected
+corrupt-divide-no-forward kind=rejected
+corrupt-celestial-unit-count kind=rejected
+corrupt-domain-ragged kind=rejected
+corrupt-ndarray-ragged kind=rejected
 
 # The corrupt fixtures of testyamlchan, copied byte for byte and renamed.
 corrupt-rotate3d-no-phi kind=rejected        # corrupt_rotate3d_no_phi.asdf

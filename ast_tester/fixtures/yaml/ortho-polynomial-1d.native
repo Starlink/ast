@@ -51,7 +51,7 @@
           PF2 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 1
           PF3 = 2 	# Power of i/p 1 for coeff 3 of fwd poly 1
        IsA PolyMap 	# Polynomial transformation
-          FSCL1 = 1 	# Scale factor on input 1
-          FOFF1 = 0 	# Offset on input 1
+          FSCL1 = 0.20000000000000001 	# Scale factor on input 1
+          FOFF1 = -1 	# Offset on input 1
        End ChebyMap
  End FrameSet
