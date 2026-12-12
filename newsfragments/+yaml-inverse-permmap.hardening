@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan read beyond the end of an array when a transform read as a PermMap had an explicit inverse read as a PermMap with more outputs than inputs. Such a pair is now read as a TranMap, unless the inverse takes each input from the output of the same index, in which case it is combined into one PermMap as before.

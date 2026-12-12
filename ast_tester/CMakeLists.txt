@@ -658,6 +658,83 @@ if(_xml_ok)
 else()
     ast_add_skipped_test(xml_corpus)
 endif()
+
+# The YAML corpus: one test per row of fixtures/yaml/corpus.txt, each checking
+# that the library reads, or refuses, the row's ASDF document as its
+# expectation files say (fixtures/yaml/README.md).  The Rust port of AST is
+# held to the same files.  The refusals record the text of the libyaml
+# parser, so the checker is built, and its tests registered, only with
+# libyaml.  corpus.txt is read at configure time, as for the XML corpus.
+if(HAVE_YAML)
+    add_executable(check_yaml_corpus check_yaml_corpus.c)
+    target_include_directories(check_yaml_corpus PRIVATE ${TEST_INCLUDES})
+    target_link_libraries(check_yaml_corpus PRIVATE ${TEST_LIBS})
+    target_compile_definitions(check_yaml_corpus PRIVATE HAVE_CONFIG_H)
+    set_target_properties(check_yaml_corpus PROPERTIES C_STANDARD 11)
+    ast_apply_dev_options(check_yaml_corpus)
+    add_dependencies(check_yaml_corpus ast_stage_fixtures)
+    ast_fixture_status("yaml" "yaml/corpus.txt" _yaml_ok)
+else()
+    set(_yaml_ok FALSE)
+endif()
+if(_yaml_ok)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${AST_FIXTURE_SOURCE_ROOT}/yaml/corpus.txt")
+    file(READ "${AST_FIXTURE_SOURCE_ROOT}/yaml/corpus.txt" _yaml_text)
+    string(REGEX REPLACE "#[^\n]*" "" _yaml_text "${_yaml_text}")
+    string(REPLACE "\n" ";" _yaml_rows "${_yaml_text}")
+    foreach(_row IN LISTS _yaml_rows)
+        string(STRIP "${_row}" _row)
+        if(_row STREQUAL "")
+            continue()
+        endif()
+        string(REGEX MATCH "^[^ \t]+" _yaml_name "${_row}")
+        # The input of the row: the document, in rejected/ for a rejected
+        # row.
+        if(_row MATCHES "kind=rejected")
+            set(_yaml_input "yaml/rejected/${_yaml_name}.asdf")
+        else()
+            set(_yaml_input "yaml/${_yaml_name}.asdf")
+        endif()
+        # Called for its check alone, as for the XML corpus.
+        ast_fixture_status("yaml/corpus.txt" "${_yaml_input}" _doc_ok)
+        add_test(NAME yaml_corpus_${_yaml_name}
+                 COMMAND check_yaml_corpus "${AST_FIXTURE_BINARY_ROOT}"
+                         "${_yaml_name}"
+                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        if(AST_ENABLE_SANITIZERS)
+            set_tests_properties(yaml_corpus_${_yaml_name} PROPERTIES
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endforeach()
+    # Recapture the expectation files of every row from the library, in the
+    # source tree, going on past a row that fails and naming the failures at
+    # the end.  The documents and corpus.txt are left as they are.
+    add_custom_target(regen_yaml_corpus
+                      COMMAND "${CMAKE_COMMAND}"
+                              -DCHECKER=$<TARGET_FILE:check_yaml_corpus>
+                              -DFIXTURES=${AST_FIXTURE_SOURCE_ROOT}
+                              -P "${CMAKE_SOURCE_DIR}/cmake/yaml_corpus_regen.cmake"
+                      WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+                      COMMENT "Recapture every YAML corpus row from the library")
+    add_dependencies(regen_yaml_corpus check_yaml_corpus)
+    # The checker must also reject a real difference: the dump of one
+    # Object with one space removed from the indentation of its second line.
+    add_test(NAME yaml_corpus_negative
+             COMMAND "${CMAKE_COMMAND}"
+                     -DCHECKER=$<TARGET_FILE:check_yaml_corpus>
+                     -DSRC=${AST_FIXTURE_BINARY_ROOT}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/yaml_corpus_negative
+                     -DNAME=transforms_1d
+                     -P "${CMAKE_SOURCE_DIR}/cmake/yaml_corpus_negative.cmake"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(yaml_corpus_negative PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(yaml_corpus)
+endif()
 ast_add_test(testregions_c SOURCES testregions.c)
 
 ast_add_test(testwcsmap_c SOURCES testwcsmap.c)

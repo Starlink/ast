@@ -1,0 +1,101 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "1-d coordinate system" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "OUT" 	# Coordinate system domain
+#   Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#   Uni1 = "pixel" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "IN" 	# Coordinate system domain
+#         Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#         Uni1 = "pixel" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:SPATIAL" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "OUT" 	# Coordinate system domain
+#         Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#         Uni1 = "pixel" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:SPATIAL" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 1 	# Number of input coordinates
+          Inv = 0 	# Inverse transformation not defined
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 1 	# Number of input coordinates
+                Nout = 2 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin PermMap 	# Coordinate permutation
+                      Nin = 1 	# Number of input coordinates
+                      Nout = 2 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Out1 = -1 	# Output coordinate 1 = constant no. 1
+                      Out2 = 1 	# Output coordinate 2 = input coordinate 1
+                      In1 = 2 	# Input coordinate 1 = output coordinate 2
+                      Nconst = 1 	# Number of constants
+                      Con1 = 1.5 	# Constant number 1
+                   End PermMap
+                MapB = 	# Second component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = 0.86602540378443871 	# Forward matrix value
+                      M1 = -0.49999999999999994 	# Forward matrix value
+                      M2 = 0.49999999999999994 	# Forward matrix value
+                      M3 = 0.86602540378443871 	# Forward matrix value
+                      IM0 = 0.86602540378443871 	# Inverse matrix value
+                      IM1 = 0.49999999999999989 	# Inverse matrix value
+                      IM2 = -0.49999999999999989 	# Inverse matrix value
+                      IM3 = 0.86602540378443871 	# Inverse matrix value
+                      Form = "Full" 	# Matrix storage form
+                   End MatrixMap
+             End CmpMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+                Nout = 1 	# Number of output coordinates
+                Inv = 0 	# Inverse transformation not defined
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 2 	# Number of input coordinates
+                      Nout = 1 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = 1 	# Forward matrix value
+                      M1 = 2 	# Forward matrix value
+                      Form = "Full" 	# Matrix storage form
+                   End MatrixMap
+                MapB = 	# Second component Mapping
+                   Begin ShiftMap 	# Shift each coordinate axis
+                      Nin = 1 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Sft1 = 3 	# Shift for axis 1
+                   End ShiftMap
+             End CmpMap
+       End CmpMap
+ End FrameSet

@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): Property 'reference_frame' in a 'gwcs/celestial_frame-1.2.0' has class 'astropy/coordinates/frames/barycentricmeanecliptic-1.0.0' which is not of the required class 'baseframe'.

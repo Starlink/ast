@@ -1,0 +1,87 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "3-d coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "OUTPUT" 	# Coordinate system domain
+#   Lbl1 = "x" 	# Label for axis 1
+#   Lbl2 = "y" 	# Label for axis 2
+#   Lbl3 = "z" 	# Label for axis 3
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "INPUT" 	# Coordinate system domain
+#         Lbl1 = "x" 	# Label for axis 1
+#         Lbl2 = "y" 	# Label for axis 2
+#         Lbl3 = "z" 	# Label for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "z" 	# Axis Label
+                Symbol = "z" 	# Axis symbol
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "OUTPUT" 	# Coordinate system domain
+#         Lbl1 = "x" 	# Label for axis 1
+#         Lbl2 = "y" 	# Label for axis 2
+#         Lbl3 = "z" 	# Label for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "z" 	# Axis Label
+                Symbol = "z" 	# Axis symbol
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin MatrixMap 	# Matrix transformation
+          Nin = 3 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          M0 = 1 	# Forward matrix value
+          M1 = 0 	# Forward matrix value
+          M2 = 0 	# Forward matrix value
+          M3 = 0 	# Forward matrix value
+          M4 = 6.123233995736766e-17 	# Forward matrix value
+          M5 = 1 	# Forward matrix value
+          M6 = 0 	# Forward matrix value
+          M7 = -1 	# Forward matrix value
+          M8 = 6.123233995736766e-17 	# Forward matrix value
+          IM0 = 1 	# Inverse matrix value
+          IM1 = 0 	# Inverse matrix value
+          IM2 = 0 	# Inverse matrix value
+          IM3 = 0 	# Inverse matrix value
+          IM4 = 6.123233995736766e-17 	# Inverse matrix value
+          IM5 = -1 	# Inverse matrix value
+          IM6 = 0 	# Inverse matrix value
+          IM7 = 1 	# Inverse matrix value
+          IM8 = 6.123233995736766e-17 	# Inverse matrix value
+          Form = "Full" 	# Matrix storage form
+       End MatrixMap
+ End FrameSet

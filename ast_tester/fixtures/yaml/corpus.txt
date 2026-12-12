@@ -1,0 +1,158 @@
+# The YAML corpus: one row per ASDF document, as fixtures/yaml/README.md
+# describes.
+#
+# <name> kind=object|rejected [preservename=0|1]
+
+# The fixtures of testyamlchan, copied byte for byte (renamed where noted).
+fitswcs_imaging kind=object
+imaging_wcs kind=object
+quantity kind=object
+rotate_seq3d_cartesian kind=object
+time_equinox kind=object
+transforms_1d kind=object
+transforms_2d kind=object
+zenithal-perspective-fixture kind=object  # zenithal_perspective.asdf
+
+# One row for each transform class ReadTransform reads.
+identity kind=object
+scale kind=object
+multiplyscale kind=object
+remap-axes kind=object
+shift kind=object
+compose kind=object
+concatenate kind=object
+constant kind=object
+divide kind=object
+fix-inputs kind=object
+affine kind=object
+rotate2d kind=object
+rotate-sequence-3d-spherical kind=object
+rotate-sequence-3d-cartesian kind=object
+rotate3d kind=object                    # direction native2celestial
+rotate3d-zxz kind=object                # direction zxz, through palDeuler
+linear1d kind=object
+ortho-polynomial-1d kind=object
+ortho-polynomial-1d-window kind=object
+ortho-polynomial-2d kind=object
+planar2d kind=object
+polynomial-1d kind=object
+polynomial-separable kind=object
+polynomial-cross kind=object
+polynomial-constant kind=object
+polynomial-ndarray-twelve-rows kind=object
+spherical-cartesian kind=object
+
+# One row for each sky projection class.
+proj-conic-equal-area kind=object
+proj-conic-equidistant kind=object
+proj-conic-orthomorphic kind=object
+proj-conic-perspective kind=object
+proj-cylindrical-equal-area kind=object
+proj-cylindrical-perspective kind=object
+proj-mercator kind=object
+proj-plate-carree kind=object
+proj-healpix kind=rejected              # not a transform to IsATransform
+proj-healpix-polar kind=rejected        # not a transform to IsATransform
+proj-bonne-equal-area kind=object
+proj-polyconic kind=object
+proj-hammer-aitoff kind=object
+proj-molleweide kind=object
+proj-parabolic kind=object
+proj-sanson-flamsteed kind=object
+proj-cobe-quad-spherical-cube kind=object
+proj-quad-spherical-cube kind=object
+proj-tangential-spherical-cube kind=object
+proj-airy kind=object
+proj-gnomonic kind=object
+proj-slant-orthographic kind=object
+proj-slant-zenithal-perspective kind=object
+proj-stereographic kind=object
+proj-zenithal-equal-area kind=object
+proj-zenithal-equidistant kind=object
+proj-zenithal-perspective kind=object
+
+# Frames.
+frame-icrs kind=object
+frame-fk4 kind=object
+frame-fk4noeterms kind=object
+frame-fk5 kind=object
+frame-galactic kind=object
+frame-supergalactic kind=object
+frame-altaz kind=object
+frame-earth-location kind=object
+frame-barycentricmeanecliptic kind=rejected  # not a baseframe to IsABaseframe
+frame-ecliptic kind=object
+frame2d kind=object
+obstime-iso kind=object
+obstime-byear kind=object               # value read as an MJD
+obstime-jyear kind=object               # value read as an MJD
+obstime-jd kind=object                  # value read as an MJD
+obstime-mjd kind=object
+
+# Forms of value.
+value-ndarray kind=object
+value-sequence kind=object
+value-ndarray-nodata kind=rejected
+value-quantity-scalar kind=object
+value-quantity-vector kind=object
+
+# Structure.
+alias kind=object
+inverse-permmap kind=object
+inverse-polymap kind=object
+inverse-permmap-more-outputs kind=object
+inverse-permmap-more-outputs-folded kind=object
+inverse-tranmap kind=object
+name-id kind=object preservename=0
+name-ident kind=object preservename=1
+binary-trailer kind=object
+crlf kind=object
+bom kind=object
+multi-step kind=object
+single-step kind=object
+
+# Documents the reader refuses.
+unsupported-transform kind=rejected
+bad-major kind=rejected
+bad-minor kind=rejected
+no-version kind=rejected
+bad-version-format kind=rejected
+missing-property kind=rejected
+wrong-type kind=rejected
+ndarray-wrong-shape kind=rejected
+inverse-mismatch kind=rejected
+no-wcs kind=rejected
+nested-wcs kind=rejected
+empty kind=rejected
+comments-only kind=rejected
+top-scalar kind=rejected
+top-sequence kind=rejected
+undefined-alias kind=rejected
+malformed-flow kind=rejected
+bad-indent kind=rejected
+spectral-frame kind=rejected
+composite-frame kind=rejected
+corrupt-step-null-transform kind=rejected
+corrupt-first-step-null-transform kind=rejected
+corrupt-compose-no-forward kind=rejected
+corrupt-concatenate-no-forward kind=rejected
+corrupt-compose-forward-of-numbers kind=rejected
+corrupt-concatenate-forward-of-numbers kind=rejected
+corrupt-fix-inputs-no-forward kind=rejected
+corrupt-fix-inputs-one-forward kind=rejected
+corrupt-fix-inputs-forward-of-numbers kind=rejected
+corrupt-fix-inputs-duplicate-keys kind=rejected
+corrupt-fix-inputs-key-out-of-range kind=rejected
+corrupt-polynomial-too-many-rows kind=rejected
+corrupt-remap-axes-index kind=rejected
+corrupt-divide-no-forward kind=rejected
+corrupt-celestial-unit-count kind=rejected
+corrupt-domain-ragged kind=rejected
+corrupt-ndarray-ragged kind=rejected
+corrupt-fitswcs-projection-version kind=rejected
+corrupt-repeated-key-scalar-then-mapping kind=rejected
+
+# The corrupt fixtures of testyamlchan, copied byte for byte and renamed.
+corrupt-rotate3d-no-phi kind=rejected        # corrupt_rotate3d_no_phi.asdf
+corrupt-time-as-number kind=rejected         # corrupt_time_as_number.asdf
+corrupt-wcs-step-not-object kind=rejected    # corrupt_wcs_step_not_object.asdf

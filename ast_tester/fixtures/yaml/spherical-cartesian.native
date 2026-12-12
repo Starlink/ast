@@ -1,0 +1,91 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "3-d coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "CARTESIAN_OUT" 	# Coordinate system domain
+#   Lbl1 = "custom:u" 	# Label for axis 1
+#   Lbl2 = "custom:v" 	# Label for axis 2
+#   Lbl3 = "custom:w" 	# Label for axis 3
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+#   Uni3 = "pixel" 	# Units for axis 3
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "DETECTOR" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "CARTESIAN_OUT" 	# Coordinate system domain
+#         Lbl1 = "custom:u" 	# Label for axis 1
+#         Lbl2 = "custom:v" 	# Label for axis 2
+#         Lbl3 = "custom:w" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:u" 	# Axis Label
+                Symbol = "u" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:v" 	# Axis Label
+                Symbol = "v" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:w" 	# Axis Label
+                Symbol = "w" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          Nout = 3 	# Number of output coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          InvB = 1 	# Second Mapping used in inverse direction
+          MapA = 	# First component Mapping
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 0.017453292519943295 	# Zoom factor
+             End ZoomMap
+          MapB = 	# Second component Mapping
+             Begin SphMap 	# Cartesian to Spherical mapping
+                Nin = 3 	# Number of input coordinates
+                Nout = 2 	# Number of output coordinates
+                Invert = 1 	# Mapping inverted
+             IsA Mapping 	# Mapping between coordinate systems
+#               PlrLg = 0 	# Polar longitude (rad.s)
+             End SphMap
+       End CmpMap
+ End FrameSet

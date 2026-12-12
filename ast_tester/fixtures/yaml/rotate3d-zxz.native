@@ -1,0 +1,135 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "FOCAL" 	# Coordinate system domain
+#   Lbl1 = "custom:u" 	# Label for axis 1
+#   Lbl2 = "custom:v" 	# Label for axis 2
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "DETECTOR" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "FOCAL" 	# Coordinate system domain
+#         Lbl1 = "custom:u" 	# Label for axis 1
+#         Lbl2 = "custom:v" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:u" 	# Axis Label
+                Symbol = "u" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:v" 	# Axis Label
+                Symbol = "v" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 0.017453292519943295 	# Zoom factor
+             End ZoomMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                InvA = 1 	# First Mapping used in inverse direction
+                MapA = 	# First component Mapping
+                   Begin SphMap 	# Cartesian to Spherical mapping
+                      Nin = 3 	# Number of input coordinates
+                      Nout = 2 	# Number of output coordinates
+                      Invert = 1 	# Mapping inverted
+                   IsA Mapping 	# Mapping between coordinate systems
+#                     PlrLg = 0 	# Polar longitude (rad.s)
+                   End SphMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 3 	# Number of input coordinates
+                      Nout = 2 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MapA = 	# First component Mapping
+                         Begin MatrixMap 	# Matrix transformation
+                            Nin = 3 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            M0 = 0.77128057636917591 	# Forward matrix value
+                            M1 = 0.61309202237959692 	# Forward matrix value
+                            M2 = 0.17101007166283433 	# Forward matrix value
+                            M3 = -0.63371836086199596 	# Forward matrix value
+                            M4 = 0.71461017714275654 	# Forward matrix value
+                            M5 = 0.29619813272602386 	# Forward matrix value
+                            M6 = 0.059391174613884698 	# Forward matrix value
+                            M7 = -0.33682408883346515 	# Forward matrix value
+                            M8 = 0.93969262078590843 	# Forward matrix value
+                            IM0 = 0.7712805763691758 	# Inverse matrix value
+                            IM1 = -0.63371836086199584 	# Inverse matrix value
+                            IM2 = 0.059391174613884705 	# Inverse matrix value
+                            IM3 = 0.61309202237959681 	# Inverse matrix value
+                            IM4 = 0.71461017714275654 	# Inverse matrix value
+                            IM5 = -0.33682408883346515 	# Inverse matrix value
+                            IM6 = 0.1710100716628343 	# Inverse matrix value
+                            IM7 = 0.29619813272602386 	# Inverse matrix value
+                            IM8 = 0.93969262078590832 	# Inverse matrix value
+                            Form = "Full" 	# Matrix storage form
+                         End MatrixMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            Nout = 2 	# Number of output coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            MapA = 	# First component Mapping
+                               Begin SphMap 	# Cartesian to Spherical mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+#                                 PlrLg = 0 	# Polar longitude (rad.s)
+                               End SphMap
+                            MapB = 	# Second component Mapping
+                               Begin ZoomMap 	# Zoom about the origin
+                                  Nin = 2 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Zoom = 57.295779513082323 	# Zoom factor
+                               End ZoomMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+ End FrameSet

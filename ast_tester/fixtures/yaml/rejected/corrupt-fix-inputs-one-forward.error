@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): Property 'forward' in a 'asdf/transform/fix_inputs-1.2.0' has wrong length (is 2, should be 1).

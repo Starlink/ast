@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan crashed when a step of a wcs other than the last had a null transform. astRead now reports that the step has no transform and returns a null pointer, as it does when the transform is missing. A wcs with a single step is read with that step taken as the last, so it needs no transform.

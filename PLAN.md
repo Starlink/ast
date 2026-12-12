@@ -606,6 +606,26 @@ the same files.
   (`ReadContent` in `xml.c`); `wrapped/two-objects.xml` starts with an XML
   declaration to avoid it.
 
+## YAML corpus
+
+`fixtures/yaml/` holds ASDF documents read by a YamlChan, one row each in
+`corpus.txt`, with the file that says what reading each gives; its
+`README.md` gives the layout.  The tree is shared, byte for byte, with the
+Rust port of AST, whose YamlChan is held to the same files.
+
+- `check_yaml_corpus <fixtures-dir> <name>` checks one row: for an object
+  row, the Native dump of the Object read (`.native`) and that YamlEncoding
+  is ASDF after the read; for a rejected row, the error and first message
+  in its `.error` file.  The dumps are compared by the rule of
+  `compare_dumps.c`, which it includes, as for the STC-S corpus.
+- One ctest per row, `yaml_corpus_<name>`, registered from `corpus.txt` at
+  configure time when AST is built with libyaml, with `yaml_corpus_negative`
+  (a one-space change to a dump is rejected).
+- The corpus found that `healpix` and `healpix_polar` projections and the
+  `barycentricmeanecliptic` reference frame are refused, that a time given
+  as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
+  README lists them, and the rows keep what the library does.
+
 The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
 It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.
 - `teststcschan_c` compares the PROPS KeyMap of its third document with

@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): The number of inputs (2) and outputs (2) for the inverse Mapping (a UnitMap) do not match the numbers required by the parent Mapping (a ShiftMap).

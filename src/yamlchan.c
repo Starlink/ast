@@ -178,6 +178,56 @@ f     The YamlChan class does not define any new routines beyond those
 *        character counts with lengths as unsigned values, copy the bad-value
 *        string with memcpy and an explicit length, and remove the unused
 *        lines_written counter of non-thread-safe builds.
+*     11-DEC-2026 (TIMJ):
+*        ReadStep: report an error for a step with a null transform that
+*        is not the last step, as for a missing transform. Such a step
+*        left a null Mapping that crashed ReadWcs. ReadWcs: a wcs with
+*        a single step treats it as the last step.
+*     12-DEC-2026 (TIMJ):
+*        ReadCompose, ReadConcatenate: stop if the forward transforms cannot be
+*        read. A missing or empty forward list, or one holding values that are
+*        not transforms, crashed the reader after the error was reported.
+*     12-DEC-2026 (TIMJ):
+*        ReadFixInputs: report an error for a key that is repeated or is not
+*        the index of an input of the transform, either of which wrote outside
+*        the PermMap arrays, and do not use the forward transforms if they
+*        cannot be read, as the KeyMap pointers then annulled were never set.
+*     12-DEC-2026 (TIMJ):
+*        ReadPoly: report an error for a coefficients list of more rows than
+*        the fixed coefficients array holds, which overflowed it.
+*     12-DEC-2026 (TIMJ):
+*        ReadTransform: when folding a PermMap with an explicit inverse PermMap
+*        that has more outputs than inputs, use only the inperm array the
+*        inverse PermMap stores, which was read beyond its end. It is extended
+*        only if it copies each input from the output of the same index, as
+*        when no array is stored; otherwise the two PermMaps are kept in a
+*        TranMap.
+*     12-DEC-2026 (TIMJ):
+*        ReadPoly: for a polynomial of one input with a window, test only the
+*        first elements of the window bounds, the only ones set. The test read
+*        unset values, so whether the domain was given to the ChebyMap directly
+*        or through a WinMap depended on them.
+*     12-DEC-2026 (TIMJ):
+*        ReadRemapAxes: report an error for a mapping index that is negative or
+*        not less than MXDIM, which indexed outside the inperm array.
+*        ReadDivide: initialise the forward KeyMap pointers, which were
+*        annulled unset after an error. ReadCelestialFrame: do not use the
+*        units unless there are two, as the unit array is not filled otherwise.
+*        ReadSequence, GetSequence: return no values after an error, as
+*        documented, since ReadPoly read a ragged domain or window beyond its
+*        end; and ReadSequence stores no more than mxdim dimensions, which a
+*        ragged array with too many axes exceeded.
+*     12-DEC-2026 (TIMJ):
+*        ReadSkyProjection: do nothing more after the class test has reported
+*        an unsupported version of a sky projection. The class test passes
+*        such a projection, and the class it then got was NULL, so a
+*        fitswcs_imaging whose projection has such a version crashed.
+*        ReadFrame: the same, for a frame.
+*     12-DEC-2026 (TIMJ):
+*        ReadSequence: copy the rows of an array in the order of their
+*        indices. They were copied in alphabetical order of their keys, so an
+*        array of more than ten rows was read with "data_10" and "data_11"
+*        before "data_2".
 *class--
 */
 
@@ -4809,8 +4859,9 @@ static double *GetSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
       }
    }
 
-/* Report a context error. */
+/* Report a context error, and return no values. */
    if( !astOK ) {
+      result = astFree( result );
       astError( AST__BYAML, "astRead(YamlChan): Failed to get a "
                 "sequence from property '%s' in a '%s'.", status, name,
                 GetAsdfClass( km, status ) );
@@ -7192,8 +7243,9 @@ static AstSkyFrame *ReadCelestialFrame( AstKeyMap *km, AstMapping **map,
       unit_buffer = Get1C( km, "unit", 0, -2, unit, &ndim, status );
 
 /* Create any Mapping needed to convert from the celestial_frame units to
-   radians. */
-      if( unit_buffer ) {
+   radians. The "unit" array is not filled if the number of units is
+   wrong. */
+      if( unit_buffer && astOK ) {
 
 /* Get the scale factor for each axis, noting if any scaling is needed
    and whether the factor differs from axis to axis (in which case a
@@ -7358,12 +7410,17 @@ static AstMapping *ReadCompose( AstYamlChan *this, AstKeyMap *km, int *status ){
       if( astOK ) {
 
 /* Get a list of KeyMaps, each holding one of the transforms that are to be
-   applied in series. */
+   applied in series. Nothing more can be done if they could not be
+   read (for instance, if "forward" is missing or holds values that are
+   not transforms), since "map_kms" then holds no KeyMap pointers. */
          Get1A( km, "forward", 0, nmap, map_kms, &nmap, status );
+         if( !astOK ) nmap = 0;
 
 /* Create an AST Mapping from the first transform. */
-         result = ReadTransform( this, map_kms[ 0 ], status );
-         map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         if( nmap > 0 ) {
+            result = ReadTransform( this, map_kms[ 0 ], status );
+            map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         }
 
 /* Loop round each remaining transform. */
          for( imap = 1; imap < nmap; imap++ ) {
@@ -7460,12 +7517,17 @@ static AstMapping *ReadConcatenate( AstYamlChan *this, AstKeyMap *km, int *statu
       if( astOK ) {
 
 /* Get a list of KeyMaps, each holding one of the transforms that are to be
-   applied in parallel. */
+   applied in parallel. Nothing more can be done if they could not be
+   read (for instance, if "forward" is missing or holds values that are
+   not transforms), since "map_kms" then holds no KeyMap pointers. */
          Get1A( km, "forward", 0, nmap, map_kms, &nmap, status );
+         if( !astOK ) nmap = 0;
 
 /* Create an AST Mapping from the first transform. */
-         result = ReadTransform( this, map_kms[ 0 ], status );
-         map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         if( nmap > 0 ) {
+            result = ReadTransform( this, map_kms[ 0 ], status );
+            map_kms[ 0 ] = astAnnul( map_kms[ 0 ] );
+         }
 
 /* Loop round each remaining transform. */
          for( imap = 1; imap < nmap; imap++ ) {
@@ -7665,6 +7727,8 @@ static AstMapping *ReadDivide( AstYamlChan *this, AstKeyMap *km, int *status ){
    mapb      = NULL;
    fork_perm  = NULL;
    intrlv_perm = NULL;
+   map_kms[ 0 ] = NULL;
+   map_kms[ 1 ] = NULL;
 
 /* Check inherited status */
    if( !astOK ) return result;
@@ -7927,6 +7991,7 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
    int iin;
    int ikey;
    int iout;
+   int jkey;
    int keys[ MXDIM ];
    int nin;
    int nkey;
@@ -7935,6 +8000,9 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
 
 /* Initialise */
    result = NULL;
+   map = NULL;
+   subkm[ 0 ] = NULL;
+   subkm[ 1 ] = NULL;
 
 /* Check inherited status */
    if( !astOK ) return result;
@@ -7947,11 +8015,12 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
 /* Create the returned Mapping. */
    } else {
 
-/* The "forward" item should be a vector of two KeyMaps. */
+/* The "forward" item should be a vector of two KeyMaps. Nothing more
+   can be done if it is not. */
       Get1A( km, "forward", 0, -2, subkm, &nval, status );
 
 /* Read a Mapping from the first, which should contain a transform. */
-      map = ReadTransform( this, subkm[ 0 ], status );
+      if( astOK ) map = ReadTransform( this, subkm[ 0 ], status );
 
 /* The second should contain two vector items: "keys" and "values". The
    keys list could be strings, but we can only handle integers here. */
@@ -7972,8 +8041,31 @@ static AstMapping *ReadFixInputs( AstYamlChan *this, AstKeyMap *km, int *status 
    above, and combine them in series. */
       } else {
 
-/* Get the number of outputs and inputs for the PermMap. */
+/* Get the number of outputs for the PermMap. */
          nout = astGetNin( map );
+
+/* Each key must name a different input of the Mapping read above. */
+         for( ikey = 0; ikey < nkey && astOK; ikey++ ) {
+            if( keys[ ikey ] < 0 || keys[ ikey ] >= nout ) {
+               astError( AST__BYAML, "astRead(YamlChan): Property 'keys' "
+                         "in a '%s' holds %d, which is not the index of "
+                         "one of the %d inputs of the transform.", status,
+                         GetAsdfClass( km, status ), keys[ ikey ], nout );
+            } else {
+               for( jkey = 0; jkey < ikey; jkey++ ) {
+                  if( keys[ jkey ] == keys[ ikey ] ) {
+                     astError( AST__BYAML, "astRead(YamlChan): Property "
+                               "'keys' in a '%s' holds %d more than once.",
+                               status, GetAsdfClass( km, status ),
+                               keys[ ikey ] );
+                     break;
+                  }
+               }
+            }
+         }
+
+/* Get the number of inputs for the PermMap: one for each input of the
+   Mapping read above that is not fixed. */
          nin = nout - nkey;
 
 /* Allocate memory for the arrays required by the PermMap constructor. */
@@ -8113,7 +8205,7 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
    KeyMap rather than using the IsA function since we want to guard against
    attempting to read any of the currently unsupported subclasses of frame
    (e.g. spectral_frame). */
-   } else {
+   } else if( astOK ) {
       km_class = GetAsdfClass( km, status );
       if( strstr( km_class, "/frame" ) ) {
 
@@ -8843,6 +8935,7 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
    int ndimd;
    int ndimw;
    int npair;
+   int nrow;
 
 /* Initialise */
    result = NULL;
@@ -8870,12 +8963,24 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 
 /* Loop round reading each row of coefficients into the local "cof"
    array. Each row is stored in a separate vector entry in the KeyMap.
-   Report an error if the number of columns in a row changes. */
+   Report an error if the number of columns in a row changes, or if there
+   are more rows than the "cofs" array can hold. */
       ncol0 = 0;
       irow = 0;
       cof_ptr = cofs;
       while( astOK ) {
          sprintf( rowname, "coefficients_%d", irow++ );
+         if( irow > MXORD && astMapHasKey( subkm, rowname ) ) {
+            nrow = irow;
+            do {
+               snprintf( rowname, sizeof( rowname ), "coefficients_%d",
+                         nrow++ );
+            } while( astMapHasKey( subkm, rowname ) );
+            astError( AST__BYAML, "astRead(YamlChan): The coefficients "
+                      "array has %d rows - no more than %d are allowed.",
+                      status, nrow - 1, MXORD );
+            break;
+         }
          if( Get1D( subkm, rowname, 1, MXORD, cof_ptr, &ncol, status ) ){
             if( irow == 1 ) {
                ncol0 = ncol;
@@ -9030,9 +9135,11 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 /* If we are creating a ChebyMap and the window is [-1,1] on each axis,
    we can use the domain directly in the ChebyMap constructor rather than
    using a separate WinMap, since the ChebyMap constructor effectively
-   assumes a window of [-1,1] on each axis. */
-         if( isortho && outa[ 0 ] == -1.0 && outa[ 1 ] == -1.0 &&
-                        outb[ 0 ] == 1.0 && outb[ 1 ] == 1.0 ){
+   assumes a window of [-1,1] on each axis. Only the first element of
+   "outa" and "outb" is set when there is a window for a polynomial of
+   one input. */
+         if( isortho && astOK && outa[ 0 ] == -1.0 && outb[ 0 ] == 1.0 &&
+             ( ndim == 1 || ( outa[ 1 ] == -1.0 && outb[ 1 ] == 1.0 ) ) ){
             result = (AstMapping *) astChebyMap( ndim, 1, ncoeff_f, coeff_f, 0,
                                                  NULL, ina, inb, NULL, NULL,
                                                  " ", status );
@@ -9222,9 +9329,19 @@ static AstMapping *ReadRemapAxes( AstKeyMap *km, int *status ){
       maxin = 0;
       for( iin = 0; iin < MXDIM; iin++ ) inperm[ iin ] = -1;
 
-/* For each output axis, get the correspoinding input axis (zero-based). */
+/* For each output axis, get the correspoinding input axis (zero-based).
+   Report an error if it cannot be used as an index into "inperm". */
       for( iout = 0; iout < nout; iout++ ) {
          iin = mapping[ iout ];
+         if( iin < 0 || iin >= MXDIM ) {
+            if( astOK ) {
+               astError( AST__BYAML, "astRead(YamlChan): Property 'mapping' "
+                         "in a '%s' holds %d, which is not an input axis "
+                         "index from 0 to %d.", status,
+                         GetAsdfClass( km, status ), iin, MXDIM - 1 );
+            }
+            break;
+         }
 
 /* Record the largest used input axis index. */
          if( iin > maxin ) maxin = iin;
@@ -9801,6 +9918,7 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
 */
 
 /* Local Variables: */
+   char *rowkey;
    const char *class;
    const char *key;
    const char *pkey;
@@ -9808,12 +9926,17 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
    int dim;
    int idim;
    int ikey;
+   int index[ MXDIM ];
    int nc;
    int nkey;
    int nused;
    int odims[ MXDIM ];
+   size_t irow;
    size_t nel;
    size_t nel_exp;
+   size_t nrow;
+   size_t rowlen;
+   size_t used;
 
 /* Initialise. */
    result = NULL;
@@ -9836,8 +9959,11 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
                 "got type '%s'.", status, SEQ_TYPE, class );
    }
 
-/* Ensure the astMapKey function returns keys in alphabetical order. This
-   should ensure that the rows are accessed in the right order. */
+/* Ensure the astMapKey function returns keys in alphabetical order, so
+   that the rows are checked in the same order whatever the KeyMap's hash
+   table holds. Alphabetical order is not the order of the rows once an
+   index has two digits ("data_10" comes before "data_2"), so the values
+   are copied afterwards, row by row in index order. */
    astSet( km, "SortBy=KeyUp", status );
 
 /* Get the length of the supplied name. */
@@ -9907,17 +10033,8 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
             break;
          }
 
-/* Grow the results array to make room for the values in the current
-   vector entry. */
-         result = astGrow( result, nel + dim, sizeof(*result) );
-         if( astOK ) {
-
-/* Copy the values in the current vector entry into the results array. */
-            astMapGet1D( km, key, dim, &dim, result + nel );
-
-/* Incrmeent the number of values currently in the results array. */
-            nel += dim;
-         }
+/* Increment the number of values in the array. */
+         nel += dim;
       }
    }
 
@@ -9925,10 +10042,13 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
    axes. */
    (*ndim)++;
 
-/* Check the number of axes found is OK. */
-   if( *ndim > mxdim && astOK ) {
-      astError( AST__BYAML, "astRead(YamlChan): The array has %d axes "
-                "- no more than %d are allowed.", status, *ndim, mxdim );
+/* Check the number of axes found is OK. The "dims" array has room for
+   no more than "mxdim" axes, even if an error has already been reported. */
+   if( *ndim > mxdim ) {
+      if( astOK ) {
+         astError( AST__BYAML, "astRead(YamlChan): The array has %d axes "
+                   "- no more than %d are allowed.", status, *ndim, mxdim );
+      }
 
 /* "odims" currently holds the maximum index on each axis, which is one down
    from the length of the axis (except for the last "odims" value, which
@@ -9951,10 +10071,50 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
                    "elements in the array should be %zu, but %zu were "
                    "found.", status, nel_exp, nel );
       }
+
+/* Every row is now known to be present, each under the key made of the
+   name and its index on each axis but the last. Copy the rows into the
+   results array in the order of their indices, the last index changing
+   fastest, which is the order they had in the YAML sequence. */
+      if( nel > 0 && astOK ) {
+         result = astMalloc( nel*sizeof(*result) );
+         rowlen = (size_t) nc + 12*MXDIM + 1;
+         rowkey = astMalloc( rowlen );
+         nrow = 1;
+         for( idim = 0; idim < *ndim - 1; idim++ ) {
+            nrow *= (size_t) odims[ idim ];
+            index[ idim ] = 0;
+         }
+
+         for( irow = 0; irow < nrow && astOK; irow++ ) {
+            strcpy( rowkey, name );
+            for( idim = 0; idim < *ndim - 1; idim++ ) {
+               used = strlen( rowkey );
+               snprintf( rowkey + used, rowlen - used, "_%d", index[ idim ] );
+            }
+
+            if( !astMapGet1D( km, rowkey, odims[ *ndim - 1 ], &dim,
+                              result + irow*(size_t) odims[ *ndim - 1 ] ) &&
+                astOK ) {
+               astError( AST__INTER, "astRead(YamlChan): Row '%s' of the "
+                         "array is missing (internal AST programming "
+                         "error).", status, rowkey );
+            }
+
+/* Move on to the index of the next row. */
+            for( idim = *ndim - 2; idim >= 0; idim-- ) {
+               if( ++index[ idim ] < odims[ idim ] ) break;
+               index[ idim ] = 0;
+            }
+         }
+
+         rowkey = astFree( rowkey );
+      }
    }
 
-/* Report a context error. */
+/* Report a context error, and return no values. */
    if( !astOK ) {
+      result = astFree( result );
       astError( AST__BYAML, "astRead(YamlChan): Failed to read a "
                 "sequence.", status );
    }
@@ -10098,8 +10258,10 @@ static AstMapping *ReadSkyProjection( AstKeyMap *km, int inunit, int outunit,
       astError( AST__BYAML, "astRead(YamlChan): Expected KeyMap to hold "
                 "an ASDF sky projection but got a %s", status, GetAsdfClass(km,status) );
 
-/* Create the returned Mapping. */
-   } else {
+/* Create the returned Mapping. The class test passes for a sky projection
+   whose version it refuses, having reported an error, and the class
+   cannot then be got, so nothing more is done. */
+   } else if( astOK ) {
 
 /* Get the class of the sky projection. For safety, take a permanent copy. */
       km_class = GetAsdfClass( km, status );
@@ -10742,10 +10904,16 @@ static void ReadStep( AstYamlChan *this, AstKeyMap *km, int report,
    step, reporting an error if not present only if requested. Note the
    number of axes expected for the frame stored in the step.
    A YAML null is stored as the string "null" (not an AstObject), so we
-   check the key type and treat non-object entries as an absent transform. */
+   check the key type and treat non-object entries as an absent transform,
+   reporting the same error as for a missing transform if requested. */
       if( astMapHasKey( km, "transform" ) &&
           astMapType( km, "transform" ) != AST__OBJECTTYPE ) {
          subkm = NULL;
+         if( report && astOK ) {
+            astError( AST__BYAML, "astRead(YamlChan): Failed to find "
+                      "property '%s' in a '%s'.", status, "transform",
+                      GetAsdfClass( km, status ) );
+         }
       } else {
          subkm = Get0A( km, "transform", !report, NULL, "transform", status );
       }
@@ -10855,10 +11023,12 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
    double *ubnd_i;
    int *inperm;
    int *outperm;
+   int iin;
    int ncoeff_f;
    int ncoeff_i;
    int nel;
    int nin;
+   int ninperm;
    int nout;
 
 /* Initialise */
@@ -10973,15 +11143,44 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
                outperm = astGetOutPerm( result );
 
 /* The number of inputs and the inperm array are defined by the inverse
-   transformation of the inverse Mapping. */
+   transformation of the inverse Mapping. The inperm array stored in the
+   inverse PermMap has one element for each input of the PermMap as it
+   was created, which is its number of outputs now that it is inverted.
+   So get the array with the PermMap returned temporarily to its
+   original state, in which astGetInPerm returns all of it. */
                nin = astGetNin( inverse );
+               astInvert( inverse );
+               ninperm = astGetNin( inverse );
                inperm = astGetInPerm( inverse );
+               astInvert( inverse );
+
+/* If the stored array is shorter than the "nin" elements needed, it can
+   be used only if it is a copy of each input from the output with the
+   same index (as when the PermMap stores no inperm array at all): it is
+   then extended in the same way. Otherwise the PermMaps are not combined,
+   and a TranMap is created below. */
+               if( nin > ninperm && astOK ) {
+                  for( iin = 0; iin < ninperm; iin++ ) {
+                     if( inperm[ iin ] != iin ) break;
+                  }
+                  if( iin < ninperm ) {
+                     inperm = astFree( inperm );
+                  } else {
+                     inperm = astGrow( inperm, nin, sizeof( *inperm ) );
+                     if( astOK ) {
+                        for( iin = ninperm; iin < nin; iin++ ) inperm[ iin ] = iin;
+                     }
+                  }
+               }
 
 /* Annul the original PermMaps and construct the returned PermMap. */
-               result = astAnnul( result );
-               inverse = astAnnul( inverse );
-               new  = (AstMapping *) astPermMap( nin, inperm, nout, outperm,
-                                                 NULL, " ", status );
+               if( inperm ) {
+                  result = astAnnul( result );
+                  inverse = astAnnul( inverse );
+                  new  = (AstMapping *) astPermMap( nin, inperm, nout, outperm,
+                                                    NULL, " ", status );
+               }
+
 /* Free the arrays. */
                outperm = astFree( outperm );
                inperm = astFree( inperm );
@@ -11279,8 +11478,10 @@ static AstFrameSet *ReadWcs( AstYamlChan *this, AstKeyMap *km, int *status ){
 
 /* Read the first step. Each step has a Frame plus a Mapping from
    that Frame to the Frame in the following step (except for the
-   last step, which should have no Mapping). */
-            ReadStep( this, (AstKeyMap *) steps[ 0 ], 1, 0, NULL, &frame, &map, status );
+   last step, which should have no Mapping). Report an error if the
+   Mapping is missing only if the first step is not also the last. */
+            ReadStep( this, (AstKeyMap *) steps[ 0 ], ( nstep > 1 ), 0, NULL,
+                      &frame, &map, status );
             steps[ 0 ] = astAnnul( steps[ 0 ] );
 
 /* Create a FrameSet containing the above Frame, setting its Ident or ID to

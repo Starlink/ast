@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan crashed, or read or wrote outside an array, for some other invalid documents: a remap_axes mapping holding a negative index or one of 10 or more, a divide transform with no forward list, a celestial_frame with other than two units, and a ragged domain, window or ndarray. astRead now reports an error for each and returns a null pointer.

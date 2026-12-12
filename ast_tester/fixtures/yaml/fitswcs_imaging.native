@@ -1,0 +1,210 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = "270p65x48y69" 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "ICRS coordinates" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SKY" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Right ascension" 	# Label for axis 1
+#   Lbl2 = "Declination" 	# Label for axis 2
+#   System = "ICRS" 	# Coordinate system type
+#   Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#   Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+#   Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#   Top2 = 1.5707963267948966 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "DETECTOR" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SkyFrame 	# Description of celestial coordinate system
+#         Title = "ICRS coordinates" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+#         Domain = "SKY" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Right ascension" 	# Label for axis 1
+#         Lbl2 = "Declination" 	# Label for axis 2
+          System = "ICRS" 	# Coordinate system type
+#         Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#         Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#         Dir1 = 0 	# Plot axis 1 in reverse direction
+#         Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#         Top2 = 1.5707963267948966 	# Highest legal axis value
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+#         SkyTol = 0.001 	# Smallest significant separation [arc-sec]
+       End SkyFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Ident = "fitswcs_imaging" 	# Permanent Object identification string
+                KeyMap = 	# KeyMap of associated data
+                   Begin KeyMap 	# Map of key/value pairs
+                      MapSz = 16 	# Size of hash table
+                      MemCnt = 12 	# Total member count
+                      Key1 = "FITSWCS_CDELT" 	# Item name
+                      Typ1 = 2 	# Item data type (double)
+                      Nel1 = 2 	# Vector length
+                      V1_1 = 1.5277777777777777e-05 	# Item values
+                      V1_2 = 1.5277777777777777e-05
+                      Key2 = "FITSWCS_CRPIX" 	# Item name
+                      Typ2 = 2 	# Item data type (double)
+                      Nel2 = 2 	# Vector length
+                      V2_1 = 12099.5 	# Item values
+                      V2_2 = -88700.5
+                      Key3 = "FITSWCS_CRVAL" 	# Item name
+                      Typ3 = 2 	# Item data type (double)
+                      Nel3 = 2 	# Vector length
+                      V3_1 = 270 	# Item values
+                      V3_2 = 64.602373006500002
+                      Key4 = "FITSWCS_PC" 	# Item name
+                      Typ4 = 2 	# Item data type (double)
+                      Nel4 = 4 	# Vector length
+                      V4_1 = 1 	# Item values
+                      V4_2 = 0
+                      V4_3 = 0
+                      V4_4 = 1
+                      Key5 = "FITSWCS_PROJ" 	# Item name
+                      Typ5 = 4 	# Item data type (AST Object)
+                      Val5 = 	# Item value
+                         Begin WcsMap 	# FITS-WCS sky projection
+                            Nin = 2 	# Number of input coordinates
+                            Invert = 1 	# Mapping inverted
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Type = "TAN" 	# Gnomonic projection
+                         End WcsMap
+                      Key6 = "PROXY_TYPE" 	# Item name
+                      Typ6 = 3 	# Item data type (string)
+                      Val6 = "fitswcs_imaging" 	# Item value
+                   End KeyMap
+             IsA Object 	# AST Object
+                Nin = 2 	# Number of input coordinates
+                IsSimp = 1 	# Mapping has been simplified
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin WinMap 	# Map one window on to another
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Sft1 = -0.0032263017240216564 	# Shift for axis 1
+                      Scl1 = 2.6664752461024477e-07 	# Scale factor for axis 1
+                      Sft2 = 0.023651768756691015 	# Shift for axis 2
+                      Scl2 = 2.6664752461024477e-07 	# Scale factor for axis 2
+                   End WinMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      InvA = 1 	# First Mapping used in inverse direction
+                      MapA = 	# First component Mapping
+                         Begin WcsMap 	# FITS-WCS sky projection
+                            Nin = 2 	# Number of input coordinates
+                            Invert = 1 	# Mapping inverted
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Type = "TAN" 	# Gnomonic projection
+                         End WcsMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 2 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            InvA = 1 	# First Mapping used in inverse direction
+                            MapA = 	# First component Mapping
+                               Begin SphMap 	# Cartesian to Spherical mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+#                                 PlrLg = 0 	# Polar longitude (rad.s)
+                               End SphMap
+                            MapB = 	# Second component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# First component Mapping
+                                     Begin MatrixMap 	# Matrix transformation
+                                        Nin = 3 	# Number of input coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        M0 = -1.6002534604240855e-16 	# Forward matrix value
+                                        M1 = 1 	# Forward matrix value
+                                        M2 = 0 	# Forward matrix value
+                                        M3 = -0.9033530571991224 	# Forward matrix value
+                                        M4 = -1.8961493832952657e-16 	# Forward matrix value
+                                        M5 = -0.42889771979925367 	# Forward matrix value
+                                        M6 = -0.42889771979925367 	# Forward matrix value
+                                        M7 = 0 	# Forward matrix value
+                                        M8 = 0.9033530571991224 	# Forward matrix value
+                                        IM0 = -1.7128923423060087e-16 	# Inverse matrix value
+                                        IM1 = -0.90335305719912229 	# Inverse matrix value
+                                        IM2 = -0.42889771979925373 	# Inverse matrix value
+                                        IM3 = 1 	# Inverse matrix value
+                                        IM4 = -1.4455938557675722e-16 	# Inverse matrix value
+                                        IM5 = -6.8634506027675548e-17 	# Inverse matrix value
+                                        IM6 = -8.1325414689410061e-17 	# Inverse matrix value
+                                        IM7 = -0.42889771979925373 	# Inverse matrix value
+                                        IM8 = 0.90335305719912251 	# Inverse matrix value
+                                        Form = "Full" 	# Matrix storage form
+                                     End MatrixMap
+                                  MapB = 	# Second component Mapping
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin SphMap 	# Cartesian to Spherical mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+#                                             PlrLg = 0 	# Polar longitude (rad.s)
+                                           End SphMap
+                                        MapB = 	# Second component Mapping
+                                           Begin ZoomMap 	# Zoom about the origin
+                                              Nin = 2 	# Number of input coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Zoom = 57.295779513082323 	# Zoom factor
+                                           End ZoomMap
+                                     End CmpMap
+                               End CmpMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+          MapB = 	# Second component Mapping
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 2 	# Number of input coordinates
+                AlSimp = 1 	# Will be used by restricted Simplify
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 0.017453292519943295 	# Zoom factor
+             End ZoomMap
+       End CmpMap
+ End FrameSet

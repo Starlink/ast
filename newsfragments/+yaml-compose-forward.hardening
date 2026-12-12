@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan crashed when a compose or concatenate transform had no forward list, an empty one, or one holding numbers rather than transforms. astRead now reports the error and returns a null pointer.
