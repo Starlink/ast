@@ -223,6 +223,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        such a projection, and the class it then got was NULL, so a
 *        fitswcs_imaging whose projection has such a version crashed.
 *        ReadFrame: the same, for a frame.
+*     12-DEC-2026 (TIMJ):
+*        ReadSequence: copy the rows of an array in the order of their
+*        indices. They were copied in alphabetical order of their keys, so an
+*        array of more than ten rows was read with "data_10" and "data_11"
+*        before "data_2".
 *class--
 */
 
@@ -9913,6 +9918,7 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
 */
 
 /* Local Variables: */
+   char *rowkey;
    const char *class;
    const char *key;
    const char *pkey;
@@ -9920,12 +9926,17 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
    int dim;
    int idim;
    int ikey;
+   int index[ MXDIM ];
    int nc;
    int nkey;
    int nused;
    int odims[ MXDIM ];
+   size_t irow;
    size_t nel;
    size_t nel_exp;
+   size_t nrow;
+   size_t rowlen;
+   size_t used;
 
 /* Initialise. */
    result = NULL;
@@ -9948,8 +9959,11 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
                 "got type '%s'.", status, SEQ_TYPE, class );
    }
 
-/* Ensure the astMapKey function returns keys in alphabetical order. This
-   should ensure that the rows are accessed in the right order. */
+/* Ensure the astMapKey function returns keys in alphabetical order, so
+   that the rows are checked in the same order whatever the KeyMap's hash
+   table holds. Alphabetical order is not the order of the rows once an
+   index has two digits ("data_10" comes before "data_2"), so the values
+   are copied afterwards, row by row in index order. */
    astSet( km, "SortBy=KeyUp", status );
 
 /* Get the length of the supplied name. */
@@ -10019,17 +10033,8 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
             break;
          }
 
-/* Grow the results array to make room for the values in the current
-   vector entry. */
-         result = astGrow( result, nel + dim, sizeof(*result) );
-         if( astOK ) {
-
-/* Copy the values in the current vector entry into the results array. */
-            astMapGet1D( km, key, dim, &dim, result + nel );
-
-/* Incrmeent the number of values currently in the results array. */
-            nel += dim;
-         }
+/* Increment the number of values in the array. */
+         nel += dim;
       }
    }
 
@@ -10065,6 +10070,45 @@ static double *ReadSequence( AstYamlChan *this, AstKeyMap *km, const char *name,
          astError( AST__BYAML, "astRead(YamlChan): The number of "
                    "elements in the array should be %zu, but %zu were "
                    "found.", status, nel_exp, nel );
+      }
+
+/* Every row is now known to be present, each under the key made of the
+   name and its index on each axis but the last. Copy the rows into the
+   results array in the order of their indices, the last index changing
+   fastest, which is the order they had in the YAML sequence. */
+      if( nel > 0 && astOK ) {
+         result = astMalloc( nel*sizeof(*result) );
+         rowlen = (size_t) nc + 12*MXDIM + 1;
+         rowkey = astMalloc( rowlen );
+         nrow = 1;
+         for( idim = 0; idim < *ndim - 1; idim++ ) {
+            nrow *= (size_t) odims[ idim ];
+            index[ idim ] = 0;
+         }
+
+         for( irow = 0; irow < nrow && astOK; irow++ ) {
+            strcpy( rowkey, name );
+            for( idim = 0; idim < *ndim - 1; idim++ ) {
+               used = strlen( rowkey );
+               snprintf( rowkey + used, rowlen - used, "_%d", index[ idim ] );
+            }
+
+            if( !astMapGet1D( km, rowkey, odims[ *ndim - 1 ], &dim,
+                              result + irow*(size_t) odims[ *ndim - 1 ] ) &&
+                astOK ) {
+               astError( AST__INTER, "astRead(YamlChan): Row '%s' of the "
+                         "array is missing (internal AST programming "
+                         "error).", status, rowkey );
+            }
+
+/* Move on to the index of the next row. */
+            for( idim = *ndim - 2; idim >= 0; idim-- ) {
+               if( ++index[ idim ] < odims[ idim ] ) break;
+               index[ idim ] = 0;
+            }
+         }
+
+         rowkey = astFree( rowkey );
       }
    }
 
