@@ -74,6 +74,7 @@ static void test_zenithal_perspective_fixture( int *status );
 static void test_zenithal_perspective_roundtrip( int *status );
 static void test_write_identity_step( int *status );
 static void test_write_unwritable_sky_step( int *status );
+static void test_write_unwritable_step( int *status );
 #endif
 
 
@@ -159,6 +160,7 @@ int main(void){
    test_zenithal_perspective_roundtrip( status );
    test_write_identity_step( status );
    test_write_unwritable_sky_step( status );
+   test_write_unwritable_step( status );
 #endif
 
    astEnd;
@@ -2179,7 +2181,8 @@ void test_write_identity_step( int *status ){
    describe, between a plain Frame and a SkyFrame and between two
    SkyFrames. The writer puts conversions between degrees and radians
    around the step's transform, and must not use the missing transform
-   when it does so. Nothing can be written. */
+   when it does so. As for the MathMap written alone, astWrite must return
+   zero without an error. */
 void test_write_unwritable_sky_step( int *status ){
    AstFrame *frm;
    AstFrameSet *fs;
@@ -2202,9 +2205,9 @@ void test_write_unwritable_sky_step( int *status ){
    fs = astFrameSet( frm, " " );
    astAddFrame( fs, AST__BASE, mm, sky1 );
    nobj = write_asdf_file( (AstObject *) fs, file, &failed );
-   if( nobj != 0 ) {
-      printf( "  A MathMap from a Frame to a SkyFrame was written (%d)\n",
-              nobj );
+   if( nobj != 0 || failed ) {
+      printf( "  A MathMap from a Frame to a SkyFrame gave %d with%s an "
+              "error:\n%s", nobj, failed ? "" : "out", err_buf );
       stopit( 205, status );
    }
    astAnnul( fs );
@@ -2212,8 +2215,9 @@ void test_write_unwritable_sky_step( int *status ){
    fs = astFrameSet( sky1, " " );
    astAddFrame( fs, AST__BASE, mm, sky2 );
    nobj = write_asdf_file( (AstObject *) fs, file, &failed );
-   if( nobj != 0 ) {
-      printf( "  A MathMap between SkyFrames was written (%d)\n", nobj );
+   if( nobj != 0 || failed ) {
+      printf( "  A MathMap between SkyFrames gave %d with%s an error:\n%s",
+              nobj, failed ? "" : "out", err_buf );
       stopit( 206, status );
    }
    astAnnul( fs );
@@ -2223,6 +2227,51 @@ void test_write_unwritable_sky_step( int *status ){
    astAnnul( frm );
    astAnnul( sky1 );
    astAnnul( sky2 );
+}
+
+/* Write a FrameSet with a MathMap, which the ASDF encoding cannot
+   describe, between two plain Frames. As for the MathMap written alone,
+   astWrite must return zero without an error and write nothing. */
+void test_write_unwritable_step( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMathMap *mm;
+   FILE *fd;
+   const char *fwd[] = { "y1 = x1 + x2", "y2 = x2" };
+   const char *inv[] = { "x1 = y1 - y2", "x2 = y2" };
+   const char *file = "testyamlchan_unwritable_step.asdf";
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   mm = astMathMap( 2, 2, 2, fwd, 2, inv, " " );
+   frm1 = astFrame( 2, "Domain=PIXEL" );
+   frm2 = astFrame( 2, "Domain=WORLD" );
+   fs = astFrameSet( frm1, " " );
+   astAddFrame( fs, AST__BASE, mm, frm2 );
+
+   remove( file );
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 0 || failed ) {
+      printf( "  A MathMap between Frames gave %d with%s an error:\n%s",
+              nobj, failed ? "" : "out", err_buf );
+      stopit( 207, status );
+   } else {
+      fd = fopen( file, "r" );
+      if( fd && fgetc( fd ) != EOF ) {
+         printf( "  A MathMap between Frames wrote text\n" );
+         stopit( 208, status );
+      }
+      if( fd ) fclose( fd );
+   }
+
+   remove( file );
+   astAnnul( fs );
+   astAnnul( mm );
+   astAnnul( frm1 );
+   astAnnul( frm2 );
 }
 
 #endif /* YAML_BACKEND */

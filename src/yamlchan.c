@@ -237,6 +237,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteAsdfCompose, WriteAsdfConcatenate: initialise the component
 *        KeyMap pointers, which were annulled unset when a component was
 *        neither a KeyMap nor a Mapping.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfStep: return NULL, without an error, when the step's
+*        Mapping cannot be written, as WriteMapping does. The missing
+*        transform was passed on to AddR2D and SimplifyAsdf, which crashed
+*        or reported an error.
 *class--
 */
 
@@ -15945,6 +15950,12 @@ static AstKeyMap *WriteAsdfStep( AstYamlChan *this, AstFrame *frame, AstMapping 
    Mapping was supplied. */
    if( map ) {
       km_transform = WriteMapping( this, map, NULL, NULL, status );
+
+/* If the Mapping cannot be written, neither can the step. */
+      if( !km_transform ) {
+         if( km_frame ) km_frame = astAnnul( km_frame );
+         return ret;
+      }
 
 /* If the supplied frame is a SkyFrame, the corresponding ASDF frame will
    represent (lon,lat) in degrees. But the supplied AST Mapping will assume
