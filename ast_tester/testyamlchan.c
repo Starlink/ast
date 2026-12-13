@@ -83,6 +83,7 @@ static void test_write_zoommap_inverted( int *status );
 static void test_hex_number( int *status );
 static void test_quoted_special( int *status );
 static void test_write_zoommap_angle_name( int *status );
+static void test_copy_yamlchan( int *status );
 #endif
 
 
@@ -214,6 +215,7 @@ int main(void){
    test_hex_number( status );
    test_quoted_special( status );
    test_write_zoommap_angle_name( status );
+   test_copy_yamlchan( status );
 #endif
 
    astEnd;
@@ -3031,6 +3033,38 @@ void test_write_zoommap_angle_name( int *status ){
       }
       remove( file );
       astAnnul( zm );
+   }
+}
+
+/* Copy a YamlChan that has read a document, delete the copy, and read
+   with the original again. The copy must not share the buffers and the
+   cache the original holds, which deleting the copy would free. */
+void test_copy_yamlchan( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+   AstYamlChan *copy;
+   int k;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   ch = astYamlChan( NULL, NULL, " " );
+   for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
+      astSet( ch, "SourceFile=%s/fixtures/programs/testyamlchan/imaging_wcs.asdf",
+              fixture_dir() );
+      obj = astRead( ch );
+      if( !obj || !astOK ) {
+         printf( "  Read %d of a YamlChan whose copy was deleted failed\n",
+                 k + 1 );
+         stopit( 238, status );
+      }
+      if( obj ) astAnnul( obj );
+      copy = astCopy( ch );
+      astAnnul( copy );
+   }
+   astAnnul( ch );
+   if( !astOK ) {
+      printf( "  Deleting a YamlChan whose copy was deleted failed\n" );
+      stopit( 239, status );
    }
 }
 

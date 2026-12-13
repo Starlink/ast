@@ -1,0 +1,1 @@
+A copy of a YamlChan no longer shares memory with the YamlChan it copies. Deleting a copy of a YamlChan that had read a document freed buffers the original still used, so the original could not read again and failed when deleted.

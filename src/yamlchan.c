@@ -296,6 +296,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        missed an inverted ZoomMap whose Zoom is within the tolerance of
 *        AST__DR2D but whose reciprocal is not within the tighter
 *        tolerance of AST__DD2R.
+*     13-DEC-2026 (TIMJ):
+*        Add a copy constructor, which gives the copy none of the state of
+*        a read or write in progress and an empty cache of reference
+*        Mappings. A copy shared the input line buffer, the output line
+*        buffer and the cache with the original, so deleting either freed
+*        memory the other still used.
 *class--
 */
 
@@ -652,6 +658,7 @@ static int FindDivide( AstYamlChan *, int, int *, AstMapping **, int *, int * );
 static int FindRotate3d( int, int *, AstMapping **, int *, int * );
 static void CompactMapList( int *, AstMapping **, int * );
 static void CopyProxyKeyMap( AstMapping *, AstKeyMap *, int * );
+static void Copy( const AstObject *, AstObject *, int * );
 static void Delete( AstObject *, int * );
 static AstMathMap *GetRefMap( AstYamlChan *, const char *, int * );
 static int Get0I( AstKeyMap *, const char *, int, int, int * );
@@ -1114,6 +1121,62 @@ static int GetIndent( AstChannel *this, int *status ) {
    return astTestIndent( this ) ? (*parent_getindent)( this, status ) : 2;
 }
 
+static void Copy( const AstObject *objin, AstObject *objout, int *status ) {
+/*
+*  Name:
+*     Copy
+
+*  Purpose:
+*     Copy constructor for YamlChan objects.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     void Copy( const AstObject *objin, AstObject *objout, int *status )
+
+*  Class Membership:
+*     YamlChan member function (copy constructor).
+
+*  Description:
+*     This function implements the copy constructor for YamlChan objects.
+*     The attributes are copied. The state of a read or write in progress
+*     and the cache of reference Mappings are not: the output YamlChan
+*     starts with none, so it shares no memory with the input YamlChan,
+*     which each would otherwise free when deleted.
+
+*  Parameters:
+*     objin
+*        Pointer to the object to be copied.
+*     objout
+*        Pointer to the object being constructed.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstYamlChan *out;
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain a pointer to the output YamlChan. */
+   out = (AstYamlChan *) objout;
+
+/* Clear the references to the memory of the input YamlChan. */
+   out->anchors = NULL;
+   out->ref_maps = NULL;
+   out->obj = NULL;
+   out->readbuf = NULL;
+   out->readlen = 0;
+   out->readoff = 0;
+   out->writebuf = NULL;
+   out->writelen = 0;
+#if defined( YAML ) || defined( FYAML )
+   out->emitter = NULL;
+#endif
+}
+
 static void Delete( AstObject *this_object, int *status ) {
 /*
 *  Name:
@@ -1337,8 +1400,9 @@ void astInitYamlChanVtab_(  AstYamlChanVtab *vtab, const char *name, int *status
    vtab->SetYamlEncoding = SetYamlEncoding;
    vtab->TestYamlEncoding = TestYamlEncoding;
 
-/* Declare the Dump function and destructor for this class.  There is no
-   copy constructor. */
+/* Declare the copy constructor, Dump function and destructor for this
+   class. */
+   astSetCopy( vtab, Copy );
    astSetDump( vtab, Dump, "YamlChan", "YAML I/O Channel" );
    astSetDelete( vtab, Delete );
 
