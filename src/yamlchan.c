@@ -242,6 +242,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        Mapping cannot be written, as WriteMapping does. The missing
 *        transform was passed on to AddR2D and SimplifyAsdf, which crashed
 *        or reported an error.
+*     13-DEC-2026 (TIMJ):
+*        WritePermMap: for an inverted PermMap, use the InPerm array, from
+*        an uninverted copy. The OutPerm array was used, with the numbers
+*        of inputs and outputs of the inverted PermMap, so a PermMap with
+*        more outputs than inputs was read beyond the end of its array, and
+*        an inverted PermMap was written with the wrong permutation.
 *class--
 */
 
@@ -16687,6 +16693,7 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
    AstMapping *pmcon;
    AstMapping *tmp;
    AstPermMap *pm;
+   AstPermMap *uninv;
    double *constants;
    double con;
    int *noncon;
@@ -16731,11 +16738,26 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
 
 /* Write out the forward transformation of the supplied PermMap as one or
    more ASDF transforms. First get the properties of the forward
-   transformation of the supplied PermMap. */
-   outperm = astGetOutPerm( map );
-   nin = astGetNin( map );
-   nout = astGetNout( map );
-   constants = astGetConstants( map );
+   transformation of the supplied PermMap. The arrays a PermMap returns
+   are those it was created with, whatever its Invert attribute, but the
+   numbers of elements the access functions copy follow Invert. So for an
+   inverted PermMap, read the arrays from an uninverted copy, in which the
+   forward transformation of the supplied PermMap is the inverse
+   transformation, defined by the copy's InPerm array. */
+   if( astGetInvert( map ) ) {
+      uninv = astCopy( map );
+      astInvert( uninv );
+      outperm = astGetInPerm( uninv );
+      nin = astGetNout( uninv );
+      nout = astGetNin( uninv );
+      constants = astGetConstants( uninv );
+      uninv = astAnnul( uninv );
+   } else {
+      outperm = astGetOutPerm( map );
+      nin = astGetNin( map );
+      nout = astGetNout( map );
+      constants = astGetConstants( map );
+   }
 
 /* Check if the forward transformation of the supplied PermMap assigns constant
    values to any of its outputs. Record the first used constant value in "con". */

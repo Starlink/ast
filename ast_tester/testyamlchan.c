@@ -75,38 +75,76 @@ static void test_zenithal_perspective_roundtrip( int *status );
 static void test_write_identity_step( int *status );
 static void test_write_unwritable_sky_step( int *status );
 static void test_write_unwritable_step( int *status );
+static void test_write_permmap_inverted( int *status );
 #endif
 
 
-/* Return non-zero if the named file exists and contains the supplied
-   string. */
-static int file_contains( const char *path, const char *needle ){
+/* Return the contents of the named file in memory obtained with
+   astMalloc, or NULL if it cannot be read, with each flow sequence joined
+   onto one line.
+
+   Where a flow sequence is broken over lines is up to the YAML library:
+   libyaml breaks one only where a line would be too long, and libfyaml
+   puts each item, the tag of an item, and the closing bracket, on a line
+   of its own. The checks of what a document holds compare its text, so
+   they are made on this form, which is the same for both: between a pair
+   of square brackets, a line break and the indentation that follows it
+   become one space, or nothing next to a bracket. The documents checked
+   hold no square bracket that is not part of a flow sequence. */
+static char *flow_text( const char *path ){
    FILE *fd;
-   char *buf;
+   char *buf = NULL;
+   char *in;
+   char *next;
+   char *out;
+   int depth;
    long size;
    size_t nread;
-   int result = 0;
 
    fd = fopen( path, "rb" );
-
-   if( !fd )
-      return 0;
-
+   if( !fd ) return NULL;
    fseek( fd, 0, SEEK_END );
    size = ftell( fd );
    rewind( fd );
+   if( size >= 0 ) buf = astMalloc( (size_t) size + 1 );
+   if( buf ) {
+      nread = fread( buf, 1, (size_t) size, fd );
+      buf[ nread ] = 0;
 
-   if( size >= 0 ) {
-      buf = astMalloc( (size_t) size + 1 );
-      if( buf ) {
-         nread = fread( buf, 1, (size_t) size, fd );
-         buf[ nread ] = 0;
-         result = ( strstr( buf, needle ) != NULL );
-         buf = astFree( buf );
+      depth = 0;
+      in = buf;
+      out = buf;
+      while( *in ) {
+         if( *in == '[' ) {
+            depth++;
+         } else if( *in == ']' && depth > 0 ) {
+            depth--;
+         } else if( *in == '\n' && depth > 0 ) {
+            next = in + 1;
+            while( *next == ' ' ) next++;
+            if( out[ -1 ] != '[' && *next != ']' ) *out++ = ' ';
+            in = next;
+            continue;
+         }
+         *out++ = *in++;
       }
+      *out = 0;
    }
-
    fclose( fd );
+   return buf;
+}
+
+/* Return non-zero if the named file exists and contains the supplied
+   string, once its flow sequences are each on one line. */
+static int file_contains( const char *path, const char *needle ){
+   char *buf;
+   int result = 0;
+
+   buf = flow_text( path );
+   if( buf ) {
+      result = ( strstr( buf, needle ) != NULL );
+      buf = astFree( buf );
+   }
    return result;
 }
 
@@ -161,6 +199,7 @@ int main(void){
    test_write_identity_step( status );
    test_write_unwritable_sky_step( status );
    test_write_unwritable_step( status );
+   test_write_permmap_inverted( status );
 #endif
 
    astEnd;
@@ -2270,6 +2309,73 @@ void test_write_unwritable_step( int *status ){
    remove( file );
    astAnnul( fs );
    astAnnul( mm );
+   astAnnul( frm1 );
+   astAnnul( frm2 );
+}
+
+/* Write a FrameSet with an inverted PermMap of three inputs and two
+   outputs, so of two inputs and three outputs as used, between two plain
+   Frames. The writer must use the permutation of the direction in which
+   the PermMap is used, for the transform and for its inverse. Read it
+   back and check that it transforms points forward as before. (The reader
+   folds the explicit inverse with the wrong permutation, so the inverse
+   transformation read back is not checked.) */
+void test_write_permmap_inverted( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   AstPermMap *pm;
+   const char *file = "testyamlchan_permmap_inverted.asdf";
+   const char *label = "inverted PermMap";
+   int inperm[ 3 ] = { 2, 1, 2 };
+   int outperm[ 2 ] = { 2, 1 };
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   frm1 = astFrame( 2, "Domain=PIXEL" );
+   frm2 = astFrame( 3, "Domain=WORLD" );
+   pm = astPermMap( 3, inperm, 2, outperm, NULL, " " );
+   astInvert( pm );
+   fs = astFrameSet( frm1, " " );
+   astAddFrame( fs, AST__BASE, pm, frm2 );
+
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 1 || failed ) {
+      printf( "  %s gave %d with%s an error:\n%s", label, nobj,
+              failed ? "" : "out", err_buf );
+      stopit( 209, status );
+   } else if( !file_contains( file, "      n_inputs: 2\n"
+                                    "      mapping: [1, 0, 1]\n" ) ||
+              !file_contains( file, "        n_inputs: 3\n"
+                                    "        mapping: [1, 0]\n" ) ) {
+      printf( "  %s was not written as a remap_axes of [1, 0, 1] whose "
+              "inverse is a remap_axes of [1, 0]\n", label );
+      stopit( 213, status );
+   } else {
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  %s did not read back as a FrameSet:\n%s", label,
+                 err_buf );
+         stopit( 210, status );
+      } else {
+         map = astGetMapping( fs, AST__BASE, AST__CURRENT );
+         map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                               AST__CURRENT );
+         check_same_tran( map, map2, 3, 0, 0.0, label, 211, status );
+         astAnnul( map );
+         astAnnul( map2 );
+      }
+      if( obj ) astAnnul( obj );
+   }
+
+   remove( file );
+   astAnnul( fs );
+   astAnnul( pm );
    astAnnul( frm1 );
    astAnnul( frm2 );
 }
