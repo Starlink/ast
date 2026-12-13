@@ -1,0 +1,1 @@
+A YamlChan no longer writes an inverted divide, such as a divide read from an ASDF document and then inverted, as the divide it inverts. An ASDF divide has no inverse, so such a Mapping is now one that cannot be written: `astWrite` returns zero and reports no error.

@@ -336,6 +336,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        the direction in which the list uses the parallel CmpMap was
 *        disregarded, so the divide could be written with an operand in
 *        the wrong direction.
+*     13-DEC-2026 (TIMJ):
+*        WriteProxyDivide: do not write an inverted Mapping as a divide.
+*        A divide read from ASDF and then inverted was written as the
+*        divide it inverts.
 *class--
 */
 
@@ -17411,6 +17415,12 @@ static AstKeyMap *WriteProxyDivide( AstYamlChan *this, AstKeyMap *km,
    AstObject *oa = NULL;
    AstObject *ob = NULL;
    AstKeyMap *ret = NULL;
+
+/* The stored operands describe the forward direction, so an inverted
+   Mapping is left to be written out in some other way. */
+   if( astGetInvert( map ) )
+      return ret;
+
    astMapGet0A( km, "DIVIDE_MAPA", &oa );
    astMapGet0A( km, "DIVIDE_MAPB", &ob );
    if( oa && ob ) {

@@ -89,6 +89,7 @@ static void test_write_permmap_constants( int *status );
 static void test_write_divide_unwritable_operand( int *status );
 static void test_write_divide_unwritable_inverse( int *status );
 static void test_write_divide_hidden_inversion( int *status );
+static void test_write_divide_inverted( int *status );
 #endif
 
 
@@ -226,6 +227,7 @@ int main(void){
    test_write_divide_unwritable_operand( status );
    test_write_divide_unwritable_inverse( status );
    test_write_divide_hidden_inversion( status );
+   test_write_divide_inverted( status );
 #endif
 
    astEnd;
@@ -3467,6 +3469,65 @@ void test_write_divide_hidden_inversion( int *status ){
       astAnnul( frm1 );
       astAnnul( frm2 );
    }
+}
+
+/* Read back a written divide, which carries a summary of the divide, and
+   write it inverted, alone and as the Mapping of a FrameSet. An ASDF
+   divide has no inverse, so nothing must be written, and astWrite must
+   return 0 without an error. */
+void test_write_divide_inverted( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstFrameSet *fs2;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   const char *file = "testyamlchan_divide_inverted.asdf";
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int failed;
+   int k;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
+                    (AstMapping *) astShiftMap( 2, shift, " " ), 0 );
+   frm1 = astFrame( 2, "Domain=PIXEL" );
+   frm2 = astFrame( 2, "Domain=WORLD" );
+   fs = astFrameSet( frm1, " " );
+   astAddFrame( fs, AST__BASE, map, frm2 );
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   obj = ( nobj == 1 && !failed ) ? read_asdf_file( file ) : NULL;
+   remove( file );
+   if( !obj || !astIsAFrameSet( obj ) ) {
+      printf( "  A divide did not read back as a FrameSet:\n%s", err_buf );
+      stopit( 251, status );
+   } else {
+      map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+      astInvert( map2 );
+      fs2 = astFrameSet( frm2, " " );
+      astAddFrame( fs2, AST__BASE, map2, frm1 );
+      for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
+         nobj = write_asdf_file( k ? (AstObject *) fs2 : (AstObject *) map2,
+                                 file, &failed );
+         if( nobj != 0 || failed || file_contains( file, "ASDF" ) ) {
+            printf( "  An inverted divide, written %s, gave %d with%s an "
+                    "error:\n%s", k ? "in a FrameSet" : "alone", nobj,
+                    failed ? "" : "out", err_buf );
+            stopit( 252, status );
+         }
+         remove( file );
+      }
+      astAnnul( fs2 );
+      astAnnul( map2 );
+   }
+
+   if( obj ) astAnnul( obj );
+   astAnnul( fs );
+   astAnnul( map );
+   astAnnul( frm1 );
+   astAnnul( frm2 );
 }
 
 #endif /* YAML_BACKEND */
