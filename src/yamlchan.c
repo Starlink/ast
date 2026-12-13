@@ -269,7 +269,9 @@ f     The YamlChan class does not define any new routines beyond those
 *        ReadYAMLEvent: read the YAML 1.1 spellings of NaN, as AST__BAD,
 *        and of the infinities, read a number with an exponent or too
 *        large for an integer as a floating point value, and read "nan"
-*        and "inf" as strings. A number with an exponent but no decimal
+*        and "inf" as strings. YAML 1.1 takes a number with an exponent
+*        but no decimal point to be a string; reading it as a floating
+*        point value is an extension, as in YAML 1.2's core schema. A number with an exponent but no decimal
 *        point, or "nan" or "inf", was converted to an integer, which is
 *        undefined for a value out of range or not a number.
 *     13-DEC-2026 (TIMJ):
@@ -11943,7 +11945,9 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
 
 /* A finite number is a floating point value if it has a decimal point or
    an exponent, or is too large to be an integer, and an integer
-   otherwise. An "e" in a hexadecimal number is a digit, not an
+   otherwise. YAML 1.1 takes a number with an exponent but no decimal
+   point to be a string; it is read as a floating point value, as YAML
+   1.2's core schema reads it. An "e" in a hexadecimal number is a digit, not an
    exponent. A NaN or an infinity that is not spelt
    as YAML spells it ("nan", "inf") is a string, as YAML takes it to be. */
       } else if( dval = astChr2Double( text ),
