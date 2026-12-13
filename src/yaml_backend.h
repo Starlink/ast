@@ -78,10 +78,16 @@
 
 *  Authors:
 *     EMB: E. Madison Bray (STScI)
+*     TIMJ: Tim Jenness (tjenness@lsst.org)
 
 *  History:
 *     19-JUN-2026 (EMB):
 *        Original version.
+*     13-DEC-2026 (TIMJ):
+*        _astFyamlWriteAdapter: pass each line to the write callback with
+*        its newline, and the root tag injected after the "---" line with
+*        a newline of its own, since the callback now holds text after the
+*        last newline as the start of the next line.
 *-
 */
 
@@ -439,11 +445,11 @@ typedef struct {
 } AstYamlEvent;
 
 /* Callback adapter: adapts AstYamlWriteCb to libfyaml's output fn type.
-   libfyaml calls this with individual tokens rather than whole lines, but
-   AstYamlWriter expects complete newline-terminated lines.  We therefore
+   libfyaml calls this with individual tokens rather than whole lines.  We
    buffer fragments in emitter->line_buf and only forward to write_cb when a
-   complete line (ending with '\n') has been assembled.  Returns the number of
-   bytes consumed, or -1 on error. */
+   complete line (ending with '\n') has been assembled, so that the root
+   tag of libfyaml 0.8 can be injected after the "---" line.  Returns the
+   number of bytes consumed, or -1 on error. */
 static int _astFyamlWriteAdapter( struct fy_emitter *emit,
                                   enum fy_emitter_write_type type,
                                   const char *str, int len, void *userdata ) {
@@ -472,14 +478,12 @@ static int _astFyamlWriteAdapter( struct fy_emitter *emit,
       emitter->line_buf_len += n;
 
       if( nl ) {
-         /* Pass the line WITHOUT its trailing '\n'.  AstYamlWriter loops
-            to pend and emits the content via astPutNextText, which adds
-            its own '\n'.  If we included the '\n' here, AstYamlWriter
-            would emit the content at the '\n' and then again at pend
-            (as an empty string), producing a spurious blank line. */
+         /* Pass the line with its trailing '\n', which ends the line.
+            AstYamlWriter holds any text after the last newline it is
+            given as the start of the next line. */
          if( !emitter->write_cb( emitter->write_data,
                                  emitter->line_buf,
-                                 emitter->line_buf_len - 1 ) )
+                                 emitter->line_buf_len ) )
             return -1;
 
          /* In libfyaml 0.8, the document-start event requires a lookahead
@@ -494,7 +498,9 @@ static int _astFyamlWriteAdapter( struct fy_emitter *emit,
              memcmp( emitter->line_buf, "---", 3 ) == 0 ) {
             if( !emitter->write_cb( emitter->write_data,
                                     (unsigned char *) emitter->pending_root_tag,
-                                    strlen( emitter->pending_root_tag ) ) )
+                                    strlen( emitter->pending_root_tag ) ) ||
+                !emitter->write_cb( emitter->write_data,
+                                    (unsigned char *) "\n", 1 ) )
                return -1;
             free( emitter->pending_root_tag );
             emitter->pending_root_tag = NULL;

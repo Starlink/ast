@@ -252,6 +252,14 @@ f     The YamlChan class does not define any new routines beyond those
 *        WritePermMap: write an output with a negative index as AST__BAD
 *        when the PermMap has no constants, as the PermMap gives. The
 *        missing constants array was read.
+*     13-DEC-2026 (TIMJ):
+*        AstYamlWriter: give the sink whole lines only, holding the text
+*        after the last newline of each buffer until the newline that ends
+*        it arrives. The text at the end of each buffer was written as a
+*        line of its own, so a document longer than the emitter's 16 KB
+*        buffer was broken mid-line where the buffer was flushed, and could
+*        not be read back, and every document ended with an empty line.
+*        EndYamlDoc writes any text left without a newline.
 *class--
 */
 
@@ -1100,6 +1108,7 @@ static void Delete( AstObject *this_object, int *status ) {
    AstYamlChan *this = (AstYamlChan *) this_object;
    if( this->ref_maps ) this->ref_maps = astAnnul( this->ref_maps );
    this->readbuf = astFree( this->readbuf );
+   this->writebuf = astFree( this->writebuf );
 }
 
 static AstMathMap *GetRefMap( AstYamlChan *this, const char *key, int *status ) {
@@ -2302,6 +2311,15 @@ static void EndYamlDoc( AstYamlChan *this, AstYamlEmitter *emitter,
 
 /* Nullify the emitter pointer in the YamlChan structure. */
    this->emitter = NULL;
+
+/* Write out any text the emitter left without a newline, as a line of
+   its own, and free the line buffer. */
+   if( this->writelen > 0 && astOK ) {
+      this->writebuf[ this->writelen ] = 0;
+      astPutNextText( this, this->writebuf );
+   }
+   this->writelen = 0;
+   this->writebuf = astFree( this->writebuf );
 }
 
 static void ExpandAsdf( AstYamlChan *this, AstKeyMap *km,
@@ -6413,7 +6431,7 @@ static int AstYamlWriter( void *data, unsigned char *buffer,
 *     AstYamlWriter
 
 *  Purpose:
-*     Called by libyaml to write a line of text to the sink.
+*     Called by the yaml emitter to write text to the sink.
 
 *  Type:
 *     Private function.
@@ -6427,8 +6445,14 @@ static int AstYamlWriter( void *data, unsigned char *buffer,
 *     YamlChan member function.
 
 *  Description:
-*     This function is called by libyaml to write a line of text to the
-*     sink.
+*     This function is called by the yaml emitter each time it flushes its
+*     output buffer. The buffer need not end at the end of a line: libyaml
+*     flushes when its buffer is full, which may be part way through a
+*     line. Each line that a newline in the buffer completes is written to
+*     the sink, without its newline. Any text after the last newline is
+*     held in the YamlChan and written as the start of the next line, so
+*     that the sink is only ever given whole lines. EndYamlDoc writes any
+*     text still held when the document ends.
 
 *  Parameters:
 *     data
@@ -6436,7 +6460,7 @@ static int AstYamlWriter( void *data, unsigned char *buffer,
 *     buffer
 *        A buffer containg the text to write to the sink.
 *     size
-*        The number of characters to write.
+*        The number of characters in the buffer.
 
 *  Returned Value:
 *     On success, returns 1.  On failure, returns 0.
@@ -6445,12 +6469,11 @@ static int AstYamlWriter( void *data, unsigned char *buffer,
 
 /* Local Variables: */
    AstYamlChan * this;
-   char *line;
    char *pb;
    char *pend;
    char *pstart;
    int *status;
-   int nc;
+   size_t nc;
 
 /* Get the AST status pointer */
    status = astGetStatusPtr;
@@ -6464,39 +6487,33 @@ static int AstYamlWriter( void *data, unsigned char *buffer,
 /* Get a pointer to the first character beyond the end of the buffer. */
    pend = (char *) buffer + size;
 
-/* Initialise a pointer to the next buffer character to write out. */
-   pb  = (char *) buffer;
+/* Loop round the lines in the buffer, each starting at "pstart". */
+   pstart = (char *) buffer;
+   while( pstart < pend && astOK ){
 
-/* Initialise a pointer to the first character in the next line to be
-   written out. */
-   pstart = pb;
+/* Find the newline that ends the current line, or the end of the buffer
+   if there is none. */
+      pb = memchr( pstart, '\n', (size_t)( pend - pstart ) );
+      nc = ( pb ? pb : pend ) - pstart;
 
-/* Loop round all buffer characters. */
-   line = NULL;
-   pb--;
-   while( ++pb <= pend ){
+/* Append the text to any text held from earlier buffers, leaving room
+   for a terminating null. */
+      this->writebuf = astGrow( this->writebuf, this->writelen + nc + 1, 1 );
+      if( astOK ) {
+         memcpy( this->writebuf + this->writelen, pstart, nc );
+         this->writelen += nc;
 
-/* If the current buffer character is a newline, or we have reached the
-   end of the buffer, get a null terminated copy of the line that ends
-   here, then write it out using astPutNextText. Cannot use astStore here
-   because it would memcpy nc+1 bytes from a buffer that may only contain
-   nc valid bytes (when pb == pend). */
-      if( pb == pend || *pb == '\n' ){
-         nc = pb - pstart;
-         line = astRealloc( line, nc + 1 );
-         if( astOK ) {
-            memcpy( line, pstart, nc );
-            line[ nc ] = 0;
+/* If the line is complete, write it out and empty the buffer. */
+         if( pb ) {
+            this->writebuf[ this->writelen ] = 0;
+            astPutNextText( this, this->writebuf );
+            this->writelen = 0;
          }
-         astPutNextText( this, line );
-
-/* Indicate any subsequent line starts at the next character. */
-         pstart = pb + 1;
       }
-   }
 
-/* Free the line copy. */
-   line = astFree( line );
+/* The next line starts after the newline. */
+      pstart = pb ? pb + 1 : pend;
+   }
 
    return astOK ? 1 : 0;
 }
@@ -13016,8 +13033,10 @@ static void StartYamlDoc( AstYamlChan *this, AstYamlEmitter *emitter,
       /* LCOV_EXCL_STOP */
 
 /* If OK, register the sink function with the emitter and set the indent
-   increment. */
+   increment. Start with an empty line buffer (any text left by an earlier,
+   possibly aborted, write is discarded). */
    } else {
+      this->writelen = 0;
       astYamlEmitterSetOutput( emitter, AstYamlWriter, this );
       astYamlEmitterSetIndent( emitter, astGetIndent( this ) );
    }
@@ -13033,7 +13052,8 @@ static void StartYamlDoc( AstYamlChan *this, AstYamlEmitter *emitter,
    enc = astGetYamlEncoding( this );
    tag_prefix = NULL;
    if( enc == ASDF_ENCODING ) {
-      AstYamlWriter( this, (unsigned char *) ASDF_HEADER, strlen(ASDF_HEADER) );
+      AstYamlWriter( this, (unsigned char *) ASDF_HEADER "\n",
+                     strlen( ASDF_HEADER "\n" ) );
       tag_prefix = ASDF_TAG;
 
    } else if( enc == NATIVE_ENCODING ) {
@@ -20779,6 +20799,8 @@ AstYamlChan *astInitYamlChan_( void *mem, size_t size, int init,
       new->readbuf = NULL;
       new->readlen = 0;
       new->readoff = 0;
+      new->writebuf = NULL;
+      new->writelen = 0;
 
 /* If an error occurred, clean up by deleting the new object. */
       if ( !astOK ) new = astDelete( new );
@@ -20944,6 +20966,8 @@ AstYamlChan *astLoadYamlChan_( void *mem, size_t size,
       new->readbuf = NULL;
       new->readlen = 0;
       new->readoff = 0;
+      new->writebuf = NULL;
+      new->writelen = 0;
    }
 
 /* If an error occurred, clean up by deleting the new YamlChan. */

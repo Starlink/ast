@@ -77,6 +77,7 @@ static void test_write_unwritable_sky_step( int *status );
 static void test_write_unwritable_step( int *status );
 static void test_write_permmap_inverted( int *status );
 static void test_write_permmap_bad_output( int *status );
+static void test_write_long_document( int *status );
 #endif
 
 
@@ -202,6 +203,7 @@ int main(void){
    test_write_unwritable_step( status );
    test_write_permmap_inverted( status );
    test_write_permmap_bad_output( status );
+   test_write_long_document( status );
 #endif
 
    astEnd;
@@ -2421,6 +2423,141 @@ void test_write_permmap_bad_output( int *status ){
    astAnnul( pm );
    astAnnul( frm1 );
    astAnnul( frm2 );
+}
+
+/* Return non-zero if "line" starts with a key of the root mapping: a
+   word at the left margin followed by a colon and a space or newline. */
+static int root_key( const char *line ){
+   size_t n = strspn( line, "abcdefghijklmnopqrstuvwxyz"
+                            "ABCDEFGHIJKLMNOPQRSTUVWXYZ_" );
+   return n > 0 && line[ n ] == ':' &&
+          ( line[ n + 1 ] == ' ' || line[ n + 1 ] == '\n' );
+}
+
+/* Write FrameSets whose documents are longer than the 16 KB buffer of the
+   yaml emitter: a PolyMap of many coefficients, and a long chain of
+   ShiftMaps and ZoomMaps, between plain Frames. Every line of the
+   document must be whole, so none may start at the left margin unless it
+   is a directive, a document marker, the tag of the root mapping (which
+   libfyaml writes on a line of its own after the document marker) or a
+   key of the root mapping, and each must read back to a FrameSet that
+   transforms points as before. */
+void test_write_long_document( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   FILE *fd;
+   char line[ 4096 ];
+   char label[ 40 ];
+   const char *file = "testyamlchan_long_document.asdf";
+   double *coeffs;
+   double in[ 3 ] = { -0.5, 0.25, 0.75 };
+   double out[ 3 ];
+   double out2[ 3 ];
+   double value;
+   int failed;
+   int i;
+   int j;
+   int lines;
+   int nobj;
+   int sizes[ 4 ] = { 1641, 1642, 5000, 0 };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( j = 0; j < 4 && *status == SAI__OK; j++ ) {
+
+/* A PolyMap of "sizes[ j ]" coefficients, or for the last, a series
+   CmpMap of 120 alternating ShiftMaps and ZoomMaps. */
+      if( sizes[ j ] ) {
+         sprintf( label, "a PolyMap of %d coefficients", sizes[ j ] );
+         coeffs = astMalloc( 3*sizes[ j ]*sizeof( *coeffs ) );
+         for( i = 0; i < sizes[ j ]; i++ ) {
+            coeffs[ 3*i ] = 1.5*i + 0.25;
+            coeffs[ 3*i + 1 ] = 1;
+            coeffs[ 3*i + 2 ] = i;
+         }
+         map = (AstMapping *) astPolyMap( 1, 1, sizes[ j ], coeffs, 0, NULL,
+                                          " " );
+         coeffs = astFree( coeffs );
+      } else {
+         strcpy( label, "a chain of 120 Mappings" );
+         value = 0.5;
+         map = (AstMapping *) astShiftMap( 1, &value, " " );
+         for( i = 1; i < 120; i++ ) {
+            value = i + ( ( i % 2 ) ? 2.0 : 0.5 );
+            map2 = ( i % 2 ) ? (AstMapping *) astZoomMap( 1, value, " " )
+                             : (AstMapping *) astShiftMap( 1, &value, " " );
+            obj = (AstObject *) astCmpMap( map, map2, 1, " " );
+            astAnnul( map );
+            astAnnul( map2 );
+            map = (AstMapping *) obj;
+         }
+      }
+      frm1 = astFrame( 1, "Domain=PIXEL" );
+      frm2 = astFrame( 1, "Domain=WORLD" );
+      fs = astFrameSet( frm1, " " );
+      astAddFrame( fs, AST__BASE, map, frm2 );
+
+      nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+      if( nobj != 1 || failed ) {
+         printf( "  %s gave %d with%s an error:\n%s", label, nobj,
+                 failed ? "" : "out", err_buf );
+         stopit( 216, status );
+      }
+
+/* Check each line that starts at the left margin. */
+      lines = 0;
+      fd = ( *status == SAI__OK ) ? fopen( file, "r" ) : NULL;
+      while( fd && fgets( line, sizeof( line ), fd ) && *status == SAI__OK ) {
+         lines++;
+         if( line[ 0 ] != ' ' && line[ 0 ] != '#' && line[ 0 ] != '%' &&
+             strncmp( line, "---", 3 ) && strcmp( line, "...\n" ) &&
+             strcmp( line, "!core/asdf-1.1.0\n" ) && !root_key( line ) ) {
+            printf( "  %s was written with line %d a fragment: %s", label,
+                    lines, line );
+            stopit( 217, status );
+         }
+         if( line[ 0 ] == '\n' ) {
+            printf( "  %s was written with line %d empty\n", label, lines );
+            stopit( 217, status );
+         }
+      }
+      if( fd ) fclose( fd );
+
+      if( *status == SAI__OK ) {
+         obj = read_asdf_file( file );
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "  %s did not read back as a FrameSet:\n%s", label,
+                    err_buf );
+            stopit( 218, status );
+         } else {
+            map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                  AST__CURRENT );
+            astTran1( map, 3, in, 1, out );
+            astTran1( map2, 3, in, 1, out2 );
+            for( i = 0; i < 3; i++ ) {
+               if( fabs( out[ i ] - out2[ i ] ) >
+                   1.0E-12*( fabs( out[ i ] ) + 1.0 ) ) {
+                  printf( "  %s read back gives %.17g at %g, expected "
+                          "%.17g\n", label, out2[ i ], in[ i ], out[ i ] );
+                  stopit( 219, status );
+                  break;
+               }
+            }
+            astAnnul( map2 );
+         }
+         if( obj ) astAnnul( obj );
+      }
+
+      remove( file );
+      astAnnul( fs );
+      astAnnul( map );
+      astAnnul( frm1 );
+      astAnnul( frm2 );
+   }
 }
 
 #endif /* YAML_BACKEND */
