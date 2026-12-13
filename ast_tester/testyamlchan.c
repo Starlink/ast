@@ -85,6 +85,7 @@ static void test_quoted_special( int *status );
 static void test_write_zoommap_angle_name( int *status );
 static void test_copy_yamlchan( int *status );
 static void test_write_remap_axes_one_output( int *status );
+static void test_write_permmap_constants( int *status );
 #endif
 
 
@@ -218,6 +219,7 @@ int main(void){
    test_write_zoommap_angle_name( status );
    test_copy_yamlchan( status );
    test_write_remap_axes_one_output( status );
+   test_write_permmap_constants( status );
 #endif
 
    astEnd;
@@ -3098,6 +3100,139 @@ void test_write_remap_axes_one_output( int *status ){
    }
    remove( file );
    astAnnul( pm );
+}
+
+/* Write FrameSets holding PermMaps that give some outputs constant values,
+   in each arrangement: one constant and several, first, last and between
+   inputs, more outputs than inputs and fewer, all outputs constant, an
+   output beyond the last input, a single constant output of three inputs,
+   inputs with and without an inperm array, an inverse that gives some
+   inputs bad values, and inverted. Each must be written as a transform
+   of as many inputs and outputs as the PermMap has, and read back to a
+   FrameSet that transforms points as the PermMap does in both
+   directions. */
+void test_write_permmap_constants( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map2;
+   AstObject *obj;
+   AstPermMap *pm;
+   const char *file = "testyamlchan_permmap_constants.asdf";
+   double c[ 2 ] = { 7.5, -1.25 };
+   double in[ 3*4 ];
+   double out[ 4*4 ];
+   double out2[ 4*4 ];
+   int failed;
+   int i;
+   int k;
+   int nin;
+   int nobj;
+   int nout;
+   int ok;
+   struct {
+      const char *label;
+      int nin;
+      int inperm[ 4 ];
+      int nout;
+      int outperm[ 4 ];
+      int useinperm;
+      int invert;
+   } cases[] = {
+      { "one constant", 2, { 3, 1 }, 3, { 2, -1, 1 }, 1, 0 },
+      { "constants between inputs", 2, { 2, 4 }, 4, { -2, 1, -1, 2 }, 1, 0 },
+      { "constants first", 2, { 3, 4 }, 4, { -1, -2, 1, 2 }, 1, 0 },
+      { "constants last", 2, { 1, 2 }, 4, { 1, 2, -2, -1 }, 1, 0 },
+      { "no inperm", 2, { 0 }, 3, { 2, 1, -1 }, 0, 0 },
+      { "more outputs than inputs", 1, { 2 }, 3, { -1, 1, -2 }, 1, 0 },
+      { "fewer outputs than inputs", 3, { -2, 2, -1 }, 2, { -1, 2 }, 1, 0 },
+      { "all constant", 2, { -1, -2 }, 2, { -2, -1 }, 1, 0 },
+      { "an output beyond the inputs", 1, { 1 }, 2, { 1, 3 }, 1, 0 },
+      { "one constant of three inputs", 3, { -2, -2, -2 }, 1, { -1 }, 1, 0 },
+      { "bad inverse", 2, { 9, 1 }, 3, { 2, -1, 1 }, 1, 0 },
+      { "inverted", 2, { 2, 4 }, 4, { -2, 1, -1, 2 }, 1, 1 },
+      { "inverted, fewer outputs", 3, { -2, 2, -1 }, 2, { -1, 2 }, 1, 1 },
+   };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3*4; i++ ) in[ i ] = 0.5*i - 1.75;
+
+   for( k = 0; k < (int) ( sizeof( cases )/sizeof( cases[ 0 ] ) ) &&
+               *status == SAI__OK; k++ ) {
+      pm = astPermMap( cases[ k ].nin,
+                       cases[ k ].useinperm ? cases[ k ].inperm : NULL,
+                       cases[ k ].nout, cases[ k ].outperm, c, " " );
+      if( cases[ k ].invert ) astInvert( pm );
+      nin = astGetI( pm, "Nin" );
+      nout = astGetI( pm, "Nout" );
+      frm1 = astFrame( nin, "Domain=PIXEL" );
+      frm2 = astFrame( nout, "Domain=WORLD" );
+      fs = astFrameSet( frm1, " " );
+      astAddFrame( fs, AST__BASE, pm, frm2 );
+
+      nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+      if( nobj != 1 || failed ) {
+         printf( "  A PermMap with %s gave %d with%s an error:\n%s",
+                 cases[ k ].label, nobj, failed ? "" : "out", err_buf );
+         stopit( 242, status );
+      } else {
+         obj = read_asdf_file( file );
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "  A PermMap with %s did not read back as a "
+                    "FrameSet:\n%s", cases[ k ].label, err_buf );
+            stopit( 243, status );
+         } else {
+            map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                  AST__CURRENT );
+            ok = astGetI( map2, "Nin" ) == nin &&
+                 astGetI( map2, "Nout" ) == nout;
+            if( ok ) {
+               astTranN( pm, 3, nin, 3, in, 1,
+                         nout, 4, out );
+               astTranN( map2, 3, nin, 3, in, 1,
+                         nout, 4, out2 );
+               for( i = 0; i < 4*nout; i++ ) {
+                  if( i % 4 < 3 && !same_value( out[ i ], out2[ i ] ) ) ok = 0;
+               }
+               astTranN( pm, 3, nout, 3, in, 0,
+                         nin, 4, out );
+               astTranN( map2, 3, nout, 3, in, 0,
+                         nin, 4, out2 );
+               for( i = 0; i < 4*nin; i++ ) {
+                  if( i % 4 < 3 && !same_value( out[ i ], out2[ i ] ) ) ok = 0;
+               }
+            }
+            if( !ok ) {
+               printf( "  A PermMap with %s read back transforms points "
+                       "differently\n", cases[ k ].label );
+               stopit( 244, status );
+            }
+            astAnnul( map2 );
+         }
+         if( obj ) astAnnul( obj );
+      }
+
+      remove( file );
+      astAnnul( fs );
+      astAnnul( pm );
+      astAnnul( frm1 );
+      astAnnul( frm2 );
+   }
+
+/* A PermMap with no inputs has no input to feed its constant outputs
+   through an ASDF transform, so it is not written, without an error. */
+   if( *status == SAI__OK ) {
+      pm = astPermMap( 0, NULL, 2, cases[ 7 ].outperm, c, " " );
+      nobj = write_asdf_file( (AstObject *) pm, file, &failed );
+      if( nobj != 0 || failed ) {
+         printf( "  A PermMap with no inputs gave %d with%s an error:\n%s",
+                 nobj, failed ? "" : "out", err_buf );
+         stopit( 245, status );
+      }
+      remove( file );
+      astAnnul( pm );
+   }
 }
 
 #endif /* YAML_BACKEND */

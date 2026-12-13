@@ -307,6 +307,17 @@ f     The YamlChan class does not define any new routines beyond those
 *        writes as a sequence. A remap_axes transform with one output was
 *        written with a scalar mapping, which the ASDF schema does not
 *        allow and astropy cannot read.
+*     13-DEC-2026 (TIMJ):
+*        WritePermMap: write a PermMap that gives some outputs constant
+*        values, and others input values, as a compose of a remap_axes
+*        giving each output an input and a concatenate of identities and
+*        constants of one input, as astropy writes the equivalent model.
+*        It was written with a constant of all the PermMap's inputs for
+*        each constant output, so the transform had several times as
+*        many inputs as the PermMap and could not be read back, by this
+*        reader or by astropy. A single constant output of more than two
+*        inputs, which astropy cannot read as a constant, is written the
+*        same way, and a PermMap with no inputs is not written.
 *class--
 */
 
@@ -16906,6 +16917,20 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
 *  Description:
 *     This function converts an AST PermMap to a set of ASDF properties
 *     stored in a KeyMap.
+*
+*     A PermMap whose forward transformation gives no output a constant
+*     value is written as an ASDF remap_axes. One that has a single
+*     output, which is constant, and one or two inputs is written as an
+*     ASDF constant. Any other PermMap that gives some output a constant
+*     value is written as an ASDF compose of a remap_axes and a
+*     concatenate, as astropy writes Mapping((...)) | (Identity(n) &
+*     Const1D(c) & ...). The remap_axes has an output for each output of
+*     the PermMap: the input that feeds it, or the first input for a
+*     constant output. The concatenate passes each run of non-constant
+*     outputs through an ASDF identity and replaces each constant output
+*     with an ASDF constant of one input, which is the form of constant
+*     that astropy reads. A PermMap with no inputs cannot be written in
+*     this form, and NULL is returned for it.
 
 *  Parameters:
 *     this
@@ -16935,29 +16960,22 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
 */
 
 /* Local Variables: */
+   AstKeyMap *kmcat;
+   AstKeyMap *kmnew;
+   AstKeyMap *kmremap;
    AstKeyMap *ret;
-   AstMapping *map2;
-   AstMapping *map1;
-   AstMapping *pmnoncon;
-   AstMapping *pmcon;
-   AstMapping *tmp;
-   AstPermMap *pm;
+   AstKeyMap *tmp;
    AstPermMap *uninv;
    double *constants;
    double con;
-   int *noncon;
    int *outperm;
-   int *total_outperm;
+   int *remap;
    int annull_mapinv;
    int i;
-   int icon;
-   int inon;
-   int iout_con;
-   int iout_noncon;
+   int j;
    int nfixed;
    int nin;
    int nout;
-   int nvariable;
 
 /* Initialise */
    ret = NULL;
@@ -17008,11 +17026,13 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
       constants = astGetConstants( map );
    }
 
-/* Check if the forward transformation of the supplied PermMap assigns constant
-   values to any of its outputs. Record the first used constant value in "con".
-   A PermMap with no constants gives AST__BAD for an output with a negative
-   index, as it does for one with an index beyond the last input. */
+/* Count the outputs to which the forward transformation of the supplied
+   PermMap assigns a constant value. Record the last used constant value
+   in "con". A PermMap with no constants gives AST__BAD for an output with
+   a negative index, as it does for one with an index beyond the last
+   input. */
    nfixed = 0;
+   con = AST__BAD;
    if( astOK ) {
       for( i = 0; i < nout; i++ ) {
          if( outperm[ i ] < 0 ) {
@@ -17024,106 +17044,78 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
          }
       }
    }
-/* Create an array to hold the indices of the input axes that feed the
-   non-constant outputs. */
-   nvariable = nout - nfixed;
-   noncon = astMalloc( nvariable*sizeof(noncon) );
 
-/* Create an array to hold the indices of the first Mapping outputs feed
-   the outputs of the total compose. */
-   total_outperm = astMalloc( nout*sizeof(total_outperm) );
-
-/* If there are any fixed outputs, the resulting ASDF transform needs to be
-   a combination of ASDF remap_axes and constant transforms. The one
-   exception is if the supplied PermMap has a single output, which is
-   fixed. In this case we can write it out as an ASDF constant. */
-   if( nfixed == 1 && nout== 1 ) {
+/* A single output that is constant, of a PermMap with one or two inputs,
+   can be written as an ASDF constant. */
+   if( nfixed == 1 && nout == 1 && ( nin == 1 || nin == 2 ) ) {
       ret = WriteAsdfConstant( this, nin, con, mapinv,
                                GetName( this, name, (AstMapping *) map, status ),
                                status );
 
-/* Now handle the more complicated case of a mix of constant and
-   non-constant outputs. */
+/* Any other mix of constant and non-constant outputs is written as a
+   compose of a remap_axes, which gives each output the input that feeds
+   it (or the first input, for a constant output), and a concatenate of
+   identities and constants of one input. An output must be fed by some
+   input, so this cannot be done if there are no inputs. */
    } else if( nfixed > 0 && astOK ) {
+      if( nin > 0 ) {
+         remap = astMalloc( nout*sizeof( *remap ) );
+         if( astOK ) {
+            for( i = 0; i < nout; i++ ) {
+               remap[ i ] = ( outperm[ i ] < 0 || outperm[ i ] >= nin ) ?
+                            0 : outperm[ i ];
+            }
+         }
+         kmremap = WriteAsdfRemapAxes( this, nin, nout, remap, NULL, NULL,
+                                       status );
+         remap = astFree( remap );
 
-/* The forward transformation of the total PermMap is represented in ASDF
-   as a compose containing two Mappings in series: the first is a
-   parallel CmpMap containing the AST equivalent of a single remap_axes that
-   selects the non-coantsnt inputs, plus a set of constants that each
-   create one of the constant output values. The second Mapping in the
-   compose is the AST equivalent of a remap_axes transform that reorders
-   the outputs from the first Mapping into the required order. Create the
-   first Mapping (the parallel CmpMap) first. Loop through all the
+/* Build the concatenate from the first output on, adding a constant for
+   each constant output and an identity for each run of non-constant
    outputs. */
-      iout_con = 0;
-      iout_noncon = nfixed;
-      inon = 0;
-      pmcon = NULL;
-      for( i = 0; i < nout; i++ ) {
-
-/* If this output is constant, create a PermMap that generates a single
-   constant output from the Nin inputs. The inverse transformation is not
-   used. Then add the PermMap in parallel with the PermMaps generated for
-   previous constants. */
-         if( outperm[ i ] < 0 || outperm[ i ] >= nin ) {
+         kmcat = NULL;
+         i = 0;
+         while( i < nout && astOK ) {
             if( outperm[ i ] < 0 ) {
                con = constants ? constants[ -outperm[ i ] - 1 ] : AST__BAD;
+               kmnew = WriteAsdfConstant( this, 1, con, NULL, NULL, status );
+               i++;
             } else if( outperm[ i ] >= nin ) {
-               con = AST__BAD;
-            }
-            icon = -1;
-            pm = astPermMap( nin, NULL, 1, &icon, &con, " ", status );
-
-            if( pmcon ) {
-               tmp = (AstMapping *) astCmpMap( pmcon, pm, 0, " ", status );
-               pm = astAnnul( pm );
-               pmcon = astAnnul( pmcon );
-               pmcon = tmp;
+               kmnew = WriteAsdfConstant( this, 1, AST__BAD, NULL, NULL,
+                                          status );
+               i++;
             } else {
-               pmcon = (AstMapping *) pm;
+               j = i + 1;
+               while( j < nout && outperm[ j ] >= 0 && outperm[ j ] < nin ) j++;
+               kmnew = WriteAsdfIdentity( this, j - i, NULL, NULL, status );
+               i = j;
             }
 
-/* Append the index of the current output to the array that is used to
-   reorder the outputs of the first Mapping in the compose (the parallel
-   CmpMap being created at he moment). */
-            total_outperm[ iout_con++ ] = i;
-
-/* If this output is non constant, add it into the outperm array for the
-   non-constants PermMap. */
-         } else {
-            noncon[ inon++ ] = outperm[ i ];
-
-/* Append the index of the current output to the array that is used to
-   reorder the outputs of the first Mapping in the compose (the parallel
-   CmpMap being created at he moment). */
-            total_outperm[ iout_noncon++ ] = i;
+            if( kmcat ) {
+               tmp = WriteAsdfConcatenate( this, (AstObject *) kmcat,
+                                           (AstObject *) kmnew, NULL, NULL,
+                                           status );
+               kmcat = astAnnul( kmcat );
+               kmnew = astAnnul( kmnew );
+               kmcat = tmp;
+            } else {
+               kmcat = kmnew;
+            }
          }
-      }
-
-/* Create the non-constants PermMap. */
-      pmnoncon = (AstMapping *) astPermMap( nin, NULL, nvariable, noncon,
-                                            NULL, " ", status );
-
-/* Put it in parallel with the constants PermMaps. */
-      map1 = (AstMapping *) astCmpMap( pmcon, pmnoncon, 0, " ", status );
-      pmcon = astAnnul( pmcon );
-      pmnoncon = astAnnul( pmnoncon );
-
-/* Now we need to create the second Mapping for the compose. This is a
-   PermMap that reorders the outputs from the first mapping (the parallel
-   CmpMap created above) into the required order. */
-      map2 = (AstMapping *) astPermMap( nout, NULL, nout, total_outperm, NULL,
-                                        " ", status );
 
 /* Write out the ASDF compose. */
-      ret = WriteAsdfCompose( this, (AstObject *) map1, (AstObject *) map2,
-                              mapinv, GetName( this, name, (AstMapping *) map,
-                                               status ),
-                              status );
+         if( kmremap && kmcat ) {
+            ret = WriteAsdfCompose( this, (AstObject *) kmremap,
+                                    (AstObject *) kmcat, mapinv,
+                                    GetName( this, name, (AstMapping *) map,
+                                             status ),
+                                    status );
+         }
 
-/* Annul the component Mappings. */
-      map1 = astAnnul( map1 );
-      map2 = astAnnul( map2 );
+/* Annul the components. */
+         if( kmremap ) kmremap = astAnnul( kmremap );
+         if( kmcat ) kmcat = astAnnul( kmcat );
+      }
 
 /* If the forward transformation of the supplied PermMap does not assign
    a constant value to any of its outputs, the ASDF can be a single
@@ -17136,10 +17128,8 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
 
 /* Free resources */
    if( annull_mapinv ) mapinv = astAnnul( mapinv );
-   total_outperm = astFree( total_outperm );
    outperm = astFree( outperm );
    constants = astFree( constants );
-   noncon = astFree( noncon );
 
 /* Annul the returned object if an error occurred. */
    if( !astOK ) ret = astAnnul( ret );
