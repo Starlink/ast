@@ -95,6 +95,8 @@ value-sequence kind=object
 value-ndarray-nodata kind=rejected
 value-quantity-scalar kind=object
 value-quantity-vector kind=object
+value-nan-inf kind=object
+value-exponent kind=object
 
 # Structure.
 alias kind=object

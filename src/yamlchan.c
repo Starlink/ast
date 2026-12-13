@@ -260,6 +260,18 @@ f     The YamlChan class does not define any new routines beyond those
 *        buffer was broken mid-line where the buffer was flushed, and could
 *        not be read back, and every document ended with an empty line.
 *        EndYamlDoc writes any text left without a newline.
+*     13-DEC-2026 (TIMJ):
+*        FmtDouble: write AST__BAD and NaN as ".nan" and the infinities as
+*        ".inf" and "-.inf", as YAML 1.1 spells them, and put the ".0" that
+*        makes a value a floating point value in the mantissa ("1.0e+20").
+*        They were written "<bad>.0", "nan.0", "inf.0" and "1e+20.0",
+*        which no YAML reader, this one included, takes to be numbers.
+*        ReadYAMLEvent: read the YAML 1.1 spellings of NaN, as AST__BAD,
+*        and of the infinities, read a number with an exponent or too
+*        large for an integer as a floating point value, and read "nan"
+*        and "inf" as strings. A number with an exponent but no decimal
+*        point, or "nan" or "inf", was converted to an integer, which is
+*        undefined for a value out of range or not a number.
 *class--
 */
 
@@ -598,6 +610,7 @@ static AstObject *YamlToAst( AstYamlChan *, AstKeyMap *, int * );
 static AstSkyFrame *ReadCelestialFrame( AstKeyMap *, AstMapping **, int *status );
 static char *Get1C( AstKeyMap *, const char *, int, int, const char **, int *, int * );
 static const char *FmtDouble( double, size_t, char * );
+static int ReadSpecialDouble( const char *, double * );
 static const char *Get0C( AstKeyMap *, const char *, int, const char *, int * );
 static const char *GetAsdfClass( AstKeyMap *, int * );
 static const char *GetNativeClass( AstKeyMap *, int * );
@@ -3179,7 +3192,12 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
 *      const char *FmtDouble( double dval, size_t buflen, char *buf )
 
 *  Description:
-*     This function converts a double value into a string.
+*     This function converts a double value into a string, spelt as YAML
+*     1.1 spells a floating point value. AST__BAD, which has no YAML
+*     counterpart, and NaN are written as ".nan", and the infinities as
+*     ".inf" and "-.inf". A finite value always has a decimal point in its
+*     mantissa, so that a YAML 1.1 reader takes it to be a floating point
+*     value and not an integer or a string.
 
 *  Parameters:
 *     dval
@@ -3196,6 +3214,8 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
 #define EXTRA 8
 
 /* Local Variables: */
+   char *pe;
+   const char *special;
    int nc;
    int n1;
    int n2;
@@ -3203,14 +3223,20 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
 /* Nothing can be formatted without a buffer. */
    if( !buf ) return NULL;
 
-/* If the supplied value was AST__BAD, store the value of macro
-   AST__BAD_STRING ("<bad>") in the returned string (truncated if
-   the string is too short to hold it). Also do this if the buffer
-   is too short to hold a full formatted value. */
-   if( dval == AST__BAD || buflen < EXTRA + MINDIG ) {
-      nc = strlen( AST__BAD_STRING );
+/* If the supplied value was AST__BAD or NaN, store ".nan" in the returned
+   string, and if it was infinite, ".inf" or "-.inf" (truncated if the
+   string is too short to hold it). Also store ".nan" if the buffer is too
+   short to hold a full formatted value. */
+   special = NULL;
+   if( dval == AST__BAD || isnan( dval ) || buflen < EXTRA + MINDIG ) {
+      special = ".nan";
+   } else if( isinf( dval ) ) {
+      special = ( dval > 0.0 ) ? ".inf" : "-.inf";
+   }
+   if( special ) {
+      nc = strlen( special );
       if( (size_t) nc > buflen - 1 ) nc = buflen - 1;
-      memcpy( buf, AST__BAD_STRING, nc );
+      memcpy( buf, special, nc );
       buf[ nc ] = 0;
 
    } else {
@@ -3235,10 +3261,18 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
       }
    }
 
-/* Ensure there is a decimal point in the string. */
-   if( !strchr( buf, '.' ) ) {
-      n1 = strlen( buf );
-      strcpy( buf + n1, ".0" );
+/* Ensure there is a decimal point in the mantissa of a finite value,
+   putting ".0" before any exponent ("1.0e+20", not "1e+20.0"). */
+   if( !special && !strchr( buf, '.' ) ) {
+      pe = strchr( buf, 'e' );
+      if( pe ) {
+         memmove( pe + 2, pe, strlen( pe ) + 1 );
+         pe[ 0 ] = '.';
+         pe[ 1 ] = '0';
+      } else {
+         n1 = strlen( buf );
+         strcpy( buf + n1, ".0" );
+      }
    }
 
    return buf;
@@ -11701,6 +11735,71 @@ static void ReadYAMLAlias( AstYamlChan *this, AstKeyMap *km, const char *id,
    }
 }
 
+static int ReadSpecialDouble( const char *text, double *dval ){
+/*
+*  Name:
+*     ReadSpecialDouble
+
+*  Purpose:
+*     Read a YAML spelling of NaN or of an infinity.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "yamlchan.h"
+*     int ReadSpecialDouble( const char *text, double *dval )
+
+*  Class Membership:
+*     YamlChan member function
+
+*  Description:
+*     This function checks whether the text of a YAML scalar is one of the
+*     YAML 1.1 spellings of a floating point NaN (".nan", ".NaN", ".NAN")
+*     or infinity (".inf", ".Inf", ".INF", optionally signed). NaN is
+*     returned as AST__BAD, since AST takes a NaN to be a bad value, and
+*     FmtDouble writes AST__BAD as ".nan".
+
+*  Parameters:
+*     text
+*        The text of the scalar.
+*     dval
+*        Pointer to a double in which to return the value, if the text is
+*        one of the spellings.
+
+*  Returned Value:
+*     Non-zero if the text is one of the spellings, and zero otherwise.
+*/
+
+/* Local Variables: */
+   const char *p;
+   double sign;
+
+   if( !text ) return 0;
+
+   if( !strcmp( text, ".nan" ) || !strcmp( text, ".NaN" ) ||
+       !strcmp( text, ".NAN" ) ) {
+      *dval = AST__BAD;
+      return 1;
+   }
+
+   p = text;
+   sign = 1.0;
+   if( *p == '-' ) {
+      sign = -1.0;
+      p++;
+   } else if( *p == '+' ) {
+      p++;
+   }
+   if( !strcmp( p, ".inf" ) || !strcmp( p, ".Inf" ) ||
+       !strcmp( p, ".INF" ) ) {
+      *dval = sign*INFINITY;
+      return 1;
+   }
+
+   return 0;
+}
+
 static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
                            AstYamlEvent *event, AstKeyMap *km, const char *id,
                            int *status ){
@@ -11810,9 +11909,17 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
    } else if( event->type == YAML_SCALAR_EVENT ) {
       anchor = (char *) event->anchor;
       text = (char *) event->value;
-      dval = astChr2Double( text );
-      if( dval != AST__BAD ) {
-         if( strstr( text, "." ) ){
+      if( ReadSpecialDouble( text, &dval ) ) {
+         PutIntoKeyMap( km, id, AST__DOUBLETYPE, &dval, status );
+
+/* A finite number is a floating point value if it has a decimal point or
+   an exponent, or is too large to be an integer, and an integer
+   otherwise. A NaN or an infinity that is not spelt as YAML spells it
+   ("nan", "inf") is a string, as YAML takes it to be. */
+      } else if( dval = astChr2Double( text ),
+                 dval != AST__BAD && isfinite( dval ) ) {
+         if( ( strpbrk( text, ".eE" ) && !strpbrk( text, "xX" ) ) ||
+             dval < (double) INT_MIN || dval > (double) INT_MAX ){
             PutIntoKeyMap( km, id, AST__DOUBLETYPE, &dval, status );
          } else {
             ival = (int) dval;

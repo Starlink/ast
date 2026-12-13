@@ -78,6 +78,7 @@ static void test_write_unwritable_step( int *status );
 static void test_write_permmap_inverted( int *status );
 static void test_write_permmap_bad_output( int *status );
 static void test_write_long_document( int *status );
+static void test_number_text( int *status );
 #endif
 
 
@@ -204,6 +205,7 @@ int main(void){
    test_write_permmap_inverted( status );
    test_write_permmap_bad_output( status );
    test_write_long_document( status );
+   test_number_text( status );
 #endif
 
    astEnd;
@@ -2557,6 +2559,242 @@ void test_write_long_document( int *status ){
       astAnnul( map );
       astAnnul( frm1 );
       astAnnul( frm2 );
+   }
+}
+
+/* Return non-zero if "a" and "b" are the same value: equal, or each
+   either bad or NaN, which AST takes to mean a bad value. */
+static int same_value( double a, double b ){
+   return a == b || ( ( a == AST__BAD || isnan( a ) ) &&
+                      ( b == AST__BAD || isnan( b ) ) );
+}
+
+/* Write FrameSets holding a value in a ShiftMap and in a MatrixMap,
+   between plain Frames, for values that test how a number is spelt: bad
+   and NaN are written ".nan", the infinities ".inf" and "-.inf", a value
+   with an exponent with a decimal point in its mantissa, and -0.0 as 0.0.
+   A MatrixMap holds a NaN or an infinity as bad. Each must read back to a
+   FrameSet that transforms points as before. Then read a document holding
+   the spellings the Python asdf package writes, and the other YAML 1.1
+   spellings of NaN and the infinities. */
+void test_number_text( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   char text[ 80 ];
+   char label[ 80 ];
+   const char *file = "testyamlchan_number_text.asdf";
+   double in[ 3 ] = { 0.0, 1.0, -2.0 };
+   double in2[ 2 ][ 3 ] = { { 0.0, 1.0, -2.0 }, { 0.5, -0.5, 3.0 } };
+   double out[ 3 ];
+   double out2[ 3 ];
+   double out3[ 2 ][ 3 ];
+   double out4[ 2 ][ 3 ];
+   double matrix[ 4 ];
+   double shifts[ 7 ];
+   int failed;
+   int i;
+   int j;
+   int k;
+   int matrixmap;
+   int nobj;
+   int ok;
+   struct {
+      double value;
+      const char *shift;
+      const char *matrix;
+   } cases[] = {
+      { AST__BAD, ".nan", ".nan" },
+      { 0.0, ".nan", ".nan" },        /* NaN */
+      { 0.0, ".inf", ".nan" },        /* +infinity */
+      { 0.0, "-.inf", ".nan" },       /* -infinity */
+      { 1.0E20, "1.0e+20", "1.0e+20" },
+      { 1.0E-20, "1.0e-20", "1.0e-20" },
+      { 1.5E20, "1.5e+20", "1.5e+20" },
+      { -0.0, "0.0", "0.0" },
+      { 3.0, "3.0", "3.0" }
+   };
+   const char *document =
+      "#ASDF 1.0.0\n"
+      "%YAML 1.1\n"
+      "%TAG ! tag:stsci.edu:asdf/\n"
+      "--- !core/asdf-1.1.0\n"
+      "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n"
+      "  name: ''\n"
+      "  steps:\n"
+      "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+      "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+      "      name: pixel\n"
+      "    transform: !transform/affine-1.2.0\n"
+      "      matrix:\n"
+      "      - [1.0e+20, 1.0e-20]\n"
+      "      - [-0.0, 3.0]\n"
+      "      translation: [.nan, .inf]\n"
+      "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+      "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+      "      name: world\n"
+      "...\n";
+   const char *spellings[] = { ".nan", ".NaN", ".NAN", ".inf", ".Inf",
+                               ".INF", "+.inf", "-.inf", "-.Inf", "-.INF",
+                               "1e+20", "2E-3", NULL };
+   FILE *fd;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   cases[ 1 ].value = nan( "" );
+   cases[ 2 ].value = INFINITY;
+   cases[ 3 ].value = -INFINITY;
+
+   for( k = 0; k < (int) ( sizeof( cases )/sizeof( cases[ 0 ] ) ) &&
+               *status == SAI__OK; k++ ) {
+      for( matrixmap = 0; matrixmap < 2 && *status == SAI__OK; matrixmap++ ) {
+         if( matrixmap ) {
+            sprintf( label, "a MatrixMap holding %s", cases[ k ].shift );
+            matrix[ 0 ] = cases[ k ].value;
+            matrix[ 1 ] = 1.0;
+            matrix[ 2 ] = -1.0;
+            matrix[ 3 ] = 2.0;
+            map = (AstMapping *) astMatrixMap( 2, 2, 0, matrix, " " );
+            sprintf( text, "- [%s, 1.0]\n", cases[ k ].matrix );
+         } else {
+            sprintf( label, "a ShiftMap of %s", cases[ k ].shift );
+            map = (AstMapping *) astShiftMap( 1, &cases[ k ].value, " " );
+            sprintf( text, "offset: %s\n", cases[ k ].shift );
+         }
+         frm1 = astFrame( matrixmap ? 2 : 1, "Domain=PIXEL" );
+         frm2 = astFrame( matrixmap ? 2 : 1, "Domain=WORLD" );
+         fs = astFrameSet( frm1, " " );
+         astAddFrame( fs, AST__BASE, map, frm2 );
+
+         nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+         if( nobj != 1 || failed ) {
+            printf( "  %s gave %d with%s an error:\n%s", label, nobj,
+                    failed ? "" : "out", err_buf );
+            stopit( 220, status );
+         } else if( !file_contains( file, text ) ) {
+            printf( "  %s was not written with \"%s\"\n", label, text );
+            stopit( 221, status );
+         } else {
+            obj = read_asdf_file( file );
+            if( !obj || !astIsAFrameSet( obj ) ) {
+               printf( "  %s did not read back as a FrameSet:\n%s", label,
+                       err_buf );
+               stopit( 222, status );
+            } else {
+               map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                     AST__CURRENT );
+               ok = 1;
+               if( matrixmap ) {
+                  astTranN( map, 3, 2, 3, (const double *) in2, 1, 2, 3,
+                            (double *) out3 );
+                  astTranN( map2, 3, 2, 3, (const double *) in2, 1, 2, 3,
+                            (double *) out4 );
+                  for( i = 0; i < 2; i++ ) {
+                     for( j = 0; j < 3; j++ ) {
+                        if( !same_value( out3[ i ][ j ], out4[ i ][ j ] ) ) ok = 0;
+                     }
+                  }
+               } else {
+                  astTran1( map, 3, in, 1, out );
+                  astTran1( map2, 3, in, 1, out2 );
+                  for( i = 0; i < 3; i++ ) {
+                     if( !same_value( out[ i ], out2[ i ] ) ) ok = 0;
+                  }
+               }
+               if( !ok ) {
+                  printf( "  %s read back transforms points differently\n",
+                          label );
+                  stopit( 223, status );
+               }
+               astAnnul( map2 );
+            }
+            if( obj ) astAnnul( obj );
+         }
+
+         remove( file );
+         astAnnul( fs );
+         astAnnul( map );
+         astAnnul( frm1 );
+         astAnnul( frm2 );
+      }
+   }
+
+/* A document holding the spellings of the Python asdf package. The
+   affine maps (0, 0) to the translation, (.nan, .inf), so to (bad, inf). */
+   if( *status == SAI__OK ) {
+      fd = fopen( file, "w" );
+      if( fd ) {
+         fputs( document, fd );
+         fclose( fd );
+      }
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  The asdf spellings did not read back as a FrameSet:\n%s",
+                 err_buf );
+         stopit( 224, status );
+      } else {
+         map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+         in2[ 0 ][ 0 ] = 0.0;
+         in2[ 1 ][ 0 ] = 0.0;
+         in2[ 0 ][ 1 ] = 1.0;
+         in2[ 1 ][ 1 ] = 0.0;
+         astTranN( map2, 2, 2, 3, (const double *) in2, 1, 2, 3,
+                   (double *) out4 );
+         if( out4[ 0 ][ 0 ] != AST__BAD || out4[ 1 ][ 0 ] != INFINITY ||
+             out4[ 0 ][ 1 ] != AST__BAD || out4[ 1 ][ 1 ] != INFINITY ) {
+            printf( "  The asdf spellings read back give (%g, %g) and "
+                    "(%g, %g)\n", out4[ 0 ][ 0 ], out4[ 1 ][ 0 ],
+                    out4[ 0 ][ 1 ], out4[ 1 ][ 1 ] );
+            stopit( 225, status );
+         }
+         astAnnul( map2 );
+      }
+      if( obj ) astAnnul( obj );
+      remove( file );
+   }
+
+/* Each other spelling, as the offset of a shift. */
+   for( k = 0; spellings[ k ] && *status == SAI__OK; k++ ) {
+      fd = fopen( file, "w" );
+      if( fd ) {
+         fprintf( fd, "#ASDF 1.0.0\n%%YAML 1.1\n%%TAG ! tag:stsci.edu:asdf/\n"
+                  "--- !core/asdf-1.1.0\n"
+                  "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n"
+                  "  steps:\n  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: pixel\n"
+                  "    transform: !transform/shift-1.2.0\n"
+                  "      offset: %s\n"
+                  "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: world\n...\n", spellings[ k ] );
+         fclose( fd );
+      }
+      shifts[ 0 ] = 0.0;
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  A shift of %s did not read back as a FrameSet:\n%s",
+                 spellings[ k ], err_buf );
+         stopit( 226, status );
+      } else {
+         map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+         astTran1( map2, 1, shifts, 1, out );
+         ok = ( k < 3 ) ? out[ 0 ] == AST__BAD :
+              ( k < 7 ) ? out[ 0 ] == INFINITY :
+              ( k < 10 ) ? out[ 0 ] == -INFINITY :
+              ( k < 11 ) ? out[ 0 ] == 1.0E20 : out[ 0 ] == 2.0E-3;
+         if( !ok ) {
+            printf( "  A shift of %s reads back as %.17g\n", spellings[ k ],
+                    out[ 0 ] );
+            stopit( 227, status );
+         }
+         astAnnul( map2 );
+      }
+      if( obj ) astAnnul( obj );
+      remove( file );
    }
 }
 

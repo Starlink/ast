@@ -1,0 +1,131 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "10-d coordinate system" 	# Title of coordinate system
+#   Naxes = 10 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "Axis 1" 	# Label for axis 1
+#   Lbl2 = "Axis 2" 	# Label for axis 2
+#   Lbl3 = "Axis 3" 	# Label for axis 3
+#   Lbl4 = "Axis 4" 	# Label for axis 4
+#   Lbl5 = "Axis 5" 	# Label for axis 5
+#   Lbl6 = "Axis 6" 	# Label for axis 6
+#   Lbl7 = "Axis 7" 	# Label for axis 7
+#   Lbl8 = "Axis 8" 	# Label for axis 8
+#   Lbl9 = "Axis 9" 	# Label for axis 9
+#   Lbl10 = "Axis 10" 	# Label for axis 10
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "10-d coordinate system" 	# Title of coordinate system
+          Naxes = 10 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+#         Lbl3 = "Axis 3" 	# Label for axis 3
+#         Lbl4 = "Axis 4" 	# Label for axis 4
+#         Lbl5 = "Axis 5" 	# Label for axis 5
+#         Lbl6 = "Axis 6" 	# Label for axis 6
+#         Lbl7 = "Axis 7" 	# Label for axis 7
+#         Lbl8 = "Axis 8" 	# Label for axis 8
+#         Lbl9 = "Axis 9" 	# Label for axis 9
+#         Lbl10 = "Axis 10" 	# Label for axis 10
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax4 = 	# Axis number 4
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax5 = 	# Axis number 5
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax6 = 	# Axis number 6
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax7 = 	# Axis number 7
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax8 = 	# Axis number 8
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax9 = 	# Axis number 9
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax10 = 	# Axis number 10
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "10-d coordinate system" 	# Title of coordinate system
+          Naxes = 10 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+#         Lbl3 = "Axis 3" 	# Label for axis 3
+#         Lbl4 = "Axis 4" 	# Label for axis 4
+#         Lbl5 = "Axis 5" 	# Label for axis 5
+#         Lbl6 = "Axis 6" 	# Label for axis 6
+#         Lbl7 = "Axis 7" 	# Label for axis 7
+#         Lbl8 = "Axis 8" 	# Label for axis 8
+#         Lbl9 = "Axis 9" 	# Label for axis 9
+#         Lbl10 = "Axis 10" 	# Label for axis 10
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax4 = 	# Axis number 4
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax5 = 	# Axis number 5
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax6 = 	# Axis number 6
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax7 = 	# Axis number 7
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax8 = 	# Axis number 8
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax9 = 	# Axis number 9
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax10 = 	# Axis number 10
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin ShiftMap 	# Shift each coordinate axis
+          Nin = 10 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+          ReSimp = 1 	# Simplify restricted to allowed Mappings
+       IsA Mapping 	# Mapping between coordinate systems
+          Sft1 = <bad> 	# Shift for axis 1
+          Sft2 = <bad> 	# Shift for axis 2
+          Sft3 = <bad> 	# Shift for axis 3
+          Sft4 = inf 	# Shift for axis 4
+          Sft5 = inf 	# Shift for axis 5
+          Sft6 = inf 	# Shift for axis 6
+          Sft7 = inf 	# Shift for axis 7
+          Sft8 = -inf 	# Shift for axis 8
+          Sft9 = -inf 	# Shift for axis 9
+          Sft10 = -inf 	# Shift for axis 10
+       End ShiftMap
+ End FrameSet
