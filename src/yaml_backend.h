@@ -88,6 +88,10 @@
 *        its newline, and the root tag injected after the "---" line with
 *        a newline of its own, since the callback now holds text after the
 *        last newline as the start of the next line.
+*     13-DEC-2026 (TIMJ):
+*        astYamlParserParse: give the style of a scalar event as an
+*        AstYamlStyle in both backends. The libyaml backend gave libyaml's
+*        own style value, and the libfyaml backend none.
 *-
 */
 
@@ -202,6 +206,20 @@ static inline const char *astYamlEmitterGetError( AstYamlEmitter *e ) {
    return e->problem;
 }
 
+/* Translate a libyaml scalar style to AstYamlStyle. */
+static inline int _astYamlFromScalarStyle( yaml_scalar_style_t s ) {
+   switch( s ) {
+   case YAML_PLAIN_SCALAR_STYLE:
+      return AST_YAML_STYLE_PLAIN;
+   case YAML_SINGLE_QUOTED_SCALAR_STYLE:
+      return AST_YAML_STYLE_SINGLE_QUOTED;
+   case YAML_DOUBLE_QUOTED_SCALAR_STYLE:
+      return AST_YAML_STYLE_DOUBLE_QUOTED;
+   default:
+      return AST_YAML_STYLE_ANY;
+   }
+}
+
 /* astYamlParserParse: parse one event and fill the flat AstYamlEvent. */
 static inline int astYamlParserParse( AstYamlParser *parser,
                                       AstYamlEvent *ev ) {
@@ -223,7 +241,7 @@ static inline int astYamlParserParse( AstYamlParser *parser,
          ev->tag = (const char *) ev->ye.data.scalar.tag;
          ev->value = (const char *) ev->ye.data.scalar.value;
          ev->value_length = ev->ye.data.scalar.length;
-         ev->style = ev->ye.data.scalar.style;
+         ev->style = _astYamlFromScalarStyle( ev->ye.data.scalar.style );
          ev->plain_implicit = ev->ye.data.scalar.plain_implicit;
          ev->quoted_implicit = ev->ye.data.scalar.quoted_implicit;
          break;
@@ -635,6 +653,20 @@ static inline void astYamlParserSetInput( AstYamlParser *parser,
    }
 }
 
+/* Translate a libfyaml scalar style to AstYamlStyle. */
+static inline int _astFyamlFromScalarStyle( enum fy_scalar_style s ) {
+   switch( s ) {
+   case FYSS_PLAIN:
+      return AST_YAML_STYLE_PLAIN;
+   case FYSS_SINGLE_QUOTED:
+      return AST_YAML_STYLE_SINGLE_QUOTED;
+   case FYSS_DOUBLE_QUOTED:
+      return AST_YAML_STYLE_DOUBLE_QUOTED;
+   default:
+      return AST_YAML_STYLE_ANY;
+   }
+}
+
 /* astYamlParserParse -- parse one event and fill the flat AstYamlEvent.
    NOTE: fy_token_get_text0 returns a pointer into the token; the string
    remains resident in memory until the event is freed by
@@ -673,6 +705,8 @@ static inline int astYamlParserParse( AstYamlParser *parser,
          str = fy_token_get_text0( fye->scalar.value );
          ev->value = str;
          ev->value_length = str ? strlen( str ) : 0;
+         ev->style = _astFyamlFromScalarStyle(
+                        fy_token_scalar_style( fye->scalar.value ) );
       }
       break;
    case FYET_MAPPING_START:

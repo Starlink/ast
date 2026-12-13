@@ -97,6 +97,7 @@ value-quantity-scalar kind=object
 value-quantity-vector kind=object
 value-nan-inf kind=object
 value-exponent kind=object
+value-quoted-special kind=object
 
 # Structure.
 alias kind=object

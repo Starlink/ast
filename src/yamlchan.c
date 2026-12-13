@@ -282,6 +282,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        "0x1.8p0", as a floating point value. It was read as an integer,
 *        since an "e" in a hexadecimal number is a digit, not an exponent,
 *        and a decimal point was disregarded along with it.
+*     13-DEC-2026 (TIMJ):
+*        ReadYAMLEvent: read a quoted YAML spelling of NaN or of an
+*        infinity, such as '.nan', as a string. Only a plain scalar so
+*        spelt is a number.
 *class--
 */
 
@@ -11863,6 +11867,7 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
    char *text;
    double dval;
    int ival;
+   int quoted;
    unsigned char bval;
 
 /* Check the global error status. */
@@ -11919,7 +11924,13 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
    } else if( event->type == YAML_SCALAR_EVENT ) {
       anchor = (char *) event->anchor;
       text = (char *) event->value;
-      if( ReadSpecialDouble( text, &dval ) ) {
+
+/* The YAML spellings of NaN and the infinities are numbers only when the
+   scalar is not quoted. A quoted number is read as a number, as it
+   always has been, although YAML takes it to be a string. */
+      quoted = ( event->style == AST_YAML_STYLE_SINGLE_QUOTED ||
+                 event->style == AST_YAML_STYLE_DOUBLE_QUOTED );
+      if( !quoted && ReadSpecialDouble( text, &dval ) ) {
          PutIntoKeyMap( km, id, AST__DOUBLETYPE, &dval, status );
 
 /* A finite number is a floating point value if it has a decimal point or

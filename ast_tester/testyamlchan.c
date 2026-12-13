@@ -81,6 +81,7 @@ static void test_write_long_document( int *status );
 static void test_number_text( int *status );
 static void test_write_zoommap_inverted( int *status );
 static void test_hex_number( int *status );
+static void test_quoted_special( int *status );
 #endif
 
 
@@ -210,6 +211,7 @@ int main(void){
    test_number_text( status );
    test_write_zoommap_inverted( status );
    test_hex_number( status );
+   test_quoted_special( status );
 #endif
 
    astEnd;
@@ -2936,6 +2938,58 @@ void test_hex_number( int *status ){
                     texts[ k ], out, expect[ k ] );
             stopit( 233, status );
          }
+      }
+      if( obj ) astAnnul( obj );
+      remove( file );
+   }
+}
+
+/* Read documents whose world frame is named by a quoted YAML spelling of
+   NaN or of infinity, which is a string, and must name the Frame as
+   written. A plain spelling is a number. */
+void test_quoted_special( int *status ){
+   AstFrame *frm;
+   AstObject *obj;
+   FILE *fd;
+   const char *file = "testyamlchan_quoted_special.asdf";
+   const char *texts[] = { "'.nan'", "\".inf\"", "'-.Inf'" };
+   const char *expect[] = { ".NAN", ".INF", "-.INF" };
+   const char *domain;
+   int k;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( k = 0; k < 3 && *status == SAI__OK; k++ ) {
+      fd = fopen( file, "w" );
+      if( fd ) {
+         fprintf( fd, "#ASDF 1.0.0\n%%YAML 1.1\n%%TAG ! tag:stsci.edu:asdf/\n"
+                  "--- !core/asdf-1.1.0\n"
+                  "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n"
+                  "  steps:\n  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: pixel\n"
+                  "    transform: !transform/shift-1.2.0\n"
+                  "      offset: 1.0\n"
+                  "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: %s\n...\n", texts[ k ] );
+         fclose( fd );
+      }
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  A frame named %s did not read back as a FrameSet:\n%s",
+                 texts[ k ], err_buf );
+         stopit( 234, status );
+      } else {
+         frm = astGetFrame( (AstFrameSet *) obj, AST__CURRENT );
+         domain = astGetC( frm, "Domain" );
+         if( !domain || strcmp( domain, expect[ k ] ) ) {
+            printf( "  A frame named %s reads back with Domain \"%s\", "
+                    "expected \"%s\"\n", texts[ k ], domain ? domain : "",
+                    expect[ k ] );
+            stopit( 235, status );
+         }
+         astAnnul( frm );
       }
       if( obj ) astAnnul( obj );
       remove( file );
