@@ -318,6 +318,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        reader or by astropy. A single constant output of more than two
 *        inputs, which astropy cannot read as a constant, is written the
 *        same way, and a PermMap with no inputs is not written.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfDivide: return NULL if either sub-transform cannot be
+*        written, so that the divide cannot be written either. A divide
+*        with no "forward" property, which the ASDF schema requires, was
+*        written.
 *class--
 */
 
@@ -19621,7 +19626,8 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     A new KeyMap holding the ASDF transform properties, or NULL on error.
+*     A new KeyMap holding the ASDF transform properties, or NULL if
+*     either sub-transform cannot be written or an error occurs.
 
 */
 
@@ -19639,11 +19645,7 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
 /* Check the global error status. */
    if( !astOK ) return ret;
 
-/* Create the returned KeyMap with the divide tag. */
-   ret = StartAsdfTransform( this, mapinv, name,
-                             "asdf/transform/divide-1.2.0", status );
-
-/* Serialize the two sub-transforms.  The ASDF divide schema does not
+/* Serialise the two sub-transforms.  The ASDF divide schema does not
    require sub-transforms to have inverses, so we temporarily tag each
    sub-transform with NOINV (if it has no proxy yet) to prevent
    WritePermMap from auto-generating a custom inverse from an undefined
@@ -19659,8 +19661,12 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
    if( !old_proxy_a ) astSetProxy( mapa, NULL );
    if( !old_proxy_b ) astSetProxy( mapb, NULL );
 
-/* Store them as the "forward" array. */
+/* A divide needs both of its sub-transforms, so it can be written only
+   if both can. If so, create the returned KeyMap with the divide tag and
+   store them as the "forward" array. */
    if( kma && kmb ) {
+      ret = StartAsdfTransform( this, mapinv, name,
+                                "asdf/transform/divide-1.2.0", status );
       fwd[ 0 ] = (AstObject *) kma;
       fwd[ 1 ] = (AstObject *) kmb;
       astMapPut1A( ret, "forward", 2, fwd, NULL );
@@ -19671,7 +19677,7 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
    if( kmb ) kmb = astAnnul( kmb );
 
 /* Annul the returned object if an error occurred. */
-   if( !astOK ) ret = astAnnul( ret );
+   if( !astOK && ret ) ret = astAnnul( ret );
 
 /* Return the answer. */
    return ret;

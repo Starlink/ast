@@ -86,6 +86,7 @@ static void test_write_zoommap_angle_name( int *status );
 static void test_copy_yamlchan( int *status );
 static void test_write_remap_axes_one_output( int *status );
 static void test_write_permmap_constants( int *status );
+static void test_write_divide_unwritable_operand( int *status );
 #endif
 
 
@@ -220,6 +221,7 @@ int main(void){
    test_copy_yamlchan( status );
    test_write_remap_axes_one_output( status );
    test_write_permmap_constants( status );
+   test_write_divide_unwritable_operand( status );
 #endif
 
    astEnd;
@@ -3232,6 +3234,111 @@ void test_write_permmap_constants( int *status ){
       }
       remove( file );
       astAnnul( pm );
+   }
+}
+
+/* A two-axis divide of the form the writer recognises: a PermMap that
+   copies its two inputs to four outputs, "a" and "b" in parallel, a
+   PermMap that interleaves their outputs, and two MathMaps "q=p/r" in
+   parallel. "a" and "b" are annulled. */
+static AstMapping *divide_of( AstMapping *a, AstMapping *b ){
+   AstMapping *abmap;
+   AstMapping *divmap;
+   AstMapping *forkmap;
+   AstMapping *intrlvmap;
+   AstMapping *mm1;
+   AstMapping *mm2;
+   AstMapping *result;
+   AstMapping *t1;
+   AstMapping *t2;
+   const char *fwd[ 1 ] = { "q=p/r" };
+   const char *inv[ 2 ] = { "p", "r" };
+   int fork_perm[ 4 ] = { 1, 2, 1, 2 };
+   int intrlv_perm[ 4 ] = { 1, 3, 2, 4 };
+
+   forkmap = (AstMapping *) astPermMap( 2, NULL, 4, fork_perm, NULL, " " );
+   abmap = (AstMapping *) astCmpMap( a, b, 0, " " );
+   intrlvmap = (AstMapping *) astPermMap( 4, intrlv_perm, 4, intrlv_perm,
+                                          NULL, " " );
+   mm1 = (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                    "SimpFI=0,SimpIF=0" );
+   mm2 = (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                    "SimpFI=0,SimpIF=0" );
+   divmap = (AstMapping *) astCmpMap( mm1, mm2, 0, " " );
+   t1 = (AstMapping *) astCmpMap( forkmap, abmap, 1, " " );
+   t2 = (AstMapping *) astCmpMap( t1, intrlvmap, 1, " " );
+   result = (AstMapping *) astCmpMap( t2, divmap, 1, " " );
+   astAnnul( a );
+   astAnnul( b );
+   astAnnul( forkmap );
+   astAnnul( abmap );
+   astAnnul( intrlvmap );
+   astAnnul( mm1 );
+   astAnnul( mm2 );
+   astAnnul( divmap );
+   astAnnul( t1 );
+   astAnnul( t2 );
+   return result;
+}
+
+/* Two LutMaps in parallel, a two-axis Mapping with no ASDF form. */
+static AstMapping *lut_pair( void ){
+   AstMapping *lut1;
+   AstMapping *lut2;
+   AstMapping *result;
+   double lut[ 3 ] = { 1.0, 2.0, 4.0 };
+
+   lut1 = (AstMapping *) astLutMap( 3, lut, 1.0, 1.0, " " );
+   lut2 = (AstMapping *) astLutMap( 3, lut, 1.0, 1.0, " " );
+   result = (AstMapping *) astCmpMap( lut1, lut2, 0, " " );
+   astAnnul( lut1 );
+   astAnnul( lut2 );
+   return result;
+}
+
+/* Write a FrameSet whose Mapping is a divide with a numerator, and then
+   one with a denominator, that has no ASDF form. Since a divide cannot
+   be written without both, nothing must be written, and astWrite must
+   return 0 without an error. */
+void test_write_divide_unwritable_operand( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   const char *file = "testyamlchan_divide_unwritable.asdf";
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int failed;
+   int k;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
+      if( k == 0 ) {
+         map = divide_of( lut_pair(),
+                          (AstMapping *) astShiftMap( 2, shift, " " ) );
+      } else {
+         map = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
+                          lut_pair() );
+      }
+      frm1 = astFrame( 2, "Domain=PIXEL" );
+      frm2 = astFrame( 2, "Domain=WORLD" );
+      fs = astFrameSet( frm1, " " );
+      astAddFrame( fs, AST__BASE, map, frm2 );
+
+      nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+      if( nobj != 0 || failed || file_contains( file, "ASDF" ) ) {
+         printf( "  A divide with an unwritable %s gave %d with%s an "
+                 "error:\n%s", k ? "denominator" : "numerator", nobj,
+                 failed ? "" : "out", err_buf );
+         stopit( 246, status );
+      }
+
+      remove( file );
+      astAnnul( fs );
+      astAnnul( map );
+      astAnnul( frm1 );
+      astAnnul( frm2 );
    }
 }
 

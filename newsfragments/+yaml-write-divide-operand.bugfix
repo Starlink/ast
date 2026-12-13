@@ -1,0 +1,1 @@
+A YamlChan no longer writes a divide whose numerator or denominator has no ASDF form. Such a divide was written with no `forward` property, which the ASDF schema requires, so the document could not be read back. The Mapping is now treated as one that cannot be written: `astWrite` returns zero and reports no error.
