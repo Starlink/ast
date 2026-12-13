@@ -88,6 +88,7 @@ static void test_write_remap_axes_one_output( int *status );
 static void test_write_permmap_constants( int *status );
 static void test_write_divide_unwritable_operand( int *status );
 static void test_write_divide_unwritable_inverse( int *status );
+static void test_write_divide_hidden_inversion( int *status );
 #endif
 
 
@@ -224,6 +225,7 @@ int main(void){
    test_write_permmap_constants( status );
    test_write_divide_unwritable_operand( status );
    test_write_divide_unwritable_inverse( status );
+   test_write_divide_hidden_inversion( status );
 #endif
 
    astEnd;
@@ -3242,8 +3244,13 @@ void test_write_permmap_constants( int *status ){
 /* A two-axis divide of the form the writer recognises: a PermMap that
    copies its two inputs to four outputs, "a" and "b" in parallel, a
    PermMap that interleaves their outputs, and two MathMaps "q=p/r" in
-   parallel. "a" and "b" are annulled. */
-static AstMapping *divide_of( AstMapping *a, AstMapping *b ){
+   parallel. "a" and "b" are annulled.
+
+   "hide" makes the direction of an operand one that its own Invert
+   attribute does not show: 1 has the parallel CmpMap use "a" inverted
+   while "a" is left uninverted, 2 does the same with "b", and 3 has the
+   chain use the parallel CmpMap inverted while it is left uninverted. */
+static AstMapping *divide_of( AstMapping *a, AstMapping *b, int hide ){
    AstMapping *abmap;
    AstMapping *divmap;
    AstMapping *forkmap;
@@ -3259,7 +3266,12 @@ static AstMapping *divide_of( AstMapping *a, AstMapping *b ){
    int intrlv_perm[ 4 ] = { 1, 3, 2, 4 };
 
    forkmap = (AstMapping *) astPermMap( 2, NULL, 4, fork_perm, NULL, " " );
+   if( hide == 1 ) astInvert( a );
+   if( hide == 2 ) astInvert( b );
    abmap = (AstMapping *) astCmpMap( a, b, 0, " " );
+   if( hide == 1 ) astInvert( a );
+   if( hide == 2 ) astInvert( b );
+   if( hide == 3 ) astInvert( abmap );
    intrlvmap = (AstMapping *) astPermMap( 4, intrlv_perm, 4, intrlv_perm,
                                           NULL, " " );
    mm1 = (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
@@ -3268,6 +3280,7 @@ static AstMapping *divide_of( AstMapping *a, AstMapping *b ){
                                     "SimpFI=0,SimpIF=0" );
    divmap = (AstMapping *) astCmpMap( mm1, mm2, 0, " " );
    t1 = (AstMapping *) astCmpMap( forkmap, abmap, 1, " " );
+   if( hide == 3 ) astInvert( abmap );
    t2 = (AstMapping *) astCmpMap( t1, intrlvmap, 1, " " );
    result = (AstMapping *) astCmpMap( t2, divmap, 1, " " );
    astAnnul( a );
@@ -3318,10 +3331,10 @@ void test_write_divide_unwritable_operand( int *status ){
    for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
       if( k == 0 ) {
          map = divide_of( lut_pair(),
-                          (AstMapping *) astShiftMap( 2, shift, " " ) );
+                          (AstMapping *) astShiftMap( 2, shift, " " ), 0 );
       } else {
          map = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
-                          lut_pair() );
+                          lut_pair(), 0 );
       }
       frm1 = astFrame( 2, "Domain=PIXEL" );
       frm2 = astFrame( 2, "Domain=WORLD" );
@@ -3366,7 +3379,7 @@ void test_write_divide_unwritable_inverse( int *status ){
    if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
 
    div = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
-                    (AstMapping *) astShiftMap( 2, shift, " " ) );
+                    (AstMapping *) astShiftMap( 2, shift, " " ), 0 );
    inv = lut_pair();
    astInvert( inv );
    map = astTranMap( div, inv, " " );
@@ -3393,6 +3406,67 @@ void test_write_divide_unwritable_inverse( int *status ){
    astAnnul( inv );
    astAnnul( frm1 );
    astAnnul( frm2 );
+}
+
+/* Write FrameSets whose Mapping is a divide with an operand used in a
+   direction that its own Invert attribute does not show: the numerator,
+   the denominator, and the parallel CmpMap holding both. Each must read
+   back as a FrameSet that transforms points as before. */
+void test_write_divide_hidden_inversion( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   char label[ 80 ];
+   const char *file = "testyamlchan_divide_hidden.asdf";
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int failed;
+   int hide;
+   int nobj;
+   static const char *what[] = { "", "the numerator", "the denominator",
+                                 "both operands" };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( hide = 1; hide <= 3 && *status == SAI__OK; hide++ ) {
+      map = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
+                       (AstMapping *) astShiftMap( 2, shift, " " ), hide );
+      frm1 = astFrame( 2, "Domain=PIXEL" );
+      frm2 = astFrame( 2, "Domain=WORLD" );
+      fs = astFrameSet( frm1, " " );
+      astAddFrame( fs, AST__BASE, map, frm2 );
+
+      nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+      if( nobj != 1 || failed ) {
+         printf( "  A divide with a hidden inversion of %s gave %d "
+                 "with%s an error:\n%s", what[ hide ], nobj,
+                 failed ? "" : "out", err_buf );
+         stopit( 248, status );
+      } else {
+         obj = read_asdf_file( file );
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "  A divide with a hidden inversion of %s did not "
+                    "read back as a FrameSet:\n%s", what[ hide ], err_buf );
+            stopit( 249, status );
+         } else {
+            map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                  AST__CURRENT );
+            snprintf( label, sizeof( label ), "A divide with a hidden "
+                      "inversion of %s", what[ hide ] );
+            check_same_tran( map, map2, 2, 0, 1.0E-12, label, 250, status );
+            astAnnul( map2 );
+         }
+         if( obj ) astAnnul( obj );
+      }
+
+      remove( file );
+      astAnnul( fs );
+      astAnnul( map );
+      astAnnul( frm1 );
+      astAnnul( frm2 );
+   }
 }
 
 #endif /* YAML_BACKEND */

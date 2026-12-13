@@ -327,6 +327,15 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteAsdfDivide: return NULL, with no error, if the supplied
 *        inverse cannot be written, as the writers of other transforms
 *        do. The sub-transforms were stored in a NULL KeyMap.
+*     13-DEC-2026 (TIMJ):
+*        FindDivide: record the numerator and denominator with the
+*        directions in which the divide uses them, as copies whose Invert
+*        attributes give those directions. Each was recorded as a clone
+*        of the Mapping held by the parallel CmpMap, whose own Invert
+*        attribute need not be the direction the CmpMap uses it in, and
+*        the direction in which the list uses the parallel CmpMap was
+*        disregarded, so the divide could be written with an operand in
+*        the wrong direction.
 *class--
 */
 
@@ -3129,19 +3138,20 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
    AstMapping **leaf_list;
    AstMapping *mapa;
    AstMapping *mapb;
-   AstMapping *mapa_clone;
-   AstMapping *mapb_clone;
+   AstMapping *mapa_copy;
+   AstMapping *mapb_copy;
    AstMapping *ab_map;
    AstMapping *fork_map;
    AstMapping *intrlv_map;
    AstMapping *div_map;
    AstMathMap *ref;
+   int ab_flip;
+   int ab_nin;
+   int ab_nout;
    int i;
    int imap;
    int inv_a;
    int inv_b;
-   int inv_old_a;
-   int inv_old_b;
    int nin;
    int nout;
    int oldinv[4];
@@ -3169,13 +3179,18 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
       nin = astGetNin( fork_map );
       if( astGetNout( fork_map ) != 2*nin ) continue;
 
-/* ABMap: a parallel CmpMap with Nin==2*nin. */
+/* ABMap: a parallel CmpMap with Nin==2*nin, in the direction in which
+   the list uses it, which is the opposite of the direction given by its
+   own Invert attribute if "ab_flip" is set. */
       ab_map = map_list[ imap + 1 ];
       if( !astIsACmpMap( ab_map ) ) continue;
       if( ((AstCmpMap *) ab_map)->series ) continue;
-      if( astGetNin( ab_map ) != 2*nin ) continue;
-      nout = astGetNout( ab_map ) / 2;
-      if( astGetNout( ab_map ) != 2*nout ) continue;
+      ab_flip = ( astGetInvert( ab_map ) != invert_list[ imap + 1 ] );
+      ab_nin = ab_flip ? astGetNout( ab_map ) : astGetNin( ab_map );
+      ab_nout = ab_flip ? astGetNin( ab_map ) : astGetNout( ab_map );
+      if( ab_nin != 2*nin ) continue;
+      nout = ab_nout / 2;
+      if( ab_nout != 2*nout ) continue;
 
 /* IntrlvMap: a PermMap with Nin == Nout == 2*nout. */
       intrlv_map = map_list[ imap + 2 ];
@@ -3217,32 +3232,38 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
       if( !all_div ) continue;
 
 /* Pattern matched.  Decompose the ABMap to extract the numerator (A) and
-   denominator (B) sub-transforms. */
+   denominator (B) sub-transforms, with the Invert flags they take within
+   the ABMap when it is used in the direction given by its own Invert
+   attribute. Within a parallel CmpMap, using the CmpMap in the other
+   direction uses each component in its other direction. */
       mapa = NULL;
       mapb = NULL;
       astDecompose( ab_map, &mapa, &mapb, &series_ab,
                     &inv_a, &inv_b );
+      if( ab_flip ) {
+         inv_a = !inv_a;
+         inv_b = !inv_b;
+      }
 
-/* Clone A and B with the correct Invert flags set so that WriteProxy
-   can pass them directly to WriteMapping later. */
-      inv_old_a = astGetInvert( mapa );
-      inv_old_b = astGetInvert( mapb );
-      astSetInvert( mapa, inv_a );
-      astSetInvert( mapb, inv_b );
-      mapa_clone = astClone( mapa );
-      mapb_clone = astClone( mapb );
-      astSetInvert( mapa, inv_old_a );
-      astSetInvert( mapb, inv_old_b );
+/* Record copies of A and B whose Invert attributes give the directions in
+   which the divide uses them, so that WriteProxy can pass them directly to
+   WriteMapping later. A clone would be the Mapping held by the ABMap,
+   whose own Invert attribute need not be the direction the ABMap uses it
+   in. */
+      mapa_copy = astCopy( mapa );
+      mapb_copy = astCopy( mapb );
+      if( astGetInvert( mapa_copy ) != inv_a ) astInvert( mapa_copy );
+      if( astGetInvert( mapb_copy ) != inv_b ) astInvert( mapb_copy );
       mapa = astAnnul( mapa );
       mapb = astAnnul( mapb );
 
 /* Build the proxy KeyMap. */
       km = astKeyMap( " ", status );
       astMapPut0C( km, "PROXY_TYPE", "divide", NULL );
-      astMapPut0A( km, "DIVIDE_MAPA", mapa_clone, NULL );
-      astMapPut0A( km, "DIVIDE_MAPB", mapb_clone, NULL );
-      mapa_clone = astAnnul( mapa_clone );
-      mapb_clone = astAnnul( mapb_clone );
+      astMapPut0A( km, "DIVIDE_MAPA", mapa_copy, NULL );
+      astMapPut0A( km, "DIVIDE_MAPB", mapb_copy, NULL );
+      mapa_copy = astAnnul( mapa_copy );
+      mapb_copy = astAnnul( mapb_copy );
 
 /* Save the original Invert flags, then set them to the required values
    so that the packed CmpMap records the correct effective direction. */
