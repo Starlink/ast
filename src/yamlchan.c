@@ -233,6 +233,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        identities as an identity transform. It cloned the first element
 *        of the empty list that remained, a null pointer, so a FrameSet with
 *        a UnitMap between two SkyFrames crashed when written.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfCompose, WriteAsdfConcatenate: initialise the component
+*        KeyMap pointers, which were annulled unset when a component was
+*        neither a KeyMap nor a Mapping.
 *class--
 */
 
@@ -14627,6 +14631,8 @@ static AstKeyMap *WriteAsdfCompose( AstYamlChan *this, AstObject *map1,
 
 /* Initilise. */
    ret = NULL;
+   km[ 0 ] = NULL;
+   km[ 1 ] = NULL;
 
 /* Check the global error status. */
    if ( !astOK ) return ret;
@@ -14733,6 +14739,8 @@ static AstKeyMap *WriteAsdfConcatenate( AstYamlChan *this, AstObject *map1,
 
 /* Initilise. */
    ret = NULL;
+   km[ 0 ] = NULL;
+   km[ 1 ] = NULL;
 
 /* Check the global error status. */
    if ( !astOK ) return ret;

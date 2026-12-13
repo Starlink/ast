@@ -73,6 +73,7 @@ static void test_write_unsupported_frame( int *status );
 static void test_zenithal_perspective_fixture( int *status );
 static void test_zenithal_perspective_roundtrip( int *status );
 static void test_write_identity_step( int *status );
+static void test_write_unwritable_sky_step( int *status );
 #endif
 
 
@@ -157,6 +158,7 @@ int main(void){
    test_zenithal_perspective_fixture( status );
    test_zenithal_perspective_roundtrip( status );
    test_write_identity_step( status );
+   test_write_unwritable_sky_step( status );
 #endif
 
    astEnd;
@@ -2169,6 +2171,56 @@ void test_write_identity_step( int *status ){
    remove( file );
    astAnnul( fs );
    astAnnul( um );
+   astAnnul( sky1 );
+   astAnnul( sky2 );
+}
+
+/* Write a FrameSet with a MathMap, which the ASDF encoding cannot
+   describe, between a plain Frame and a SkyFrame and between two
+   SkyFrames. The writer puts conversions between degrees and radians
+   around the step's transform, and must not use the missing transform
+   when it does so. Nothing can be written. */
+void test_write_unwritable_sky_step( int *status ){
+   AstFrame *frm;
+   AstFrameSet *fs;
+   AstMathMap *mm;
+   AstSkyFrame *sky1;
+   AstSkyFrame *sky2;
+   const char *fwd[] = { "y1 = x1 + x2", "y2 = x2" };
+   const char *inv[] = { "x1 = y1 - y2", "x2 = y2" };
+   const char *file = "testyamlchan_unwritable_sky_step.asdf";
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   mm = astMathMap( 2, 2, 2, fwd, 2, inv, " " );
+   frm = astFrame( 2, " " );
+   sky1 = astSkyFrame( "System=ICRS" );
+   sky2 = astSkyFrame( "System=ICRS" );
+
+   fs = astFrameSet( frm, " " );
+   astAddFrame( fs, AST__BASE, mm, sky1 );
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 0 ) {
+      printf( "  A MathMap from a Frame to a SkyFrame was written (%d)\n",
+              nobj );
+      stopit( 205, status );
+   }
+   astAnnul( fs );
+
+   fs = astFrameSet( sky1, " " );
+   astAddFrame( fs, AST__BASE, mm, sky2 );
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 0 ) {
+      printf( "  A MathMap between SkyFrames was written (%d)\n", nobj );
+      stopit( 206, status );
+   }
+   astAnnul( fs );
+
+   remove( file );
+   astAnnul( mm );
+   astAnnul( frm );
    astAnnul( sky1 );
    astAnnul( sky2 );
 }
