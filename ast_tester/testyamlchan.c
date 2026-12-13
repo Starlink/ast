@@ -79,6 +79,7 @@ static void test_write_permmap_inverted( int *status );
 static void test_write_permmap_bad_output( int *status );
 static void test_write_long_document( int *status );
 static void test_number_text( int *status );
+static void test_write_zoommap_inverted( int *status );
 #endif
 
 
@@ -206,6 +207,7 @@ int main(void){
    test_write_permmap_bad_output( status );
    test_write_long_document( status );
    test_number_text( status );
+   test_write_zoommap_inverted( status );
 #endif
 
    astEnd;
@@ -2795,6 +2797,93 @@ void test_number_text( int *status ){
       }
       if( obj ) astAnnul( obj );
       remove( file );
+   }
+}
+
+/* Write inverted ZoomMaps of Zoom 4, which scale by 0.25: of one and of
+   three inputs alone, which must be written with a factor of 0.25, and of
+   one and of two inputs between plain Frames, which must also read back
+   to FrameSets that transform points as before in both directions. */
+void test_write_zoommap_inverted( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   AstZoomMap *zm;
+   char label[ 60 ];
+   const char *file = "testyamlchan_zoommap_inverted.asdf";
+   double in[ 3 ] = { 0.5, -1.0, 3.0 };
+   double out[ 3 ];
+   double out2[ 3 ];
+   double back[ 3 ];
+   double back2[ 3 ];
+   int failed;
+   int i;
+   int k;
+   int nin[ 4 ] = { 1, 3, 1, 2 };
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( k = 0; k < 4 && *status == SAI__OK; k++ ) {
+      sprintf( label, "an inverted ZoomMap of %d input%s%s", nin[ k ],
+               nin[ k ] > 1 ? "s" : "", k < 2 ? "" : " in a FrameSet" );
+      zm = astZoomMap( nin[ k ], 4.0, " " );
+      astInvert( zm );
+      if( k < 2 ) {
+         obj = astClone( zm );
+      } else {
+         frm1 = astFrame( nin[ k ], "Domain=PIXEL" );
+         frm2 = astFrame( nin[ k ], "Domain=WORLD" );
+         fs = astFrameSet( frm1, " " );
+         astAddFrame( fs, AST__BASE, zm, frm2 );
+         obj = (AstObject *) fs;
+         astAnnul( frm1 );
+         astAnnul( frm2 );
+      }
+
+      nobj = write_asdf_file( obj, file, &failed );
+      astAnnul( obj );
+      if( nobj != 1 || failed ) {
+         printf( "  %s gave %d with%s an error:\n%s", label, nobj,
+                 failed ? "" : "out", err_buf );
+         stopit( 228, status );
+      } else if( !file_contains( file, "factor: 0.25\n" ) ||
+                 file_contains( file, "factor: 4.0\n" ) ) {
+         printf( "  %s was not written with a factor of 0.25\n", label );
+         stopit( 229, status );
+      } else if( k >= 2 ) {
+         obj = read_asdf_file( file );
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "  %s did not read back as a FrameSet:\n%s", label,
+                    err_buf );
+            stopit( 230, status );
+         } else {
+            map = (AstMapping *) zm;
+            map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                  AST__CURRENT );
+            astTranN( map, 1, nin[ k ], 1, in, 1, nin[ k ], 1, out );
+            astTranN( map2, 1, nin[ k ], 1, in, 1, nin[ k ], 1, out2 );
+            astTranN( map, 1, nin[ k ], 1, in, 0, nin[ k ], 1, back );
+            astTranN( map2, 1, nin[ k ], 1, in, 0, nin[ k ], 1, back2 );
+            for( i = 0; i < nin[ k ]; i++ ) {
+               if( out[ i ] != out2[ i ] || back[ i ] != back2[ i ] ) {
+                  printf( "  %s read back gives %g and %g on axis %d, "
+                          "expected %g and %g\n", label, out2[ i ],
+                          back2[ i ], i + 1, out[ i ], back[ i ] );
+                  stopit( 231, status );
+                  break;
+               }
+            }
+            astAnnul( map2 );
+         }
+         if( obj ) astAnnul( obj );
+      }
+
+      remove( file );
+      astAnnul( zm );
    }
 }
 

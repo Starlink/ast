@@ -272,6 +272,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        and "inf" as strings. A number with an exponent but no decimal
 *        point, or "nan" or "inf", was converted to an integer, which is
 *        undefined for a value out of range or not a number.
+*     13-DEC-2026 (TIMJ):
+*        WriteZoomMap: write the factor an inverted ZoomMap applies, the
+*        reciprocal of its Zoom attribute. Zoom itself was written, so an
+*        inverted ZoomMap was written as the ZoomMap it inverts, although
+*        the name given to an angle conversion honoured the inversion.
 *class--
 */
 
@@ -19784,16 +19789,19 @@ static AstKeyMap *WriteZoomMap( AstYamlChan *this, AstZoomMap *map,
 /* Check the global error status. */
    if ( !astOK ) return ret;
 
-/* Get the ZoomMap scale factor. */
+/* Get the scale factor the ZoomMap applies in the direction in which it
+   is used, which is the reciprocal of its Zoom attribute if it is
+   inverted. */
    factor = astGetZoom( map );
+   if( astGetInvert( map ) ) factor = 1.0/factor;
 
 /* If the ZoomMap looks like a angle conversion, set its name to indicate
    this. */
    if( !name ) {
       if( fabs( factor - AST__DD2R ) < 1.0E-12 ) {
-         name = astGetInvert( map ) ? "AST__DR2D" : "AST__DD2R";
+         name = "AST__DD2R";
       } else if( fabs( factor - AST__DR2D ) < 1.0E-8 ) {
-         name = astGetInvert( map ) ? "AST__DD2R" : "AST__DR2D";
+         name = "AST__DR2D";
       }
    }
 
