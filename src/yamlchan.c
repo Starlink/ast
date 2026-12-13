@@ -302,6 +302,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        Mappings. A copy shared the input line buffer, the output line
 *        buffer and the cache with the original, so deleting either freed
 *        memory the other still used.
+*     13-DEC-2026 (TIMJ):
+*        Store1I: mark a vector of one element, which WriteYamlEntry now
+*        writes as a sequence. A remap_axes transform with one output was
+*        written with a scalar mapping, which the ASDF schema does not
+*        allow and astropy cannot read.
 *class--
 */
 
@@ -13873,7 +13878,7 @@ static void Store1I( AstYamlChan *this, const char *key,
                      int *status ){
 /*
 *  Name:
-*     Store1D
+*     Store1I
 
 *  Purpose:
 *     Store a vector of ints as an ASDF property in a KeyMap.
@@ -13883,14 +13888,15 @@ static void Store1I( AstYamlChan *this, const char *key,
 
 *  Synopsis:
 *     #include "Yamlchan.h"
-*     void Store1D( AstYamlChan *this, const char *key,
+*     void Store1I( AstYamlChan *this, const char *key,
 *                   AstKeyMap *km, int nval, const int *values,
 *                   int *status )
 
 *  Description:
 *     This function stores a vector of ints as a ASDF property in a
 *     KeyMap. See function WriteYamlObject for details of how the entries
-*     in the KeyMap are used.
+*     in the KeyMap are used. A vector of one element is marked to be
+*     written as a yaml sequence, not a scalar.
 
 *  Parameters:
 *     this
@@ -13908,8 +13914,19 @@ static void Store1I( AstYamlChan *this, const char *key,
 *     status
 *        Pointer to the inherited status variable.
 */
+/* Local Variables: */
+   char *auxkey;
+   int nc;
+
    if( !km ) return;
    astMapPut1I( km, key, nval, values, NULL );
+
+/* Record that a single value is a vector. */
+   if( nval == 1 ) {
+      auxkey = astAppendStringf( NULL, &nc, "%s_SEQ", key );
+      astMapPut0I( km, auxkey, 1, NULL );
+      auxkey = astFree( auxkey );
+   }
 }
 
 static void StoreYaml0D( AstYamlChan *this, const char *key,
@@ -18421,10 +18438,16 @@ static void WriteYamlObject( AstYamlChan *this, const char *key, AstKeyMap *obj,
 *        to associate with the yaml strings. If missing, <BASENAME> values
 *        have no tag.
 *
+*        - "<BASENAME>_SEQ":  If present, the KeyMap entry with key
+*        <BASENAME> is written out as a yaml sequence even if it holds a
+*        single value. A KeyMap cannot tell a vector of one element from
+*        a scalar, so this records that the value is a vector.
+*
 *        - Anything else: Entries with keys that do not match any of the
 *        previous cases are written out as yaml "key: value" mapping
 *        entries, where the vector length of the KeyMap value determines
-*        if a yaml scalar or sequence is written out. Nested KeyMaps are
+*        if a yaml scalar or sequence is written out, unless a
+*        "<BASENAME>_SEQ" entry says it is a sequence. Nested KeyMaps are
 *        written out by calling this function recursively.
 *
 *     emitter
@@ -18471,7 +18494,8 @@ static void WriteYamlObject( AstYamlChan *this, const char *key, AstKeyMap *obj,
 /* Write out the KeyMap entry as yaml, ignoring it if it gives metadata
    describing how other values should be written out. */
       if( strcmp( key, "YAMLSEQ" ) && strcmp( key, "YAMLTAG" ) &&
-          !strstr( key, "_QUOTE" ) && !strstr( key, "_TAG" ) ) {
+          !strstr( key, "_QUOTE" ) && !strstr( key, "_TAG" ) &&
+          !strstr( key, "_SEQ" ) ) {
          WriteYamlEntry( this, obj, key, key, isseq?NULL:key, emitter, status );
       }
    }
@@ -18547,6 +18571,7 @@ static void WriteYamlEntry( AstYamlChan *this, AstKeyMap *km, const char *kmkey,
    int nc;
    int nel;
    int quote;
+   int seq;
    int type;
    size_t clen;
 
@@ -18556,6 +18581,11 @@ static void WriteYamlEntry( AstYamlChan *this, AstKeyMap *km, const char *kmkey,
 /* Get the length and type of the KeyMap entry value. */
    nel = astMapLength( km, kmkey );
    type = astMapType( km, kmkey );
+
+/* See if a single value is to be written as a sequence. */
+   cval = astAppendStringf( NULL, &nc, "%s_SEQ", base );
+   seq = astMapHasKey( km, cval );
+   cval = astFree( (void *) cval );
 
 /* If the type is string, see if the yaml strings should be quoted and
    get any tag to associate with them. */
@@ -18570,7 +18600,7 @@ static void WriteYamlEntry( AstYamlChan *this, AstKeyMap *km, const char *kmkey,
    }
 
 /* Write out scalars. */
-   if( nel == 1 ) {
+   if( nel == 1 && !seq ) {
       if( type == AST__DOUBLETYPE ){
          astMapGet0D( km, kmkey, &dval );
          StoreYaml0D( this, yamlkey, emitter, 1, dval, status );

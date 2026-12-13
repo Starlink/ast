@@ -84,6 +84,7 @@ static void test_hex_number( int *status );
 static void test_quoted_special( int *status );
 static void test_write_zoommap_angle_name( int *status );
 static void test_copy_yamlchan( int *status );
+static void test_write_remap_axes_one_output( int *status );
 #endif
 
 
@@ -216,6 +217,7 @@ int main(void){
    test_quoted_special( status );
    test_write_zoommap_angle_name( status );
    test_copy_yamlchan( status );
+   test_write_remap_axes_one_output( status );
 #endif
 
    astEnd;
@@ -3066,6 +3068,36 @@ void test_copy_yamlchan( int *status ){
       printf( "  Deleting a YamlChan whose copy was deleted failed\n" );
       stopit( 239, status );
    }
+}
+
+/* Write a PermMap that passes on the second of two inputs as its one
+   output. The ASDF remap_axes transform it becomes must hold its mapping
+   as a sequence of one index, which the schema requires, not as a
+   scalar. */
+void test_write_remap_axes_one_output( int *status ){
+   AstPermMap *pm;
+   const char *file = "testyamlchan_remap_axes_one_output.asdf";
+   int failed;
+   int inperm[ 2 ] = { 0, 1 };
+   int nobj;
+   int outperm[ 1 ] = { 2 };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   pm = astPermMap( 2, inperm, 1, outperm, NULL, " " );
+   nobj = write_asdf_file( (AstObject *) pm, file, &failed );
+   if( nobj != 1 || failed ) {
+      printf( "  A PermMap of one output gave %d with%s an error:\n%s",
+              nobj, failed ? "" : "out", err_buf );
+      stopit( 240, status );
+   } else if( !file_contains( file, "mapping: [1]\n" ) ||
+              file_contains( file, "mapping: 1\n" ) ) {
+      printf( "  A PermMap of one output was not written with "
+              "\"mapping: [1]\"\n" );
+      stopit( 241, status );
+   }
+   remove( file );
+   astAnnul( pm );
 }
 
 #endif /* YAML_BACKEND */
