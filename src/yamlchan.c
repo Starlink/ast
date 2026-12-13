@@ -12633,9 +12633,11 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 *  Description:
 *     This function returns a pointer to a new KeyMap holding a copy of
 *     the supplied ASDF transform, except that adjacent R2D and D2R
-*     conversions are removed (because they cancel out). If possible, any
-*     remaining R2D or D2R conersions are removed by absorbed into their
-*     neighbouring transforms. The supplied KeyMap pointer is anulled.
+*     conversions are removed (because they cancel out), and so are
+*     identities within a compose. If possible, any remaining R2D or D2R
+*     conversions are removed by absorbing them into their neighbouring
+*     transforms. A compose whose transforms all cancel or are identities
+*     becomes an ASDF identity. The supplied KeyMap pointer is annulled.
 
 *  Parameters:
 *     this
@@ -12646,7 +12648,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 *        simplification occurs, the supplied KeyMap pointer is annulled
 *        on exit and a new KeyMap pointer returned in its place. If no
 *        simplification occurs, the supplied KeyMap pointer is returned
-*        unchanged.
+*        unchanged. A NULL pointer may be returned if an error occurs.
 *     status
 *        Pointer to the inherited status variable.
 
