@@ -98,6 +98,7 @@ value-quantity-vector kind=object
 value-nan-inf kind=object
 value-exponent kind=object
 value-quoted-special kind=object
+value-hex-number kind=object
 
 # Structure.
 alias kind=object
