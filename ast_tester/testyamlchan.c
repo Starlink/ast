@@ -80,6 +80,7 @@ static void test_write_permmap_bad_output( int *status );
 static void test_write_long_document( int *status );
 static void test_number_text( int *status );
 static void test_write_zoommap_inverted( int *status );
+static void test_hex_number( int *status );
 #endif
 
 
@@ -208,6 +209,7 @@ int main(void){
    test_write_long_document( status );
    test_number_text( status );
    test_write_zoommap_inverted( status );
+   test_hex_number( status );
 #endif
 
    astEnd;
@@ -2884,6 +2886,59 @@ void test_write_zoommap_inverted( int *status ){
 
       remove( file );
       astAnnul( zm );
+   }
+}
+
+/* Read documents holding a shift whose offset is a hexadecimal number:
+   with a fraction, which is a floating point value, and without, which
+   is an integer even if one of its digits is an "e". */
+void test_hex_number( int *status ){
+   AstMapping *map;
+   AstObject *obj;
+   FILE *fd;
+   const char *file = "testyamlchan_hex_number.asdf";
+   const char *texts[] = { "0x1.8p0", "0x1.8", "0x10", "0x1e" };
+   double expect[] = { 1.5, 1.5, 16.0, 30.0 };
+   double in;
+   double out;
+   int k;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( k = 0; k < 4 && *status == SAI__OK; k++ ) {
+      fd = fopen( file, "w" );
+      if( fd ) {
+         fprintf( fd, "#ASDF 1.0.0\n%%YAML 1.1\n%%TAG ! tag:stsci.edu:asdf/\n"
+                  "--- !core/asdf-1.1.0\n"
+                  "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n"
+                  "  steps:\n  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: pixel\n"
+                  "    transform: !transform/shift-1.2.0\n"
+                  "      offset: %s\n"
+                  "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+                  "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+                  "      name: world\n...\n", texts[ k ] );
+         fclose( fd );
+      }
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  A shift of %s did not read back as a FrameSet:\n%s",
+                 texts[ k ], err_buf );
+         stopit( 232, status );
+      } else {
+         map = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+         in = 0.0;
+         astTran1( map, 1, &in, 1, &out );
+         astAnnul( map );
+         if( out != expect[ k ] ) {
+            printf( "  A shift of %s reads back as %.17g, expected %g\n",
+                    texts[ k ], out, expect[ k ] );
+            stopit( 233, status );
+         }
+      }
+      if( obj ) astAnnul( obj );
+      remove( file );
    }
 }
 

@@ -277,6 +277,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        reciprocal of its Zoom attribute. Zoom itself was written, so an
 *        inverted ZoomMap was written as the ZoomMap it inverts, although
 *        the name given to an angle conversion honoured the inversion.
+*     13-DEC-2026 (TIMJ):
+*        ReadYAMLEvent: read a hexadecimal number with a fraction, such as
+*        "0x1.8p0", as a floating point value. It was read as an integer,
+*        since an "e" in a hexadecimal number is a digit, not an exponent,
+*        and a decimal point was disregarded along with it.
 *class--
 */
 
@@ -11919,11 +11924,13 @@ static void ReadYAMLEvent( AstYamlChan *this, AstYamlParser *parser,
 
 /* A finite number is a floating point value if it has a decimal point or
    an exponent, or is too large to be an integer, and an integer
-   otherwise. A NaN or an infinity that is not spelt as YAML spells it
-   ("nan", "inf") is a string, as YAML takes it to be. */
+   otherwise. An "e" in a hexadecimal number is a digit, not an
+   exponent. A NaN or an infinity that is not spelt
+   as YAML spells it ("nan", "inf") is a string, as YAML takes it to be. */
       } else if( dval = astChr2Double( text ),
                  dval != AST__BAD && isfinite( dval ) ) {
-         if( ( strpbrk( text, ".eE" ) && !strpbrk( text, "xX" ) ) ||
+         if( strchr( text, '.' ) ||
+             ( strpbrk( text, "eE" ) && !strpbrk( text, "xX" ) ) ||
              dval < (double) INT_MIN || dval > (double) INT_MAX ){
             PutIntoKeyMap( km, id, AST__DOUBLETYPE, &dval, status );
          } else {
