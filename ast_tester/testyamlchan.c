@@ -82,6 +82,7 @@ static void test_number_text( int *status );
 static void test_write_zoommap_inverted( int *status );
 static void test_hex_number( int *status );
 static void test_quoted_special( int *status );
+static void test_write_zoommap_angle_name( int *status );
 #endif
 
 
@@ -212,6 +213,7 @@ int main(void){
    test_write_zoommap_inverted( status );
    test_hex_number( status );
    test_quoted_special( status );
+   test_write_zoommap_angle_name( status );
 #endif
 
    astEnd;
@@ -2993,6 +2995,42 @@ void test_quoted_special( int *status ){
       }
       if( obj ) astAnnul( obj );
       remove( file );
+   }
+}
+
+/* Write inverted ZoomMaps whose Zoom attribute is within the tolerances
+   that mark a conversion from radians to degrees (Zoom AST__DR2D) and
+   from degrees to radians (Zoom AST__DD2R), though not equal to them.
+   Each must be named as the reverse conversion, since it is inverted. */
+void test_write_zoommap_angle_name( int *status ){
+   AstZoomMap *zm;
+   const char *file = "testyamlchan_zoommap_angle_name.asdf";
+   double zoom[ 2 ];
+   const char *expect[ 2 ] = { "name: AST__DD2R\n", "name: AST__DR2D\n" };
+   int failed;
+   int k;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   zoom[ 0 ] = AST__DR2D + 5.0E-9;
+   zoom[ 1 ] = AST__DD2R + 5.0E-13;
+
+   for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
+      zm = astZoomMap( 1, zoom[ k ], " " );
+      astInvert( zm );
+      nobj = write_asdf_file( (AstObject *) zm, file, &failed );
+      if( nobj != 1 || failed ) {
+         printf( "  An inverted ZoomMap of Zoom %.17g gave %d with%s an "
+                 "error:\n%s", zoom[ k ], nobj, failed ? "" : "out", err_buf );
+         stopit( 236, status );
+      } else if( !file_contains( file, expect[ k ] ) ) {
+         printf( "  An inverted ZoomMap of Zoom %.17g was not written with "
+                 "\"%s\"\n", zoom[ k ], expect[ k ] );
+         stopit( 237, status );
+      }
+      remove( file );
+      astAnnul( zm );
    }
 }
 

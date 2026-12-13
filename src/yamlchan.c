@@ -286,6 +286,14 @@ f     The YamlChan class does not define any new routines beyond those
 *        ReadYAMLEvent: read a quoted YAML spelling of NaN or of an
 *        infinity, such as '.nan', as a string. Only a plain scalar so
 *        spelt is a number.
+*     13-DEC-2026 (TIMJ):
+*        WriteZoomMap: choose the name of an angle conversion by testing
+*        the Zoom attribute, swapping the direction for an inverted
+*        ZoomMap, as before the factor written for an inverted ZoomMap
+*        became the reciprocal of Zoom. The reciprocal was tested, which
+*        missed an inverted ZoomMap whose Zoom is within the tolerance of
+*        AST__DR2D but whose reciprocal is not within the tighter
+*        tolerance of AST__DD2R.
 *class--
 */
 
@@ -19799,6 +19807,7 @@ static AstKeyMap *WriteZoomMap( AstYamlChan *this, AstZoomMap *map,
    AstMapping *map1;
    AstMapping *map2;
    double factor;
+   double zoom;
    int nin;
 
 /* Initialise */
@@ -19807,21 +19816,24 @@ static AstKeyMap *WriteZoomMap( AstYamlChan *this, AstZoomMap *map,
 /* Check the global error status. */
    if ( !astOK ) return ret;
 
+/* Get the Zoom attribute of the ZoomMap. */
+   zoom = astGetZoom( map );
+
+/* If the ZoomMap looks like a angle conversion, set its name to indicate
+   this. The Zoom attribute is tested, and the direction of the conversion
+   swapped if the ZoomMap is inverted. */
+   if( !name ) {
+      if( fabs( zoom - AST__DD2R ) < 1.0E-12 ) {
+         name = astGetInvert( map ) ? "AST__DR2D" : "AST__DD2R";
+      } else if( fabs( zoom - AST__DR2D ) < 1.0E-8 ) {
+         name = astGetInvert( map ) ? "AST__DD2R" : "AST__DR2D";
+      }
+   }
+
 /* Get the scale factor the ZoomMap applies in the direction in which it
    is used, which is the reciprocal of its Zoom attribute if it is
    inverted. */
-   factor = astGetZoom( map );
-   if( astGetInvert( map ) ) factor = 1.0/factor;
-
-/* If the ZoomMap looks like a angle conversion, set its name to indicate
-   this. */
-   if( !name ) {
-      if( fabs( factor - AST__DD2R ) < 1.0E-12 ) {
-         name = "AST__DD2R";
-      } else if( fabs( factor - AST__DR2D ) < 1.0E-8 ) {
-         name = "AST__DR2D";
-      }
-   }
+   factor = astGetInvert( map ) ? 1.0/zoom : zoom;
 
 /* If the ZoomMap is 1-dimensional, write it out as an ASF scale
    transform. */
