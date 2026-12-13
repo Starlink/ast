@@ -76,6 +76,7 @@ static void test_write_identity_step( int *status );
 static void test_write_unwritable_sky_step( int *status );
 static void test_write_unwritable_step( int *status );
 static void test_write_permmap_inverted( int *status );
+static void test_write_permmap_bad_output( int *status );
 #endif
 
 
@@ -200,6 +201,7 @@ int main(void){
    test_write_unwritable_sky_step( status );
    test_write_unwritable_step( status );
    test_write_permmap_inverted( status );
+   test_write_permmap_bad_output( status );
 #endif
 
    astEnd;
@@ -2371,6 +2373,47 @@ void test_write_permmap_inverted( int *status ){
          astAnnul( map2 );
       }
       if( obj ) astAnnul( obj );
+   }
+
+   remove( file );
+   astAnnul( fs );
+   astAnnul( pm );
+   astAnnul( frm1 );
+   astAnnul( frm2 );
+}
+
+/* Write a FrameSet with a PermMap whose only output is bad, given by a
+   negative index with no constants, between two plain Frames. The output
+   is written as an ASDF constant holding AST__BAD, as is an output given
+   by an index beyond the last input. */
+void test_write_permmap_bad_output( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstPermMap *pm;
+   const char *file = "testyamlchan_permmap_bad_output.asdf";
+   int inperm[ 2 ] = { 1, 0 };
+   int outperm[ 1 ] = { -1 };
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   frm1 = astFrame( 2, "Domain=PIXEL" );
+   frm2 = astFrame( 1, "Domain=WORLD" );
+   pm = astPermMap( 2, inperm, 1, outperm, NULL, " " );
+   fs = astFrameSet( frm1, " " );
+   astAddFrame( fs, AST__BASE, pm, frm2 );
+
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 1 || failed ) {
+      printf( "  A PermMap with a bad output gave %d with%s an error:\n%s",
+              nobj, failed ? "" : "out", err_buf );
+      stopit( 214, status );
+   } else if( !file_contains( file, "    transform: !transform/constant-" ) ) {
+      printf( "  A PermMap with a bad output was not written as a "
+              "constant transform\n" );
+      stopit( 215, status );
    }
 
    remove( file );

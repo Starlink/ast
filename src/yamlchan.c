@@ -248,6 +248,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        of inputs and outputs of the inverted PermMap, so a PermMap with
 *        more outputs than inputs was read beyond the end of its array, and
 *        an inverted PermMap was written with the wrong permutation.
+*     13-DEC-2026 (TIMJ):
+*        WritePermMap: write an output with a negative index as AST__BAD
+*        when the PermMap has no constants, as the PermMap gives. The
+*        missing constants array was read.
 *class--
 */
 
@@ -16760,13 +16764,15 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
    }
 
 /* Check if the forward transformation of the supplied PermMap assigns constant
-   values to any of its outputs. Record the first used constant value in "con". */
+   values to any of its outputs. Record the first used constant value in "con".
+   A PermMap with no constants gives AST__BAD for an output with a negative
+   index, as it does for one with an index beyond the last input. */
    nfixed = 0;
    if( astOK ) {
       for( i = 0; i < nout; i++ ) {
          if( outperm[ i ] < 0 ) {
             nfixed++;
-            con = constants[ -outperm[ i ] - 1 ];
+            con = constants ? constants[ -outperm[ i ] - 1 ] : AST__BAD;
          } else if( outperm[ i ] >= nin ) {
             nfixed++;
             con = AST__BAD;
@@ -16816,7 +16822,7 @@ static AstKeyMap *WritePermMap( AstYamlChan *this, AstPermMap *map,
    previous constants. */
          if( outperm[ i ] < 0 || outperm[ i ] >= nin ) {
             if( outperm[ i ] < 0 ) {
-               con = constants[ -outperm[ i ] - 1 ];
+               con = constants ? constants[ -outperm[ i ] - 1 ] : AST__BAD;
             } else if( outperm[ i ] >= nin ) {
                con = AST__BAD;
             }
