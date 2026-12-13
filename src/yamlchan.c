@@ -323,6 +323,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        written, so that the divide cannot be written either. A divide
 *        with no "forward" property, which the ASDF schema requires, was
 *        written.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfDivide: return NULL, with no error, if the supplied
+*        inverse cannot be written, as the writers of other transforms
+*        do. The sub-transforms were stored in a NULL KeyMap.
 *class--
 */
 
@@ -19627,7 +19631,8 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
 
 *  Returned Value:
 *     A new KeyMap holding the ASDF transform properties, or NULL if
-*     either sub-transform cannot be written or an error occurs.
+*     either sub-transform or the supplied inverse cannot be written, or
+*     an error occurs.
 
 */
 
@@ -19663,13 +19668,17 @@ static AstKeyMap *WriteAsdfDivide( AstYamlChan *this,
 
 /* A divide needs both of its sub-transforms, so it can be written only
    if both can. If so, create the returned KeyMap with the divide tag and
-   store them as the "forward" array. */
+   store them as the "forward" array. StartAsdfTransform returns NULL if
+   the supplied inverse cannot be written, in which case the divide cannot
+   be written either. */
    if( kma && kmb ) {
       ret = StartAsdfTransform( this, mapinv, name,
                                 "asdf/transform/divide-1.2.0", status );
-      fwd[ 0 ] = (AstObject *) kma;
-      fwd[ 1 ] = (AstObject *) kmb;
-      astMapPut1A( ret, "forward", 2, fwd, NULL );
+      if( ret ) {
+         fwd[ 0 ] = (AstObject *) kma;
+         fwd[ 1 ] = (AstObject *) kmb;
+         astMapPut1A( ret, "forward", 2, fwd, NULL );
+      }
    }
 
 /* Free resources. */

@@ -87,6 +87,7 @@ static void test_copy_yamlchan( int *status );
 static void test_write_remap_axes_one_output( int *status );
 static void test_write_permmap_constants( int *status );
 static void test_write_divide_unwritable_operand( int *status );
+static void test_write_divide_unwritable_inverse( int *status );
 #endif
 
 
@@ -222,6 +223,7 @@ int main(void){
    test_write_remap_axes_one_output( status );
    test_write_permmap_constants( status );
    test_write_divide_unwritable_operand( status );
+   test_write_divide_unwritable_inverse( status );
 #endif
 
    astEnd;
@@ -3340,6 +3342,57 @@ void test_write_divide_unwritable_operand( int *status ){
       astAnnul( frm1 );
       astAnnul( frm2 );
    }
+}
+
+/* Write a TranMap whose forward transformation is a divide and whose
+   inverse transformation has no ASDF form, alone and as the Mapping of a
+   FrameSet. The divide would be written with the inverse as its
+   "inverse" property, which cannot be written, so nothing must be
+   written, and astWrite must return 0 without an error. */
+void test_write_divide_unwritable_inverse( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *div;
+   AstMapping *inv;
+   AstObject *obj;
+   AstTranMap *map;
+   const char *file = "testyamlchan_divide_inverse.asdf";
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int failed;
+   int k;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   div = divide_of( (AstMapping *) astZoomMap( 2, 2.0, " " ),
+                    (AstMapping *) astShiftMap( 2, shift, " " ) );
+   inv = lut_pair();
+   astInvert( inv );
+   map = astTranMap( div, inv, " " );
+   frm1 = astFrame( 2, "Domain=PIXEL" );
+   frm2 = astFrame( 2, "Domain=WORLD" );
+   fs = astFrameSet( frm1, " " );
+   astAddFrame( fs, AST__BASE, map, frm2 );
+
+   for( k = 0; k < 2 && *status == SAI__OK; k++ ) {
+      obj = k ? (AstObject *) fs : (AstObject *) map;
+      nobj = write_asdf_file( obj, file, &failed );
+      if( nobj != 0 || failed || file_contains( file, "ASDF" ) ) {
+         printf( "  A divide with an unwritable inverse, written %s, gave "
+                 "%d with%s an error:\n%s", k ? "in a FrameSet" : "alone",
+                 nobj, failed ? "" : "out", err_buf );
+         stopit( 247, status );
+      }
+      remove( file );
+   }
+
+   astAnnul( fs );
+   astAnnul( map );
+   astAnnul( div );
+   astAnnul( inv );
+   astAnnul( frm1 );
+   astAnnul( frm2 );
 }
 
 #endif /* YAML_BACKEND */
