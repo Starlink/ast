@@ -228,6 +228,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        indices. They were copied in alphabetical order of their keys, so an
 *        array of more than ten rows was read with "data_10" and "data_11"
 *        before "data_2".
+*     13-DEC-2026 (TIMJ):
+*        SimplifyAsdf: write a compose whose transforms all cancel or are
+*        identities as an identity transform. It cloned the first element
+*        of the empty list that remained, a null pointer, so a FrameSet with
+*        a UnitMap between two SkyFrames crashed when written.
 *class--
 */
 
@@ -595,6 +600,7 @@ static int AstYamlReader( void *, unsigned char *, size_t, size_t * );
 static int AstYamlWriter( void *, unsigned char *, size_t );
 static int ReadBaseFrame( AstKeyMap *, AstSkyFrame *, int * );
 static int SimplifyAsdf( AstYamlChan *, AstKeyMap **, int *);
+static int AsdfConversionAxes( AstKeyMap *, int * );
 static int Use( AstYamlChan *, int, int, int * );
 static void Deuler( const char *, double *, double[3][3], int * );
 static void ExpandAsdf( AstYamlChan *, AstKeyMap *, int, int *, AstKeyMap ***, int * );
@@ -12292,6 +12298,81 @@ static void SetNotAsdf( AstCmpMap *map, int *status ){
    map2 = astAnnul( map2 );
 }
 
+static int AsdfConversionAxes( AstKeyMap *km, int *status ){
+/*
+*  Name:
+*     AsdfConversionAxes
+
+*  Purpose:
+*     Return the number of axes of an ASDF identity or scaling transform.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "yamlchan.h"
+*     int AsdfConversionAxes( AstKeyMap *km, int *status )
+
+*  Description:
+*     This function returns the number of axes of an ASDF transform that
+*     SimplifyAsdf may remove from a compose: an identity, a scale (the
+*     form of a conversion between radians and degrees on one axis), or a
+*     concatenate of these (the form of such a conversion on several
+*     axes).
+
+*  Parameters:
+*     km
+*        Pointer to a KeyMap holding the ASDF transform.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The number of axes, or zero if the transform is of any other kind.
+*/
+
+/* Local Variables: */
+   AstKeyMap *tr[ 2 ];
+   const char *tag;
+   int nax;
+   int nel;
+   int result;
+
+/* Initialise */
+   result = 0;
+
+/* Check the global error status. */
+   if ( !astOK || !km ) return result;
+
+/* Get the YAML tag describing the ASDF object in the supplied KeyMap. */
+   if( astMapGet0C( km, "YAMLTAG", &tag ) ) {
+
+/* An identity records its number of axes. */
+      if( strstr( tag, "/identity" ) ) {
+         if( astMapGet0I( km, "n_dims", &nax ) ) result = nax;
+
+/* A scale has one axis. */
+      } else if( strstr( tag, "/scale" ) ) {
+         result = 1;
+
+/* A concatenate has the axes of its two components, if both are of a
+   kind this function handles. */
+      } else if( strstr( tag, "/concatenate" ) ) {
+         if( astMapGet1A( km, "forward", 2, &nel, tr ) ) {
+            if( nel == 2 ) {
+               result = AsdfConversionAxes( tr[ 0 ], status );
+               nax = AsdfConversionAxes( tr[ 1 ], status );
+               result = ( result && nax ) ? result + nax : 0;
+            }
+            if( nel > 0 ) tr[ 0 ] = astAnnul( tr[ 0 ] );
+            if( nel > 1 ) tr[ 1 ] = astAnnul( tr[ 1 ] );
+         }
+      }
+   }
+
+/* Return the answer. */
+   return result;
+}
+
 static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 /*
 *  Name:
@@ -12346,6 +12427,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
    int ikm;
    int lr2d;
    int nel;
+   int ndim;
    int nkm;
    int nr2d_removed;
    int nr2d_found;
@@ -12441,6 +12523,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
    series. */
       km_list = NULL;
       nkm = 0;
+      ndim = 0;
       ExpandAsdf( this, *km, 1, &nkm, &km_list, status );
 
 
@@ -12463,6 +12546,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
          tag = "";
          astMapGet0C( *pkm, "YAMLTAG", &tag );
          if( strstr( tag, "identity" ) ) {
+            if( !ndim ) ndim = AsdfConversionAxes( pkm[ 0 ], status );
             pkm[ 0 ] = astAnnul( pkm[ 0 ] );
             ret = 1;
             fillgaps = 1;
@@ -12522,6 +12606,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 
 /*  Annull the cancelled transform pointers and replace them with
     NULL. */
+               if( !ndim ) ndim = AsdfConversionAxes( pkm[ 0 ], status );
                pkm[ -1 ] = astAnnul( pkm[ -1 ] );
                pkm[ 0 ] = astAnnul( pkm[ 0 ] );
 
@@ -12541,6 +12626,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
    degrees, they cancel. */
          } else if( r2d == -1 ){
             if( lr2d == 1 ) {
+               if( !ndim ) ndim = AsdfConversionAxes( pkm[ 0 ], status );
                pkm[ -1 ] = astAnnul( pkm[ -1 ] );
                pkm[ 0 ] = astAnnul( pkm[ 0 ] );
                ret = 1;
@@ -12646,10 +12732,31 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
          }
       }
 
-/* If any simplification took place, create a new compose containing the
-   simplified list of transforms. Exclude the final transforn in the list
-   for the moment. */
-      if( ret ) {
+/* If every transform in the list was an identity or cancelled another,
+   the compose is an identity. Write it as one, with the number of axes
+   of the transforms removed and with any custom inverse and name from the
+   supplied transform. */
+      if( ret && nkm == 0 ) {
+         if( !astMapGet0C( *km, "name", &name ) ) name = NULL;
+         if( ndim > 0 ) {
+            new = WriteAsdfIdentity( this, ndim, (AstObject *) inv, name,
+                                     status );
+         } else {
+            new = NULL;
+            if( astOK ) {
+               astError( AST__INTER, "astWrite(YamlChan): Cannot find the "
+                         "number of axes of a compose that simplifies to "
+                         "an identity in SimplifyAsdf (internal AST "
+                         "programming error).", status );
+            }
+         }
+         (void) astAnnul( *km );
+         *km = new;
+
+/* If any other simplification took place, create a new compose containing
+   the simplified list of transforms. Exclude the final transforn in the
+   list for the moment. */
+      } else if( ret ) {
          pkm = km_list;
          new = astClone( *(pkm++) );
          for( ikm = 1; ikm < nkm - 1; ikm++,pkm++ ) {

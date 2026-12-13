@@ -1,0 +1,1 @@
+Writing a FrameSet through a YamlChan with the ASDF encoding crashed when two SkyFrames in it were joined by a Mapping that is an identity, such as a UnitMap. Such a step is now written as an ASDF identity transform.

@@ -72,6 +72,7 @@ static void test_corrupt_asdf( int *status );
 static void test_write_unsupported_frame( int *status );
 static void test_zenithal_perspective_fixture( int *status );
 static void test_zenithal_perspective_roundtrip( int *status );
+static void test_write_identity_step( int *status );
 #endif
 
 
@@ -155,6 +156,7 @@ int main(void){
    test_write_unsupported_frame( status );
    test_zenithal_perspective_fixture( status );
    test_zenithal_perspective_roundtrip( status );
+   test_write_identity_step( status );
 #endif
 
    astEnd;
@@ -2024,6 +2026,151 @@ void test_zenithal_perspective_roundtrip( int *status ){
       stopit( 200, status ); /* LCOV_EXCL_LINE */
    }
    remove( szpfile );
+}
+
+/* Write "obj" with the ASDF encoding to "file", collecting any error
+   messages in err_buf. Return the value astWrite returns, and set
+   "*failed" non-zero if it reported an error, which is then cleared. */
+static int write_asdf_file( AstObject *obj, const char *file, int *failed ){
+   AstYamlChan *ch;
+   int nobj;
+
+   ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF" );
+   astSet( ch, "SinkFile=%s", file );
+   err_buf[0] = '\0';
+   astSetPutErr( capture_err );
+   nobj = astWrite( ch, obj );
+   astSetPutErr( NULL );
+   *failed = !astOK;
+   astClearStatus;
+   astAnnul( ch );
+   return nobj;
+}
+
+/* Read an Object from the ASDF file "file", collecting any error
+   messages in err_buf. Return NULL, with the error cleared, if none
+   could be read. */
+static AstObject *read_asdf_file( const char *file ){
+   AstObject *obj;
+   AstYamlChan *ch;
+
+   ch = astYamlChan( NULL, NULL, " " );
+   astSet( ch, "SourceFile=%s", file );
+   err_buf[0] = '\0';
+   astSetPutErr( capture_err );
+   obj = astRead( ch );
+   astSetPutErr( NULL );
+   if( !astOK ) {
+      astClearStatus;
+      if( obj ) obj = astAnnul( obj ); /* LCOV_EXCL_LINE */
+   }
+   astAnnul( ch );
+   return obj;
+}
+
+/* Check that the two-input Mappings "map" and "map2" give the same
+   outputs, to within "tol", for three points, in the forward direction
+   and, if "inverse" is non-zero, in the inverse direction. "nout" is the
+   number of outputs (at most 3). "code" and "code" + 1 are the stopit
+   codes used. */
+static void check_same_tran( AstMapping *map, AstMapping *map2, int nout,
+                             int inverse, double tol, const char *label,
+                             int code, int *status ){
+   double in[ 2 ][ 3 ] = { { 0.1, 1.0, 3.0 }, { 0.5, -0.2, 1.2 } };
+   double out[ 3 ][ 3 ];
+   double out2[ 3 ][ 3 ];
+   double back[ 2 ][ 3 ];
+   double back2[ 2 ][ 3 ];
+   int i, j;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   astTranN( map, 3, 2, 3, (const double *) in, 1, nout, 3, (double *) out );
+   astTranN( map2, 3, 2, 3, (const double *) in, 1, nout, 3, (double *) out2 );
+   for( i = 0; i < nout; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         if( fabs( out[ i ][ j ] - out2[ i ][ j ] ) > tol ) {
+            printf( "  %s: forward output %d of point %d is %.17g, "
+                    "expected %.17g\n", label, i + 1, j + 1, out2[ i ][ j ],
+                    out[ i ][ j ] );
+            stopit( code, status );
+            return;
+         }
+      }
+   }
+
+   if( !inverse ) return;
+   astTranN( map, 3, nout, 3, (const double *) out, 0, 2, 3, (double *) back );
+   astTranN( map2, 3, nout, 3, (const double *) out, 0, 2, 3, (double *) back2 );
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         if( fabs( back[ i ][ j ] - back2[ i ][ j ] ) > tol ) {
+            printf( "  %s: inverse output %d of point %d is %.17g, "
+                    "expected %.17g\n", label, i + 1, j + 1, back2[ i ][ j ],
+                    back[ i ][ j ] );
+            stopit( code + 1, status );
+            return;
+         }
+      }
+   }
+}
+
+/* Write a FrameSet whose two ICRS SkyFrames are joined by a UnitMap. The
+   conversions between degrees and radians that the writer puts either
+   side of the step's transform cancel each other, leaving an identity,
+   which must be written and read back to an equivalent FrameSet. */
+void test_write_identity_step( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   AstSkyFrame *sky1;
+   AstSkyFrame *sky2;
+   AstUnitMap *um;
+   const char *file = "testyamlchan_identity_step.asdf";
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   sky1 = astSkyFrame( "System=ICRS" );
+   sky2 = astSkyFrame( "System=ICRS" );
+   um = astUnitMap( 2, " " );
+   fs = astFrameSet( sky1, " " );
+   astAddFrame( fs, AST__BASE, um, sky2 );
+
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 1 || failed ) {
+      printf( "  An identity step between SkyFrames gave %d with%s an "
+              "error:\n%s", nobj, failed ? "" : "out", err_buf );
+      stopit( 201, status );
+   } else if( !file_contains( file, "!transform/identity-" ) ) {
+      printf( "  An identity step between SkyFrames was not written as an "
+              "identity transform\n" );
+      stopit( 202, status );
+   } else {
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ||
+          astGetI( obj, "Nframe" ) != 2 ) {
+         printf( "  An identity step between SkyFrames did not read back "
+                 "as a FrameSet of two Frames:\n%s", err_buf );
+         stopit( 203, status );
+      } else {
+         map = astGetMapping( fs, AST__BASE, AST__CURRENT );
+         map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE, AST__CURRENT );
+         check_same_tran( map, map2, 2, 1, 1.0E-12,
+                          "identity step between SkyFrames", 204, status );
+         astAnnul( map );
+         astAnnul( map2 );
+      }
+      if( obj ) astAnnul( obj );
+   }
+
+   remove( file );
+   astAnnul( fs );
+   astAnnul( um );
+   astAnnul( sky1 );
+   astAnnul( sky2 );
 }
 
 #endif /* YAML_BACKEND */
