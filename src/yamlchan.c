@@ -377,6 +377,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        inputs and outputs were checked, so a chain that permuted them
 *        otherwise was written as a divide that transformed points
 *        differently.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfCelestialFrame: do not annul the returned KeyMap if it
+*        has already been annulled because the SkyFrame has no ASDF
+*        reference frame. Annulling the NULL pointer reported an error for
+*        a SkyFrame with neither an ASDF reference frame nor UCDs.
 *class--
 */
 
@@ -15049,7 +15054,7 @@ static AstKeyMap *WriteAsdfCelestialFrame( AstYamlChan *this, AstSkyFrame *obj,
    if( values[ 0 ] && values [ 1 ] ) {
       Store1C( this, "axis_physical_types", 1, ret, 2, values, NULL,
                    status );
-   } else {
+   } else if( ret ) {
       ret = astAnnul( ret );
    }
 

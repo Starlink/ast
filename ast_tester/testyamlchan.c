@@ -101,6 +101,7 @@ static void test_write_merged_scaling( int *status );
 static void test_write_compose_one_left( int *status );
 static void test_write_frameset_paths( int *status );
 static void test_write_divide_permuted( int *status );
+static void test_write_skyframe_no_asdf( int *status );
 #endif
 
 
@@ -246,6 +247,7 @@ int main(void){
    test_write_compose_one_left( status );
    test_write_frameset_paths( status );
    test_write_divide_permuted( status );
+   test_write_skyframe_no_asdf( status );
 #endif
 
    astEnd;
@@ -4014,6 +4016,51 @@ void test_write_divide_permuted( int *status ){
       astAnnul( t2 );
       astAnnul( t1 );
       astAnnul( abmap );
+   }
+}
+
+/* Write SkyFrames whose System has neither an ASDF reference frame nor
+   UCDs, alone and as the base and current Frames of a FrameSet. As for
+   any other Object the ASDF encoding cannot describe, astWrite must
+   return zero without an error. */
+void test_write_skyframe_no_asdf( int *status ){
+   AstFrameSet *fs;
+   AstObject *obj;
+   AstSkyFrame *sky;
+   const char *file = "testyamlchan_skyframe_no_asdf.asdf";
+   const char *system[ 2 ] = { "HELIOECLIPTIC", "UNKNOWN" };
+   int failed;
+   int i;
+   int k;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      for( k = 0; k < 3 && *status == SAI__OK; k++ ) {
+         sky = astSkyFrame( "System=%s", system[ i ] );
+         if( k == 0 ) {
+            obj = astClone( sky );
+         } else {
+            fs = astFrameSet( k == 1 ? (AstFrame *) sky :
+                              astFrame( 2, "Domain=PIXEL" ), " " );
+            astAddFrame( fs, AST__BASE, astUnitMap( 2, " " ),
+                         k == 1 ? astFrame( 2, "Domain=PIXEL" ) :
+                         (AstFrame *) sky );
+            obj = (AstObject *) fs;
+         }
+         nobj = write_asdf_file( obj, file, &failed );
+         if( nobj != 0 || failed ) {
+            printf( "  A %s SkyFrame written %s gave %d with%s an "
+                    "error:\n%s", system[ i ], k == 0 ? "alone" :
+                    k == 1 ? "as a base Frame" : "as a current Frame",
+                    nobj, failed ? "" : "out", err_buf );
+            stopit( 272, status );
+         }
+         remove( file );
+         astAnnul( obj );
+         astAnnul( sky );
+      }
    }
 }
 
