@@ -345,6 +345,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        direction for which it has no matrix, such as an inverted
 *        MatrixMap whose matrix is singular. The matrix was taken from
 *        uninitialised memory.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfFrame: hold the axis strings in an array allocated for
+*        the number of axes in the Frame. A fixed array of MXDIM elements
+*        was overrun by a Frame of more than MXDIM axes.
 *class--
 */
 
@@ -15295,7 +15299,7 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
 /* Local Variables: */
    AstKeyMap *ret;
    char *name;
-   const char *values[ MXDIM ];
+   const char **values;
    int iaxis;
    int naxes;
    int set;
@@ -15306,8 +15310,11 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
 /* Check the global error status. */
    if ( !astOK ) return ret;
 
-/* Get the number of axes in the Frame. */
+/* Get the number of axes in the Frame, and allocate an array to hold a
+   string for each axis. */
    naxes = astGetNaxes( obj );
+   values = astMalloc( naxes*sizeof( *values ) );
+   if( !astOK ) return ret;
 
 /* Create the returned KeyMap and store the appropriate ASDF tag. */
    if( naxes == 2 ) {
@@ -15354,6 +15361,9 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    }
    if( set ) Store1C( this, "axis_physical_types", 1, ret, naxes, values, NULL,
                       status );
+
+/* Free resources. */
+   values = astFree( values );
 
 /* Annul the returned object if an error occurred. */
    if( !astOK ) ret = astAnnul( ret );

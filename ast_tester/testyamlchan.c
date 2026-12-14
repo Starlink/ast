@@ -91,6 +91,9 @@ static void test_write_divide_unwritable_inverse( int *status );
 static void test_write_divide_hidden_inversion( int *status );
 static void test_write_divide_inverted( int *status );
 static void test_write_matrixmap_singular_inverted( int *status );
+static void test_write_frame_many_axes( int *status );
+static int file_count( const char *path, const char *needle );
+static int file_has_axes( const char *path, int nax, int copies );
 #endif
 
 
@@ -230,6 +233,7 @@ int main(void){
    test_write_divide_hidden_inversion( status );
    test_write_divide_inverted( status );
    test_write_matrixmap_singular_inverted( status );
+   test_write_frame_many_axes( status );
 #endif
 
    astEnd;
@@ -3616,6 +3620,105 @@ void test_write_matrixmap_singular_inverted( int *status ){
          astAnnul( frm1 );
          astAnnul( frm2 );
       }
+   }
+}
+
+/* Return the number of times the supplied string occurs in the named
+   file, once its flow sequences are each on one line. */
+static int file_count( const char *path, const char *needle ){
+   char *buf;
+   char *p;
+   int result = 0;
+
+   buf = flow_text( path );
+   if( buf ) {
+      for( p = strstr( buf, needle ); p; p = strstr( p + 1, needle ) ) {
+         result++;
+      }
+      buf = astFree( buf );
+   }
+   return result;
+}
+
+/* Return non-zero if the named file holds, "copies" times each, the
+   Symbol "s<i>" and the Label "l<i>" of every axis i of a Frame of "nax"
+   axes, as items of the axes_names and axis_physical_types sequences,
+   and the unit "m" of each axis. */
+static int file_has_axes( const char *path, int nax, int copies ){
+   char item[ 20 ];
+   int i;
+
+   for( i = 1; i <= nax; i++ ) {
+      snprintf( item, sizeof( item ), "%cs%d%c", i == 1 ? '[' : ' ', i,
+                i < nax ? ',' : ']' );
+      if( file_count( path, item ) != copies ) return 0;
+      snprintf( item, sizeof( item ), "'l%d'", i );
+      if( file_count( path, item ) != copies ) return 0;
+   }
+   return file_count( path, "!unit/unit-1.0.0 m" ) == nax*copies;
+}
+
+/* Write a Frame of 11 and of 15 axes, each with a Symbol, Unit and Label
+   set on every axis, alone and as both Frames of a FrameSet. Every axis
+   must be written. The reader holds at most ten axis properties for a
+   frame, so the FrameSet does not read back; it must fail with an error
+   rather than with a crash. */
+void test_write_frame_many_axes( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstObject *obj;
+   char attr[ 80 ];
+   const char *file = "testyamlchan_frame_many_axes.asdf";
+   double shift[ 15 ];
+   int failed;
+   int i;
+   int infs;
+   int n;
+   int nax;
+   int nobj;
+   static const int naxes[] = { 11, 15 };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( n = 0; n < 2 && *status == SAI__OK; n++ ) {
+      nax = naxes[ n ];
+      frm1 = astFrame( nax, "Domain=PIXEL" );
+      frm2 = astFrame( nax, "Domain=WORLD" );
+      for( i = 1; i <= nax; i++ ) {
+         snprintf( attr, sizeof( attr ), "Symbol(%d)=s%d,Unit(%d)=m,"
+                   "Label(%d)=l%d", i, i, i, i, i );
+         astSet( frm1, "%s", attr );
+         astSet( frm2, "%s", attr );
+         shift[ i - 1 ] = i;
+      }
+      fs = astFrameSet( frm1, " " );
+      astAddFrame( fs, AST__BASE, astShiftMap( nax, shift, " " ), frm2 );
+
+      for( infs = 0; infs < 2 && *status == SAI__OK; infs++ ) {
+         nobj = write_asdf_file( infs ? (AstObject *) fs : (AstObject *) frm1,
+                                 file, &failed );
+         if( nobj != 1 || failed || !file_has_axes( file, nax, infs + 1 ) ) {
+            printf( "  A Frame of %d axes, written %s, gave %d with%s an "
+                    "error, or did not write every axis:\n%s", nax,
+                    infs ? "in a FrameSet" : "alone", nobj,
+                    failed ? "" : "out", err_buf );
+            stopit( 258, status );
+         } else if( infs ) {
+            obj = read_asdf_file( file );
+            if( obj || !strstr( err_buf, "number of axes" ) ) {
+               printf( "  A FrameSet of %d-axis Frames was read back%s:\n%s",
+                       nax, obj ? "" : " with an unexpected error", err_buf );
+               stopit( 259, status );
+            }
+            if( obj ) astAnnul( obj );
+         }
+         remove( file );
+      }
+
+      astAnnul( fs );
+      astAnnul( frm1 );
+      astAnnul( frm2 );
    }
 }
 
