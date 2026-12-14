@@ -1,0 +1,1 @@
+Writing a PolyMap of more than one output, one of which has no terms, as ASDF now returns zero without an error, as for any other Object the ASDF encoding cannot describe; it reported an invalid NULL Object.

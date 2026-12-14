@@ -382,6 +382,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        has already been annulled because the SkyFrame has no ASDF
 *        reference frame. Annulling the NULL pointer reported an error for
 *        a SkyFrame with neither an ASDF reference frame nor UCDs.
+*     13-DEC-2026 (TIMJ):
+*        WritePolyMap: write nothing if any output of a PolyMap of more
+*        than one output cannot be written as a polynomial. The NULL
+*        KeyMap for such an output was passed to WriteAsdfConcatenate,
+*        which reported an invalid NULL Object.
 *class--
 */
 
@@ -17509,15 +17514,22 @@ static AstKeyMap *WritePolyMap( AstYamlChan *this, AstPolyMap *map,
    concatenate. */
             km_all = WriteAsdfPolynomial( this, nin, nout, 0, ncoeff, coeffs,
                                           ischeby, lbnd, ubnd, NULL, NULL, status );
-            for( iout = 1; iout < nout; iout++ ) {
+            for( iout = 1; iout < nout && km_all; iout++ ) {
                km_op = WriteAsdfPolynomial( this, nin, nout, iout, ncoeff,
                                             coeffs, ischeby, lbnd, ubnd, NULL,
                                             NULL, status );
-               km_tmp = WriteAsdfConcatenate( this, (AstObject *) km_all,
-                                              (AstObject *) km_op, NULL,
-                                              NULL, status );
+
+/* If any output cannot be written as a polynomial (for instance, because
+   it has no terms), the PolyMap cannot be written. */
+               if( km_op ) {
+                  km_tmp = WriteAsdfConcatenate( this, (AstObject *) km_all,
+                                                 (AstObject *) km_op, NULL,
+                                                 NULL, status );
+                  km_op = astAnnul( km_op );
+               } else {
+                  km_tmp = NULL;
+               }
                km_all = astAnnul( km_all );
-               km_op = astAnnul( km_op );
                km_all = km_tmp;
             }
 
@@ -17525,7 +17537,7 @@ static AstKeyMap *WritePolyMap( AstYamlChan *this, AstPolyMap *map,
    duplicates the input axes so that its output axes can feed the
    ASDF concatenate created above. First allocate space for the axis
    permutation array. */
-            outperm = astMalloc( nin*nout*sizeof(*outperm) );
+            outperm = km_all ? astMalloc( nin*nout*sizeof(*outperm) ) : NULL;
             if( outperm ){
 
 /* Each PolyMap transformation output requires a complete set of input

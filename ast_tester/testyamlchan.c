@@ -102,6 +102,7 @@ static void test_write_compose_one_left( int *status );
 static void test_write_frameset_paths( int *status );
 static void test_write_divide_permuted( int *status );
 static void test_write_skyframe_no_asdf( int *status );
+static void test_write_polymap_empty_output( int *status );
 #endif
 
 
@@ -248,6 +249,7 @@ int main(void){
    test_write_frameset_paths( status );
    test_write_divide_permuted( status );
    test_write_skyframe_no_asdf( status );
+   test_write_polymap_empty_output( status );
 #endif
 
    astEnd;
@@ -4061,6 +4063,36 @@ void test_write_skyframe_no_asdf( int *status ){
          astAnnul( obj );
          astAnnul( sky );
       }
+   }
+}
+
+/* Write PolyMaps of two inputs and two outputs, one of whose outputs has
+   no terms and so cannot be written as an ASDF polynomial, first the
+   second output and then the first. As for any other Object the ASDF
+   encoding cannot describe, astWrite must return zero without an
+   error. */
+void test_write_polymap_empty_output( int *status ){
+   AstPolyMap *pm;
+   const char *file = "testyamlchan_polymap_empty_output.asdf";
+   double coeff[ 2 ][ 8 ] = { { 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, 0.0, 1.0 },
+                              { 1.0, 2.0, 1.0, 0.0, 2.0, 2.0, 0.0, 1.0 } };
+   int failed;
+   int i;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      pm = astPolyMap( 2, 2, 2, coeff[ i ], 0, NULL, " " );
+      nobj = write_asdf_file( (AstObject *) pm, file, &failed );
+      if( nobj != 0 || failed ) {
+         printf( "  A PolyMap with no terms for output %d gave %d with%s "
+                 "an error:\n%s", 2 - i, nobj, failed ? "" : "out",
+                 err_buf );
+         stopit( 273, status );
+      }
+      remove( file );
+      astAnnul( pm );
    }
 }
 
