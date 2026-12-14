@@ -1,0 +1,1 @@
+A CmpMap with an Ident, or held in one, is now written as ASDF as it would be without the Ident: an affine, rotate3d or divide formed by the Mappings it holds is found, where a rotation in such a CmpMap was not written at all and an affine was written as its parts, and every write of it gives the same document.

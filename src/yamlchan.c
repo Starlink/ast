@@ -493,6 +493,15 @@ f     The YamlChan class does not define any new routines beyond those
 *        the start of the name was compared, so a name cut short, such as
 *        "asdf/transform/shif" or "astropy/coordinates/frames/b", was taken
 *        to be the class whose name it begins.
+*     14-DEC-2026 (TIMJ):
+*        IsAsdfTransform: expand a CmpMap for which astDoNotSimplify
+*        returns non-zero, such as one with an Ident, by one level before
+*        searching it, as astMapList expands any other. Its list held the
+*        CmpMap alone, so the affine, rotate3d or divide formed by the
+*        Mappings it holds was not found, and SetNotAsdf then marked its
+*        components as searched: a rotation in such a CmpMap was not
+*        written at all, an affine was written as its parts, and a later
+*        write could differ from an earlier one.
 *class--
 */
 
@@ -6395,11 +6404,16 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
 /* Local Variables: */
    AstCmpMap *tmp;
    AstKeyMap *ret;
+   AstMapping *map1;
+   AstMapping *map2;
    AstMapping *new;
    AstMapping **map_list;
    int *invert_list;
    int changed;
+   int cmp_series;
    int imap;
+   int invert1;
+   int invert2;
    int nmap;
    int old_inv0;
    int old_inv1;
@@ -6434,13 +6448,26 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
 
 /* Decompose the supplied CmpMap into a sequence of Mappings to be applied
    in series or parallel, as appropriate, and an associated list of Invert
-   flags. */
+   flags. astMapList does not expand a CmpMap for which astDoNotSimplify
+   returns non-zero, such as one with an Ident, giving a list holding the
+   CmpMap alone. So expand such a CmpMap by one level here, letting
+   astMapList expand each of its components as it would any component,
+   so that an Ident on the CmpMap does not hide the sequences formed by
+   the Mappings it holds. */
       series = map->series;
       nmap = 0;
       map_list = NULL;
       invert_list = NULL;
-      astMapList( (AstMapping *) map, series, astGetInvert( map ),
-                  &nmap, &map_list, &invert_list );
+      if( astDoNotSimplify( map ) ) {
+         astDecompose( map, &map1, &map2, &cmp_series, &invert1, &invert2 );
+         astMapList( map1, series, invert1, &nmap, &map_list, &invert_list );
+         astMapList( map2, series, invert2, &nmap, &map_list, &invert_list );
+         map1 = astAnnul( map1 );
+         map2 = astAnnul( map2 );
+      } else {
+         astMapList( (AstMapping *) map, series, astGetInvert( map ),
+                     &nmap, &map_list, &invert_list );
+      }
 
 /* Now search the list for sequences that match an equivalent ASDF
    transform. Currently we check for affine, rotate3d and divide.

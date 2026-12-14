@@ -117,6 +117,7 @@ static void test_write_one_frame( int *status );
 static void test_permmap_cycle_roundtrip( int *status );
 static void test_write_wcsmap_axes( int *status );
 static void test_read_class_names( int *status );
+static void test_write_ident_cmpmap( int *status );
 #endif
 
 
@@ -278,6 +279,7 @@ int main(void){
    test_permmap_cycle_roundtrip( status );
    test_write_wcsmap_axes( status );
    test_read_class_names( status );
+   test_write_ident_cmpmap( status );
 #endif
 
    astEnd;
@@ -4777,6 +4779,134 @@ void test_read_class_names( int *status ){
       if( obj ) astAnnul( obj );
       astAnnul( ch );
    }
+}
+
+/* Return the contents of the named file in memory obtained with
+   astMalloc, or NULL if it cannot be read. */
+static char *file_text( const char *path ){
+   FILE *fd;
+   char *buf = NULL;
+   long size;
+   size_t nread;
+
+   fd = fopen( path, "rb" );
+   if( !fd ) return NULL;
+   fseek( fd, 0, SEEK_END );
+   size = ftell( fd );
+   rewind( fd );
+   if( size >= 0 ) {
+      buf = astMalloc( (size_t) size + 1 );
+      if( buf ) {
+         nread = fread( buf, 1, (size_t) size, fd );
+         buf[ nread ] = 0;
+      }
+   }
+   fclose( fd );
+   return buf;
+}
+
+/* Write CmpMaps that have an Ident, which stops astMapList expanding
+   them. The SphMap, MatrixMap and SphMap of a rotation held in a CmpMap
+   with an Ident must still be written as a rotate3d, and a MatrixMap and
+   ShiftMap as one affine. Then write a CmpMap with an Ident holding an
+   affine, write another CmpMap holding the same affine in the other
+   direction, and write the first again: the two writes of the first must
+   give the same document. */
+void test_write_ident_cmpmap( int *status ){
+   AstMapping *g;
+   AstMapping *map;
+   AstMapping *p;
+   AstMapping *q;
+   AstMapping *rot;
+   char *text1;
+   char *text2;
+   const char *file = "testyamlchan_ident_cmpmap.asdf";
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double r[ 9 ] = { 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int failed;
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+/* A rotation, with an Ident on the CmpMap holding it or on the rotation
+   itself. */
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      rot = (AstMapping *) astCmpMap( astCmpMap( astSphMap( "Invert=1" ),
+                                                 astMatrixMap( 3, 3, 0, r, " " ),
+                                                 1, " " ),
+                                      astSphMap( " " ), 1,
+                                      i ? "Ident=rotation" : " " );
+      map = (AstMapping *) astCmpMap( rot, astZoomMap( 2, 2.0, " " ), 1,
+                                      i ? " " : "Ident=outer" );
+      if( write_asdf_file( (AstObject *) map, file, &failed ) != 1 || failed ) {
+         printf( "      A rotation in a CmpMap with an Ident was not "
+                 "written\n" );
+         stopit( 327, status );
+      } else if( !file_contains( file, "rotate3d" ) ) {
+         printf( "      A rotation in a CmpMap with an Ident was not "
+                 "written as a rotate3d\n" );
+         stopit( 328, status );
+      }
+      astAnnul( map );
+      astAnnul( rot );
+   }
+
+/* A MatrixMap and a ShiftMap in a CmpMap with an Ident. */
+   if( *status == SAI__OK ) {
+      map = (AstMapping *) astCmpMap( astCmpMap( astMatrixMap( 2, 2, 0, m, " " ),
+                                                 astShiftMap( 2, shift, " " ),
+                                                 1, " " ),
+                                      astZoomMap( 2, 2.0, " " ), 1,
+                                      "Ident=outer" );
+      if( write_asdf_file( (AstObject *) map, file, &failed ) != 1 || failed ) {
+         stopit( 329, status );
+      } else if( !file_contains( file, "affine" ) ||
+                 file_count( file, "shift-" ) != 0 ) {
+         printf( "      An affine in a CmpMap with an Ident was not written "
+                 "as one affine\n" );
+         stopit( 330, status );
+      }
+      astAnnul( map );
+   }
+
+/* The same CmpMap written before and after another that shares its
+   affine. */
+   if( *status == SAI__OK ) {
+      g = (AstMapping *) astCmpMap( astShiftMap( 2, shift, " " ),
+                                    astMatrixMap( 2, 2, 0, m, " " ), 1, " " );
+      astInvert( g );
+      p = (AstMapping *) astCmpMap( g, astZoomMap( 2, 2.0, " " ), 1,
+                                    "Ident=keep" );
+      astInvert( g );
+      q = (AstMapping *) astCmpMap( g, astZoomMap( 2, 3.0, " " ), 1, " " );
+      text1 = NULL;
+      text2 = NULL;
+      if( write_asdf_file( (AstObject *) p, file, &failed ) != 1 || failed ) {
+         stopit( 331, status );
+      } else {
+         text1 = file_text( file );
+         if( write_asdf_file( (AstObject *) q, file, &failed ) != 1 ||
+             failed ||
+             write_asdf_file( (AstObject *) p, file, &failed ) != 1 ||
+             failed ) {
+            stopit( 332, status );
+         } else {
+            text2 = file_text( file );
+            if( !text1 || !text2 || strcmp( text1, text2 ) ) {
+               printf( "      A CmpMap with an Ident was written "
+                       "differently after another write\n" );
+               stopit( 333, status );
+            }
+         }
+      }
+      text1 = astFree( text1 );
+      text2 = astFree( text2 );
+      astAnnul( p );
+      astAnnul( q );
+      astAnnul( g );
+   }
+   remove( file );
 }
 
 #endif /* YAML_BACKEND */
