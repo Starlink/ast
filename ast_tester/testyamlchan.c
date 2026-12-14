@@ -106,6 +106,7 @@ static void test_write_polymap_empty_output( int *status );
 static void test_write_matrixmap_bad_element( int *status );
 static void test_write_skyframe_permuted( int *status );
 static void test_write_healpix( int *status );
+static void test_write_ecliptic( int *status );
 #endif
 
 
@@ -256,6 +257,7 @@ int main(void){
    test_write_matrixmap_bad_element( status );
    test_write_skyframe_permuted( status );
    test_write_healpix( status );
+   test_write_ecliptic( status );
 #endif
 
    astEnd;
@@ -4222,6 +4224,43 @@ void test_write_healpix( int *status ){
       astAnnul( fs );
       astAnnul( map );
    }
+}
+
+/* Write a FrameSet joining a pixel Frame to an ECLIPTIC SkyFrame by a
+   gnomonic projection. The reference frame is written as astropy's
+   barycentricmeanecliptic, and the FrameSet must read back with an
+   ECLIPTIC SkyFrame of the same equinox, transforming points as the one
+   written does. */
+void test_write_ecliptic( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstObject *obj;
+   const char *file = "testyamlchan_ecliptic.asdf";
+   int failed;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = (AstMapping *) astWcsMap( 2, AST__TAN, 1, 2, "Invert=1" );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, map,
+                astSkyFrame( "System=ECLIPTIC,Equinox=J2010" ) );
+   check_written_fs( fs, file, "An ECLIPTIC SkyFrame", 281, status );
+
+   if( *status == SAI__OK ) {
+      write_asdf_file( (AstObject *) fs, file, &failed );
+      obj = read_asdf_file( file );
+      if( !obj || strcmp( astGetC( obj, "System" ), "ECLIPTIC" ) ||
+          fabs( astGetD( obj, "Equinox" ) - 2010.0 ) > 1.0E-9 ) {
+         printf( "  An ECLIPTIC SkyFrame did not read back with its System "
+                 "and Equinox:\n%s", err_buf );
+         stopit( 285, status );
+      }
+      if( obj ) astAnnul( obj );
+      remove( file );
+   }
+
+   astAnnul( fs );
+   astAnnul( map );
 }
 
 #endif /* YAML_BACKEND */

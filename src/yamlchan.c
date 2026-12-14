@@ -410,6 +410,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        IsASkyProjection: include the healpix and healpix_polar
 *        projections, which WriteWcsMap writes for HPX and XPH WcsMaps and
 *        ReadSkyProjection reads, but which were refused as transforms.
+*     13-DEC-2026 (TIMJ):
+*        Accept the astropy reference frame barycentricmeanecliptic, which
+*        WriteAsdfBaseFrame writes for an ECLIPTIC SkyFrame and the class
+*        documentation lists, as well as the tag ecliptic accepted
+*        before. A celestial_frame with that reference frame was refused.
 *class--
 */
 
@@ -895,6 +900,7 @@ MAKE_PROTO(Galactic)
 MAKE_PROTO(SuperGalactic)
 MAKE_PROTO(Icrs)
 MAKE_PROTO(Ecliptic)
+MAKE_PROTO(Barycentricmeanecliptic)
 MAKE_PROTO(Altaz)
 MAKE_PROTO(Baseframe)
 MAKE_PROTO(Time)
@@ -5887,7 +5893,8 @@ static int IsA( AstKeyMap *km, const char *class, int *status ) {
          } else if( !strcmp( "fk5", class ) ){
             result = IsAFk5( km_class, status );
          } else if( !strcmp( "barycentricmeanecliptic", class ) ){
-            result = IsAEcliptic( km_class, status );
+            result = IsABarycentricmeanecliptic( km_class, status ) ||
+                     IsAEcliptic( km_class, status );
          } else if( !strcmp( "altaz", class ) ){
             result = IsAAltaz( km_class, status );
          } else if( !strcmp( "galactic", class ) ){
@@ -6040,6 +6047,7 @@ MAKE_TEST(Fk4,astropy/coordinates/frames,1,2)
 MAKE_TEST(Fk4Noeterms,astropy/coordinates/frames,1,2)
 MAKE_TEST(Fk5,astropy/coordinates/frames,1,2)
 MAKE_TEST(Ecliptic,astropy/coordinates/frames,1,0)
+MAKE_TEST(Barycentricmeanecliptic,astropy/coordinates/frames,1,0)
 MAKE_TEST(Altaz,astropy/coordinates/frames,1,0)
 MAKE_TEST(Galactic,astropy/coordinates/frames,1,2)
 MAKE_TEST(SuperGalactic,astropy/coordinates/frames,1,0)
@@ -6122,6 +6130,7 @@ MAKE_TEST(Baseframe,astropy/coordinates/frames,1,0,
           IsAFk4(class,status)||
           IsAFk4Noeterms(class,status)||
           IsAFk5(class,status)||
+          IsABarycentricmeanecliptic(class,status)||
           IsAEcliptic(class,status)||
           IsAAltaz(class,status)||
           IsAGalactic(class,status)||
