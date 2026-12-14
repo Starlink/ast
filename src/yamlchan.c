@@ -425,6 +425,17 @@ f     The YamlChan class does not define any new routines beyond those
 *        once that attribute has changed. A CmpMap written while inverted
 *        was written as a compose, rather than an affine, rotate3d or
 *        divide, by every later write.
+*     13-DEC-2026 (TIMJ):
+*        SetNotAsdf: flag only the component CmpMaps that astMapList
+*        expanded into the list that was searched, using the new function
+*        Expanded, and find their Invert attributes for the Invert
+*        attribute being flagged rather than the CmpMap's own. Every
+*        component CmpMap was flagged, including one searched only as a
+*        whole, such as a series CmpMap inside a parallel one, so whether
+*        it was written as an affine, rotate3d or divide depended on the
+*        CmpMap holding it and, the flag lasting, on what had been written
+*        before; and a component was flagged for the wrong direction when
+*        its own Invert attribute differed from the CmpMap's.
 *class--
 */
 
@@ -817,6 +828,7 @@ static void ReadYAMLEvent( AstYamlChan *, AstYamlParser *, AstYamlEvent *, AstKe
 static void ReadYAMLItem( AstYamlChan *, AstYamlParser *, AstKeyMap *, const char *, int * );
 static void ReadYAMLSequence( AstYamlChan *, AstKeyMap *, const char *, AstYamlParser *, int * );
 static void SetNotAsdf( AstCmpMap *, int, int * );
+static int Expanded( AstMapping *, int, int * );
 static void EndYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlMapping( AstYamlChan *, const char *, const char *, AstYamlEmitter *, int * );
@@ -6450,9 +6462,9 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
          }
 
 /* If no matching sequences of Mappings were found inside the supplied
-   CmpMap, indicate that all the CmpMaps inside the supplied CmpMap have
-   been checked and so do not need to be checked again. Then annul the
-   Mapping pointers.  */
+   CmpMap, indicate that it and the CmpMaps whose Mappings were in the
+   list searched have been checked and so do not need to be checked
+   again. Then annul the Mapping pointers.  */
       } else {
          SetNotAsdf( map, astGetInvert( map ), status );
          for( imap = 0; imap < nmap; imap++ ) {
@@ -12916,10 +12928,18 @@ static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
 *     This function sets the proxy pointer in the supplied CmpMap to
 *     NOTASDF_FOR( invert ), indicating that the CmpMap has been checked by
 *     IsAsdfTransform and found not to be equivalent to an ASDF atomic
-*     transform when its Invert attribute is "invert". If either of the
-*     components of the CmpMap are themselves CmpMaps, then they are also
-*     flagged in the same way, for the Invert attribute the CmpMap gives
-*     them, which is the value WriteCmpMap gives them when it writes them.
+*     transform when its Invert attribute is "invert".
+*
+*     A component that is itself a CmpMap is flagged in the same way only
+*     if astMapList expanded it into the list of Mappings IsAsdfTransform
+*     searched: a CmpMap applying its components in the same way (series
+*     or parallel) as the supplied CmpMap, and which may be simplified.
+*     Every sequence of Mappings such a component holds was then part of
+*     that search, so it too is not an ASDF transform. It is flagged for
+*     the Invert attribute the supplied CmpMap gives it when the supplied
+*     CmpMap's Invert attribute is "invert", which is the value WriteCmpMap
+*     gives it when it writes it. Any other component was searched only as
+*     a whole, and is left to be checked when it is written.
 
 *  Parameters:
 *     map
@@ -12938,6 +12958,7 @@ static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
    int series;
    int invert1;
    int invert2;
+   int old_invert;
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -12946,17 +12967,72 @@ static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
    transform. */
    astSetProxy( map, NOTASDF_FOR( invert ) );
 
-/* Get the two component Mappings inside the supplied CmpMap. */
+/* Get the two component Mappings inside the supplied CmpMap, with the
+   Invert attributes it gives them when its own Invert attribute is
+   "invert". */
+   old_invert = astGetInvert( map );
+   astSetInvert( map, invert );
    astDecompose( map, &map1, &map2, &series, &invert1, &invert2 );
+   astSetInvert( map, old_invert );
 
-/* If either component is itself a CmpMap, call this function recursively
-   to flag it as not equivalent to an atomic ASDF transform. */
-   if( astIsACmpMap( map1 ) ) SetNotAsdf( (AstCmpMap *) map1, invert1, status );
-   if( astIsACmpMap( map2 ) ) SetNotAsdf( (AstCmpMap *) map2, invert2, status );
+/* If either component is a CmpMap that astMapList expanded into the list
+   IsAsdfTransform searched, call this function recursively to flag it as
+   not equivalent to an atomic ASDF transform. */
+   if( Expanded( map1, series, status ) ) {
+      SetNotAsdf( (AstCmpMap *) map1, invert1, status );
+   }
+   if( Expanded( map2, series, status ) ) {
+      SetNotAsdf( (AstCmpMap *) map2, invert2, status );
+   }
 
 /* Free resources. */
    map1 = astAnnul( map1 );
    map2 = astAnnul( map2 );
+}
+
+static int Expanded( AstMapping *map, int series, int *status ){
+/*
+*  Name:
+*     Expanded
+
+*  Purpose:
+*     Test if astMapList expands a component of a CmpMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     int Expanded( AstMapping *map, int series, int *status )
+
+*  Description:
+*     This function returns a flag indicating if astMapList, decomposing a
+*     CmpMap into Mappings applied in series (or in parallel), expands
+*     the supplied component of that CmpMap into the Mappings it holds,
+*     rather than placing it in the list as a single Mapping. It does so
+*     for a CmpMap that applies its own components in the same way and
+*     for which astDoNotSimplify returns zero (see cmpmap.c MapList).
+
+*  Parameters:
+*     map
+*        Pointer to the component Mapping.
+*     series
+*        Non-zero if the list holds Mappings applied in series, zero if
+*        it holds Mappings applied in parallel.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if the component is expanded, zero otherwise.
+
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   return astIsACmpMap( map ) &&
+          ( ( (AstCmpMap *) map )->series ? 1 : 0 ) == ( series ? 1 : 0 ) &&
+          !astDoNotSimplify( map );
 }
 
 static int AsdfConversionAxes( AstKeyMap *km, int *status ){

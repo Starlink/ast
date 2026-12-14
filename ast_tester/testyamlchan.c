@@ -109,6 +109,7 @@ static void test_write_healpix( int *status );
 static void test_write_ecliptic( int *status );
 static void test_write_parallel_affine( int *status );
 static void test_write_affine_after_inverted_write( int *status );
+static void test_write_component_affine( int *status );
 #endif
 
 
@@ -262,6 +263,7 @@ int main(void){
    test_write_ecliptic( status );
    test_write_parallel_affine( status );
    test_write_affine_after_inverted_write( status );
+   test_write_component_affine( status );
 #endif
 
    astEnd;
@@ -4373,6 +4375,99 @@ void test_write_affine_after_inverted_write( int *status ){
       stopit( 293, status );
    }
    astAnnul( map );
+   remove( file );
+}
+
+/* Return a CmpMap of a ShiftMap and a MatrixMap in series, which,
+   inverted, is an affine. */
+static AstMapping *shift_matrix( void ){
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   return (AstMapping *) astCmpMap( astShiftMap( 2, shift, " " ),
+                                    astMatrixMap( 2, 2, 0, m, " " ), 1,
+                                    " " );
+}
+
+/* Return a series CmpMap of a parallel CmpMap, which holds the inverse
+   of "g" and a UnitMap, and a ZoomMap. The parallel CmpMap is inverted
+   when the series CmpMap is made, and then given back its own Invert
+   attribute if "reset" is non-zero, which does not change what the series
+   CmpMap does. */
+static AstMapping *holding_affine( AstMapping *g, int reset ){
+   AstMapping *c;
+   AstMapping *p;
+   c = (AstMapping *) astCmpMap( g, astUnitMap( 1, " " ), 0, " " );
+   astInvert( c );
+   p = (AstMapping *) astCmpMap( c, astZoomMap( 3, 2.0, " " ), 1, " " );
+   if( reset ) astInvert( c );
+   astAnnul( c );
+   return p;
+}
+
+/* Write an affine held, through a parallel CmpMap, in a series CmpMap
+   that is no ASDF transform: as built, after the parallel CmpMap's own
+   Invert attribute has been changed, and as read back from a Native
+   dump, which gives the parallel CmpMap no Invert attribute. Each must
+   write the affine. Then write the affine's CmpMap, inverted, alone,
+   after writing the series CmpMap, which must write it as the affine it
+   is. */
+void test_write_component_affine( int *status ){
+   AstMapping *g;
+   AstMapping *p;
+   AstObject *obj;
+   char *text;
+   const char *file = "testyamlchan_component_affine.asdf";
+   const char *label[ 3 ] = { "as built", "with its Invert changed",
+                              "read from a Native dump" };
+   int failed;
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      g = shift_matrix();
+      p = holding_affine( g, i > 0 );
+      if( i == 2 ) {
+         text = astToString( p );
+         obj = astFromString( text );
+         text = astFree( text );
+         astAnnul( p );
+         p = (AstMapping *) obj;
+      }
+      if( write_asdf_file( (AstObject *) p, file, &failed ) != 1 || failed ) {
+         printf( "      A CmpMap holding an affine %s was not written\n",
+                 label[ i ] );
+         stopit( 294, status );
+      } else if( !file_contains( file, "affine" ) ||
+                 file_count( file, "shift-" ) != 0 ) {
+         printf( "      An affine in a CmpMap %s was not written as an "
+                 "affine\n", label[ i ] );
+         stopit( 295, status );
+      }
+      astAnnul( p );
+      astAnnul( g );
+   }
+
+   if( *status == SAI__OK ) {
+      g = shift_matrix();
+      p = holding_affine( g, 0 );
+      if( write_asdf_file( (AstObject *) p, file, &failed ) != 1 || failed ) {
+         stopit( 296, status );
+      }
+      astInvert( g );
+      if( *status != SAI__OK ) {
+      } else if( write_asdf_file( (AstObject *) g, file, &failed ) != 1 ||
+                 failed ) {
+         stopit( 297, status );
+      } else if( !file_contains( file, "affine" ) ||
+                 file_contains( file, "compose" ) ) {
+         printf( "      An affine written before in a CmpMap was not "
+                 "written alone as an affine\n" );
+         stopit( 298, status );
+      }
+      astAnnul( p );
+      astAnnul( g );
+   }
    remove( file );
 }
 
