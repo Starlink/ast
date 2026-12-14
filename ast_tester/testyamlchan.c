@@ -3891,19 +3891,25 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
    ZoomMaps, whose custom inverse takes the opposite conversion, a parallel
    CmpMap of such a TranMap of one axis and a ZoomMap, the TranMap written
    as a scale with a custom inverse, and a TranMap of two affine CmpMaps,
-   written as an affine with a custom inverse. Each must read back
-   transforming points as the FrameSet does, in both directions. */
+   written as an affine with a custom inverse. Last, a TranMap of a ZoomMap
+   whose inverse Mapping is a ZoomMap and a ShiftMap in series, written as
+   a scale whose custom inverse is a compose, into which no conversion can
+   be merged, so the conversion is written as a step of its own. Each must
+   read back transforming points as the FrameSet does, in both
+   directions. */
 void test_write_merged_scaling( int *status ){
    AstFrameSet *fs;
    AstMapping *map;
    AstMapping *map1;
    AstMapping *map2;
    const char *file = "testyamlchan_merged_scaling.asdf";
-   const char *label[ 4 ] = { "A ZoomMap from a SkyFrame",
+   const char *label[ 5 ] = { "A ZoomMap from a SkyFrame",
                               "A TranMap of ZoomMaps from a SkyFrame",
                               "A parallel TranMap and ZoomMap from a "
                               "SkyFrame",
-                              "A TranMap of affine CmpMaps from a SkyFrame" };
+                              "A TranMap of affine CmpMaps from a SkyFrame",
+                              "A TranMap of a ZoomMap whose inverse is a "
+                              "compose from a SkyFrame" };
    double m1[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
    double m2[ 4 ] = { 2.0, 0.0, 0.0, 2.0 };
    double shift[ 2 ] = { 1.0, -2.0 };
@@ -3911,9 +3917,17 @@ void test_write_merged_scaling( int *status ){
 
    if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
 
-   for( i = 0; i < 4 && *status == SAI__OK; i++ ) {
+   for( i = 0; i < 5 && *status == SAI__OK; i++ ) {
       if( i == 0 ) {
          map = (AstMapping *) astZoomMap( 2, 3.0, " " );
+      } else if( i == 4 ) {
+         map1 = (AstMapping *) astZoomMap( 2, 3.0, " " );
+         map2 = (AstMapping *) astCmpMap( astZoomMap( 2, 0.5, " " ),
+                                          astShiftMap( 2, shift, " " ), 1,
+                                          " " );
+         map = (AstMapping *) astTranMap( map1, map2, " " );
+         astAnnul( map1 );
+         astAnnul( map2 );
       } else if( i < 3 ) {
          map1 = (AstMapping *) astZoomMap( 3 - i, 3.0, " " );
          map2 = (AstMapping *) astZoomMap( 3 - i, 0.5, " " );
