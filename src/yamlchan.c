@@ -419,6 +419,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        FindAffine, FindRotate3d: search only a list of Mappings applied
 *        in series. Mappings applied in parallel were matched, and written
 *        as one affine or rotate3d that transformed points differently.
+*     13-DEC-2026 (TIMJ):
+*        IsAsdfTransform, SetNotAsdf: record the Invert attribute for which
+*        a CmpMap was found not to be an ASDF transform, and check it again
+*        once that attribute has changed. A CmpMap written while inverted
+*        was written as a compose, rather than an affine, rotate3d or
+*        divide, by every later write.
 *class--
 */
 
@@ -517,9 +523,15 @@ f     The YamlChan class does not define any new routines beyond those
    be swapped. */
 #define MAPPING_INVERT "invert: 1"
 
-/* Value for proxy pointer used to indicate that a CmpMap has been
-   checked and found not to be equivalent to an atomic ASDF transform. */
+/* Values for proxy pointer used to indicate that a CmpMap has been
+   checked and found not to be equivalent to an atomic ASDF transform:
+   NOTASDF when its Invert attribute was zero, and NOTASDF_INV when it was
+   non-zero. NOTASDF_FOR gives the value for a given Invert attribute. A
+   CmpMap whose Invert attribute has changed since it was checked is
+   checked again. */
 #define NOTASDF ((void *)0x1)
+#define NOTASDF_INV ((void *)0x3)
+#define NOTASDF_FOR(invert) ((invert)?NOTASDF_INV:NOTASDF)
 
 /* Encodings */
 #define UNKNOWN_ENCODING  -1
@@ -804,7 +816,7 @@ static void ReadYAMLAlias( AstYamlChan *, AstKeyMap *, const char *, const char 
 static void ReadYAMLEvent( AstYamlChan *, AstYamlParser *, AstYamlEvent *, AstKeyMap *, const char *, int * );
 static void ReadYAMLItem( AstYamlChan *, AstYamlParser *, AstKeyMap *, const char *, int * );
 static void ReadYAMLSequence( AstYamlChan *, AstKeyMap *, const char *, AstYamlParser *, int * );
-static void SetNotAsdf( AstCmpMap *, int * );
+static void SetNotAsdf( AstCmpMap *, int, int * );
 static void EndYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlMapping( AstYamlChan *, const char *, const char *, AstYamlEmitter *, int * );
@@ -6331,13 +6343,14 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
    to a single ASDF transform, return immediately. The "proxy" pointer
    provided by the AstObject class is subverted here to provide an
    indication of whether the CmpMap has been checked. If the proxy pointer
-   is equal to the value of macro NOTASDF, then it has been checked and
+   is equal to the value of macro NOTASDF_FOR for the CmpMap's current
+   Invert attribute, then it has been checked in its current direction and
    found not to be equivalent to an ASDF transform. Note, a CmpMap that is
    equivalent to an ASDF transform is flagged differently, by storing a
    summary of the transform in its associated KeyMap (see CopyProxyKeyMap);
    such CmpMaps are written out by WriteMapping before they reach this
    function. */
-   if( astGetProxy( map ) == NOTASDF ) {
+   if( astGetProxy( map ) == NOTASDF_FOR( astGetInvert( map ) ) ) {
       return ret;
 
 /* If the supplied CmpMap has not been checked, we check it now. */
@@ -6441,7 +6454,7 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
    been checked and so do not need to be checked again. Then annul the
    Mapping pointers.  */
       } else {
-         SetNotAsdf( map, status );
+         SetNotAsdf( map, astGetInvert( map ), status );
          for( imap = 0; imap < nmap; imap++ ) {
             map_list[ imap ] = astAnnul( map_list[ imap ] );
          }
@@ -12883,7 +12896,7 @@ static void ReadYAMLSequence( AstYamlChan *this, AstKeyMap *km, const char *id,
    key = astFree( key );
 }
 
-static void SetNotAsdf( AstCmpMap *map, int *status ){
+static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
 /*
 *  Name:
 *     SetNotAsdf
@@ -12897,18 +12910,23 @@ static void SetNotAsdf( AstCmpMap *map, int *status ){
 
 *  Synopsis:
 *     #include "Yamlchan.h"
-*     void SetNotAsdf( AstCmpMap *map, int *status )
+*     void SetNotAsdf( AstCmpMap *map, int invert, int *status )
 
 *  Description:
 *     This function sets the proxy pointer in the supplied CmpMap to
-*     NOTASDF, indicating that the CmpMap has been checked by IsAsdfTransform
-*     and found not to be equivalent to an ASDF atomic transform. If either
-*     of the components of the CmpMap are themselves CmpMaps, then they
-*     are also flagged in the same way.
+*     NOTASDF_FOR( invert ), indicating that the CmpMap has been checked by
+*     IsAsdfTransform and found not to be equivalent to an ASDF atomic
+*     transform when its Invert attribute is "invert". If either of the
+*     components of the CmpMap are themselves CmpMaps, then they are also
+*     flagged in the same way, for the Invert attribute the CmpMap gives
+*     them, which is the value WriteCmpMap gives them when it writes them.
 
 *  Parameters:
 *     map
 *        A pointer to the CmpMap that is to be flagged.
+*     invert
+*        The value of the CmpMap's Invert attribute for which it was
+*        checked.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -12926,15 +12944,15 @@ static void SetNotAsdf( AstCmpMap *map, int *status ){
 
 /* Indicate the supplied CmpMap is not equivalent to an atomic ASDF
    transform. */
-   astSetProxy( map, NOTASDF );
+   astSetProxy( map, NOTASDF_FOR( invert ) );
 
 /* Get the two component Mappings inside the supplied CmpMap. */
    astDecompose( map, &map1, &map2, &series, &invert1, &invert2 );
 
 /* If either component is itself a CmpMap, call this function recursively
    to flag it as not equivalent to an atomic ASDF transform. */
-   if( astIsACmpMap( map1 ) ) SetNotAsdf( (AstCmpMap *) map1, status );
-   if( astIsACmpMap( map2 ) ) SetNotAsdf( (AstCmpMap *) map2, status );
+   if( astIsACmpMap( map1 ) ) SetNotAsdf( (AstCmpMap *) map1, invert1, status );
+   if( astIsACmpMap( map2 ) ) SetNotAsdf( (AstCmpMap *) map2, invert2, status );
 
 /* Free resources. */
    map1 = astAnnul( map1 );

@@ -108,6 +108,7 @@ static void test_write_skyframe_permuted( int *status );
 static void test_write_healpix( int *status );
 static void test_write_ecliptic( int *status );
 static void test_write_parallel_affine( int *status );
+static void test_write_affine_after_inverted_write( int *status );
 #endif
 
 
@@ -260,6 +261,7 @@ int main(void){
    test_write_healpix( status );
    test_write_ecliptic( status );
    test_write_parallel_affine( status );
+   test_write_affine_after_inverted_write( status );
 #endif
 
    astEnd;
@@ -4336,6 +4338,42 @@ void test_write_parallel_affine( int *status ){
       astAnnul( fs );
       astAnnul( map );
    }
+}
+
+/* Write a CmpMap of a MatrixMap and a ShiftMap while it is inverted, so
+   that it is written as a compose, then invert it back and write it
+   again. The second write must find the affine the CmpMap is in its
+   forward direction, as a write of a copy does. */
+void test_write_affine_after_inverted_write( int *status ){
+   AstMapping *map;
+   const char *file = "testyamlchan_affine_after_inverted.asdf";
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 100.0, -50.0 };
+   int failed;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m, " " ),
+                                   astShiftMap( 2, shift, " " ), 1, " " );
+   astInvert( map );
+   if( write_asdf_file( (AstObject *) map, file, &failed ) != 1 || failed ) {
+      stopit( 290, status );
+   } else if( !file_contains( file, "compose" ) ) {
+      stopit( 291, status );
+   }
+
+   astInvert( map );
+   if( *status != SAI__OK ) {
+   } else if( write_asdf_file( (AstObject *) map, file, &failed ) != 1 ||
+              failed ) {
+      stopit( 292, status );
+   } else if( !file_contains( file, "affine" ) ||
+              file_contains( file, "compose" ) ) {
+      printf( "      An inverted-back CmpMap was not written as an affine\n" );
+      stopit( 293, status );
+   }
+   astAnnul( map );
+   remove( file );
 }
 
 #endif /* YAML_BACKEND */
