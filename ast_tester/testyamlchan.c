@@ -95,6 +95,9 @@ static void test_write_frame_many_axes( int *status );
 static void test_write_cmpmap_pattern_error( int *status );
 static int file_count( const char *path, const char *needle );
 static int file_has_axes( const char *path, int nax, int copies );
+static void check_written_fs( AstFrameSet *fs, const char *file,
+                              const char *label, int code, int *status );
+static void test_write_merged_scaling( int *status );
 #endif
 
 
@@ -236,6 +239,7 @@ int main(void){
    test_write_matrixmap_singular_inverted( status );
    test_write_frame_many_axes( status );
    test_write_cmpmap_pattern_error( status );
+   test_write_merged_scaling( status );
 #endif
 
    astEnd;
@@ -3750,6 +3754,82 @@ void test_write_cmpmap_pattern_error( int *status ){
    }
    remove( file );
    astAnnul( map );
+}
+
+/* Write the FrameSet "fs" to the ASDF file "file", read it back and
+   check that the Mapping from its base Frame to its current Frame
+   transforms points as that of "fs" does, in each direction that "fs"
+   defines. The stopit codes "code" to "code" + 3 are used. */
+static void check_written_fs( AstFrameSet *fs, const char *file,
+                              const char *label, int code, int *status ){
+   AstMapping *map;
+   AstMapping *map2;
+   AstObject *obj;
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+   if( nobj != 1 || failed ) {
+      printf( "  %s gave %d with%s an error:\n%s", label, nobj,
+              failed ? "" : "out", err_buf );
+      stopit( code, status );
+   } else {
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         printf( "  %s did not read back as a FrameSet:\n%s", label,
+                 err_buf );
+         stopit( code + 1, status );
+      } else {
+         map = astGetMapping( fs, AST__BASE, AST__CURRENT );
+         map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                               AST__CURRENT );
+         check_same_tran( map, map2, astGetI( map, "Nout" ),
+                          astGetL( map, "TranInverse" ), 1.0E-9, label,
+                          code + 2, status );
+         astAnnul( map );
+         astAnnul( map2 );
+      }
+      if( obj ) astAnnul( obj );
+   }
+   remove( file );
+}
+
+/* Write FrameSets whose steps from an ICRS SkyFrame to a pixel Frame have
+   transforms into which the conversion from degrees to radians that the
+   writer puts before the transform is merged: a ZoomMap and a TranMap of
+   two ZoomMaps, whose custom inverse takes the opposite conversion. Each
+   must read back transforming points as the FrameSet does, in both
+   directions. */
+void test_write_merged_scaling( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *zoom1;
+   AstMapping *zoom2;
+   const char *file = "testyamlchan_merged_scaling.asdf";
+   const char *label[ 2 ] = { "A ZoomMap from a SkyFrame",
+                              "A TranMap of ZoomMaps from a SkyFrame" };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      if( i == 0 ) {
+         map = (AstMapping *) astZoomMap( 2, 3.0, " " );
+      } else {
+         zoom1 = (AstMapping *) astZoomMap( 2, 3.0, " " );
+         zoom2 = (AstMapping *) astZoomMap( 2, 0.5, " " );
+         map = (AstMapping *) astTranMap( zoom1, zoom2, " " );
+         astAnnul( zoom1 );
+         astAnnul( zoom2 );
+      }
+      fs = astFrameSet( astSkyFrame( "System=ICRS" ), " " );
+      astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=PIXEL" ) );
+      check_written_fs( fs, file, label[ i ], 261, status );
+      astAnnul( fs );
+      astAnnul( map );
+   }
 }
 
 #endif /* YAML_BACKEND */

@@ -353,6 +353,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteCmpMap: do not decompose the CmpMap if IsAsdfTransform
 *        reported an error. The component Mapping pointers were left
 *        unset by astDecompose and then annulled.
+*     13-DEC-2026 (TIMJ):
+*        SimplifyAsdf: pass MergeAsdf a flag that is non-zero only for a
+*        conversion from radians to degrees. A conversion from degrees to
+*        radians was passed as -1, which MergeAsdf took to be a
+*        conversion from radians to degrees, so a transform from a
+*        SkyFrame, and the custom inverse of a concatenate, were scaled by
+*        the wrong factor.
 *class--
 */
 
@@ -12993,11 +13000,12 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 
 /* If the current transform is a rad:deg conversion we may be able
    to remove it. First try to merge the current transform with the
-   preceding transform. */
+   preceding transform. MergeAsdf is told whether the conversion is from
+   radians to degrees (r2d is 1) or from degrees to radians (r2d is -1). */
          if( r2d ) {
             new = NULL;
             if( ikm > 0 ) {
-               new = MergeAsdf( this, pkm[ -1 ], r2d, 0, status );
+               new = MergeAsdf( this, pkm[ -1 ], ( r2d == 1 ), 0, status );
 
 /* If successful, annull the original transforms and store the merged
    transform in place of the preceding transform. */
@@ -13014,7 +13022,7 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 /* Otherwise, try to merge the current transform with the following
    transform. */
             if( !new && ikm < nkm - 1 ) {
-               new = MergeAsdf( this, pkm[ 1 ], r2d, 1, status );
+               new = MergeAsdf( this, pkm[ 1 ], ( r2d == 1 ), 1, status );
 
 /* If successful, annull the original transforms and store the merged
    transform in place of the following transform. */
