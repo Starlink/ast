@@ -392,6 +392,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        for the longest of its vectors. Arrays of MXDIM elements were
 *        used, so a frame of more than MXDIM axes, which WriteAsdfFrame
 *        writes, could not be read.
+*     13-DEC-2026 (TIMJ):
+*        WriteMatrixMap, FindAffine: do not write a MatrixMap as an affine
+*        if its matrix holds a bad value standing for the reciprocal of a
+*        zero in its inverse matrix, using the new function LostInverse.
+*        The inverse of a diagonal MatrixMap with a zero on its diagonal
+*        was written as an affine holding ".nan", whose inverse differs
+*        from that of the MatrixMap.
 *class--
 */
 
@@ -746,6 +753,7 @@ static double GetTime( AstKeyMap *, const char *, AstFrame *, int * );
 static int FindAffine( int, int *, AstMapping **, int *, int * );
 static int FindDivide( AstYamlChan *, int, int *, AstMapping **, int *, int * );
 static int *PermOutputs( AstMapping *, int, int *, int *, int * );
+static int LostInverse( AstMapping *, int, int * );
 static int FindRotate3d( int, int *, AstMapping **, int *, int * );
 static void CompactMapList( int *, AstMapping **, int * );
 static void CopyProxyKeyMap( AstMapping *, AstKeyMap *, int * );
@@ -2821,13 +2829,16 @@ static int FindAffine( int series, int *nmap, AstMapping **map_list,
 
 /* An ASDF affine is restricted to be exactly 2-dimensional. The
    MatrixMap must also have a matrix for the direction in which the list
-   uses it: one used inverted whose matrix is singular has none. */
+   uses it: one used inverted whose matrix is singular has none. And that
+   matrix must not hold a bad value standing for the reciprocal of a zero
+   in the other direction, which an affine cannot describe. */
          if( astGetNin( map_list[ imap ] ) == 2 &&
              astGetNin( map_list[ imap + 1 ] ) == 2 &&
              astGetNout( map_list[ imap + 1 ] ) == 2 &&
              ( ( invert_list[ imap ] == astGetInvert( map_list[ imap ] ) ) ?
                astGetTranForward( map_list[ imap ] ) :
-               astGetTranInverse( map_list[ imap ] ) ) ){
+               astGetTranInverse( map_list[ imap ] ) ) &&
+             !LostInverse( map_list[ imap ], invert_list[ imap ], status ) ){
 
 /* Create a KeyMap to store the properties of the affine. */
             km = astKeyMap( " ", status );
@@ -3388,6 +3399,105 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
 /* Compact the list to remove nullified slots. */
    if( result ) CompactMapList( nmap, map_list, invert_list );
 
+   return result;
+}
+
+static int LostInverse( AstMapping *map, int invert, int *status ){
+/*
+*  Name:
+*     LostInverse
+
+*  Purpose:
+*     Check if a MatrixMap holds a bad value an ASDF affine cannot invert.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "yamlchan.h"
+*     int LostInverse( AstMapping *map, int invert, int *status )
+
+*  Class Membership:
+*     YamlChan member function
+
+*  Description:
+*     This function checks the matrix of a MatrixMap, used with its Invert
+*     attribute set to a given value, for an element that is AST__BAD
+*     while the matrix of the opposite direction exists and holds no
+*     AST__BAD element. Such an element stands for the reciprocal of a
+*     zero, as in the inverse of a diagonal matrix with a zero on its
+*     diagonal. An ASDF affine holding it would be read back as a matrix
+*     whose inverse differs from that of the MatrixMap, so the MatrixMap
+*     cannot be written as an affine. The Invert attribute of the
+*     MatrixMap is left as it was.
+
+*  Parameters:
+*     map
+*        Pointer to the MatrixMap.
+*     invert
+*        The value of the Invert attribute with which the MatrixMap is
+*        used.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if the matrix holds such an element, zero otherwise.
+*/
+
+/* Local Variables: */
+   double *fwd;
+   double *inv;
+   int bad_fwd;
+   int bad_inv;
+   int form;
+   int i;
+   int n;
+   int old;
+   int result;
+   int set;
+
+/* Initialise */
+   result = 0;
+
+/* Check inherited status */
+   if( !astOK ) return result;
+
+/* Set the Invert attribute to the value with which the MatrixMap is
+   used, noting its original state. */
+   set = astTestInvert( map );
+   old = astGetInvert( map );
+   astSetInvert( map, invert );
+
+/* Get the full matrices of both directions. Either is NULL if the
+   MatrixMap has no matrix for that direction. */
+   n = astGetNin( map )*astGetNout( map );
+   fwd = astMtrGet( (AstMatrixMap *) map, 1, 1, &form );
+   inv = astMtrGet( (AstMatrixMap *) map, 0, 1, &form );
+
+/* Look for bad elements in each. */
+   if( fwd && inv ) {
+      bad_fwd = 0;
+      bad_inv = 0;
+      for( i = 0; i < n; i++ ) {
+         if( fwd[ i ] == AST__BAD ) bad_fwd = 1;
+         if( inv[ i ] == AST__BAD ) bad_inv = 1;
+      }
+      result = ( bad_fwd && !bad_inv );
+   }
+
+/* Free resources. */
+   fwd = astFree( fwd );
+   inv = astFree( inv );
+
+/* Restore the Invert attribute. */
+   if( set ) {
+      astSetInvert( map, old );
+   } else {
+      astClearInvert( map );
+   }
+
+/* Return the result. */
+   if( !astOK ) result = 0;
    return result;
 }
 
@@ -17134,9 +17244,12 @@ static AstKeyMap *WriteMatrixMap( AstYamlChan *this, AstMatrixMap *map,
 
 /* Check the MatrixMap is square and 2-dimensional, and that its forward
    transformation is defined. An inverted MatrixMap whose matrix is
-   singular has no matrix to write. */
+   singular has no matrix to write. Nor can an affine describe a matrix
+   holding a bad value that stands for the reciprocal of a zero in the
+   inverse matrix. */
    if( astGetNin( map ) == 2 && astGetNout( map ) == 2 &&
-       astGetTranForward( map ) ){
+       astGetTranForward( map ) &&
+       !LostInverse( (AstMapping *) map, astGetInvert( map ), status ) ){
 
 /* Get the forward matrix applied by the MatrixMap. */
       matrix = astMtrGet( map, 1, 1, &form );

@@ -103,6 +103,7 @@ static void test_write_frameset_paths( int *status );
 static void test_write_divide_permuted( int *status );
 static void test_write_skyframe_no_asdf( int *status );
 static void test_write_polymap_empty_output( int *status );
+static void test_write_matrixmap_bad_element( int *status );
 #endif
 
 
@@ -250,6 +251,7 @@ int main(void){
    test_write_divide_permuted( status );
    test_write_skyframe_no_asdf( status );
    test_write_polymap_empty_output( status );
+   test_write_matrixmap_bad_element( status );
 #endif
 
    astEnd;
@@ -4121,6 +4123,51 @@ void test_write_polymap_empty_output( int *status ){
       }
       remove( file );
       astAnnul( pm );
+   }
+}
+
+/* Write FrameSets joining two plain Frames by an inverted diagonal
+   MatrixMap with a zero on its diagonal, whose matrix has an element of
+   AST__BAD, alone and followed by a ShiftMap, which makes an affine of
+   them. The bad element stands for the reciprocal of the zero, and an
+   affine holding it would not invert as the MatrixMap does, so astWrite
+   must return zero without an error. */
+void test_write_matrixmap_bad_element( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *mm;
+   const char *file = "testyamlchan_matrixmap_bad_element.asdf";
+   double diag[ 2 ] = { 2.0, 0.0 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int failed;
+   int i;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      mm = (AstMapping *) astMatrixMap( 2, 2, 1, diag, " " );
+      astInvert( mm );
+      if( i ) {
+         map = (AstMapping *) astCmpMap( mm, astShiftMap( 2, shift, " " ),
+                                         1, " " );
+      } else {
+         map = astClone( mm );
+      }
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=WORLD" ) );
+      nobj = write_asdf_file( (AstObject *) fs, file, &failed );
+      if( nobj != 0 || failed ) {
+         printf( "  An inverted diagonal MatrixMap with a zero on its "
+                 "diagonal%s gave %d with%s an error:\n%s",
+                 i ? ", followed by a ShiftMap," : "", nobj,
+                 failed ? "" : "out", err_buf );
+         stopit( 274, status );
+      }
+      remove( file );
+      astAnnul( fs );
+      astAnnul( map );
+      astAnnul( mm );
    }
 }
 
