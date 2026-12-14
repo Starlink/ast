@@ -98,6 +98,7 @@ static int file_has_axes( const char *path, int nax, int copies );
 static void check_written_fs( AstFrameSet *fs, const char *file,
                               const char *label, int code, int *status );
 static void test_write_merged_scaling( int *status );
+static void test_write_compose_one_left( int *status );
 #endif
 
 
@@ -240,6 +241,7 @@ int main(void){
    test_write_frame_many_axes( status );
    test_write_cmpmap_pattern_error( status );
    test_write_merged_scaling( status );
+   test_write_compose_one_left( status );
 #endif
 
    astEnd;
@@ -3855,6 +3857,54 @@ void test_write_merged_scaling( int *status ){
       astAnnul( fs );
       astAnnul( map );
    }
+}
+
+/* Write FrameSets joining two plain Frames by a CmpMap of a UnitMap and a
+   ZoomMap, with an Ident written as its name, and by a TranMap whose
+   forward Mapping is that CmpMap and whose inverse is a ZoomMap that is
+   not its inverse. Each step is written as a compose that simplifies to
+   the transform of the ZoomMap alone, which must take the name of the
+   CmpMap and the custom inverse of the TranMap. */
+void test_write_compose_one_left( int *status ){
+   AstFrameSet *fs;
+   AstMapping *fwd;
+   AstMapping *inv;
+   AstMapping *map;
+   AstYamlChan *ch;
+   const char *file = "testyamlchan_compose_one_left.asdf";
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   fwd = (AstMapping *) astCmpMap( astUnitMap( 2, " " ),
+                                   astZoomMap( 2, 3.0, " " ), 1, " " );
+   astSetC( fwd, "Ident", "named" );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, fwd, astFrame( 2, "Domain=WORLD" ) );
+   ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF,PreserveName=1" );
+   astSet( ch, "SinkFile=%s", file );
+   nobj = astWrite( ch, fs );
+   astAnnul( ch );
+   if( nobj != 1 || file_count( file, "name: named" ) != 1 ||
+       file_count( file, "!transform/scale-" ) != 2 ) {
+      printf( "  A CmpMap of a UnitMap and a ZoomMap, with an Ident, was "
+              "not written as named scales\n" );
+      stopit( 265, status );
+   }
+   remove( file );
+   astAnnul( fs );
+
+   inv = (AstMapping *) astZoomMap( 2, 0.25, " " );
+   map = (AstMapping *) astTranMap( fwd, inv, " " );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=WORLD" ) );
+   check_written_fs( fs, file, "A TranMap of a compose of one transform",
+                     266, status );
+
+   astAnnul( fs );
+   astAnnul( map );
+   astAnnul( inv );
+   astAnnul( fwd );
 }
 
 #endif /* YAML_BACKEND */

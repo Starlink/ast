@@ -1,0 +1,1 @@
+A compose that the ASDF writer simplifies to a single transform now gives that transform its name and custom inverse; both were dropped, so the inverse written was that of the remaining transform.

@@ -365,6 +365,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        of a scale or affine, and do not merge if that cannot be done.
 *        The custom inverse was left unscaled, so it no longer inverted
 *        the merged transform.
+*     13-DEC-2026 (TIMJ):
+*        SimplifyAsdf: give a compose that simplifies to a single
+*        transform the name and custom inverse of the compose. Both were
+*        dropped, so the inverse written was that of the remaining
+*        transform rather than the one given.
 *class--
 */
 
@@ -13120,6 +13125,18 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
             tmp = WriteAsdfCompose( this, (AstObject *) new,
                                     (AstObject *) *pkm, (AstObject *) inv,
                                     name, status );
+            (void) astAnnul( new );
+            new = tmp;
+
+/* If a single transform is left, it stands for the whole compose, so
+   give a copy of it any name and custom inverse of the supplied
+   transform. */
+         } else if( astMapGet0C( *km, "name", &name ) || inv ) {
+            tmp = astCopy( new );
+            if( astMapGet0C( *km, "name", &name ) ) {
+               Store0C( this, "name", 0, tmp, name, NULL, status );
+            }
+            if( inv ) astMapPut0A( tmp, "inverse", inv, NULL );
             (void) astAnnul( new );
             new = tmp;
          }
