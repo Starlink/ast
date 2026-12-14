@@ -387,6 +387,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        than one output cannot be written as a polynomial. The NULL
 *        KeyMap for such an output was passed to WriteAsdfConcatenate,
 *        which reported an invalid NULL Object.
+*     13-DEC-2026 (TIMJ):
+*        ReadFrame: hold the axis values of a frame in arrays allocated
+*        for the longest of its vectors. Arrays of MXDIM elements were
+*        used, so a frame of more than MXDIM axes, which WriteAsdfFrame
+*        writes, could not be read.
 *class--
 */
 
@@ -8573,15 +8578,16 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
    char *axes_names_buffer;
    char *axis_physical_types_buffer;
    char *unit_buffer;
-   const char *axes_names[ MXDIM ];
-   const char *axis_physical_types[ MXDIM ];
+   const char **axes_names;
+   const char **axis_physical_types;
    const char *km_class;
    const char *name;
-   const char *unit[ MXDIM ];
-   int axes_order[ MXDIM ];
+   const char **unit;
+   int *axes_order;
    int axes_order_supplied;
    int iaxis;
    int mxdim;
+   int mxlen;
    int ndim;
    int tmp_ndim;
 
@@ -8613,17 +8619,34 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
 /* Get the user-friendly name (optional). */
          name = Get0C( km, "name", 1, NULL, status );
 
+/* Find the length of the longest of the vectors read below, and allocate
+   arrays to hold that many values. */
+         mxlen = astMapLength( km, "axes_order" );
+         if( astMapLength( km, "axes_names" ) > mxlen ) {
+            mxlen = astMapLength( km, "axes_names" );
+         }
+         if( astMapLength( km, "unit" ) > mxlen ) {
+            mxlen = astMapLength( km, "unit" );
+         }
+         if( astMapLength( km, "axis_physical_types" ) > mxlen ) {
+            mxlen = astMapLength( km, "axis_physical_types" );
+         }
+         axes_order = astMalloc( mxlen*sizeof( *axes_order ) );
+         axes_names = astMalloc( mxlen*sizeof( *axes_names ) );
+         unit = astMalloc( mxlen*sizeof( *unit ) );
+         axis_physical_types = astMalloc( mxlen*sizeof( *axis_physical_types ) );
+
 /* Get the axes_order list (optional). If it exists, the length of
    the vector defines the number of axes in the frame, in which case
    subsequent vectors within the frame must have the same length and so
    we set "mxdim" negative to force an error if a vector is found with
    a different length. */
-         axes_order_supplied = Get1I( km, "axes_order", 1, MXDIM,
+         axes_order_supplied = Get1I( km, "axes_order", 1, mxlen,
                                       axes_order, &ndim, status );
          if( axes_order_supplied ) {
             mxdim = -ndim;
          } else {
-            mxdim = MXDIM;
+            mxdim = mxlen;
          }
 
 /* Get the axes_names list (optional). Use a temporary ndim so that a
@@ -8692,6 +8715,10 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
          unit_buffer = astFree( unit_buffer );
          axes_names_buffer = astFree( axes_names_buffer );
          axis_physical_types_buffer = astFree( axis_physical_types_buffer );
+         axes_order = astFree( axes_order );
+         axes_names = astFree( axes_names );
+         unit = astFree( unit );
+         axis_physical_types = astFree( axis_physical_types );
 
 /* Report an error if AST does not yet support the type of frame included
    in the KeyMap. */

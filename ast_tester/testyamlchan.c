@@ -3676,20 +3676,24 @@ static int file_has_axes( const char *path, int nax, int copies ){
 
 /* Write a Frame of 11 and of 15 axes, each with a Symbol, Unit and Label
    set on every axis, alone and as both Frames of a FrameSet. Every axis
-   must be written. The reader holds at most ten axis properties for a
-   frame, so the FrameSet does not read back; it must fail with an error
-   rather than with a crash. */
+   must be written, and the FrameSet must read back with every axis
+   property and the ShiftMap between the Frames. */
 void test_write_frame_many_axes( int *status ){
    AstFrame *frm1;
    AstFrame *frm2;
    AstFrameSet *fs;
    AstObject *obj;
    char attr[ 80 ];
+   char value[ 20 ];
    const char *file = "testyamlchan_frame_many_axes.asdf";
+   double in[ 15 ];
+   double out[ 15 ];
    double shift[ 15 ];
    int failed;
    int i;
+   int iframe;
    int infs;
+   int ok;
    int n;
    int nax;
    int nobj;
@@ -3722,9 +3726,33 @@ void test_write_frame_many_axes( int *status ){
             stopit( 258, status );
          } else if( infs ) {
             obj = read_asdf_file( file );
-            if( obj || !strstr( err_buf, "number of axes" ) ) {
-               printf( "  A FrameSet of %d-axis Frames was read back%s:\n%s",
-                       nax, obj ? "" : " with an unexpected error", err_buf );
+            ok = ( obj && astIsAFrameSet( obj ) &&
+                   astGetI( obj, "Nframe" ) == 2 &&
+                   astGetI( obj, "Nin" ) == nax &&
+                   astGetI( obj, "Nout" ) == nax );
+            for( iframe = 1; iframe <= 2 && ok; iframe++ ) {
+               astSetI( obj, "Current", iframe );
+               for( i = 1; i <= nax && ok; i++ ) {
+                  snprintf( attr, sizeof( attr ), "Symbol(%d)", i );
+                  snprintf( value, sizeof( value ), "s%d", i );
+                  ok = !strcmp( astGetC( obj, attr ), value );
+                  snprintf( attr, sizeof( attr ), "Label(%d)", i );
+                  snprintf( value, sizeof( value ), "l%d", i );
+                  ok = ok && !strcmp( astGetC( obj, attr ), value );
+                  snprintf( attr, sizeof( attr ), "Unit(%d)", i );
+                  ok = ok && !strcmp( astGetC( obj, attr ), "m" );
+               }
+            }
+            if( ok ) {
+               for( i = 0; i < nax; i++ ) in[ i ] = 0.5*i;
+               astTranN( obj, 1, nax, 1, in, 0, nax, 1, out );
+               for( i = 0; i < nax && ok; i++ ) {
+                  ok = ( fabs( out[ i ] - ( 0.5*i - i - 1.0 ) ) < 1.0E-12 );
+               }
+            }
+            if( !ok ) {
+               printf( "  A FrameSet of %d-axis Frames was not read back "
+                       "with every axis:\n%s", nax, err_buf );
                stopit( 259, status );
             }
             if( obj ) astAnnul( obj );

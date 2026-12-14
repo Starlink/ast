@@ -1,0 +1,1 @@
+A YamlChan now reads an ASDF frame of any number of axes, including the frames of more than ten axes it writes; such a frame was refused with a wrong count of its axes.
