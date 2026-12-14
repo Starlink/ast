@@ -517,6 +517,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        was, set or not. The attribute was set to its old value, so a
 *        write left it set on the Object written and on the Mappings it
 *        holds, which changed their Native dumps.
+*     14-DEC-2026 (TIMJ):
+*        AsdfConversion: annul the first transform of a concatenate only
+*        if its "forward" list has one, as AsdfConversionAxes does. An
+*        empty list left the pointer annulled uninitialised. The writer
+*        makes no such concatenate, so no document written was affected.
 *class--
 */
 
@@ -13379,7 +13384,7 @@ static int AsdfConversion( AstKeyMap *km, int *status ){
                 AsdfConversion( tr[ 1 ], status ) != result ) {
                result = 0;
             }
-            tr[ 0 ] = astAnnul( tr[ 0 ] );
+            if( nel > 0 ) tr[ 0 ] = astAnnul( tr[ 0 ] );
             if( nel > 1 ) tr[ 1 ] = astAnnul( tr[ 1 ] );
          } else {
             result = 0;
