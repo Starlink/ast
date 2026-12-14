@@ -100,6 +100,7 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
 static void test_write_merged_scaling( int *status );
 static void test_write_compose_one_left( int *status );
 static void test_write_frameset_paths( int *status );
+static void test_write_divide_permuted( int *status );
 #endif
 
 
@@ -244,6 +245,7 @@ int main(void){
    test_write_merged_scaling( status );
    test_write_compose_one_left( status );
    test_write_frameset_paths( status );
+   test_write_divide_permuted( status );
 #endif
 
    astEnd;
@@ -3952,6 +3954,66 @@ void test_write_frameset_paths( int *status ){
       }
       check_written_fs( fs, file, label[ i ], 267, status );
       astAnnul( fs );
+   }
+}
+
+/* Write two chains in the form of a two-axis divide of a ZoomMap by a
+   ShiftMap, as divide_of makes, but one with a first PermMap that gives
+   the numerator its inputs swapped, and one with a second PermMap that
+   leaves the outputs of the two operands in order rather than
+   interleaving them. Neither divides the outputs of one operand by those
+   of the other, so neither may be written as a divide. */
+void test_write_divide_permuted( int *status ){
+   AstMapping *abmap;
+   AstMapping *divmap;
+   AstMapping *map;
+   AstMapping *t1;
+   AstMapping *t2;
+   const char *file = "testyamlchan_divide_permuted.asdf";
+   const char *fwd[ 1 ] = { "q=p/r" };
+   const char *inv[ 2 ] = { "p", "r" };
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int fork_perm[ 2 ][ 4 ] = { { 2, 1, 1, 2 }, { 1, 2, 1, 2 } };
+   int intrlv_perm[ 2 ][ 4 ] = { { 1, 3, 2, 4 }, { 1, 2, 3, 4 } };
+   int failed;
+   int i;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      abmap = (AstMapping *) astCmpMap( astZoomMap( 2, 2.0, " " ),
+                                        astShiftMap( 2, shift, " " ), 0,
+                                        " " );
+      t1 = (AstMapping *) astCmpMap( astPermMap( 2, NULL, 4, fork_perm[ i ],
+                                                 NULL, " " ),
+                                     abmap, 1, " " );
+      t2 = (AstMapping *) astCmpMap( t1, astPermMap( 4, intrlv_perm[ i ], 4,
+                                                     intrlv_perm[ i ], NULL,
+                                                     " " ),
+                                     1, " " );
+      divmap = (AstMapping *) astCmpMap( astMathMap( 2, 1, 1, fwd, 2, inv,
+                                                     "SimpFI=0,SimpIF=0" ),
+                                         astMathMap( 2, 1, 1, fwd, 2, inv,
+                                                     "SimpFI=0,SimpIF=0" ),
+                                         0, " " );
+      map = (AstMapping *) astCmpMap( t2, divmap, 1, " " );
+
+      nobj = write_asdf_file( (AstObject *) map, file, &failed );
+      if( failed || file_contains( file, "transform/divide-" ) ) {
+         printf( "  A chain whose %s PermMap is not that of a divide gave "
+                 "%d with%s an error, and was%s written as a divide:\n%s",
+                 i ? "second" : "first", nobj, failed ? "" : "out",
+                 file_contains( file, "transform/divide-" ) ? "" : " not",
+                 err_buf );
+         stopit( 271, status );
+      }
+      remove( file );
+      astAnnul( map );
+      astAnnul( divmap );
+      astAnnul( t2 );
+      astAnnul( t1 );
+      astAnnul( abmap );
    }
 }
 

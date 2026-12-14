@@ -370,6 +370,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        transform the name and custom inverse of the compose. Both were
 *        dropped, so the inverse written was that of the remaining
 *        transform rather than the one given.
+*     13-DEC-2026 (TIMJ):
+*        FindDivide: check that the first PermMap copies each input to
+*        both operands and that the second interleaves their outputs,
+*        using the new function PermOutputs. Only the numbers of their
+*        inputs and outputs were checked, so a chain that permuted them
+*        otherwise was written as a divide that transformed points
+*        differently.
 *class--
 */
 
@@ -723,6 +730,7 @@ static double GetQuantity( AstKeyMap *, const char *, const char *, int, double,
 static double GetTime( AstKeyMap *, const char *, AstFrame *, int * );
 static int FindAffine( int, int *, AstMapping **, int *, int * );
 static int FindDivide( AstYamlChan *, int, int *, AstMapping **, int *, int * );
+static int *PermOutputs( AstMapping *, int, int *, int *, int * );
 static int FindRotate3d( int, int *, AstMapping **, int *, int * );
 static void CompactMapList( int *, AstMapping **, int * );
 static void CopyProxyKeyMap( AstMapping *, AstKeyMap *, int * );
@@ -3193,7 +3201,11 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
    int inv_b;
    int nin;
    int nout;
+   int ok;
    int oldinv[4];
+   int *perm;
+   int perm_nin;
+   int perm_nout;
    int result;
    int series_ab;
    int *leaf_inv_list;
@@ -3211,12 +3223,19 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
    we need at least four consecutive Mappings for a match. */
    for( imap = 0; imap < *nmap - 3; imap++ ) {
 
-/* ForkMap: a PermMap with Nout == 2*Nin, not inverted. */
+/* ForkMap: a PermMap, not inverted, with Nout == 2*Nin, that copies
+   each input i to outputs i and nin + i. */
       fork_map = map_list[ imap ];
       if( !astIsAPermMap( fork_map ) ) continue;
       if( invert_list[ imap ] ) continue;
-      nin = astGetNin( fork_map );
-      if( astGetNout( fork_map ) != 2*nin ) continue;
+      perm = PermOutputs( fork_map, invert_list[ imap ], &nin, &perm_nout,
+                          status );
+      ok = ( perm && perm_nout == 2*nin );
+      for( i = 0; i < nin && ok; i++ ) {
+         ok = ( perm[ i ] == i && perm[ nin + i ] == i );
+      }
+      perm = astFree( perm );
+      if( !ok ) continue;
 
 /* ABMap: a parallel CmpMap with Nin==2*nin, in the direction in which
    the list uses it, which is the opposite of the direction given by its
@@ -3231,11 +3250,19 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
       nout = ab_nout / 2;
       if( ab_nout != 2*nout ) continue;
 
-/* IntrlvMap: a PermMap with Nin == Nout == 2*nout. */
+/* IntrlvMap: a PermMap with Nin == Nout == 2*nout, in the direction in
+   which the list uses it, that takes output i of A to output 2*i and
+   output i of B to output 2*i + 1. */
       intrlv_map = map_list[ imap + 2 ];
       if( !astIsAPermMap( intrlv_map ) ) continue;
-      if( astGetNin( intrlv_map ) != 2*nout ) continue;
-      if( astGetNout( intrlv_map ) != 2*nout ) continue;
+      perm = PermOutputs( intrlv_map, invert_list[ imap + 2 ], &perm_nin,
+                          &perm_nout, status );
+      ok = ( perm && perm_nin == 2*nout && perm_nout == 2*nout );
+      for( i = 0; i < nout && ok; i++ ) {
+         ok = ( perm[ 2*i ] == i && perm[ 2*i + 1 ] == nout + i );
+      }
+      perm = astFree( perm );
+      if( !ok ) continue;
 
 /* DivMap: nout parallel 2->1 MathMaps (a bare MathMap
    when nout==1, a parallel CmpMap tree otherwise). */
@@ -3346,6 +3373,92 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
 /* Compact the list to remove nullified slots. */
    if( result ) CompactMapList( nmap, map_list, invert_list );
 
+   return result;
+}
+
+static int *PermOutputs( AstMapping *map, int invert, int *nin, int *nout,
+                         int *status ){
+/*
+*  Name:
+*     PermOutputs
+
+*  Purpose:
+*     Return the input that feeds each output of a PermMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "yamlchan.h"
+*     int *PermOutputs( AstMapping *map, int invert, int *nin, int *nout,
+*                       int *status )
+
+*  Class Membership:
+*     YamlChan member function
+
+*  Description:
+*     This function returns an array holding, for each output of a
+*     PermMap used with its Invert attribute set to a given value, the
+*     zero-based index of the input that feeds it. An output fed a
+*     constant has a negative value, or a value not less than the number
+*     of inputs. The Invert attribute of the PermMap is left as it was.
+
+*  Parameters:
+*     map
+*        Pointer to the PermMap.
+*     invert
+*        The value of the Invert attribute with which the PermMap is used.
+*     nin
+*        Address of an int in which to return the number of inputs of the
+*        PermMap used in that direction.
+*     nout
+*        Address of an int in which to return the number of outputs of the
+*        PermMap used in that direction, the length of the returned array.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A pointer to a dynamically allocated array, which should be freed
+*     using astFree when no longer needed, or NULL if an error occurs.
+*/
+
+/* Local Variables: */
+   int *result;
+   int old;
+   int set;
+
+/* Initialise */
+   result = NULL;
+   *nin = 0;
+   *nout = 0;
+
+/* Check inherited status */
+   if( !astOK ) return result;
+
+/* Clear the Invert attribute, so that the numbers of inputs and outputs,
+   and the arrays returned by astGetInPerm and astGetOutPerm, are those
+   of the PermMap as it was created. */
+   set = astTestInvert( map );
+   old = astGetInvert( map );
+   astClearInvert( map );
+
+/* The inputs that feed the outputs of the inverted PermMap are given by
+   its InPerm array. */
+   if( invert ) {
+      result = astGetInPerm( (AstPermMap *) map );
+      *nin = astGetNout( map );
+      *nout = astGetNin( map );
+   } else {
+      result = astGetOutPerm( (AstPermMap *) map );
+      *nin = astGetNin( map );
+      *nout = astGetNout( map );
+   }
+
+/* Restore the Invert attribute. */
+   if( set ) astSetInvert( map, old );
+
+/* Return the result. */
+   if( !astOK ) result = astFree( result );
    return result;
 }
 
