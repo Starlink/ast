@@ -111,6 +111,7 @@ static void test_write_parallel_affine( int *status );
 static void test_write_affine_after_inverted_write( int *status );
 static void test_write_component_affine( int *status );
 static void test_write_conversion_inverse( int *status );
+static void test_write_frame_default_axes( int *status );
 #endif
 
 
@@ -266,6 +267,7 @@ int main(void){
    test_write_affine_after_inverted_write( status );
    test_write_component_affine( status );
    test_write_conversion_inverse( status );
+   test_write_frame_default_axes( status );
 #endif
 
    astEnd;
@@ -4524,6 +4526,55 @@ void test_write_conversion_inverse( int *status ){
       astAnnul( fs );
       astAnnul( map );
    }
+}
+
+/* Write a FrameSet whose current Frame has three axes, of which only the
+   second has a Symbol and a Label set. The other axes must be written,
+   and so read back, with their own default Symbols and Labels. */
+void test_write_frame_default_axes( int *status ){
+   AstFrame *frame;
+   AstFrame *frame2;
+   AstFrameSet *fs;
+   AstObject *obj;
+   char attr[ 20 ];
+   char value[ 100 ];
+   const char *file = "testyamlchan_frame_default_axes.asdf";
+   const char *name[ 2 ] = { "Symbol", "Label" };
+   int failed;
+   int iaxis;
+   int iname;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   frame = astFrame( 3, "Domain=PIX,Symbol(2)=b,Label(2)=Bee" );
+   fs = astFrameSet( astFrame( 3, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, astUnitMap( 3, " " ), frame );
+   if( write_asdf_file( (AstObject *) fs, file, &failed ) != 1 || failed ) {
+      stopit( 307, status );
+   } else {
+      obj = read_asdf_file( file );
+      if( !obj || !astIsAFrameSet( obj ) ) {
+         stopit( 308, status );
+      } else {
+         frame2 = astGetFrame( (AstFrameSet *) obj, AST__CURRENT );
+         for( iaxis = 1; iaxis <= 3 && *status == SAI__OK; iaxis++ ) {
+            for( iname = 0; iname < 2 && *status == SAI__OK; iname++ ) {
+               sprintf( attr, "%s(%d)", name[ iname ], iaxis );
+               strcpy( value, astGetC( frame, attr ) );
+               if( strcmp( astGetC( frame2, attr ), value ) ) {
+                  printf( "      %s read back as '%s', expected '%s'\n",
+                          attr, astGetC( frame2, attr ), value );
+                  stopit( 309, status );
+               }
+            }
+         }
+         astAnnul( frame2 );
+      }
+      if( obj ) astAnnul( obj );
+   }
+   astAnnul( fs );
+   astAnnul( frame );
+   remove( file );
 }
 
 #endif /* YAML_BACKEND */

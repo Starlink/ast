@@ -444,6 +444,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        A step from a SkyFrame through a TranMap whose forward Mapping is
 *        an angle conversion, and a TranMap whose forward Mapping is a
 *        UnitMap, lost the TranMap's inverse.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfFrame: write a copy of each axis's Symbol, Unit and
+*        Label, using the new function CopyString. The pointers returned
+*        were kept, and the default value of an axis attribute is returned
+*        in a buffer the next call overwrites, so every axis whose value
+*        was the default was written with the default of the last such
+*        axis.
 *class--
 */
 
@@ -838,6 +845,7 @@ static void ReadYAMLSequence( AstYamlChan *, AstKeyMap *, const char *, AstYamlP
 static void SetNotAsdf( AstCmpMap *, int, int * );
 static int Expanded( AstMapping *, int, int * );
 static int AsdfConversion( AstKeyMap *, int * );
+static char *CopyString( char *, const char *, int * );
 static void EndYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlMapping( AstYamlChan *, const char *, const char *, AstYamlEmitter *, int * );
@@ -13044,6 +13052,44 @@ static int Expanded( AstMapping *map, int series, int *status ){
           !astDoNotSimplify( map );
 }
 
+static char *CopyString( char *copy, const char *text, int *status ){
+/*
+*  Name:
+*     CopyString
+
+*  Purpose:
+*     Replace a copy of a string.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     char *CopyString( char *copy, const char *text, int *status )
+
+*  Description:
+*     This function frees a dynamically allocated string and returns a
+*     newly allocated copy of another.
+
+*  Parameters:
+*     copy
+*        The string to free. May be NULL.
+*     text
+*        The string to copy. May be NULL.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The copy of "text", to be freed with astFree, or NULL if "text" is
+*     NULL or an error occurs.
+
+*/
+
+   copy = astFree( copy );
+   if( !astOK || !text ) return copy;
+   return astStore( NULL, text, strlen( text ) + 1 );
+}
+
 static int AsdfConversion( AstKeyMap *km, int *status ){
 /*
 *  Name:
@@ -15825,8 +15871,8 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
 
 /* Local Variables: */
    AstKeyMap *ret;
+   char **copies;
    char *name;
-   const char **values;
    int iaxis;
    int naxes;
    int set;
@@ -15838,9 +15884,11 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    if ( !astOK ) return ret;
 
 /* Get the number of axes in the Frame, and allocate an array to hold a
-   string for each axis. */
+   string for each axis. Each string is a copy of the attribute value,
+   since the default value of an axis attribute is returned in a buffer
+   that the next call to get an attribute value overwrites. */
    naxes = astGetNaxes( obj );
-   values = astMalloc( naxes*sizeof( *values ) );
+   copies = astCalloc( naxes, sizeof( *copies ) );
    if( !astOK ) return ret;
 
 /* Create the returned KeyMap and store the appropriate ASDF tag. */
@@ -15863,9 +15911,11 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    set = 0;
    for( iaxis = 0; iaxis < naxes; iaxis++ ) {
       if( astTestSymbol( obj, iaxis ) ) set = 1;
-      values[ iaxis ] = astGetSymbol( obj, iaxis );
+      copies[ iaxis ] = CopyString( copies[ iaxis ],
+                                    astGetSymbol( obj, iaxis ), status );
    }
-   if( set ) Store1C( this, "axes_names", 0, ret, naxes, values, NULL, status );
+   if( set ) Store1C( this, "axes_names", 0, ret, naxes,
+                      (const char **) copies, NULL, status );
 
 /* Store the "unit" component of the required asdf structure as a
    vector using the key "unit". The value for each axis is the Unit
@@ -15873,10 +15923,11 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    set = 0;
    for( iaxis = 0; iaxis < naxes; iaxis++ ) {
       if( astTestUnit( obj, iaxis ) ) set = 1;
-      values[ iaxis ] = astGetUnit( obj, iaxis );
+      copies[ iaxis ] = CopyString( copies[ iaxis ],
+                                    astGetUnit( obj, iaxis ), status );
    }
-   if( set ) Store1C( this, "unit", 0, ret, naxes, values, "asdf/unit/unit-1.0.0",
-                      status );
+   if( set ) Store1C( this, "unit", 0, ret, naxes, (const char **) copies,
+                      "asdf/unit/unit-1.0.0", status );
 
 /* Store the "axis_physical_types" component of the required asdf structure
    as a vector using the key "axis_physical_types". The value for each axis is
@@ -15884,13 +15935,17 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    set = 0;
    for( iaxis = 0; iaxis < naxes; iaxis++ ) {
       if( astTestLabel( obj, iaxis ) ) set = 1;
-      values[ iaxis ] = astGetLabel( obj, iaxis );
+      copies[ iaxis ] = CopyString( copies[ iaxis ],
+                                    astGetLabel( obj, iaxis ), status );
    }
-   if( set ) Store1C( this, "axis_physical_types", 1, ret, naxes, values, NULL,
-                      status );
+   if( set ) Store1C( this, "axis_physical_types", 1, ret, naxes,
+                      (const char **) copies, NULL, status );
 
 /* Free resources. */
-   values = astFree( values );
+   for( iaxis = 0; iaxis < naxes && copies; iaxis++ ) {
+      copies[ iaxis ] = astFree( copies[ iaxis ] );
+   }
+   copies = astFree( copies );
 
 /* Annul the returned object if an error occurred. */
    if( !astOK ) ret = astAnnul( ret );

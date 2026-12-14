@@ -1,0 +1,1 @@
+The ASDF writer writes each axis of a Frame that has some axes' Symbol, Unit or Label set, and others' not, with that axis's own default, rather than the default of the last axis.
