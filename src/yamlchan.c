@@ -502,6 +502,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        components as searched: a rotation in such a CmpMap was not
 *        written at all, an affine was written as its parts, and a later
 *        write could differ from an earlier one.
+*     14-DEC-2026 (TIMJ):
+*        IsAsdfTransform: give each later appearance of a Mapping in the
+*        list it searches a copy of its own. A CmpMap holding one Mapping
+*        in two places gave the list two pointers to one Object, and a
+*        CmpMap made from two of them while each was given its Invert
+*        attribute in turn took the second Invert attribute for both, so
+*        the Mapping was written in one direction in both places.
 *class--
 */
 
@@ -6414,6 +6421,7 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
    int imap;
    int invert1;
    int invert2;
+   int jmap;
    int nmap;
    int old_inv0;
    int old_inv1;
@@ -6467,6 +6475,23 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
       } else {
          astMapList( (AstMapping *) map, series, astGetInvert( map ),
                      &nmap, &map_list, &invert_list );
+      }
+
+/* The list holds a Mapping more than once if the CmpMap holds it in more
+   than one place. Each Mapping in the list is given the Invert attribute
+   the list holds for it while it is used, and a CmpMap made from two of
+   them takes the Invert attribute each has when it is made, so give each
+   later appearance of a Mapping a copy of its own, which can hold a
+   different Invert attribute. */
+      for( imap = 1; imap < nmap && astOK; imap++ ) {
+         for( jmap = 0; jmap < imap; jmap++ ) {
+            if( map_list[ imap ] == map_list[ jmap ] ) {
+               new = astCopy( map_list[ imap ] );
+               (void) astAnnul( map_list[ imap ] );
+               map_list[ imap ] = new;
+               break;
+            }
+         }
       }
 
 /* Now search the list for sequences that match an equivalent ASDF

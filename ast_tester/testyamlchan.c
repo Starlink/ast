@@ -118,6 +118,7 @@ static void test_permmap_cycle_roundtrip( int *status );
 static void test_write_wcsmap_axes( int *status );
 static void test_read_class_names( int *status );
 static void test_write_ident_cmpmap( int *status );
+static void test_write_repeated_mapping( int *status );
 #endif
 
 
@@ -280,6 +281,7 @@ int main(void){
    test_write_wcsmap_axes( status );
    test_read_class_names( status );
    test_write_ident_cmpmap( status );
+   test_write_repeated_mapping( status );
 #endif
 
    astEnd;
@@ -4906,6 +4908,44 @@ void test_write_ident_cmpmap( int *status ){
       astAnnul( q );
       astAnnul( g );
    }
+   remove( file );
+}
+
+/* Write a Mapping that holds one diagonal MatrixMap in two places, in
+   its two directions, next to each other, followed by a MatrixMap and a
+   ShiftMap that form an affine. The MatrixMap must be written once with
+   its forward matrix and once with its inverse matrix. */
+void test_write_repeated_mapping( int *status ){
+   AstMapping *d;
+   AstMapping *h;
+   AstMapping *h1;
+   AstMapping *map;
+   const char *file = "testyamlchan_repeated_mapping.asdf";
+   double diag[ 2 ] = { 2.0, 3.0 };
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int failed;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   d = (AstMapping *) astMatrixMap( 2, 2, 1, diag, " " );
+   astInvert( d );
+   h1 = (AstMapping *) astCmpMap( d, astMatrixMap( 2, 2, 0, m, " " ), 1, " " );
+   astInvert( d );
+   h = (AstMapping *) astCmpMap( h1, astShiftMap( 2, shift, " " ), 1, " " );
+   map = (AstMapping *) astCmpMap( d, h, 1, " " );
+   if( write_asdf_file( (AstObject *) map, file, &failed ) != 1 || failed ) {
+      stopit( 334, status );
+   } else if( file_count( file, "[2.0, 0.0]" ) != 1 ||
+              file_count( file, "[0.5, 0.0]" ) != 1 ) {
+      printf( "      A Mapping held twice in a CmpMap was not written in "
+              "each of its directions\n" );
+      stopit( 335, status );
+   }
+   astAnnul( map );
+   astAnnul( h );
+   astAnnul( h1 );
+   astAnnul( d );
    remove( file );
 }
 
