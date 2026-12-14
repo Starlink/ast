@@ -509,6 +509,14 @@ f     The YamlChan class does not define any new routines beyond those
 *        CmpMap made from two of them while each was given its Invert
 *        attribute in turn took the second Invert attribute for both, so
 *        the Mapping was written in one direction in both places.
+*     14-DEC-2026 (TIMJ):
+*        Added SaveInvert and RestoreInvert, and used them in FindAffine,
+*        FindRotate3d, FindDivide, IsAsdfTransform, SetNotAsdf, WriteCmpMap
+*        and WriteTranMap, so that each Mapping whose Invert attribute is
+*        changed while it is written is given back its attribute as it
+*        was, set or not. The attribute was set to its old value, so a
+*        write left it set on the Object written and on the Mappings it
+*        holds, which changed their Native dumps.
 *class--
 */
 
@@ -901,6 +909,8 @@ static void ReadYAMLEvent( AstYamlChan *, AstYamlParser *, AstYamlEvent *, AstKe
 static void ReadYAMLItem( AstYamlChan *, AstYamlParser *, AstKeyMap *, const char *, int * );
 static void ReadYAMLSequence( AstYamlChan *, AstKeyMap *, const char *, AstYamlParser *, int * );
 static void SetNotAsdf( AstCmpMap *, int, int * );
+static int SaveInvert( AstMapping *, int * );
+static void RestoreInvert( AstMapping *, int, int * );
 static int Expanded( AstMapping *, int, int * );
 static int AsdfConversion( AstKeyMap *, int * );
 static char *CopyString( char *, const char *, int * );
@@ -2968,8 +2978,8 @@ static int FindAffine( int series, int *nmap, AstMapping **map_list,
             astMapPut0C( km, "PROXY_TYPE", "affine", NULL );
 
 /* Save the currrent values of the Invert flags for the two Mappings. */
-            oldinv0 = astGetInvert( map_list[ imap + 0 ] );
-            oldinv1 = astGetInvert( map_list[ imap + 1 ] );
+            oldinv0 = SaveInvert( map_list[ imap + 0 ], status );
+            oldinv1 = SaveInvert( map_list[ imap + 1 ], status );
 
 /* Temporarily set the Invert flag for both Mappings to the value it had
    when the supplied CmpMap was created. */
@@ -2993,8 +3003,8 @@ static int FindAffine( int series, int *nmap, AstMapping **map_list,
                              status );
 
 /* Restore the original Invert flags. */
-            astSetInvert( map_list[ imap + 0 ], oldinv0 );
-            astSetInvert( map_list[ imap + 1 ], oldinv1 );
+            RestoreInvert( map_list[ imap + 0 ], oldinv0, status );
+            RestoreInvert( map_list[ imap + 1 ], oldinv1, status );
 
 /* Annull the Mapping pointers. */
             map_list[ imap ] = astAnnul( map_list[ imap ] );
@@ -3204,9 +3214,9 @@ static int FindRotate3d( int series, int *nmap, AstMapping **map_list,
          if( invert_list[ imap  ] && !invert_list[ imap  + 2 ] ){
 
 /* Save the currrent values of the Invert flags for the three Mappings. */
-            oldinv0 = astGetInvert( map_list[ imap + 0 ] );
-            oldinv1 = astGetInvert( map_list[ imap + 1 ] );
-            oldinv2 = astGetInvert( map_list[ imap + 2 ] );
+            oldinv0 = SaveInvert( map_list[ imap + 0 ], status );
+            oldinv1 = SaveInvert( map_list[ imap + 1 ], status );
+            oldinv2 = SaveInvert( map_list[ imap + 2 ], status );
 
 /* Temporarily set the Invert flag for the MatrixMap to the value it had
    when the supplied CmpMap was created. */
@@ -3233,9 +3243,9 @@ static int FindRotate3d( int series, int *nmap, AstMapping **map_list,
                new = astCmpMap( tmp, map_list[ imap + 2 ], 1, " ", status );
 
 /* Restore the original Invert flags. */
-               astSetInvert( map_list[ imap + 0 ], oldinv0 );
-               astSetInvert( map_list[ imap + 1 ], oldinv1 );
-               astSetInvert( map_list[ imap + 2 ], oldinv2 );
+               RestoreInvert( map_list[ imap + 0 ], oldinv0, status );
+               RestoreInvert( map_list[ imap + 1 ], oldinv1, status );
+               RestoreInvert( map_list[ imap + 2 ], oldinv2, status );
 
 /* Annull the Mapping pointers. */
                tmp = astAnnul( tmp );
@@ -3259,7 +3269,7 @@ static int FindRotate3d( int series, int *nmap, AstMapping **map_list,
 
 /* Restore the original MatrixMap Invert flag. */
             } else {
-               astSetInvert( map_list[ imap + 1 ], oldinv1 );
+               RestoreInvert( map_list[ imap + 1 ], oldinv1, status );
             }
          }
       }
@@ -3485,7 +3495,7 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
 /* Save the original Invert flags, then set them to the required values
    so that the packed CmpMap records the correct effective direction. */
       for( i = 0; i < 4; i++ ) {
-         oldinv[ i ] = astGetInvert( map_list[ imap + i ] );
+         oldinv[ i ] = SaveInvert( map_list[ imap + i ], status );
       }
       for( i = 0; i < 4; i++ ) {
          astSetInvert( map_list[ imap + i ], invert_list[ imap + i ] );
@@ -3500,7 +3510,7 @@ static int FindDivide( AstYamlChan *this, int series, int *nmap,
 
 /* Restore the original Invert flags. */
       for( i = 0; i < 4; i++ ) {
-         astSetInvert( map_list[ imap + i ], oldinv[ i ] );
+         RestoreInvert( map_list[ imap + i ], oldinv[ i ], status );
       }
 
 /* Store a summary of the divide in the packed CmpMap's associated KeyMap. */
@@ -6525,9 +6535,9 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
 
 /* Save the original values of the Invert attribute in the first two
    Mappings, then set them to the required values. */
-            old_inv0 = astGetInvert( map_list[ 0 ] );
+            old_inv0 = SaveInvert( map_list[ 0 ], status );
             astSetInvert( map_list[ 0 ], invert_list[ 0 ] );
-            old_inv1 = astGetInvert( map_list[ 1 ] );
+            old_inv1 = SaveInvert( map_list[ 1 ], status );
             astSetInvert( map_list[ 1 ], invert_list[ 1 ] );
 
 /* Combine the first two Mappings. */
@@ -6535,8 +6545,8 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
                                             series, " ", status );
 
 /* Restore their original Invert values. */
-            astSetInvert( map_list[ 0 ], old_inv0 );
-            astSetInvert( map_list[ 1 ], old_inv1 );
+            RestoreInvert( map_list[ 0 ], old_inv0, status );
+            RestoreInvert( map_list[ 1 ], old_inv1, status );
 
 /* Annul the pointers since we do not need them any more. */
             map_list[ 0 ] = astAnnul( map_list[ 0 ] );
@@ -6551,7 +6561,7 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
 
 /* Save the original value of the Invert attribute in the current list
    Mapping then set it to the required value. */
-               old_inv0 = astGetInvert( map_list[ imap ] );
+               old_inv0 = SaveInvert( map_list[ imap ], status );
                astSetInvert( map_list[ imap ], invert_list[ imap ] );
 
 /* Combine the current list Mapping with the CmpMap containing the
@@ -6562,7 +6572,7 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
                new = (AstMapping *) tmp;
 
 /* Restore the original Invert value. */
-               astSetInvert( map_list[ imap ], old_inv0 );
+               RestoreInvert( map_list[ imap ], old_inv0, status );
 
 /* Annul the pointer since we do not need it any more. */
                map_list[ imap ] = astAnnul( map_list[ imap ] );
@@ -13118,10 +13128,10 @@ static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
 /* Get the two component Mappings inside the supplied CmpMap, with the
    Invert attributes it gives them when its own Invert attribute is
    "invert". */
-   old_invert = astGetInvert( map );
+   old_invert = SaveInvert( (AstMapping *) map, status );
    astSetInvert( map, invert );
    astDecompose( map, &map1, &map2, &series, &invert1, &invert2 );
-   astSetInvert( map, old_invert );
+   RestoreInvert( (AstMapping *) map, old_invert, status );
 
 /* If either component is a CmpMap that astMapList expanded into the list
    IsAsdfTransform searched, call this function recursively to flag it as
@@ -13136,6 +13146,77 @@ static void SetNotAsdf( AstCmpMap *map, int invert, int *status ){
 /* Free resources. */
    map1 = astAnnul( map1 );
    map2 = astAnnul( map2 );
+}
+
+static int SaveInvert( AstMapping *map, int *status ){
+/*
+*  Name:
+*     SaveInvert
+
+*  Purpose:
+*     Record the state of a Mapping's Invert attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     int SaveInvert( AstMapping *map, int *status )
+
+*  Description:
+*     This function returns a value that RestoreInvert uses to give a
+*     Mapping back the Invert attribute it had when this function was
+*     called: -1 if the attribute was not set, or its value if it was.
+*     The writer changes the Invert attribute of the Mappings it is given
+*     while it uses them, and must leave each attribute as it found it,
+*     set or not.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     -1 if the Invert attribute is not set, or its value.
+
+*/
+   return astTestInvert( map ) ? astGetInvert( map ) : -1;
+}
+
+static void RestoreInvert( AstMapping *map, int saved, int *status ){
+/*
+*  Name:
+*     RestoreInvert
+
+*  Purpose:
+*     Give a Mapping back the Invert attribute SaveInvert recorded.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     void RestoreInvert( AstMapping *map, int saved, int *status )
+
+*  Description:
+*     This function clears the Invert attribute of the Mapping if
+*     "saved" is -1, and otherwise sets it to "saved".
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping.
+*     saved
+*        The value SaveInvert returned for the Mapping.
+*     status
+*        Pointer to the inherited status variable.
+
+*/
+   if( saved < 0 ) {
+      astClearInvert( map );
+   } else {
+      astSetInvert( map, saved );
+   }
 }
 
 static int Expanded( AstMapping *map, int series, int *status ){
@@ -17373,8 +17454,8 @@ static AstKeyMap *WriteCmpMap( AstYamlChan *this, AstCmpMap *map,
 
 /* Temporarily set the Invert flags in the component Mappings to the
    required values, recording the old values first. */
-      old_invert1 = astGetInvert( map1 );
-      old_invert2 = astGetInvert( map2 );
+      old_invert1 = SaveInvert( map1, status );
+      old_invert2 = SaveInvert( map2, status );
       astSetInvert( map1, invert1 );
       astSetInvert( map2, invert2 );
 
@@ -17392,8 +17473,8 @@ static AstKeyMap *WriteCmpMap( AstYamlChan *this, AstCmpMap *map,
       }
 
 /* Reinstate the original invert flags. */
-      astSetInvert( map1, old_invert1 );
-      astSetInvert( map2, old_invert2 );
+      RestoreInvert( map1, old_invert1, status );
+      RestoreInvert( map2, old_invert2, status );
 
 /* Free pointers. */
       map1 = astAnnul( map1 );
@@ -18546,8 +18627,8 @@ static AstKeyMap *WriteTranMap( AstYamlChan *this, AstTranMap *map,
 
 /* Temporarily set the Invert flags in the component Mappings to the
    required values, recording the old values first. */
-   old_invert1 = astGetInvert( map1 );
-   old_invert2 = astGetInvert( map2 );
+   old_invert1 = SaveInvert( map1, status );
+   old_invert2 = SaveInvert( map2, status );
    astSetInvert( map1, invert1 );
    astSetInvert( map2, invert2 );
 
@@ -18572,8 +18653,8 @@ static AstKeyMap *WriteTranMap( AstYamlChan *this, AstTranMap *map,
                        status );
 
 /* Reinstate the original invert flags. */
-   astSetInvert( map1, old_invert1 );
-   astSetInvert( map2, old_invert2 );
+   RestoreInvert( map1, old_invert1, status );
+   RestoreInvert( map2, old_invert2, status );
 
 /* Free pointers. */
    map1 = astAnnul( map1 );

@@ -119,6 +119,7 @@ static void test_write_wcsmap_axes( int *status );
 static void test_read_class_names( int *status );
 static void test_write_ident_cmpmap( int *status );
 static void test_write_repeated_mapping( int *status );
+static void test_write_keeps_invert( int *status );
 #endif
 
 
@@ -282,6 +283,7 @@ int main(void){
    test_read_class_names( status );
    test_write_ident_cmpmap( status );
    test_write_repeated_mapping( status );
+   test_write_keeps_invert( status );
 #endif
 
    astEnd;
@@ -4946,6 +4948,79 @@ void test_write_repeated_mapping( int *status ){
    astAnnul( h );
    astAnnul( h1 );
    astAnnul( d );
+   remove( file );
+}
+
+/* Write CmpMaps none of whose Invert attributes is set: one that is no
+   single ASDF transform, holding an affine; one holding a TranMap; and
+   one holding a rotation. After each write no Invert attribute of the
+   CmpMap or of the Mappings it holds may be set, and its Native dump must
+   be as before. */
+void test_write_keeps_invert( int *status ){
+   AstMapping *map;
+   AstMapping *maps[ 3 ];
+   AstMapping *parts[ 6 ];
+   char *after;
+   char *before;
+   const char *file = "testyamlchan_keeps_invert.asdf";
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double r[ 9 ] = { 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int failed;
+   int i;
+   int j;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   parts[ 0 ] = (AstMapping *) astShiftMap( 2, shift, " " );
+   parts[ 1 ] = (AstMapping *) astMatrixMap( 2, 2, 0, m, " " );
+   parts[ 2 ] = (AstMapping *) astZoomMap( 2, 2.0, " " );
+   parts[ 3 ] = (AstMapping *) astSphMap( " " );
+   parts[ 4 ] = (AstMapping *) astMatrixMap( 3, 3, 0, r, " " );
+   parts[ 5 ] = (AstMapping *) astSphMap( " " );
+   maps[ 0 ] = (AstMapping *) astCmpMap( astCmpMap( parts[ 0 ], parts[ 1 ],
+                                                    1, " " ),
+                                         parts[ 2 ], 1, " " );
+   maps[ 1 ] = (AstMapping *) astCmpMap( astTranMap( parts[ 2 ], parts[ 0 ],
+                                                     " " ),
+                                         parts[ 1 ], 1, " " );
+   astSetI( parts[ 3 ], "Invert", 1 );
+   map = (AstMapping *) astCmpMap( parts[ 3 ], parts[ 4 ], 1, " " );
+   astClear( parts[ 3 ], "Invert" );
+   maps[ 2 ] = (AstMapping *) astCmpMap( map, parts[ 5 ], 1, " " );
+   astAnnul( map );
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      before = astToString( maps[ i ] );
+      if( write_asdf_file( (AstObject *) maps[ i ], file, &failed ) != 1 ||
+          failed ) {
+         stopit( 336, status );
+      } else {
+         if( astTest( maps[ i ], "Invert" ) ) {
+            printf( "      A write set the Invert attribute of the CmpMap "
+                    "written (case %d)\n", i );
+            stopit( 337, status );
+         }
+         for( j = 0; j < 6 && *status == SAI__OK; j++ ) {
+            if( astTest( parts[ j ], "Invert" ) ) {
+               printf( "      A write set the Invert attribute of a Mapping "
+                       "the CmpMap holds (case %d, Mapping %d)\n", i, j );
+               stopit( 338, status );
+            }
+         }
+         after = astToString( maps[ i ] );
+         if( *status == SAI__OK && ( !before || !after ||
+                                     strcmp( before, after ) ) ) {
+            printf( "      A write changed the Native dump of the CmpMap "
+                    "written (case %d)\n", i );
+            stopit( 339, status );
+         }
+         after = astFree( after );
+      }
+      before = astFree( before );
+   }
+   for( i = 0; i < 3; i++ ) astAnnul( maps[ i ] );
+   for( j = 0; j < 6; j++ ) astAnnul( parts[ j ] );
    remove( file );
 }
 
