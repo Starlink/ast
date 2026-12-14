@@ -115,6 +115,7 @@ static void test_write_frame_default_axes( int *status );
 static void test_write_one_element_sequences( int *status );
 static void test_write_one_frame( int *status );
 static void test_permmap_cycle_roundtrip( int *status );
+static void test_write_wcsmap_axes( int *status );
 #endif
 
 
@@ -274,6 +275,7 @@ int main(void){
    test_write_one_element_sequences( status );
    test_write_one_frame( status );
    test_permmap_cycle_roundtrip( status );
+   test_write_wcsmap_axes( status );
 #endif
 
    astEnd;
@@ -4706,6 +4708,39 @@ void test_permmap_cycle_roundtrip( int *status ){
    check_written_fs( fs, file, "A cyclic PermMap", 321, status );
    astAnnul( fs );
    astAnnul( map );
+}
+
+/* Write FrameSets holding an inverted TAN WcsMap whose longitude axis is
+   not its first: of two axes, with the latitude axis first, to an ICRS
+   SkyFrame, and of three axes, with the longitude and latitude axes the
+   second and third, and the third and first. Each must read back
+   transforming points as the FrameSet does, in both directions. */
+void test_write_wcsmap_axes( int *status ){
+   AstFrameSet *fs;
+   AstWcsMap *map;
+   const char *file = "testyamlchan_wcsmap_axes.asdf";
+   const char *label[ 3 ] = { "A WcsMap with its latitude axis first",
+                              "A WcsMap of three axes, longitude second",
+                              "A WcsMap of three axes, longitude third" };
+   int axes[ 3 ][ 3 ] = { { 2, 2, 1 }, { 3, 2, 3 }, { 3, 3, 1 } };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      map = astWcsMap( axes[ i ][ 0 ], AST__TAN, axes[ i ][ 1 ],
+                       axes[ i ][ 2 ], " " );
+      astInvert( map );
+      fs = astFrameSet( astFrame( axes[ i ][ 0 ], "Domain=PIXEL" ), " " );
+      if( i == 0 ) {
+         astAddFrame( fs, AST__BASE, map, astSkyFrame( "System=ICRS" ) );
+      } else {
+         astAddFrame( fs, AST__BASE, map, astFrame( 3, "Domain=WORLD" ) );
+      }
+      check_written_fs( fs, file, label[ i ], 325, status );
+      astAnnul( fs );
+      astAnnul( map );
+   }
 }
 
 #endif /* YAML_BACKEND */

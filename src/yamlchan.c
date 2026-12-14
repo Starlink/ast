@@ -476,6 +476,16 @@ f     The YamlChan class does not define any new routines beyond those
 *        more axes cyclically was read with the wrong inverse, and the
 *        constants were dropped, so a constant whose custom inverse is a
 *        remap_axes gave bad values.
+*     13-DEC-2026 (TIMJ):
+*        WriteWcsMap: put the projection of a WcsMap of two axes whose
+*        latitude axis is its first between remap_axes transforms that
+*        swap the axes, as for a WcsMap of more axes, and give the PermMap
+*        that reorders the axes the inperm array that undoes the
+*        reordering. The bare projection was written, whose first axis is
+*        the longitude, and the remap_axes after the projection of a
+*        WcsMap of more axes, the inverse of a PermMap with no inperm
+*        array, left the axes in the projection's order, so either WcsMap
+*        was written as a transform that gave its axes in another order.
 *class--
 */
 
@@ -18865,6 +18875,7 @@ static AstKeyMap *WriteWcsMap( AstYamlChan *this, AstWcsMap *map,
    AstPermMap *pm;
    AstUnitMap *um;
    const char *class;
+   int *inperm;
    int *outperm;
    int iin;
    int ilat;
@@ -18902,32 +18913,36 @@ static AstKeyMap *WriteWcsMap( AstYamlChan *this, AstWcsMap *map,
    the supplied WcsMap. */
       pix2sky = astGetInvert( map );
 
-/* If there are no extra axes, we can write the WcsMap out as an ASDF
-   projection of a suitable class. */
-      if( nax == 2 ) {
+/* If there are no extra axes, and the longitude axis is the first, we
+   can write the WcsMap out as an ASDF projection of a suitable class,
+   whose first input and output are the longitude. */
+      if( nax == 2 && ilon == 0 ) {
          ret = WriteAsdfProjection( this, class, pix2sky, km_pv, mapinv,
                                     GetName( this, name, (AstMapping *) map,
                                              status ), status );
 
-/* If there are any extra axes, we must use an ASDF projection in
-   parallel with an identity transform, with suitable remap_axes
-   transforms before and after, which will reorder the axes to be like
-   those of the WcsMap. */
+/* If there are any extra axes, or the latitude axis is the first, we
+   must use an ASDF projection, in parallel with an identity transform of
+   any extra axes, with suitable remap_axes transforms before and after,
+   which will reorder the axes to be like those of the WcsMap. */
       } else {
 
 /* Create a KeyMap holding the ASDF properties of the projection. */
          km_proj = WriteAsdfProjection( this, class, pix2sky, km_pv, NULL, NULL,
                                         status );
 
-/* Create a suitable UnitMap to place in parallel with the above
-   projection. */
-         um = astUnitMap( nax - 2, " ", status );
-
-/* Create an ASDF concatenate that puts the Unitmap and projection in
-   parallel. */
-         km_conc = WriteAsdfConcatenate( this, (AstObject *) km_proj,
-                                         (AstObject *) um, NULL, NULL,
-                                         status );
+/* If there are extra axes, create a suitable UnitMap to place in
+   parallel with the above projection, and an ASDF concatenate that puts
+   the Unitmap and projection in parallel. */
+         if( nax > 2 ) {
+            um = astUnitMap( nax - 2, " ", status );
+            km_conc = WriteAsdfConcatenate( this, (AstObject *) km_proj,
+                                            (AstObject *) um, NULL, NULL,
+                                            status );
+         } else {
+            um = NULL;
+            km_conc = astClone( km_proj );
+         }
 
 /* Create a PermMap that reorders the inputs to those expected by the
    above concatenate. */
@@ -18949,8 +18964,15 @@ static AstKeyMap *WriteWcsMap( AstYamlChan *this, AstWcsMap *map,
                }
             }
 
-/* Create the PermMap. Only the forward transformation is used. */
-            pm = astPermMap( nax, NULL, nax, outperm, NULL, " ", status );
+/* Create an array holding the zero-based index of the output that feeds
+   each input in the inverse direction, which undoes the reordering. */
+            inperm = astMalloc( nax*sizeof(*inperm ) );
+            if( inperm ) {
+               for( iout = 0; iout < nax; iout++ ) inperm[ outperm[ iout ] ] = iout;
+            }
+
+/* Create the PermMap. */
+            pm = astPermMap( nax, inperm, nax, outperm, NULL, " ", status );
 
 /* Create an ASDF compose that puts the PermMap and the ASDF concatenate
    in series. */
@@ -18970,11 +18992,12 @@ static AstKeyMap *WriteWcsMap( AstYamlChan *this, AstWcsMap *map,
                                              status ), status );
 /* Free resources. */
             pm = astAnnul( pm );
+            inperm = astFree( inperm );
             outperm = astFree( outperm );
             km_comp = astAnnul( km_comp );
          }
 
-         um = astAnnul( um );
+         if( um ) um = astAnnul( um );
          km_proj = astAnnul( km_proj );
          km_conc = astAnnul( km_conc );
       }

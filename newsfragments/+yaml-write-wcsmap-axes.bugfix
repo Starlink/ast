@@ -1,0 +1,1 @@
+The ASDF writer writes a WcsMap whose longitude and latitude axes are not its first two, such as one whose latitude axis is its first, as a transform that gives its axes in the WcsMap's order.
