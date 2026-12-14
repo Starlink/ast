@@ -311,6 +311,12 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        Plot, which read beyond the end of the FrameSet.
 *     10-DEC-2026 (TIMJ):
 *        GetAllVariants: initialise the returned pointer.
+*     13-DEC-2026 (TIMJ):
+*        FrameChain: invert the copy of each Mapping that starts a link
+*        according to the direction in which the path uses that Mapping.
+*        The direction of the first Mapping on the path was used, so a
+*        path that went up the tree and then down returned a FrameSet
+*        whose links on the way down were inverted.
 *class--
 */
 
@@ -4223,7 +4229,7 @@ static AstFrameSet *FrameChain( AstFrameSet *this, int method,
                   totmap = tmp;
                } else {
                   totmap = astCopy( path[ ipath ] );
-                  if ( !forward[ 0 ] ) astInvert( totmap );
+                  if ( !forward[ ipath ] ) astInvert( totmap );
                }
 
 /* If the Mapping has an associated Frame, the Frame will describe the outputs

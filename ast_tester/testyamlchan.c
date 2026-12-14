@@ -99,6 +99,7 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
                               const char *label, int code, int *status );
 static void test_write_merged_scaling( int *status );
 static void test_write_compose_one_left( int *status );
+static void test_write_frameset_paths( int *status );
 #endif
 
 
@@ -242,6 +243,7 @@ int main(void){
    test_write_cmpmap_pattern_error( status );
    test_write_merged_scaling( status );
    test_write_compose_one_left( status );
+   test_write_frameset_paths( status );
 #endif
 
    astEnd;
@@ -3905,6 +3907,52 @@ void test_write_compose_one_left( int *status ){
    astAnnul( map );
    astAnnul( inv );
    astAnnul( fwd );
+}
+
+/* Write FrameSets whose paths from the base Frame to the current Frame use
+   Mappings in different directions: in a tree of four Frames, a path up
+   from a leaf to the root and down two links to another leaf, and the
+   same path the other way, and a FrameSet merged in at a Frame that is
+   not its base Frame, so that a link on the path records the inverse of
+   the Mapping it is used for. Each must read back transforming points as
+   the FrameSet does, in both directions. */
+void test_write_frameset_paths( int *status ){
+   AstFrameSet *fs;
+   AstFrameSet *other;
+   const char *file = "testyamlchan_frameset_paths.asdf";
+   const char *label[ 3 ] = { "A path up and then down a tree",
+                              "A path up a tree and then down",
+                              "A path along a link merged reversed" };
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      if( i < 2 ) {
+         fs = astFrameSet( astFrame( 2, "Domain=ROOT" ), " " );
+         astAddFrame( fs, 1, astShiftMap( 2, shift, " " ),
+                      astFrame( 2, "Domain=LEFT" ) );
+         astAddFrame( fs, 1, astZoomMap( 2, 3.0, " " ),
+                      astFrame( 2, "Domain=MIDDLE" ) );
+         astAddFrame( fs, 3, astMatrixMap( 2, 2, 0, m, " " ),
+                      astFrame( 2, "Domain=RIGHT" ) );
+         astSetI( fs, "Base", i ? 4 : 2 );
+         astSetI( fs, "Current", i ? 2 : 4 );
+      } else {
+         other = astFrameSet( astFrame( 2, "Domain=B1" ), " " );
+         astAddFrame( other, AST__BASE, astZoomMap( 2, 3.0, " " ),
+                      astFrame( 2, "Domain=B2" ) );
+         fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+         astAddFrame( fs, AST__BASE, astShiftMap( 2, shift, " " ), other );
+         astAnnul( other );
+         astSetI( fs, "Base", 1 );
+         astSetI( fs, "Current", 2 );
+      }
+      check_written_fs( fs, file, label[ i ], 267, status );
+      astAnnul( fs );
+   }
 }
 
 #endif /* YAML_BACKEND */
