@@ -340,6 +340,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteProxyDivide: do not write an inverted Mapping as a divide.
 *        A divide read from ASDF and then inverted was written as the
 *        divide it inverts.
+*     13-DEC-2026 (TIMJ):
+*        WriteMatrixMap, FindAffine: do not write a MatrixMap in a
+*        direction for which it has no matrix, such as an inverted
+*        MatrixMap whose matrix is singular. The matrix was taken from
+*        uninitialised memory.
 *class--
 */
 
@@ -2766,10 +2771,15 @@ static int FindAffine( int series, int *nmap, AstMapping **map_list,
       if( astIsAMatrixMap( map_list[ imap ] ) &&
           astIsAShiftMap( map_list[ imap + 1 ] ) ) {
 
-/* An ASDF affine is restricted to be exactly 2-dimensional. */
+/* An ASDF affine is restricted to be exactly 2-dimensional. The
+   MatrixMap must also have a matrix for the direction in which the list
+   uses it: one used inverted whose matrix is singular has none. */
          if( astGetNin( map_list[ imap ] ) == 2 &&
              astGetNin( map_list[ imap + 1 ] ) == 2 &&
-             astGetNout( map_list[ imap + 1 ] ) == 2 ){
+             astGetNout( map_list[ imap + 1 ] ) == 2 &&
+             ( ( invert_list[ imap ] == astGetInvert( map_list[ imap ] ) ) ?
+               astGetTranForward( map_list[ imap ] ) :
+               astGetTranInverse( map_list[ imap ] ) ) ){
 
 /* Create a KeyMap to store the properties of the affine. */
             km = astKeyMap( " ", status );
@@ -16907,8 +16917,11 @@ static AstKeyMap *WriteMatrixMap( AstYamlChan *this, AstMatrixMap *map,
 /* Check the global error status. */
    if ( !astOK ) return ret;
 
-/* Check the MatrixMap is square and 2-dimensional. */
-   if( astGetNin( map ) == 2 && astGetNout( map ) == 2 ){
+/* Check the MatrixMap is square and 2-dimensional, and that its forward
+   transformation is defined. An inverted MatrixMap whose matrix is
+   singular has no matrix to write. */
+   if( astGetNin( map ) == 2 && astGetNout( map ) == 2 &&
+       astGetTranForward( map ) ){
 
 /* Get the forward matrix applied by the MatrixMap. */
       matrix = astMtrGet( map, 1, 1, &form );

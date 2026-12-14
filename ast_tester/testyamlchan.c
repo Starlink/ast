@@ -90,6 +90,7 @@ static void test_write_divide_unwritable_operand( int *status );
 static void test_write_divide_unwritable_inverse( int *status );
 static void test_write_divide_hidden_inversion( int *status );
 static void test_write_divide_inverted( int *status );
+static void test_write_matrixmap_singular_inverted( int *status );
 #endif
 
 
@@ -228,6 +229,7 @@ int main(void){
    test_write_divide_unwritable_inverse( status );
    test_write_divide_hidden_inversion( status );
    test_write_divide_inverted( status );
+   test_write_matrixmap_singular_inverted( status );
 #endif
 
    astEnd;
@@ -3528,6 +3530,93 @@ void test_write_divide_inverted( int *status ){
    astAnnul( map );
    astAnnul( frm1 );
    astAnnul( frm2 );
+}
+
+/* Write an inverted MatrixMap whose matrix is singular, so that it has
+   no inverse matrix: alone, as the Mapping of a FrameSet, and as the
+   matrix of an affine (followed by a ShiftMap) in a FrameSet. The
+   transformation it would be written with is not defined, so nothing
+   must be written, and astWrite must return 0 without an error. The
+   same shapes made from a matrix that is not singular must be written
+   with the inverse matrix, and those in a FrameSet must read back to
+   the same transformation. */
+void test_write_matrixmap_singular_inverted( int *status ){
+   AstFrame *frm1;
+   AstFrame *frm2;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstMapping *map2;
+   AstMatrixMap *mm;
+   AstObject *obj;
+   char label[ 80 ];
+   const char *file = "testyamlchan_matrixmap_singular.asdf";
+   double regular[ 4 ] = { 1.0, 2.0, 3.0, 4.0 };
+   double shift[ 2 ] = { 3.0, 5.0 };
+   double singular[ 4 ] = { 1.0, 2.0, 2.0, 4.0 };
+   int failed;
+   int k;
+   int nobj;
+   int sing;
+   static const char *what[] = { "alone", "in a FrameSet",
+                                 "as an affine in a FrameSet" };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( sing = 1; sing >= 0 && *status == SAI__OK; sing-- ) {
+      for( k = 0; k < 3 && *status == SAI__OK; k++ ) {
+         mm = astMatrixMap( 2, 2, 0, sing ? singular : regular, " " );
+         astInvert( mm );
+         if( k == 2 ) {
+            map = (AstMapping *) astCmpMap( mm, astShiftMap( 2, shift, " " ),
+                                            1, " " );
+         } else {
+            map = (AstMapping *) astClone( mm );
+         }
+         frm1 = astFrame( 2, "Domain=PIXEL" );
+         frm2 = astFrame( 2, "Domain=WORLD" );
+         fs = astFrameSet( frm1, " " );
+         astAddFrame( fs, AST__BASE, map, frm2 );
+
+         nobj = write_asdf_file( k ? (AstObject *) fs : (AstObject *) map,
+                                 file, &failed );
+         if( sing ) {
+            if( nobj != 0 || failed || file_contains( file, "ASDF" ) ) {
+               printf( "  An inverted singular MatrixMap, written %s, gave "
+                       "%d with%s an error:\n%s", what[ k ], nobj,
+                       failed ? "" : "out", err_buf );
+               stopit( 253, status );
+            }
+         } else if( nobj != 1 || failed ) {
+            printf( "  An inverted MatrixMap, written %s, gave %d with%s "
+                    "an error:\n%s", what[ k ], nobj, failed ? "" : "out",
+                    err_buf );
+            stopit( 254, status );
+         } else if( k ) {
+            obj = read_asdf_file( file );
+            if( !obj || !astIsAFrameSet( obj ) ) {
+               printf( "  An inverted MatrixMap, written %s, did not read "
+                       "back as a FrameSet:\n%s", what[ k ], err_buf );
+               stopit( 255, status );
+            } else {
+               map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
+                                     AST__CURRENT );
+               snprintf( label, sizeof( label ), "An inverted MatrixMap "
+                         "written %s", what[ k ] );
+               check_same_tran( map, map2, 2, 1, 1.0E-12, label, 256,
+                                status );
+               astAnnul( map2 );
+            }
+            if( obj ) astAnnul( obj );
+         }
+
+         remove( file );
+         astAnnul( fs );
+         astAnnul( map );
+         astAnnul( mm );
+         astAnnul( frm1 );
+         astAnnul( frm2 );
+      }
+   }
 }
 
 #endif /* YAML_BACKEND */
