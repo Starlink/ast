@@ -436,6 +436,14 @@ f     The YamlChan class does not define any new routines beyond those
 *        CmpMap holding it and, the flag lasting, on what had been written
 *        before; and a component was flagged for the wrong direction when
 *        its own Invert attribute differed from the CmpMap's.
+*     13-DEC-2026 (TIMJ):
+*        SimplifyAsdf: neither cancel nor merge a conversion between
+*        radians and degrees, nor remove an identity, that has a custom
+*        inverse, using the new function AsdfConversion, which also takes
+*        a concatenate to be a conversion only if both its components are.
+*        A step from a SkyFrame through a TranMap whose forward Mapping is
+*        an angle conversion, and a TranMap whose forward Mapping is a
+*        UnitMap, lost the TranMap's inverse.
 *class--
 */
 
@@ -829,6 +837,7 @@ static void ReadYAMLItem( AstYamlChan *, AstYamlParser *, AstKeyMap *, const cha
 static void ReadYAMLSequence( AstYamlChan *, AstKeyMap *, const char *, AstYamlParser *, int * );
 static void SetNotAsdf( AstCmpMap *, int, int * );
 static int Expanded( AstMapping *, int, int * );
+static int AsdfConversion( AstKeyMap *, int * );
 static void EndYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlMapping( AstYamlChan *, const char *, const char *, AstYamlEmitter *, int * );
@@ -13035,6 +13044,97 @@ static int Expanded( AstMapping *map, int series, int *status ){
           !astDoNotSimplify( map );
 }
 
+static int AsdfConversion( AstKeyMap *km, int *status ){
+/*
+*  Name:
+*     AsdfConversion
+
+*  Purpose:
+*     Identify an ASDF transform that converts between radians and
+*     degrees.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     int AsdfConversion( AstKeyMap *km, int *status )
+
+*  Description:
+*     This function returns a flag indicating if the supplied ASDF
+*     transform converts from radians to degrees, from degrees to
+*     radians, or neither. A conversion is named "AST__DR2D" or
+*     "AST__DD2R" (see AddR2D and WriteZoomMap), and is either a scale or
+*     a concatenate of two conversions in the same direction. It has no
+*     custom inverse: a transform with one does something else in its
+*     inverse direction, so SimplifyAsdf may neither cancel it nor merge
+*     it into another transform, which would discard its inverse. The
+*     same holds for a concatenate holding such a transform, which may
+*     take one of the names from the ID or Ident attribute of the Mapping
+*     it was written from, and passes it on to its components.
+
+*  Parameters:
+*     km
+*        Pointer to a KeyMap holding the ASDF transform.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     1 if the transform converts from radians to degrees, -1 if it
+*     converts from degrees to radians, and zero otherwise.
+
+*/
+
+/* Local Variables: */
+   AstKeyMap *tr[ 2 ];
+   const char *name;
+   const char *tag;
+   int nel;
+   int result;
+
+/* Initialise */
+   result = 0;
+
+/* Check the global error status. */
+   if ( !astOK ) return result;
+
+/* Get the direction of conversion the name gives, if any. A transform
+   with a custom inverse is no conversion. */
+   name = NULL;
+   if( astMapGet0C( km, "name", &name ) && name &&
+       !astMapHasKey( km, "inverse" ) ) {
+      if( !strcmp( name, "AST__DR2D" ) ) {
+         result = 1;
+      } else if( !strcmp( name, "AST__DD2R" ) ) {
+         result = -1;
+      }
+   }
+
+/* Check the transform is a scale, or a concatenate of conversions in the
+   same direction. */
+   if( result ) {
+      tag = "";
+      astMapGet0C( km, "YAMLTAG", &tag );
+      if( strstr( tag, "/concatenate-" ) ) {
+         if( astMapGet1A( km, "forward", 2, &nel, (AstObject **) tr ) ) {
+            if( nel != 2 || AsdfConversion( tr[ 0 ], status ) != result ||
+                AsdfConversion( tr[ 1 ], status ) != result ) {
+               result = 0;
+            }
+            tr[ 0 ] = astAnnul( tr[ 0 ] );
+            if( nel > 1 ) tr[ 1 ] = astAnnul( tr[ 1 ] );
+         } else {
+            result = 0;
+         }
+
+      } else if( !strstr( tag, "/scale-" ) ) {
+         result = 0;
+      }
+   }
+
+   return result;
+}
+
 static int AsdfConversionAxes( AstKeyMap *km, int *status ){
 /*
 *  Name:
@@ -13281,10 +13381,11 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
          if( SimplifyAsdf( this, pkm, status ) ) ret = 1;
 
 /* If the current transform is an identity, annull it and store a NULL
-   pointer in its place. */
+   pointer in its place. An identity with a custom inverse is not an
+   identity in its inverse direction, so it is kept. */
          tag = "";
          astMapGet0C( *pkm, "YAMLTAG", &tag );
-         if( strstr( tag, "identity" ) ) {
+         if( strstr( tag, "identity" ) && !astMapHasKey( *pkm, "inverse" ) ) {
             if( !ndim ) ndim = AsdfConversionAxes( pkm[ 0 ], status );
             pkm[ 0 ] = astAnnul( pkm[ 0 ] );
             ret = 1;
@@ -13318,18 +13419,10 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
 
 /* Note if the current transform is used to convert from radians to
    degrees, degrees to radians, or neither. This is shown by its
-   "name" property being "AST__DR2D" or ""AST__DD2R"). */
-         r2d = 0;
-         name = NULL;
-         astMapGet0C( *pkm, "name", &name );
-         if( name ) {
-            if( !strcmp( name, "AST__DR2D" ) ) {
-               r2d = 1;
-            } else if( !strcmp( name, "AST__DD2R" ) ) {
-               r2d = -1;
-            }
-            nr2d_found++;
-         }
+   "name" property being "AST__DR2D" or ""AST__DD2R"), and by its having
+   no custom inverse (see AsdfConversion). */
+         r2d = AsdfConversion( *pkm, status );
+         if( r2d ) nr2d_found++;
 
 /* If the current transform is used to convert from radians to
    degrees we may be able to remove it. */
@@ -13405,18 +13498,8 @@ static int SimplifyAsdf( AstYamlChan *this, AstKeyMap **km, int *status ){
       for( ikm = 0; ikm < nkm && nr2d_removed < nr2d_found; ikm++,pkm++ ) {
 
 /* Note if the current transform is used to convert from radians to
-   degrees, degrees to radians, or neither. This is shown by its
-   "name" property being "AST__DR2D" or ""AST__DD2R"). */
-         r2d = 0;
-         name = NULL;
-         astMapGet0C( *pkm, "name", &name );
-         if( name ) {
-            if( !strcmp( name, "AST__DR2D" ) ) {
-               r2d = 1;
-            } else if( !strcmp( name, "AST__DD2R" ) ) {
-               r2d = -1;
-            }
-         }
+   degrees, degrees to radians, or neither. */
+         r2d = AsdfConversion( *pkm, status );
 
 /* If the current transform is a rad:deg conversion we may be able
    to remove it. First try to merge the current transform with the

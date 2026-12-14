@@ -110,6 +110,7 @@ static void test_write_ecliptic( int *status );
 static void test_write_parallel_affine( int *status );
 static void test_write_affine_after_inverted_write( int *status );
 static void test_write_component_affine( int *status );
+static void test_write_conversion_inverse( int *status );
 #endif
 
 
@@ -264,6 +265,7 @@ int main(void){
    test_write_parallel_affine( status );
    test_write_affine_after_inverted_write( status );
    test_write_component_affine( status );
+   test_write_conversion_inverse( status );
 #endif
 
    astEnd;
@@ -4469,6 +4471,45 @@ void test_write_component_affine( int *status ){
       astAnnul( g );
    }
    remove( file );
+}
+
+/* Write FrameSets whose steps hold a transform that SimplifyAsdf would
+   remove, were it not for its custom inverse: from an ICRS SkyFrame, a
+   TranMap whose forward Mapping is a ZoomMap converting radians to
+   degrees, which the conversion from degrees to radians before it would
+   cancel, and, between plain Frames, a TranMap whose forward Mapping is a
+   UnitMap, after a ShiftMap, which would be removed as an identity. Each
+   must read back transforming points as the FrameSet does, in both
+   directions. */
+void test_write_conversion_inverse( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   const char *file = "testyamlchan_conversion_inverse.asdf";
+   const char *label[ 2 ] = { "A TranMap of an angle conversion from a "
+                              "SkyFrame",
+                              "A ShiftMap and a TranMap of a UnitMap" };
+   double shift[ 2 ] = { 0.1, 0.2 };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      if( i == 0 ) {
+         map = (AstMapping *) astTranMap( astZoomMap( 2, AST__DR2D, " " ),
+                                          astZoomMap( 2, 0.5, " " ), " " );
+         fs = astFrameSet( astSkyFrame( "System=ICRS" ), " " );
+      } else {
+         map = (AstMapping *) astCmpMap( astShiftMap( 2, shift, " " ),
+                                         astTranMap( astUnitMap( 2, " " ),
+                                                     astZoomMap( 2, 0.5, " " ),
+                                                     " " ), 1, " " );
+         fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      }
+      astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=WORLD" ) );
+      check_written_fs( fs, file, label[ i ], 299 + 4*i, status );
+      astAnnul( fs );
+      astAnnul( map );
+   }
 }
 
 #endif /* YAML_BACKEND */
