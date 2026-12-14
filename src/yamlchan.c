@@ -522,6 +522,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        if its "forward" list has one, as AsdfConversionAxes does. An
 *        empty list left the pointer annulled uninitialised. The writer
 *        makes no such concatenate, so no document written was affected.
+*     14-DEC-2026 (TIMJ):
+*        Copy: mark the input YamlChan as unused, which it is.
 *class--
 */
 
@@ -1394,6 +1396,10 @@ static void Copy( const AstObject *objin, AstObject *objout, int *status ) {
 
 /* Check the global error status. */
    if ( !astOK ) return;
+
+/* Nothing is taken from the input YamlChan: its attributes have been
+   copied already, by the parent class. */
+   (void) objin;
 
 /* Obtain a pointer to the output YamlChan. */
    out = (AstYamlChan *) objout;
