@@ -415,6 +415,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteAsdfBaseFrame writes for an ECLIPTIC SkyFrame and the class
 *        documentation lists, as well as the tag ecliptic accepted
 *        before. A celestial_frame with that reference frame was refused.
+*     13-DEC-2026 (TIMJ):
+*        FindAffine, FindRotate3d: search only a list of Mappings applied
+*        in series. Mappings applied in parallel were matched, and written
+*        as one affine or rotate3d that transformed points differently.
 *class--
 */
 
@@ -2833,8 +2837,10 @@ static int FindAffine( int series, int *nmap, AstMapping **map_list,
 /* Initialise */
    result = 0;
 
-/* Check inherited status */
-   if( !astOK ) return result;
+/* Check inherited status. An affine is a MatrixMap and a ShiftMap
+   applied in series, so only a list of Mappings applied in series can
+   hold one. */
+   if( !astOK || !series ) return result;
 
 /* Loop through the Mappings in the list. We do not check the final
    Mapping since it cannot be the first Mapping in a sequence of two. */
@@ -3077,8 +3083,10 @@ static int FindRotate3d( int series, int *nmap, AstMapping **map_list,
 /* Initialise */
    result = 0;
 
-/* Check inherited status */
-   if( !astOK ) return result;
+/* Check inherited status. A rotate3d is a SphMap, a MatrixMap and a
+   SphMap applied in series, so only a list of Mappings applied in series
+   can hold one. */
+   if( !astOK || !series ) return result;
 
 /* Loop through the Mappings in the list. We do not check the final two
    Mappings since they cannot be the first Mapping in a sequence of

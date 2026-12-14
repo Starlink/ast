@@ -107,6 +107,7 @@ static void test_write_matrixmap_bad_element( int *status );
 static void test_write_skyframe_permuted( int *status );
 static void test_write_healpix( int *status );
 static void test_write_ecliptic( int *status );
+static void test_write_parallel_affine( int *status );
 #endif
 
 
@@ -258,6 +259,7 @@ int main(void){
    test_write_skyframe_permuted( status );
    test_write_healpix( status );
    test_write_ecliptic( status );
+   test_write_parallel_affine( status );
 #endif
 
    astEnd;
@@ -3775,10 +3777,11 @@ void test_write_frame_many_axes( int *status ){
 }
 
 /* Write a parallel CmpMap of a MatrixMap of two inputs and three outputs
-   and a ShiftMap of two axes. Matching it as an affine makes a series
-   CmpMap of the two, which reports an error; the write must stop there
-   with that error, writing nothing, rather than go on to write the
-   components. */
+   and a ShiftMap of two axes. A MatrixMap and a ShiftMap in parallel are
+   not an affine, so the write must not try to join them into one (which
+   reports an error, as they cannot be joined in series), and as the
+   MatrixMap cannot be written, it must write nothing, without an
+   error. */
 void test_write_cmpmap_pattern_error( int *status ){
    AstMapping *map;
    const char *file = "testyamlchan_cmpmap_pattern_error.asdf";
@@ -3792,8 +3795,7 @@ void test_write_cmpmap_pattern_error( int *status ){
    map = (AstMapping *) astCmpMap( astMatrixMap( 2, 3, 0, m6, " " ),
                                    astShiftMap( 2, shift, " " ), 0, " " );
    nobj = write_asdf_file( (AstObject *) map, file, &failed );
-   if( nobj != 0 || !failed || file_contains( file, "ASDF" ) ||
-       !strstr( err_buf, "number of output coordinates" ) ) {
+   if( nobj != 0 || failed || file_contains( file, "ASDF" ) ) {
       printf( "  A parallel CmpMap of a 2-to-3 MatrixMap and a ShiftMap gave "
               "%d with%s an error:\n%s", nobj, failed ? "" : "out", err_buf );
       stopit( 260, status );
@@ -3811,8 +3813,16 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
    AstMapping *map;
    AstMapping *map2;
    AstObject *obj;
+   double in[ 8 ][ 3 ];
+   double out[ 2 ][ 8 ][ 3 ];
+   int dir;
    int failed;
+   int i;
+   int j;
+   int k;
+   int nin;
    int nobj;
+   int nout;
 
    if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
 
@@ -3831,9 +3841,36 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
          map = astGetMapping( fs, AST__BASE, AST__CURRENT );
          map2 = astGetMapping( (AstFrameSet *) obj, AST__BASE,
                                AST__CURRENT );
-         check_same_tran( map, map2, astGetI( map, "Nout" ),
-                          astGetL( map, "TranInverse" ), 1.0E-9, label,
-                          code + 2, status );
+
+/* Transform three points with each Mapping, in each direction the
+   Mapping of "fs" defines. */
+         for( dir = 1; dir >= 0 && *status == SAI__OK; dir-- ) {
+            if( !astGetL( map, dir ? "TranForward" : "TranInverse" ) ) continue;
+            nin = astGetI( map, dir ? "Nin" : "Nout" );
+            nout = astGetI( map, dir ? "Nout" : "Nin" );
+            for( i = 0; i < nin; i++ ) {
+               for( j = 0; j < 3; j++ ) in[ i ][ j ] = 0.1 + 0.4*j + 0.13*i;
+            }
+            astTranN( map, 3, nin, 3, (const double *) in, dir, nout, 3,
+                      (double *) out[ 0 ] );
+            astTranN( map2, 3, nin, 3, (const double *) in, dir, nout, 3,
+                      (double *) out[ 1 ] );
+            for( i = 0; i < nout && *status == SAI__OK; i++ ) {
+               for( j = 0; j < 3 && *status == SAI__OK; j++ ) {
+                  k = ( out[ 0 ][ i ][ j ] == AST__BAD ) ?
+                      ( out[ 1 ][ i ][ j ] != AST__BAD ) :
+                      ( fabs( out[ 0 ][ i ][ j ] - out[ 1 ][ i ][ j ] ) >
+                        1.0E-9*( 1.0 + fabs( out[ 0 ][ i ][ j ] ) ) );
+                  if( k ) {
+                     printf( "  %s: %s output %d of point %d is %.17g, "
+                             "expected %.17g\n", label,
+                             dir ? "forward" : "inverse", i + 1, j + 1,
+                             out[ 1 ][ i ][ j ], out[ 0 ][ i ][ j ] );
+                     stopit( code + 3 - dir, status );
+                  }
+               }
+            }
+         }
          astAnnul( map );
          astAnnul( map2 );
       }
@@ -4261,6 +4298,44 @@ void test_write_ecliptic( int *status ){
 
    astAnnul( fs );
    astAnnul( map );
+}
+
+/* Write FrameSets joining plain Frames of four axes by a parallel CmpMap
+   of a 2-by-2 MatrixMap and a ShiftMap of two axes, which is not an
+   affine, alone and inside a longer parallel CmpMap. Each must read back
+   transforming points as the one written does. */
+void test_write_parallel_affine( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   const char *file = "testyamlchan_parallel_affine.asdf";
+   const char *label[ 2 ] = { "A MatrixMap and a ShiftMap in parallel",
+                              "A MatrixMap and a ShiftMap in a longer "
+                              "parallel CmpMap" };
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 1.0, -2.0 };
+   double shift1 = 3.0;
+   int i;
+   int nax;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      map = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m, " " ),
+                                      astShiftMap( 2, shift, " " ), 0, " " );
+      if( i ) {
+         map = (AstMapping *) astCmpMap( astCmpMap( map,
+                                                    astZoomMap( 1, 2.0, " " ),
+                                                    0, " " ),
+                                         astShiftMap( 1, &shift1, " " ), 0,
+                                         " " );
+      }
+      nax = astGetI( map, "Nin" );
+      fs = astFrameSet( astFrame( nax, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, map, astFrame( nax, "Domain=WORLD" ) );
+      check_written_fs( fs, file, label[ i ], 286, status );
+      astAnnul( fs );
+      astAnnul( map );
+   }
 }
 
 #endif /* YAML_BACKEND */
