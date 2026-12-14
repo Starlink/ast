@@ -104,6 +104,7 @@ static void test_write_divide_permuted( int *status );
 static void test_write_skyframe_no_asdf( int *status );
 static void test_write_polymap_empty_output( int *status );
 static void test_write_matrixmap_bad_element( int *status );
+static void test_write_skyframe_permuted( int *status );
 #endif
 
 
@@ -252,6 +253,7 @@ int main(void){
    test_write_skyframe_no_asdf( status );
    test_write_polymap_empty_output( status );
    test_write_matrixmap_bad_element( status );
+   test_write_skyframe_permuted( status );
 #endif
 
    astEnd;
@@ -4169,6 +4171,31 @@ void test_write_matrixmap_bad_element( int *status ){
       astAnnul( map );
       astAnnul( mm );
    }
+}
+
+/* Write a FrameSet joining a pixel Frame to an ICRS SkyFrame whose axes
+   are permuted, latitude first, by a gnomonic projection. The
+   celestial_frame is written with its latitude axis first, and must read
+   back to a FrameSet that transforms points as this one does. */
+void test_write_skyframe_permuted( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstSkyFrame *sky;
+   const char *file = "testyamlchan_skyframe_permuted.asdf";
+   int perm[ 2 ] = { 2, 1 };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   sky = astSkyFrame( "System=ICRS" );
+   astPermAxes( sky, perm );
+   map = (AstMapping *) astWcsMap( 2, AST__TAN, 1, 2, "Invert=1" );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, map, sky );
+   check_written_fs( fs, file, "A SkyFrame with permuted axes", 275,
+                     status );
+   astAnnul( fs );
+   astAnnul( map );
+   astAnnul( sky );
 }
 
 #endif /* YAML_BACKEND */

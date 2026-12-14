@@ -399,6 +399,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        The inverse of a diagonal MatrixMap with a zero on its diagonal
 *        was written as an affine holding ".nan", whose inverse differs
 *        from that of the MatrixMap.
+*     13-DEC-2026 (TIMJ):
+*        ReadCelestialFrame: swap the axes of a celestial_frame whose
+*        latitude axis comes first with a zero-based permutation, as
+*        astPermAxes takes within the library. The one-based permutation
+*        given was refused as invalid, so such a frame, which
+*        WriteAsdfCelestialFrame writes for a SkyFrame with permuted
+*        axes, could not be read.
 *class--
 */
 
@@ -7715,7 +7722,7 @@ static AstSkyFrame *ReadCelestialFrame( AstKeyMap *km, AstMapping **map,
    int iaxis;
    int system;
    int ndim;
-   int perm[ 2 ] = { 2, 1 };
+   int perm[ 2 ] = { 1, 0 };
    int swap;
    int useMatrixMap;
 
