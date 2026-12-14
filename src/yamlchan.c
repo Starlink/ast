@@ -349,6 +349,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        WriteAsdfFrame: hold the axis strings in an array allocated for
 *        the number of axes in the Frame. A fixed array of MXDIM elements
 *        was overrun by a Frame of more than MXDIM axes.
+*     13-DEC-2026 (TIMJ):
+*        WriteCmpMap: do not decompose the CmpMap if IsAsdfTransform
+*        reported an error. The component Mapping pointers were left
+*        unset by astDecompose and then annulled.
 *class--
 */
 
@@ -16602,7 +16606,7 @@ static AstKeyMap *WriteCmpMap( AstYamlChan *this, AstCmpMap *map,
    ASDF transform. Otherwise, proceed to write out the two component Mappings
    contained in the CmpMap. */
    ret = IsAsdfTransform( this, map, mapinv, name, &newmap, status );
-   if( !ret ){
+   if( !ret && astOK ){
 
 /* Decompose the CmpMap. into its two component Mappings. */
       astDecompose( newmap, &map1, &map2, &series, &invert1, &invert2 );

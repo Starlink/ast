@@ -1,0 +1,1 @@
+A YamlChan no longer reads freed memory when matching a CmpMap as a single ASDF transform reports an error, as for a parallel CmpMap of a MatrixMap of two inputs and three outputs and a ShiftMap of two axes. The write now stops with that error.

@@ -92,6 +92,7 @@ static void test_write_divide_hidden_inversion( int *status );
 static void test_write_divide_inverted( int *status );
 static void test_write_matrixmap_singular_inverted( int *status );
 static void test_write_frame_many_axes( int *status );
+static void test_write_cmpmap_pattern_error( int *status );
 static int file_count( const char *path, const char *needle );
 static int file_has_axes( const char *path, int nax, int copies );
 #endif
@@ -234,6 +235,7 @@ int main(void){
    test_write_divide_inverted( status );
    test_write_matrixmap_singular_inverted( status );
    test_write_frame_many_axes( status );
+   test_write_cmpmap_pattern_error( status );
 #endif
 
    astEnd;
@@ -3720,6 +3722,34 @@ void test_write_frame_many_axes( int *status ){
       astAnnul( frm1 );
       astAnnul( frm2 );
    }
+}
+
+/* Write a parallel CmpMap of a MatrixMap of two inputs and three outputs
+   and a ShiftMap of two axes. Matching it as an affine makes a series
+   CmpMap of the two, which reports an error; the write must stop there
+   with that error, writing nothing, rather than go on to write the
+   components. */
+void test_write_cmpmap_pattern_error( int *status ){
+   AstMapping *map;
+   const char *file = "testyamlchan_cmpmap_pattern_error.asdf";
+   double m6[ 6 ] = { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 };
+   double shift[ 2 ] = { 3.0, 5.0 };
+   int failed;
+   int nobj;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = (AstMapping *) astCmpMap( astMatrixMap( 2, 3, 0, m6, " " ),
+                                   astShiftMap( 2, shift, " " ), 0, " " );
+   nobj = write_asdf_file( (AstObject *) map, file, &failed );
+   if( nobj != 0 || !failed || file_contains( file, "ASDF" ) ||
+       !strstr( err_buf, "number of output coordinates" ) ) {
+      printf( "  A parallel CmpMap of a 2-to-3 MatrixMap and a ShiftMap gave "
+              "%d with%s an error:\n%s", nobj, failed ? "" : "out", err_buf );
+      stopit( 260, status );
+   }
+   remove( file );
+   astAnnul( map );
 }
 
 #endif /* YAML_BACKEND */
