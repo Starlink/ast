@@ -516,7 +516,7 @@ f     The YamlChan class does not define any new routines beyond those
 *        changed while it is written is given back its attribute as it
 *        was, set or not. The attribute was set to its old value, so a
 *        write left it set on the Object written and on the Mappings it
-*        holds, which changed their Native dumps.
+*        holds.
 *     14-DEC-2026 (TIMJ):
 *        AsdfConversion: annul the first transform of a concatenate only
 *        if its "forward" list has one, as AsdfConversionAxes does. An
