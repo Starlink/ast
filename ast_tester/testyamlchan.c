@@ -112,6 +112,7 @@ static void test_write_affine_after_inverted_write( int *status );
 static void test_write_component_affine( int *status );
 static void test_write_conversion_inverse( int *status );
 static void test_write_frame_default_axes( int *status );
+static void test_write_one_element_sequences( int *status );
 #endif
 
 
@@ -268,6 +269,7 @@ int main(void){
    test_write_component_affine( status );
    test_write_conversion_inverse( status );
    test_write_frame_default_axes( status );
+   test_write_one_element_sequences( status );
 #endif
 
    astEnd;
@@ -4574,6 +4576,57 @@ void test_write_frame_default_axes( int *status ){
    }
    astAnnul( fs );
    astAnnul( frame );
+   remove( file );
+}
+
+/* Write a FrameSet of one Frame of one axis, whose Symbol, Unit and Label
+   are set. The steps of the wcs, and the axis properties of the frame,
+   are sequences in the ASDF schemas, and must be written as sequences of
+   one element, not as single values. The FrameSet must read back with
+   the one Frame and its axis. */
+void test_write_one_element_sequences( int *status ){
+   AstFrame *frame;
+   AstFrameSet *fs;
+   AstObject *obj;
+   const char *file = "testyamlchan_one_element_sequences.asdf";
+   const char *needle[ 4 ] = { "  steps:\n  - !<tag:stsci.edu:gwcs/step-",
+                               "axes_names: [p]",
+                               "unit: [!unit/unit-1.0.0 m]",
+                               "axis_physical_types: ['Pee']" };
+   int failed;
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   fs = astFrameSet( astFrame( 1, "Domain=PIXEL,Symbol(1)=p,Unit(1)=m,"
+                                  "Label(1)=Pee" ), " " );
+   if( write_asdf_file( (AstObject *) fs, file, &failed ) != 1 || failed ) {
+      stopit( 310, status );
+   } else {
+      for( i = 0; i < 4 && *status == SAI__OK; i++ ) {
+         if( !file_contains( file, needle[ i ] ) ) {
+            printf( "      The document does not contain \"%s\"\n",
+                    needle[ i ] );
+            stopit( 311, status );
+         }
+      }
+      obj = read_asdf_file( file );
+      if( *status != SAI__OK ) {
+      } else if( !obj || !astIsAFrameSet( obj ) ) {
+         stopit( 312, status );
+      } else {
+         frame = astGetFrame( (AstFrameSet *) obj, AST__CURRENT );
+         if( astGetI( obj, "Nframe" ) != 1 || astGetI( frame, "Naxes" ) != 1 ||
+             strcmp( astGetC( frame, "Symbol(1)" ), "p" ) ||
+             strcmp( astGetC( frame, "Unit(1)" ), "m" ) ||
+             strcmp( astGetC( frame, "Label(1)" ), "Pee" ) ) {
+            stopit( 313, status );
+         }
+         astAnnul( frame );
+      }
+      if( obj ) astAnnul( obj );
+   }
+   astAnnul( fs );
    remove( file );
 }
 

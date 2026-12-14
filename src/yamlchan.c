@@ -451,6 +451,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        in a buffer the next call overwrites, so every axis whose value
 *        was the default was written with the default of the last such
 *        axis.
+*     13-DEC-2026 (TIMJ):
+*        Store1C, Store1D, WriteAsdfWcs: mark a vector of one element,
+*        using the new function MarkSequence, as Store1I does, so that it
+*        is written as a sequence. The steps of a wcs holding one step,
+*        and the axis properties of a frame of one axis, were written as
+*        single values, which the gwcs schemas do not allow; gwcs cannot
+*        read them.
 *class--
 */
 
@@ -846,6 +853,7 @@ static void SetNotAsdf( AstCmpMap *, int, int * );
 static int Expanded( AstMapping *, int, int * );
 static int AsdfConversion( AstKeyMap *, int * );
 static char *CopyString( char *, const char *, int * );
+static void MarkSequence( AstKeyMap *, const char *, int, int * );
 static void EndYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlDoc( AstYamlChan *, AstYamlEmitter *, int * );
 static void StartYamlMapping( AstYamlChan *, const char *, const char *, AstYamlEmitter *, int * );
@@ -14317,7 +14325,8 @@ static void Store1C( AstYamlChan *this, const char *key, int quote,
 *  Description:
 *     This function stores a vector of strings as a ASDF property in a
 *     KeyMap. See function WriteYamlObject for details of how the entries
-*     in the KeyMap are used.
+*     in the KeyMap are used. A vector of one element is marked to be
+*     written as a yaml sequence, not a scalar.
 
 *  Parameters:
 *     this
@@ -14351,8 +14360,9 @@ static void Store1C( AstYamlChan *this, const char *key, int quote,
 /* Check the global error status. Also check a KeyMap was supplied. */
    if( !astOK || !km ) return;
 
-/* Store the values. */
+/* Store the values, and record that a single value is a vector. */
    astMapPut1C( km, key, nval, values, NULL );
+   MarkSequence( km, key, nval, status );
 
 /* If required, store a related entry that indicates that the value
    should be quoted. */
@@ -14482,7 +14492,8 @@ static void Store1D( AstYamlChan *this, const char *key,
 *  Description:
 *     This function stores a vector of doubles as a ASDF property in a
 *     KeyMap. See function WriteYamlObject for details of how the entries
-*     in the KeyMap are used.
+*     in the KeyMap are used. A vector of one element is marked to be
+*     written as a yaml sequence, not a scalar.
 
 *  Parameters:
 *     this
@@ -14503,6 +14514,7 @@ static void Store1D( AstYamlChan *this, const char *key,
 
    if( !km ) return;
    astMapPut1D( km, key, nval, values, NULL );
+   MarkSequence( km, key, nval, status );
 }
 
 static void Store1I( AstYamlChan *this, const char *key,
@@ -14546,19 +14558,55 @@ static void Store1I( AstYamlChan *this, const char *key,
 *     status
 *        Pointer to the inherited status variable.
 */
-/* Local Variables: */
-   char *auxkey;
-   int nc;
-
    if( !km ) return;
    astMapPut1I( km, key, nval, values, NULL );
 
 /* Record that a single value is a vector. */
-   if( nval == 1 ) {
-      auxkey = astAppendStringf( NULL, &nc, "%s_SEQ", key );
-      astMapPut0I( km, auxkey, 1, NULL );
-      auxkey = astFree( auxkey );
-   }
+   MarkSequence( km, key, nval, status );
+}
+
+static void MarkSequence( AstKeyMap *km, const char *key, int nval,
+                          int *status ){
+/*
+*  Name:
+*     MarkSequence
+
+*  Purpose:
+*     Mark a KeyMap entry holding a vector of one element as a vector.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "Yamlchan.h"
+*     void MarkSequence( AstKeyMap *km, const char *key, int nval,
+*                        int *status )
+
+*  Description:
+*     A KeyMap cannot tell a vector of one element from a scalar. If
+*     "nval" is one, this function stores the "<key>_SEQ" entry that tells
+*     WriteYamlEntry to write the entry as a yaml sequence (see
+*     WriteYamlObject).
+
+*  Parameters:
+*     km
+*        Pointer to the KeyMap.
+*     key
+*        The key of the entry holding the vector.
+*     nval
+*        The length of the vector.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char *auxkey;
+   int nc;
+
+   if( !astOK || nval != 1 ) return;
+   auxkey = astAppendStringf( NULL, &nc, "%s_SEQ", key );
+   astMapPut0I( km, auxkey, 1, NULL );
+   auxkey = astFree( auxkey );
 }
 
 static void StoreYaml0D( AstYamlChan *this, const char *key,
@@ -17102,6 +17150,7 @@ static AstKeyMap *WriteAsdfWcs( AstYamlChan *this, AstFrameSet *fs, int *status 
    Otherwise annull the returned KeyMap. */
    if( astOK && ok ) {
       astMapPut1A( ret, "steps", nstep, steps, NULL );
+      MarkSequence( ret, "steps", nstep, status );
    }  else {
       ret = astAnnul( ret );
    }
