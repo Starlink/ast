@@ -103,6 +103,7 @@ C_TESTS = \
     testmocboundary \
     testframeset_c \
     testissimp \
+    testmtrget \
     testkeymap_c \
     testlutmap_c \
     testmapping_c \
@@ -200,6 +201,9 @@ testobject_LDADD       = $(CTEST_LDADD)
 
 testissimp_SOURCES     = testissimp.c
 testissimp_LDADD       = $(CTEST_LDADD)
+
+testmtrget_SOURCES     = testmtrget.c
+testmtrget_LDADD       = $(CTEST_LDADD)
 
 testresimp_SOURCES     = testresimp.c
 testresimp_LDADD       = $(CTEST_LDADD)
