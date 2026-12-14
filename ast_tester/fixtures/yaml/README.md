@@ -89,7 +89,6 @@ The error files are compared exactly.
 These rows record what the C library does where it does not do what the document says.
 They are kept as captured, and the Rust port follows them.
 
-- `proj-healpix` and `proj-healpix-polar` are refused, as the test of the transform classes (`IsASkyProjection` in `yamlchan.c`) names no family holding `healpix` or `healpix_polar`, although `ReadSkyProjection` reads both.
 - `frame-barycentricmeanecliptic` is refused: its reference frame has the tag astropy writes, `barycentricmeanecliptic`, while the class test (`IsAEcliptic`) accepts only `ecliptic`.
   `frame-ecliptic`, with the tag `ecliptic-1.0.0`, is read as an ECLIPTIC SkyFrame.
 - `obstime-byear`, `obstime-jyear` and `obstime-jd` give the time as a number with a `format`, and each number is read as an MJD: `GetTime` decides whether to prefix the value with `B`, `J` or `JD` by testing the format name rather than the value, and the format name always starts with the letters tested.

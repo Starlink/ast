@@ -1,0 +1,1 @@
+A YamlChan now reads the ASDF healpix and healpix_polar projections, which it writes for HPX and XPH WcsMaps; both were refused as transforms.

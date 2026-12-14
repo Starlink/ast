@@ -406,6 +406,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        given was refused as invalid, so such a frame, which
 *        WriteAsdfCelestialFrame writes for a SkyFrame with permuted
 *        axes, could not be read.
+*     13-DEC-2026 (TIMJ):
+*        IsASkyProjection: include the healpix and healpix_polar
+*        projections, which WriteWcsMap writes for HPX and XPH WcsMaps and
+*        ReadSkyProjection reads, but which were refused as transforms.
 *class--
 */
 
@@ -6162,8 +6166,15 @@ static int IsATransform( const char *class, int *status ){
 }
 
 static int IsASkyProjection( const char *class, int *status ){
+
+/* The two HEALPix projections are in none of the six families below, so
+   without naming them here they are never recognised as sky projections and
+   the /healpix- and /healpix_polar- branches of ReadSkyProjection() cannot
+   be reached. */
    return IsAConic( class, status ) ||
           IsACylindrical( class, status ) ||
+          IsAHealpix( class, status ) ||
+          IsAHealpix_Polar( class, status ) ||
           IsAPseudoConic( class, status ) ||
           IsAPseudoCylindrical( class, status ) ||
           IsAQuadCube( class, status ) ||

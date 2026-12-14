@@ -105,6 +105,7 @@ static void test_write_skyframe_no_asdf( int *status );
 static void test_write_polymap_empty_output( int *status );
 static void test_write_matrixmap_bad_element( int *status );
 static void test_write_skyframe_permuted( int *status );
+static void test_write_healpix( int *status );
 #endif
 
 
@@ -254,6 +255,7 @@ int main(void){
    test_write_polymap_empty_output( status );
    test_write_matrixmap_bad_element( status );
    test_write_skyframe_permuted( status );
+   test_write_healpix( status );
 #endif
 
    astEnd;
@@ -4196,6 +4198,30 @@ void test_write_skyframe_permuted( int *status ){
    astAnnul( fs );
    astAnnul( map );
    astAnnul( sky );
+}
+
+/* Write FrameSets joining a pixel Frame to an ICRS SkyFrame by HPX and
+   XPH projections, which are written as healpix and healpix_polar
+   transforms. Each must read back to a FrameSet that transforms points
+   as the one written does. */
+void test_write_healpix( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   const char *file = "testyamlchan_healpix.asdf";
+   const char *label[ 2 ] = { "An HPX projection", "An XPH projection" };
+   int i;
+   int type[ 2 ] = { AST__HPX, AST__XPH };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      map = (AstMapping *) astWcsMap( 2, type[ i ], 1, 2, "Invert=1" );
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, map, astSkyFrame( "System=ICRS" ) );
+      check_written_fs( fs, file, label[ i ], 279, status );
+      astAnnul( fs );
+      astAnnul( map );
+   }
 }
 
 #endif /* YAML_BACKEND */
