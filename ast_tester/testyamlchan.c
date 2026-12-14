@@ -113,6 +113,7 @@ static void test_write_component_affine( int *status );
 static void test_write_conversion_inverse( int *status );
 static void test_write_frame_default_axes( int *status );
 static void test_write_one_element_sequences( int *status );
+static void test_write_one_frame( int *status );
 #endif
 
 
@@ -270,6 +271,7 @@ int main(void){
    test_write_conversion_inverse( status );
    test_write_frame_default_axes( status );
    test_write_one_element_sequences( status );
+   test_write_one_frame( status );
 #endif
 
    astEnd;
@@ -4627,6 +4629,58 @@ void test_write_one_element_sequences( int *status ){
       if( obj ) astAnnul( obj );
    }
    astAnnul( fs );
+   remove( file );
+}
+
+/* Write FrameSets of one Frame, of two and of three axes, with no axis
+   attributes set, so that nothing in the document but the frame's class
+   or its "naxes" property gives its number of axes, and a FrameSet of
+   two such Frames of three axes. Each must read back with the axes and
+   Domain of its Frames. */
+void test_write_one_frame( int *status ){
+   AstFrame *frame;
+   AstFrameSet *fs;
+   AstObject *obj;
+   const char *file = "testyamlchan_one_frame.asdf";
+   int failed;
+   int i;
+   int nax;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      nax = ( i == 0 ) ? 2 : 3;
+      fs = astFrameSet( astFrame( nax, "Domain=PIXEL" ), " " );
+      if( i == 2 ) {
+         astAddFrame( fs, AST__BASE, astUnitMap( 3, " " ),
+                      astFrame( 3, "Domain=CUBE" ) );
+      }
+      if( write_asdf_file( (AstObject *) fs, file, &failed ) != 1 ||
+          failed ) {
+         stopit( 314, status );
+      } else {
+         obj = read_asdf_file( file );
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "      A FrameSet of %d axes did not read back:\n%s",
+                    nax, err_buf );
+            stopit( 315, status );
+         } else {
+            frame = astGetFrame( (AstFrameSet *) obj, AST__CURRENT );
+            if( astGetI( obj, "Nframe" ) != ( i == 2 ? 2 : 1 ) ||
+                astGetI( frame, "Naxes" ) != nax ||
+                strcmp( astGetC( frame, "Domain" ),
+                        i == 2 ? "CUBE" : "PIXEL" ) ) {
+               printf( "      A FrameSet of %d axes read back with %d "
+                       "Frames of %d axes\n", nax, astGetI( obj, "Nframe" ),
+                       astGetI( frame, "Naxes" ) );
+               stopit( 316, status );
+            }
+            astAnnul( frame );
+         }
+         if( obj ) astAnnul( obj );
+      }
+      astAnnul( fs );
+   }
    remove( file );
 }
 

@@ -458,6 +458,14 @@ f     The YamlChan class does not define any new routines beyond those
 *        and the axis properties of a frame of one axis, were written as
 *        single values, which the gwcs schemas do not allow; gwcs cannot
 *        read them.
+*     13-DEC-2026 (TIMJ):
+*        WriteAsdfFrame: store the number of axes of a frame other than a
+*        frame2d as the "naxes" property, as gwcs does, when no axis
+*        property is stored. ReadFrame: take the number of axes of a
+*        frame that lists no axis property from its "naxes" property, or
+*        else two for a frame2d, before taking it from the transform of
+*        its step. A FrameSet of one Frame with no axis attributes set
+*        was read back with a Frame of no axes.
 *class--
 */
 
@@ -8869,6 +8877,23 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
          }
 
 
+/* If none of the above gives the number of axes, get it from the
+   "naxes" property (optional), which gwcs writes. Failing that, a
+   frame2d has two axes. */
+         if( mxdim >= 0 && astMapHasKey( km, "naxes" ) ) {
+            ndim = Get0I( km, "naxes", 0, 0, status );
+            mxdim = -ndim;
+            if( ndim < 0 && astOK ) {
+               astError( AST__BASDF, "astRead(YamlChan): The number of "
+                         "axes in an ASDF frame (%d) is negative.", status,
+                         ndim );
+            }
+         } else if( mxdim >= 0 && nax == 0 &&
+                    strstr( km_class, "/frame2d-" ) ) {
+            ndim = 2;
+            mxdim = -ndim;
+         }
+
 /* If the number of axes in the frame is not known, use the supplied
    expected number of axes. */
          if( mxdim >= 0 ) {
@@ -15988,6 +16013,16 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
    }
    if( set ) Store1C( this, "axis_physical_types", 1, ret, naxes,
                       (const char **) copies, NULL, status );
+
+/* If none of the above was stored, nothing gives the number of axes of a
+   frame other than a frame2d, which has two, unless the transform of its
+   step does. A frame of the only step of a wcs has none, so store the
+   number of axes as the "naxes" property, as gwcs does. */
+   if( naxes != 2 && !astMapHasKey( ret, "axes_names" ) &&
+       !astMapHasKey( ret, "unit" ) &&
+       !astMapHasKey( ret, "axis_physical_types" ) ) {
+      Store0I( this, "naxes", ret, naxes, status );
+   }
 
 /* Free resources. */
    for( iaxis = 0; iaxis < naxes && copies; iaxis++ ) {

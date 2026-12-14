@@ -1,0 +1,1 @@
+A FrameSet of one Frame with no axis attributes set, written as ASDF, now reads back with the Frame's axes. The writer stores the number of axes of a generic frame listing no axis properties as "naxes", as gwcs does, and the reader takes the number of axes from "naxes", or two for a frame2d, when nothing else gives it.
