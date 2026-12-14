@@ -116,6 +116,7 @@ static void test_write_one_element_sequences( int *status );
 static void test_write_one_frame( int *status );
 static void test_permmap_cycle_roundtrip( int *status );
 static void test_write_wcsmap_axes( int *status );
+static void test_read_class_names( int *status );
 #endif
 
 
@@ -276,6 +277,7 @@ int main(void){
    test_write_one_frame( status );
    test_permmap_cycle_roundtrip( status );
    test_write_wcsmap_axes( status );
+   test_read_class_names( status );
 #endif
 
    astEnd;
@@ -4740,6 +4742,40 @@ void test_write_wcsmap_axes( int *status ){
       check_written_fs( fs, file, label[ i ], 325, status );
       astAnnul( fs );
       astAnnul( map );
+   }
+}
+
+/* Read documents of the YAML corpus whose transform or reference frame
+   has a tag whose name is cut short, or lengthened, from the name of a
+   class the reader reads. A tag names a class only if its whole name is
+   the class's name, so each must be refused. */
+void test_read_class_names( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+   const char *name[ 3 ] = { "class-truncated-transform",
+                             "class-truncated-reference-frame",
+                             "class-longer-transform" };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 3 && *status == SAI__OK; i++ ) {
+      ch = astYamlChan( NULL, NULL, " " );
+      astSet( ch, "SourceFile=%s/fixtures/yaml/rejected/%s.asdf",
+              fixture_dir(), name[ i ] );
+      err_buf[0] = '\0';
+      astSetPutErr( capture_err );
+      obj = astRead( ch );
+      astSetPutErr( NULL );
+      if( astOK || obj || !strstr( err_buf, "which is not of the required "
+                                            "class" ) ) {
+         printf( "  %s was not refused for its class:\n%s", name[ i ],
+                 err_buf );
+         stopit( 326, status );
+      }
+      astClearStatus;
+      if( obj ) astAnnul( obj );
+      astAnnul( ch );
    }
 }
 

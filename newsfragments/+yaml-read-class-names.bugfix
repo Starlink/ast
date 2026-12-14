@@ -1,0 +1,1 @@
+The ASDF reader no longer reads a transform, frame or other object whose tag gives a name cut short from that of a class it reads, such as asdf/transform/shif, as that class; it refuses it as it refuses any other class it does not read.

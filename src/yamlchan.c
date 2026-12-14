@@ -486,6 +486,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        WcsMap of more axes, the inverse of a PermMap with no inperm
 *        array, left the axes in the projection's order, so either WcsMap
 *        was written as a transform that gave its axes in another order.
+*     13-DEC-2026 (TIMJ):
+*        IsA<Class> (MAKE_TEST): take a class name to be that of the class
+*        only if the whole of it, up to the version, matches, and give
+*        IsAEarthLocation its schema alone, as for every other class. Only
+*        the start of the name was compared, so a name cut short, such as
+*        "asdf/transform/shif" or "astropy/coordinates/frames/b", was taken
+*        to be the class whose name it begins.
 *class--
 */
 
@@ -6041,8 +6048,10 @@ static int IsA##Class( const char *class, int *status ){ \
    pversion = strchr( class, '-' ); \
    if( pversion ) { \
 \
-/* Compare the class string with the class name, excluding the version number. */ \
-      result = strncasecmp( class, #Schema "/" #Class, pversion - class )?0:1;  \
+/* Compare the class string with the class name, excluding the version number. \
+   The whole name must match, not just its start. */ \
+      result = ( (size_t)( pversion - class ) == strlen( #Schema "/" #Class ) && \
+                 !strncasecmp( class, #Schema "/" #Class, pversion - class ) ); \
 \
 /* If they match, parse the version string into 3 integers. */ \
       if( result ){ \
@@ -6138,7 +6147,7 @@ MAKE_TEST(Galactic,astropy/coordinates/frames,1,2)
 MAKE_TEST(SuperGalactic,astropy/coordinates/frames,1,0)
 MAKE_TEST(Icrs,astropy/coordinates/frames,1,3)
 MAKE_TEST(Time,asdf/time,1,4)
-MAKE_TEST(EarthLocation,astropy/coordinates/earthlocation,1,2)
+MAKE_TEST(EarthLocation,astropy/coordinates,1,2)
 MAKE_TEST(Quantity,asdf/unit,1,3)
 MAKE_TEST(NDArray,asdf/core,1,1)
 /* LCOV_EXCL_BR_STOP */
@@ -6173,8 +6182,10 @@ static int IsA##Class( const char *class, int *status ){ \
       pversion = strchr( class, '-' ); \
       if( pversion ) { \
 \
-/* Compare the class string with the class name, excluding the version number. */ \
-         result = strncasecmp( class, #Schema "/" #Class, pversion - class )?0:1; \
+/* Compare the class string with the class name, excluding the version number. \
+   The whole name must match, not just its start. */ \
+         result = ( (size_t)( pversion - class ) == strlen( #Schema "/" #Class ) && \
+                    !strncasecmp( class, #Schema "/" #Class, pversion - class ) ); \
 \
 /* If they match, parse the version string into 3 integers. */ \
          if( result ){ \

@@ -82,6 +82,8 @@ The error files are compared exactly.
 - `corrupt-divide-no-outputs` is `divide` with two `identity` transforms of no dimensions, which have no outputs; the reader built no division for them and passed a null Mapping on, which crashed. It is now refused as a divide with no outputs.
 - `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap, whose inverse feeds both inputs from the one output, as the `remap_axes` does, and whose output is the constant.
   In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the outer fold takes only the permutation of the `remap_axes`, so both rows give the same dump.
+- `class-truncated-transform` is `shift` with its transform's tag cut short to `shif`, `class-truncated-reference-frame` is `frame-barycentricmeanecliptic` with its reference frame's tag cut short to `b`, and `class-longer-transform` is `shift` with its transform's tag lengthened to `shiftx`.
+  A tag names a class only if the whole of its name, up to the version, is the class's name, so each is refused; the two cut short were read as the classes whose names they begin.
 - `ortho-polynomial-1d` has a window of [-1, 1], and its domain is given to the ChebyMap; `ortho-polynomial-1d-window` has a window of [0, 2], and is read with a WinMap before the ChebyMap.
 
 ## Notes on the reader
