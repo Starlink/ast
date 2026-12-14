@@ -460,8 +460,7 @@ f     The YamlChan class does not define any new routines beyond those
 *        read them.
 *     13-DEC-2026 (TIMJ):
 *        WriteAsdfFrame: store the number of axes of a frame other than a
-*        frame2d as the "naxes" property, as gwcs does, when no axis
-*        property is stored. ReadFrame: take the number of axes of a
+*        frame2d as the "naxes" property when no axis property is stored. ReadFrame: take the number of axes of a
 *        frame that lists no axis property from its "naxes" property, or
 *        else two for a frame2d, before taking it from the transform of
 *        its step. A FrameSet of one Frame with no axis attributes set
@@ -524,6 +523,9 @@ f     The YamlChan class does not define any new routines beyond those
 *        makes no such concatenate, so no document written was affected.
 *     14-DEC-2026 (TIMJ):
 *        Copy: mark the input YamlChan as unused, which it is.
+*     14-DEC-2026 (TIMJ):
+*        ReadFrame, WriteAsdfFrame: say what gwcs does with the "naxes"
+*        property, which the comments said was done as gwcs does.
 *class--
 */
 
@@ -8982,8 +8984,10 @@ static AstFrame *ReadFrame( AstKeyMap *km, int nax, AstMapping **map, int *statu
 
 
 /* If none of the above gives the number of axes, get it from the
-   "naxes" property (optional), which gwcs writes. Failing that, a
-   frame2d has two axes. */
+   "naxes" property (optional). The frame schema does not define it, but
+   gwcs writes it, with "axes_type", and so does this class, alone, for
+   a frame that lists no axis property. Failing that, a frame2d has two
+   axes. */
          if( mxdim >= 0 && astMapHasKey( km, "naxes" ) ) {
             ndim = Get0I( km, "naxes", 0, 0, status );
             mxdim = -ndim;
@@ -16207,7 +16211,9 @@ static AstKeyMap *WriteAsdfFrame( AstYamlChan *this, AstFrame *obj, int *status 
 /* If none of the above was stored, nothing gives the number of axes of a
    frame other than a frame2d, which has two, unless the transform of its
    step does. A frame of the only step of a wcs has none, so store the
-   number of axes as the "naxes" property, as gwcs does. */
+   number of axes as the "naxes" property. This is the property gwcs
+   writes, but gwcs reads it only with an "axes_type" property, which is
+   not stored here, so gwcs cannot build such a frame. */
    if( naxes != 2 && !astMapHasKey( ret, "axes_names" ) &&
        !astMapHasKey( ret, "unit" ) &&
        !astMapHasKey( ret, "axis_physical_types" ) ) {
