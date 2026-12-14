@@ -360,6 +360,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        conversion from radians to degrees, so a transform from a
 *        SkyFrame, and the custom inverse of a concatenate, were scaled by
 *        the wrong factor.
+*     13-DEC-2026 (TIMJ):
+*        MergeAsdf: merge the opposite conversion into the custom inverse
+*        of a scale or affine, and do not merge if that cannot be done.
+*        The custom inverse was left unscaled, so it no longer inverted
+*        the merged transform.
 *class--
 */
 
@@ -6739,6 +6744,9 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
 *     This function attempts to merge an ASDF transform representing a
 *     conversion between degrees and radians into a neighbouring ASDF
 *     transform. The two transforms are assumed to be applied in series.
+*     The opposite conversion is merged into any custom inverse of the
+*     neighbouring transform, and the transforms are not merged if that
+*     cannot be done.
 
 *  Parameters:
 *     this
@@ -6783,9 +6791,11 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
    int irow;
    int nel;
    int ok;
+   int scaled;
 
 /* Initialise */
    ret = NULL;
+   scaled = 0;
 
 /* Check inherited status */
    if( !astOK || !km ) return ret;
@@ -6881,6 +6891,7 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
 
 /* Store the new scale factor. */
       astMapPut0D( ret, "factor", dval, NULL );
+      scaled = 1;
 
 /* If the adjoining transform is an affine, we can merge. */
    } else if( strstr( tag, "/affine" ) ){
@@ -6939,6 +6950,21 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
 /* Free resources */
       subkm2 = astAnnul( subkm2 );
       subkm = astAnnul( subkm );
+      scaled = 1;
+   }
+
+/* If a scale or affine has a custom inverse, the opposite conversion must
+   be merged into it, so that it still inverts the merged transform. If it
+   cannot be, the transforms cannot be merged. */
+   if( scaled && astMapGet0A( ret, "inverse", &inv ) ) {
+      new = MergeAsdf( this, inv, !r2d, !before, status );
+      inv = astAnnul( inv );
+      if( new ) {
+         astMapPut0A( ret, "inverse", new, NULL );
+         new = astAnnul( new );
+      } else {
+         ret = astAnnul( ret );
+      }
    }
 
 /* Annul the returned object if an error occurred. */

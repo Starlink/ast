@@ -3798,31 +3798,56 @@ static void check_written_fs( AstFrameSet *fs, const char *file,
 
 /* Write FrameSets whose steps from an ICRS SkyFrame to a pixel Frame have
    transforms into which the conversion from degrees to radians that the
-   writer puts before the transform is merged: a ZoomMap and a TranMap of
-   two ZoomMaps, whose custom inverse takes the opposite conversion. Each
-   must read back transforming points as the FrameSet does, in both
-   directions. */
+   writer puts before the transform is merged: a ZoomMap, a TranMap of two
+   ZoomMaps, whose custom inverse takes the opposite conversion, a parallel
+   CmpMap of such a TranMap of one axis and a ZoomMap, the TranMap written
+   as a scale with a custom inverse, and a TranMap of two affine CmpMaps,
+   written as an affine with a custom inverse. Each must read back
+   transforming points as the FrameSet does, in both directions. */
 void test_write_merged_scaling( int *status ){
    AstFrameSet *fs;
    AstMapping *map;
-   AstMapping *zoom1;
-   AstMapping *zoom2;
+   AstMapping *map1;
+   AstMapping *map2;
    const char *file = "testyamlchan_merged_scaling.asdf";
-   const char *label[ 2 ] = { "A ZoomMap from a SkyFrame",
-                              "A TranMap of ZoomMaps from a SkyFrame" };
+   const char *label[ 4 ] = { "A ZoomMap from a SkyFrame",
+                              "A TranMap of ZoomMaps from a SkyFrame",
+                              "A parallel TranMap and ZoomMap from a "
+                              "SkyFrame",
+                              "A TranMap of affine CmpMaps from a SkyFrame" };
+   double m1[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double m2[ 4 ] = { 2.0, 0.0, 0.0, 2.0 };
+   double shift[ 2 ] = { 1.0, -2.0 };
    int i;
 
    if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
 
-   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+   for( i = 0; i < 4 && *status == SAI__OK; i++ ) {
       if( i == 0 ) {
          map = (AstMapping *) astZoomMap( 2, 3.0, " " );
+      } else if( i < 3 ) {
+         map1 = (AstMapping *) astZoomMap( 3 - i, 3.0, " " );
+         map2 = (AstMapping *) astZoomMap( 3 - i, 0.5, " " );
+         map = (AstMapping *) astTranMap( map1, map2, " " );
+         astAnnul( map1 );
+         astAnnul( map2 );
+         if( i == 2 ) {
+            map1 = map;
+            map2 = (AstMapping *) astZoomMap( 1, 4.0, " " );
+            map = (AstMapping *) astCmpMap( map1, map2, 0, " " );
+            astAnnul( map1 );
+            astAnnul( map2 );
+         }
       } else {
-         zoom1 = (AstMapping *) astZoomMap( 2, 3.0, " " );
-         zoom2 = (AstMapping *) astZoomMap( 2, 0.5, " " );
-         map = (AstMapping *) astTranMap( zoom1, zoom2, " " );
-         astAnnul( zoom1 );
-         astAnnul( zoom2 );
+         map1 = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m1, " " ),
+                                          astShiftMap( 2, shift, " " ), 1,
+                                          " " );
+         map2 = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m2, " " ),
+                                          astShiftMap( 2, shift, " " ), 1,
+                                          " " );
+         map = (AstMapping *) astTranMap( map1, map2, " " );
+         astAnnul( map1 );
+         astAnnul( map2 );
       }
       fs = astFrameSet( astSkyFrame( "System=ICRS" ), " " );
       astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=PIXEL" ) );
