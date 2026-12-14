@@ -114,6 +114,7 @@ static void test_write_conversion_inverse( int *status );
 static void test_write_frame_default_axes( int *status );
 static void test_write_one_element_sequences( int *status );
 static void test_write_one_frame( int *status );
+static void test_permmap_cycle_roundtrip( int *status );
 #endif
 
 
@@ -272,6 +273,7 @@ int main(void){
    test_write_frame_default_axes( status );
    test_write_one_element_sequences( status );
    test_write_one_frame( status );
+   test_permmap_cycle_roundtrip( status );
 #endif
 
    astEnd;
@@ -4682,6 +4684,28 @@ void test_write_one_frame( int *status ){
       astAnnul( fs );
    }
    remove( file );
+}
+
+/* Write a FrameSet holding a PermMap that permutes three axes cyclically,
+   which is written as a remap_axes with a custom inverse remap_axes, and
+   which, unlike a PermMap that swaps axes, is not its own inverse. It must
+   read back transforming points as the FrameSet does, in both
+   directions. */
+void test_permmap_cycle_roundtrip( int *status ){
+   AstFrameSet *fs;
+   AstPermMap *map;
+   const char *file = "testyamlchan_permmap_cycle.asdf";
+   int inperm[ 3 ] = { 3, 1, 2 };
+   int outperm[ 3 ] = { 2, 3, 1 };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   map = astPermMap( 3, inperm, 3, outperm, NULL, " " );
+   fs = astFrameSet( astFrame( 3, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, map, astFrame( 3, "Domain=WORLD" ) );
+   check_written_fs( fs, file, "A cyclic PermMap", 321, status );
+   astAnnul( fs );
+   astAnnul( map );
 }
 
 #endif /* YAML_BACKEND */

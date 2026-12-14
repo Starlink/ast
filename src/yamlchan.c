@@ -466,6 +466,16 @@ f     The YamlChan class does not define any new routines beyond those
 *        else two for a frame2d, before taking it from the transform of
 *        its step. A FrameSet of one Frame with no axis attributes set
 *        was read back with a Frame of no axes.
+*     13-DEC-2026 (TIMJ):
+*        ReadTransform: when folding a PermMap with the PermMap read from
+*        its custom inverse, take the new PermMap's inperm array from the
+*        outperm array of the custom inverse, which gives its forward
+*        transformation, and keep the constants of both. The inperm array
+*        of the custom inverse was taken, which gives the inverse of its
+*        forward transformation, so a remap_axes that permutes three or
+*        more axes cyclically was read with the wrong inverse, and the
+*        constants were dropped, so a constant whose custom inverse is a
+*        remap_axes gave bad values.
 *class--
 */
 
@@ -11671,12 +11681,16 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
    double *ubnd_i;
    int *inperm;
    int *outperm;
+   double *constants;
+   double *fconst;
+   double *iconst;
    int iin;
+   int nfconst;
+   int niconst;
    int ncoeff_f;
    int ncoeff_i;
    int nel;
    int nin;
-   int ninperm;
    int nout;
 
 /* Initialise */
@@ -11781,9 +11795,12 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
    "inverse". */
             astInvert( inverse );
 
-/* If both Mappings are PermMaps we can combine them into a single PermMap. */
+/* If both Mappings are PermMaps, the forward Mapping not inverted and
+   the inverse Mapping inverted only above, we can combine them into a
+   single PermMap. */
             new = NULL;
-            if( astIsAPermMap( result ) && astIsAPermMap( inverse ) ){
+            if( astIsAPermMap( result ) && astIsAPermMap( inverse ) &&
+                !astGetInvert( result ) && astGetInvert( inverse ) ){
 
 /* The number of outputs and the outperm array are defined by the forward
    transformation of the forward Mapping. */
@@ -11791,47 +11808,55 @@ static AstMapping *ReadTransform( AstYamlChan *this, AstKeyMap *km, int *status 
                outperm = astGetOutPerm( result );
 
 /* The number of inputs and the inperm array are defined by the inverse
-   transformation of the inverse Mapping. The inperm array stored in the
-   inverse PermMap has one element for each input of the PermMap as it
-   was created, which is its number of outputs now that it is inverted.
-   So get the array with the PermMap returned temporarily to its
-   original state, in which astGetInPerm returns all of it. */
+   transformation of the inverse Mapping, which, the inverse Mapping
+   being inverted, is the forward transformation of the custom inverse
+   as it was read: each input of the new PermMap is fed by the output
+   that the custom inverse's outperm array gives. That array is stored as
+   the outperm array of the inverse Mapping, which holds one element for
+   each of its outputs as it was created, which is its number of inputs
+   now that it is inverted. So get the array with the PermMap returned
+   temporarily to its original state, in which astGetOutPerm returns all
+   of it. */
                nin = astGetNin( inverse );
                astInvert( inverse );
-               ninperm = astGetNin( inverse );
-               inperm = astGetInPerm( inverse );
+               inperm = astGetOutPerm( inverse );
                astInvert( inverse );
 
-/* If the stored array is shorter than the "nin" elements needed, it can
-   be used only if it is a copy of each input from the output with the
-   same index (as when the PermMap stores no inperm array at all): it is
-   then extended in the same way. Otherwise the PermMaps are not combined,
-   and a TranMap is created below. */
-               if( nin > ninperm && astOK ) {
-                  for( iin = 0; iin < ninperm; iin++ ) {
-                     if( inperm[ iin ] != iin ) break;
-                  }
-                  if( iin < ninperm ) {
-                     inperm = astFree( inperm );
-                  } else {
-                     inperm = astGrow( inperm, nin, sizeof( *inperm ) );
-                     if( astOK ) {
-                        for( iin = ninperm; iin < nin; iin++ ) inperm[ iin ] = iin;
+/* The constants of the new PermMap are those of the forward Mapping,
+   which its outperm array refers to, followed by those of the inverse
+   Mapping, which its inperm array refers to, so renumber the constants
+   in the inperm array. */
+               fconst = astGetConstants( result );
+               iconst = astGetConstants( inverse );
+               nfconst = fconst ? (int) ( astSizeOf( fconst )/sizeof( *fconst ) ) : 0;
+               niconst = iconst ? (int) ( astSizeOf( iconst )/sizeof( *iconst ) ) : 0;
+               constants = NULL;
+               if( nfconst + niconst > 0 && astOK ) {
+                  constants = astMalloc( ( nfconst + niconst )*sizeof( *constants ) );
+                  if( astOK ) {
+                     if( nfconst ) memcpy( constants, fconst, nfconst*sizeof( *constants ) );
+                     if( niconst ) memcpy( constants + nfconst, iconst,
+                                           niconst*sizeof( *constants ) );
+                     for( iin = 0; iin < nin && inperm; iin++ ) {
+                        if( inperm[ iin ] < 0 ) inperm[ iin ] -= nfconst;
                      }
                   }
                }
 
 /* Annul the original PermMaps and construct the returned PermMap. */
-               if( inperm ) {
+               if( inperm && astOK ) {
                   result = astAnnul( result );
                   inverse = astAnnul( inverse );
                   new  = (AstMapping *) astPermMap( nin, inperm, nout, outperm,
-                                                    NULL, " ", status );
+                                                    constants, " ", status );
                }
 
 /* Free the arrays. */
                outperm = astFree( outperm );
                inperm = astFree( inperm );
+               fconst = astFree( fconst );
+               iconst = astFree( iconst );
+               constants = astFree( constants );
 
 /* If both Mappings are PolyMaps we can combine them into a single PolyMap. */
             } else if( astIsAPolyMap( result ) && astIsAPolyMap( inverse ) ){

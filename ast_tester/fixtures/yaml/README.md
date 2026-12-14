@@ -80,9 +80,8 @@ The error files are compared exactly.
 - `corrupt-repeated-key-scalar-then-mapping` is `shift` with its first step's `frame` key given twice, first as a string and then as a mapping; the reader appends the mapping to the entry the string made, which cannot hold it, and the failed append left an element of uninitialised memory in the KeyMap that crashed its deletion.
   It is now refused with the KeyMap's conversion error.
 - `corrupt-divide-no-outputs` is `divide` with two `identity` transforms of no dimensions, which have no outputs; the reader built no division for them and passed a null Mapping on, which crashed. It is now refused as a divide with no outputs.
-- `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap when it can.
-  In `inverse-permmap-more-outputs-folded` the remap_axes is read as a PermMap that stores no inperm array, so it counts as feeding each input from the output of the same index, and the two are folded into one PermMap.
-  In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the result stores an inperm array of another form, which is shorter than the fold needs, so the two are kept in a TranMap.
+- `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap, whose inverse feeds both inputs from the one output, as the `remap_axes` does, and whose output is the constant.
+  In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the outer fold takes only the permutation of the `remap_axes`, so both rows give the same dump.
 - `ortho-polynomial-1d` has a window of [-1, 1], and its domain is given to the ChebyMap; `ortho-polynomial-1d-window` has a window of [0, 2], and is read with a WinMap before the ChebyMap.
 
 ## Notes on the reader
