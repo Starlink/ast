@@ -532,6 +532,15 @@ f     The YamlChan class does not define any new routines beyond those
 *        the same length as the key before the suffix was taken, so the
 *        item after the second IsA of a NATIVE Object, such as the SoR of
 *        a SpecFrame with an Ident, was appended to that IsA and lost.
+*     16-DEC-2026 (TIMJ):
+*        Added StoreSourceText, called by ReadYAMLItem, which keeps the
+*        text of a quoted scalar beside the value read from it.
+*        GetNextData gives a NATIVE Object a quoted item as that text, and
+*        a plain double with AST__DBL_DIG digits, as the Channel writes
+*        one. Each item was given as the KeyMap's string form of the value
+*        read, so a string that looks like a number, such as "1.0", was
+*        read back as "1", and a double lost the digits the KeyMap drops
+*        as rounding error.
 *class--
 */
 
@@ -616,6 +625,11 @@ f     The YamlChan class does not define any new routines beyond those
 
 /* The type given to YAML Mappings that have no specified type. */
 #define ANON_TYPE "<anonymous>"
+
+/* The key of the entry in a KeyMap read from a YAML mapping that holds,
+   for each entry read from a quoted scalar, the scalar's text as the
+   document spells it (see StoreSourceText). */
+#define SOURCE_TEXT "SOURCE_TEXT"
 
 /* The type given to YAML Sequences (these can contain objects of
    different classes). */
@@ -940,6 +954,7 @@ static void Store1C( AstYamlChan *, const char *, int, AstKeyMap *, int, const c
 static void Store1D( AstYamlChan *, const char *, AstKeyMap *, int, const double *, int * );
 static void Store1I( AstYamlChan *, const char *, AstKeyMap *, int, const int *, int * );
 static void StoreAnchor( AstYamlChan *, const char *, AstKeyMap *, const char *, int * );
+static void StoreSourceText( AstKeyMap *, AstYamlEvent *, int * );
 static void StoreYaml0C( AstYamlChan *, const char *, int, AstYamlEmitter *, int, const char *, const char *, int * );
 static void StoreYaml0D( AstYamlChan *, const char *, AstYamlEmitter *, int, double, int * );
 static void StoreYaml0I( AstYamlChan *, const char *, AstYamlEmitter *, int, int, int * );
@@ -4948,9 +4963,12 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
 
 /* Local Variables: */
    AstKeyMap *km;
+   AstKeyMap *texts;
    AstYamlChan *this;
+   char dbuf[ 60 ];
    const char *cptr;
    const char *key;
+   double dval;
    const char *suf_start;
    int klen;
    void *pv;
@@ -5009,7 +5027,8 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
 /* If this key holds YamlChan metadata used to describe the contents of the
    KeyMap, skip it. */
       while( !strcmp( key, "PARENT_KM" ) || !strcmp( key, "PARENT_INDEX" ) ||
-             !strcmp( key, "ASDFclass" ) || !strcmp( key, "PREVIOUS_KEY" ) ){
+             !strcmp( key, "ASDFclass" ) || !strcmp( key, "PREVIOUS_KEY" ) ||
+             !strcmp( key, SOURCE_TEXT ) ){
          if( ++(this->index) < astMapSize( this->obj ) ){
             key = astMapKey( this->obj, this->index );
          } else {
@@ -5059,9 +5078,31 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
 /* If the entry is not an Object... */
          if( astMapType( this->obj, key ) != AST__OBJECTTYPE ) {
 
-/* Get its value as a string. */
-            astMapGet0C( this->obj, key, &cptr );
+/* Get its value as a string. A quoted scalar is given as its text in
+   the document, whatever type it was read as, so that a string that
+   looks like a number keeps its text and a number written quoted is
+   still read as the number. A plain scalar is given as its value spelt
+   as the Channel spells a value it writes: a finite double with
+   AST__DBL_DIG significant digits, so that the conversion from the
+   document's text and back is exact, and any other value as the
+   KeyMap's string form of it (AST__BAD as "<bad>"). A plain scalar is
+   not given as its text because some classes write an integer item as
+   a double, which is written with a decimal point ("2.0") that the
+   Channel does not read as an integer. */
+            texts = NULL;
+            cptr = NULL;
+            if( astMapGet0A( this->obj, SOURCE_TEXT, &texts ) ) {
+               if( !astMapGet0C( texts, key, &cptr ) ) cptr = NULL;
+            }
+            if( !cptr && astMapType( this->obj, key ) == AST__DOUBLETYPE &&
+                astMapGet0D( this->obj, key, &dval ) && dval != AST__BAD &&
+                isfinite( dval ) ) {
+               snprintf( dbuf, sizeof( dbuf ), "%.*g", AST__DBL_DIG, dval );
+               cptr = dbuf;
+            }
+            if( !cptr ) astMapGet0C( this->obj, key, &cptr );
             *val = astString( cptr, strlen(cptr) );
+            if( texts ) texts = astAnnul( texts );
 
 /* Increment the index of the next item to read from the object KeyMap. */
             (this->index)++;
@@ -12727,9 +12768,13 @@ static void ReadYAMLItem( AstYamlChan *this, AstYamlParser *parser,
       AstYamlParserError( parser, status );
       /* LCOV_EXCL_STOP */
 
-/* Read data indicated by the event into the KeyMap. */
+/* Read data indicated by the event into the KeyMap. Keep the text of
+   a quoted scalar beside the value read from it. */
    } else {
       ReadYAMLEvent( this, parser, &event, km, id, status );
+      if( event.type == YAML_SCALAR_EVENT ) {
+         StoreSourceText( km, &event, status );
+      }
    }
 
 /* Delete the event. */
@@ -14470,6 +14515,85 @@ static void StoreYaml0C( AstYamlChan *this, const char *key, int quote,
 
 /* Free resources. */
    if( fulltag != tag ) fulltag = astFree( (void *) fulltag );
+}
+
+static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
+                             int *status ){
+/*
+*  Name:
+*     StoreSourceText
+
+*  Purpose:
+*     Keep the text of a scalar read into a KeyMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "yamlchan.h"
+*     void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
+*                           int *status )
+
+*  Class Membership:
+*     YamlChan member function
+
+*  Description:
+*     Invoke this immediately after ReadYAMLEvent has stored the value of
+*     a scalar that is the value of an item of a YAML mapping. If the
+*     scalar is quoted, it stores the scalar's text, as the document
+*     spells it, in the KeyMap held in the SOURCE_TEXT entry of the
+*     supplied KeyMap, creating it if needed, under the key of the entry
+*     ReadYAMLEvent stored the value in. A NATIVE Object reads a quoted
+*     item from this text (see GetNextData), whatever type ReadYAMLEvent
+*     read the scalar as, so that a string that looks like a number keeps
+*     its text. Only the first text is kept for a key whose entry holds
+*     more than one value. The value ReadYAMLEvent stored is unchanged,
+*     and it is what the ASDF reader reads.
+
+*  Parameters:
+*     km
+*        Pointer to the KeyMap holding the value read from the scalar.
+*     event
+*        Pointer to the libyaml scalar event.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstKeyMap *texts;
+   char *key;
+   const char *pkey;
+   const char *text;
+   int quoted;
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get the text of the scalar. Return without action unless it is
+   quoted. */
+   text = (const char *) event->value;
+   quoted = ( event->style == AST_YAML_STYLE_SINGLE_QUOTED ||
+              event->style == AST_YAML_STYLE_DOUBLE_QUOTED );
+   if( !text || !quoted ) return;
+
+/* Get the key of the entry ReadYAMLEvent stored the value in, which
+   PutIntoKeyMap records. */
+   if( !astMapGet0C( km, "PREVIOUS_KEY", &pkey ) ) return;
+   key = astStore( NULL, pkey, strlen( pkey ) + 1 );
+
+/* Get the KeyMap holding the texts, creating it if it does not exist,
+   and store the text unless one is already stored for the key. */
+   if( !astMapGet0A( km, SOURCE_TEXT, &texts ) ) {
+      texts = astKeyMap( " ", status );
+      astMapPut0A( km, SOURCE_TEXT, texts, NULL );
+   }
+   if( key && !astMapHasKey( texts, key ) ) {
+      astMapPut0C( texts, key, text, NULL );
+   }
+
+/* Free resources. */
+   texts = astAnnul( texts );
+   key = astFree( key );
 }
 
 static void StoreAnchor( AstYamlChan *this, const char *anchor, AstKeyMap *km,
@@ -21064,8 +21188,10 @@ static AstObject *YamlToAst( AstYamlChan *this, AstKeyMap *km,
       key = astMapKey( km, ikey );
 
 /* The required entry must hold a KeyMap so will have a type of
-   AST__OBJECTTYPE. */
-      if( astMapType( km, key ) == AST__OBJECTTYPE ){
+   AST__OBJECTTYPE. The entry holding the texts of the scalars is not
+   one. */
+      if( astMapType( km, key ) == AST__OBJECTTYPE &&
+          strcmp( key, SOURCE_TEXT ) ){
 
 /* The current entry may hold a vector of KeyMaps. Search through them
    all. */

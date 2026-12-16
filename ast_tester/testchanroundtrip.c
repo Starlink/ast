@@ -50,8 +50,6 @@
 /* Round trips known to fail.  Each names the file (relative to the fixture
    root), the index of the Object within the file, the channel ("xml" or
    "yaml") and why it fails. */
-#define LOST_TEXT "YamlChan reader: a string item that looks like a " \
-                  "number is read as a number and loses its text"
 #define LOST_DBL "YamlChan writer and reader: a double loses its last " \
                  "two significant digits as rounding error"
 static const struct {
@@ -60,7 +58,6 @@ static const struct {
    const char *channel;
    const char *reason;
 } expected[] = {
-   { "programs/teststcschan/stcschan-test1-doc3-props.ast", 1, "yaml", LOST_TEXT },
    { "serialisation/c_variants.ast", 1, "yaml", LOST_DBL },
    { "serialisation/matrixmap.ast", 1, "yaml", LOST_DBL },
    { "simplify/cap_cmpmap_01.map", 1, "yaml", LOST_DBL },
@@ -70,14 +67,11 @@ static const struct {
    { "simplify/cap_matrixmap_01.simp", 1, "yaml", LOST_DBL },
    { "simplify/cap_matrixmap_02.map", 1, "yaml", LOST_DBL },
    { "simplify/cap_matrixmap_02.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_slamap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_slamap_02.simp", 1, "yaml", LOST_DBL },
    { "simplify/cap_specmap_02.map", 1, "yaml", LOST_DBL },
    { "simplify/cap_specmap_02.simp", 1, "yaml", LOST_DBL },
    { "simplify/cap_specmap_05.map", 1, "yaml", LOST_DBL },
    { "simplify/cap_specmap_08.map", 1, "yaml", LOST_DBL },
    { "simplify/cap_timemap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_timemap_02.simp", 1, "yaml", LOST_DBL },
    { "simplify/cap_wcsmap_01.map", 1, "yaml", LOST_DBL },
    { "simplify/cap_wcsmap_01.simp", 1, "yaml", LOST_DBL },
    { "simplify/cap_xphmap_01.map", 1, "yaml", LOST_DBL },
@@ -95,8 +89,6 @@ static const struct {
    { "simplify/neg_matrix_swap_refused.map", 1, "yaml", LOST_DBL },
    { "simplify/neg_win_nonmergeable_parallel.map", 1, "yaml", LOST_DBL },
    { "simplify/neg_win_swap_no_simplify.map", 1, "yaml", LOST_DBL },
-   { "simplify/regbasepick_prism_subset.map", 1, "yaml", LOST_DBL },
-   { "simplify/regbasepick_prism_subset.simp", 1, "yaml", LOST_DBL },
    { "simplify/tranmap_adjacent_merge_inverse_order.simp", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/ait-highlatpole-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/awav-gra-mars-head.ast", 1, "yaml", LOST_DBL },
@@ -513,8 +505,10 @@ int main( void ) {
             }
             compared[ ichan ]++;
             if( dump2 && !strcmp( dump1, dump2 ) ) {
-               if( FindExpected( files[ ifile ], index,
-                                 channels[ ichan ].name ) >= 0 ) {
+               exp = FindExpected( files[ ifile ], index,
+                                   channels[ ichan ].name );
+               if( exp >= 0 ) {
+                  seen[ exp ] = 1;
                   printf( "%s: Object %d: %s: listed as failing, but "
                           "passed\n", files[ ifile ], index,
                           channels[ ichan ].name );

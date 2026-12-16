@@ -122,6 +122,7 @@ static void test_write_repeated_mapping( int *status );
 static void test_write_keeps_invert( int *status );
 static AstObject *native_roundtrip( AstObject *obj, const char *file );
 static void test_native_item_after_isa( int *status );
+static void test_native_quoted_text( int *status );
 #endif
 
 
@@ -287,6 +288,7 @@ int main(void){
    test_write_repeated_mapping( status );
    test_write_keeps_invert( status );
    test_native_item_after_isa( status );
+   test_native_quoted_text( status );
 #endif
 
    astEnd;
@@ -5072,6 +5074,66 @@ void test_native_item_after_isa( int *status ){
       astAnnul( obj2 );
    }
    astAnnul( obj );
+}
+
+/* Read string items whose text looks like a number from the NATIVE
+   encoding, which writes them quoted, and read a document that quotes a
+   numeric item, which the reader accepts. */
+void test_native_quoted_text( int *status ){
+   AstObject *obj;
+   AstObject *obj2;
+   AstYamlChan *ch;
+   FILE *fd;
+   const char *file = "testyamlchan_quoted_numbers.yaml";
+   const char *document =
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "ZoomMap: !ZoomMap\n"
+      "  Nin: '2'\n"
+      "  IsA: Mapping\n"
+      "  Zoom: '3.0'\n"
+      "...\n";
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   obj = (AstObject *) astFrame( 2, "Title=2300.0,Label(1)=1.0,"
+                                 "Label(2)=1e3" );
+   obj2 = native_roundtrip( obj, "testyamlchan_quoted_text.yaml" );
+   if( !obj2 ) {
+      stopit( 343, status );
+   } else {
+      if( !chrMatch( astGetC( obj2, "Title" ), "2300.0" ) ||
+          !chrMatch( astGetC( obj2, "Label(1)" ), "1.0" ) ||
+          !chrMatch( astGetC( obj2, "Label(2)" ), "1e3" ) ) {
+         printf( "      A string that looks like a number lost its text: "
+                 "\"%s\", \"%s\", \"%s\"\n", astGetC( obj2, "Title" ),
+                 astGetC( obj2, "Label(1)" ), astGetC( obj2, "Label(2)" ) );
+         stopit( 344, status );
+      }
+      astAnnul( obj2 );
+   }
+   astAnnul( obj );
+
+   fd = fopen( file, "w" );
+   if( !fd ) {
+      stopit( 345, status ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
+   fputs( document, fd );
+   fclose( fd );
+   ch = astYamlChan( NULL, NULL, "SourceFile=%s", file );
+   obj = astRead( ch );
+   if( !obj ) {
+      stopit( 346, status );
+   } else {
+      if( astGetI( obj, "Nin" ) != 2 || astGetD( obj, "Zoom" ) != 3.0 ) {
+         stopit( 347, status );
+      }
+      astAnnul( obj );
+   }
+   astAnnul( ch );
+   remove( file );
 }
 
 #endif /* YAML_BACKEND */
