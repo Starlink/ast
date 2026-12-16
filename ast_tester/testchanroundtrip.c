@@ -47,67 +47,16 @@
 #define EXPECTED_OBJECTS 1072
 #define EXPECTED_UNREAD 0
 
-/* Round trips known to fail.  Each names the file (relative to the fixture
-   root), the index of the Object within the file, the channel ("xml" or
-   "yaml") and why it fails. */
-#define LOST_DBL "YamlChan writer and reader: a double loses its last " \
-                 "two significant digits as rounding error"
+/* Round trips known to fail, of which there are none.  An entry names the
+   file (relative to the fixture root), the index of the Object within the
+   file, the channel ("xml" or "yaml") and why it fails.  The number of
+   failures must be the number of entries. */
 static const struct {
    const char *file;
    int index;
    const char *channel;
    const char *reason;
 } expected[] = {
-   { "serialisation/c_variants.ast", 1, "yaml", LOST_DBL },
-   { "serialisation/matrixmap.ast", 1, "yaml", LOST_DBL },
-   { "simplify/cap_cmpmap_01.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_cmpmap_01.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_interval_01.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_interval_01.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_matrixmap_01.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_matrixmap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_matrixmap_02.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_specmap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_specmap_02.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_specmap_05.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_specmap_08.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_timemap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_wcsmap_01.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_wcsmap_01.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cap_xphmap_01.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_zoommap_02.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_zoommap_04.map", 1, "yaml", LOST_DBL },
-   { "simplify/cap_zoommap_04.simp", 1, "yaml", LOST_DBL },
-   { "simplify/cefit_circle_to_ellipse.map", 1, "yaml", LOST_DBL },
-   { "simplify/cefit_circle_to_ellipse.simp", 1, "yaml", LOST_DBL },
-   { "simplify/fitschan_alt_diagonal_cdelt.map", 1, "yaml", LOST_DBL },
-   { "simplify/fitschan_tab_spectral.map", 1, "yaml", LOST_DBL },
-   { "simplify/fitschan_tab_spectral.simp", 1, "yaml", LOST_DBL },
-   { "simplify/matzoom_zoom_then_matrix.simp", 1, "yaml", LOST_DBL },
-   { "simplify/neg_matrix_full_offdiag.map", 1, "yaml", LOST_DBL },
-   { "simplify/neg_matrix_parallel_no_merge.map", 1, "yaml", LOST_DBL },
-   { "simplify/neg_matrix_swap_refused.map", 1, "yaml", LOST_DBL },
-   { "simplify/neg_win_nonmergeable_parallel.map", 1, "yaml", LOST_DBL },
-   { "simplify/neg_win_swap_no_simplify.map", 1, "yaml", LOST_DBL },
-   { "simplify/tranmap_adjacent_merge_inverse_order.simp", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/ait-highlatpole-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/awav-gra-mars-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/axref-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/cd-cross-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/cname-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/crota-3d-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/ecliptic-tan-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/fk4-aips-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/freq-ghz-bary-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/iraf-longpole-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/ncp-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/pixel-rotated-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/rfval-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/tan-cdmatrix-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/tan-rotated-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/vopt-f2w-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/vopt-geo-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/vrad-lsrd-head.ast", 1, "yaml", LOST_DBL },
    { NULL, 0, NULL, NULL }
 };
 
@@ -567,6 +516,11 @@ int main( void ) {
    if( nobjects != EXPECTED_OBJECTS ) {
       printf( "testchanroundtrip: read %d Objects, expected %d\n", nobjects,
               EXPECTED_OBJECTS );
+      failed = 1;
+   }
+   if( nfail != NEXPECTED ) {
+      printf( "testchanroundtrip: %d failures, expected %d\n", nfail,
+              NEXPECTED );
       failed = 1;
    }
    if( nunread != EXPECTED_UNREAD ) {

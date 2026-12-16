@@ -123,6 +123,7 @@ static void test_write_keeps_invert( int *status );
 static AstObject *native_roundtrip( AstObject *obj, const char *file );
 static void test_native_item_after_isa( int *status );
 static void test_native_quoted_text( int *status );
+static void test_native_double_digits( int *status );
 #endif
 
 
@@ -289,6 +290,7 @@ int main(void){
    test_write_keeps_invert( status );
    test_native_item_after_isa( status );
    test_native_quoted_text( status );
+   test_native_double_digits( status );
 #endif
 
    astEnd;
@@ -5133,6 +5135,61 @@ void test_native_quoted_text( int *status ){
       astAnnul( obj );
    }
    astAnnul( ch );
+   remove( file );
+}
+
+/* Write doubles that need all their significant digits in the NATIVE
+   encoding, each of which must read back exactly, and write one in an
+   ASDF document, which drops the last two digits as rounding error. */
+void test_native_double_digits( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstObject *obj2;
+   const char *file = "testyamlchan_double_digits.asdf";
+   double values[ 5 ];
+   double zoom;
+   int failed;
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   values[ 0 ] = nextafter( 0.5, 1.0 );
+   values[ 1 ] = nextafter( 0.17, 0.0 );
+   values[ 2 ] = nextafter( 20.0, 21.0 );
+   values[ 3 ] = nextafter( 1.0E-26, 1.0 );
+   values[ 4 ] = -nextafter( 50.0, 0.0 );
+
+   for( i = 0; i < 5 && *status == SAI__OK; i++ ) {
+      map = (AstMapping *) astZoomMap( 2, values[ i ], " " );
+      obj2 = native_roundtrip( (AstObject *) map,
+                               "testyamlchan_double_digits.yaml" );
+      if( !obj2 ) {
+         stopit( 348, status );
+      } else {
+         zoom = astGetD( obj2, "Zoom" );
+         if( zoom != values[ i ] ) {
+            printf( "      Zoom %.17g read back as %.17g\n", values[ i ],
+                    zoom );
+            stopit( 349, status );
+         }
+         astAnnul( obj2 );
+      }
+      astAnnul( map );
+   }
+
+   fs = astFrameSet( astFrame( 1, "Domain=A" ), " " );
+   map = (AstMapping *) astZoomMap( 1, values[ 0 ], " " );
+   astAddFrame( fs, AST__BASE, map, astFrame( 1, "Domain=B" ) );
+   if( write_asdf_file( (AstObject *) fs, file, &failed ) != 1 || failed ) {
+      stopit( 350, status );
+   } else if( !file_contains( file, "factor: 0.5\n" ) ||
+              file_contains( file, "0.50000000000000011" ) ) {
+      printf( "      An ASDF document did not drop the last two digits of "
+              "0.50000000000000011\n" );
+      stopit( 351, status );
+   }
+   astAnnul( map );
+   astAnnul( fs );
    remove( file );
 }
 

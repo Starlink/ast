@@ -541,6 +541,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        read, so a string that looks like a number, such as "1.0", was
 *        read back as "1", and a double lost the digits the KeyMap drops
 *        as rounding error.
+*     16-DEC-2026 (TIMJ):
+*        FmtDouble, StoreYaml0D: add an "exact" argument, set by WriteDouble
+*        for the NATIVE encoding, which keeps all AST__DBL_DIG significant
+*        digits. The last two were dropped as rounding error wherever that
+*        made the value 10 or more characters shorter, so a value such as
+*        0.50000000000000011 was written 0.5. The ASDF writer still drops
+*        them.
 *class--
 */
 
@@ -889,7 +896,7 @@ static AstMapping *ReadTransform( AstYamlChan *, AstKeyMap *, int * );
 static AstObject *YamlToAst( AstYamlChan *, AstKeyMap *, int * );
 static AstSkyFrame *ReadCelestialFrame( AstKeyMap *, AstMapping **, int *status );
 static char *Get1C( AstKeyMap *, const char *, int, int, const char **, int *, int * );
-static const char *FmtDouble( double, size_t, char * );
+static const char *FmtDouble( double, int, size_t, char * );
 static int ReadSpecialDouble( const char *, double * );
 static const char *Get0C( AstKeyMap *, const char *, int, const char *, int * );
 static const char *GetAsdfClass( AstKeyMap *, int * );
@@ -956,7 +963,7 @@ static void Store1I( AstYamlChan *, const char *, AstKeyMap *, int, const int *,
 static void StoreAnchor( AstYamlChan *, const char *, AstKeyMap *, const char *, int * );
 static void StoreSourceText( AstKeyMap *, AstYamlEvent *, int * );
 static void StoreYaml0C( AstYamlChan *, const char *, int, AstYamlEmitter *, int, const char *, const char *, int * );
-static void StoreYaml0D( AstYamlChan *, const char *, AstYamlEmitter *, int, double, int * );
+static void StoreYaml0D( AstYamlChan *, const char *, AstYamlEmitter *, int, double, int, int * );
 static void StoreYaml0I( AstYamlChan *, const char *, AstYamlEmitter *, int, int, int * );
 static void StoreYaml0K( AstYamlChan *, const char *, AstYamlEmitter *, int, int64_t, int * );
 static void StoreYaml1C( AstYamlChan *, const char *, int, AstYamlEmitter *, int, const char *[], const char *, int * );
@@ -3756,7 +3763,7 @@ static int *PermOutputs( AstMapping *map, int invert, int *nin, int *nout,
    return result;
 }
 
-static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
+static const char *FmtDouble( double dval, int exact, size_t buflen, char *buf ) {
 /*
 *  Name:
 *     FmtDouble
@@ -3769,7 +3776,8 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
 
 *  Synopsis:
 *     #include "Yamlchan.h"
-*      const char *FmtDouble( double dval, size_t buflen, char *buf )
+*      const char *FmtDouble( double dval, int exact, size_t buflen,
+*                             char *buf )
 
 *  Description:
 *     This function converts a double value into a string, spelt as YAML
@@ -3782,6 +3790,12 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
 *  Parameters:
 *     dval
 *        The double value
+*     exact
+*        If zero, the last two of the AST__DBL_DIG significant digits are
+*        dropped as rounding error when that makes the string 10 or more
+*        characters shorter, as ASDF documents are written. If non-zero,
+*        all AST__DBL_DIG digits are kept, as the NATIVE encoding writes
+*        a value, so that it is read back exactly.
 *     buflen
 *        The length of the "buf" array.
 *     buf
@@ -3826,16 +3840,17 @@ static const char *FmtDouble( double dval, size_t buflen, char *buf ) {
       nc = buflen - EXTRA;
       if( nc > AST__DBL_DIG ) nc = AST__DBL_DIG;
 
-/* If reducing the number of sig figs by two produces a saving of 10 or
-   more characters, assume the least significant two characters are
-   rounding error. Also check for "-0" and change to "0". */
+/* Unless "exact" is set, if reducing the number of sig figs by two
+   produces a saving of 10 or more characters, assume the least
+   significant two characters are rounding error. Also check for "-0"
+   and change to "0". */
       n1 = sprintf( buf, "%.*g", nc - 2, dval );
       if( !strcmp( buf, "-0" ) ) {
          buf[ 0 ] = '0';
          buf[ 1 ] = '\0';
       } else {
          n2 = sprintf( buf, "%.*g", nc, dval );
-         if( n2 - n1 > 9 ) {
+         if( !exact && n2 - n1 > 9 ) {
             sprintf( buf, "%.*g", nc - 2, dval );
          }
       }
@@ -14962,7 +14977,7 @@ static void MarkSequence( AstKeyMap *km, const char *key, int nval,
 
 static void StoreYaml0D( AstYamlChan *this, const char *key,
                          AstYamlEmitter *emitter, int set, double value,
-                         int *status ){
+                         int exact, int *status ){
 /*
 *  Name:
 *     StoreYaml0D
@@ -14977,7 +14992,7 @@ static void StoreYaml0D( AstYamlChan *this, const char *key,
 *     #include "Yamlchan.h"
 *     void StoreYaml0D( AstYamlChan *this, const char *key,
 *                       AstYamlEmitter *emitter, int set, double value,
-*                       int *status )
+*                       int exact, int *status )
 
 *  Description:
 *     This function emits yaml events describing a scalar double.
@@ -14995,6 +15010,10 @@ static void StoreYaml0D( AstYamlChan *this, const char *key,
 *        commented out. Non-zero otherwise. Ignored if "key" is NULL.
 *     value
 *        The value to store.
+*     exact
+*        Passed to FmtDouble: non-zero to write all AST__DBL_DIG
+*        significant digits, as the NATIVE encoding does, zero to drop
+*        the last two as rounding error where FmtDouble does.
 *     status
 *        Pointer to the inherited status variable.
 */
@@ -15019,7 +15038,7 @@ static void StoreYaml0D( AstYamlChan *this, const char *key,
 
 /* Format and store the value as a YAML scalar. */
    if( astOK ) {
-      FmtDouble( value, sizeof(buff), buff );
+      FmtDouble( value, exact, sizeof(buff), buff );
       EMIT_CHECK(this, emitter, status,
                  astYamlEmitScalar( emitter, NULL, NULL,
                                     buff, strlen(buff), 1, 1,
@@ -15319,7 +15338,7 @@ static void StoreYaml1D( AstYamlChan *this, const char *key,
 /* Emit a scalar string holding each value. */
    pv = values;
    for( ival = 0; ival < nval && astOK; ival++,pv++ ) {
-      FmtDouble( *pv, sizeof(buff), buff );
+      FmtDouble( *pv, 0, sizeof(buff), buff );
       EMIT_CHECK(this, emitter, status,
                  astYamlEmitScalar( emitter, NULL, NULL,
                                     buff, strlen(buff), 1, 1,
@@ -19673,7 +19692,7 @@ static void WriteYamlEntry( AstYamlChan *this, AstKeyMap *km, const char *kmkey,
    if( nel == 1 && !seq ) {
       if( type == AST__DOUBLETYPE ){
          astMapGet0D( km, kmkey, &dval );
-         StoreYaml0D( this, yamlkey, emitter, 1, dval, status );
+         StoreYaml0D( this, yamlkey, emitter, 1, dval, 0, status );
 
       } else if( type == AST__INTTYPE ){
          astMapGet0I( km, kmkey, &ival );
@@ -19930,7 +19949,7 @@ static void WriteDouble( AstChannel *this_channel, const char *name,
       if( Use( this, set, helpful, status ) ) {
 
 /* Write out the YAML */
-         StoreYaml0D( this, name, this->emitter, set, value, status );
+         StoreYaml0D( this, name, this->emitter, set, value, 1, status );
 
 /* Initialise a flag to indicate that the next "IsA" item should be
    written. */
