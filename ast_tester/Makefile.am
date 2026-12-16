@@ -94,6 +94,7 @@ C_TESTS = \
     testmapmerge \
     testfitswrite \
     testcast \
+    testchanroundtrip \
     testplotclip \
     testplotcopy \
     testpolymapinv \
@@ -181,6 +182,10 @@ testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
 testcast_SOURCES  = testcast.c
 testcast_LDADD    = $(CTEST_LDADD)
+# Reads every Native fixture below fixtures/, so it exits with 77, a skip,
+# in a cut-down distribution, which carries only some of them.
+testchanroundtrip_SOURCES = testchanroundtrip.c
+testchanroundtrip_LDADD   = $(CTEST_LDADD)
 testplotclip_SOURCES   = testplotclip.c
 testplotclip_LDADD     = $(CTEST_LDADD)
 testplotcopy_SOURCES   = testplotcopy.c

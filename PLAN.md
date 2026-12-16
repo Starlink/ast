@@ -625,6 +625,16 @@ Rust port of AST, whose YamlChan is held to the same files.
   `barycentricmeanecliptic` reference frame are refused, that a time given
   as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
   README lists them, and the rows keep what the library does.
+- `testchanroundtrip` reads every Object of every `.map`, `.simp` and
+  `.ast` file below `fixtures/` (1072 files, one Object each), writes it
+  through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
+  `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
+  kind, and requires the Native dump of the Object read back to be the
+  dump of the Object first read, byte for byte.  Round trips known to fail
+  are listed in the source, each with its reason, and one that passes
+  fails the test.  The YamlChan half is skipped without a YAML backend,
+  and the whole test in a cut-down distribution, which carries only some
+  of the fixtures.
 
 The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
 It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.

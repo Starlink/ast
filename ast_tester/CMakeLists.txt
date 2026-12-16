@@ -466,6 +466,20 @@ ast_add_test(testkeymap_c     SOURCES testkeymap.c)
 ast_add_test(testmocchan_c    SOURCES testmocchan.c)
 ast_add_test(testpointset_c   SOURCES testpointset.c)
 ast_add_test(testxmlchan_c SOURCES testxmlchan.c)
+
+# testchanroundtrip writes every Object of every Native fixture in the tree
+# through the NATIVE formats of XmlChan and YamlChan and reads it back, and
+# asserts how many fixtures it found.  It reads the fixtures from the source
+# tree, so a cut-down distribution, which carries only those DIST_MANIFEST
+# names, cannot run it: it is registered there as a disabled test rather than
+# making the tarball carry the whole corpus.  Its source ships anyway, as every
+# tracked source here does, and the program itself exits with 77 (a skip to
+# automake) when fixtures/DIST_TIER says cutdown.
+if(AST_DIST_TIER STREQUAL "cutdown")
+    ast_add_skipped_test(testchanroundtrip)
+else()
+    ast_add_test(testchanroundtrip)
+endif()
 ast_add_test(testtable_c SOURCES testtable.c)
 ast_add_test(teststcschan_c SOURCES teststcschan.c)
 
