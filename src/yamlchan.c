@@ -526,6 +526,12 @@ f     The YamlChan class does not define any new routines beyond those
 *     14-DEC-2026 (TIMJ):
 *        ReadFrame, WriteAsdfFrame: say what gwcs does with the "naxes"
 *        property, which the comments said was done as gwcs does.
+*     16-DEC-2026 (TIMJ):
+*        PutIntoKeyMap: take a key to continue the entry before it only if
+*        that entry's key is the same key with a "%n%" suffix. Any key of
+*        the same length as the key before the suffix was taken, so the
+*        item after the second IsA of a NATIVE Object, such as the SoR of
+*        a SpecFrame with an Ident, was appended to that IsA and lost.
 *class--
 */
 
@@ -7476,11 +7482,13 @@ static void PutIntoKeyMap( AstKeyMap *km, const char *id, int type,
 
 /* If the supplied id is different to the previously added key, see if
    the previously added key was a modified form of the supplied id
-   (modified like "%123%" as done below). */
+   (modified like "%123%" as done below): the id followed by the
+   suffix. */
       if( keydiff ) {
          plen = strlen( pkey );
          idlen = strlen( id );
-         if( plen > idlen+2 && pkey[ idlen ] == '%' && pkey[ plen - 1 ] == '%' ) {
+         if( plen > idlen+2 && !strncmp( pkey, id, idlen ) &&
+             pkey[ idlen ] == '%' && pkey[ plen - 1 ] == '%' ) {
             keydiff = 0;
          }
       }

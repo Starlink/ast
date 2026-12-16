@@ -120,6 +120,8 @@ static void test_read_class_names( int *status );
 static void test_write_ident_cmpmap( int *status );
 static void test_write_repeated_mapping( int *status );
 static void test_write_keeps_invert( int *status );
+static AstObject *native_roundtrip( AstObject *obj, const char *file );
+static void test_native_item_after_isa( int *status );
 #endif
 
 
@@ -284,6 +286,7 @@ int main(void){
    test_write_ident_cmpmap( status );
    test_write_repeated_mapping( status );
    test_write_keeps_invert( status );
+   test_native_item_after_isa( status );
 #endif
 
    astEnd;
@@ -5022,6 +5025,53 @@ void test_write_keeps_invert( int *status ){
    for( i = 0; i < 3; i++ ) astAnnul( maps[ i ] );
    for( j = 0; j < 6; j++ ) astAnnul( parts[ j ] );
    remove( file );
+}
+
+/* Write "obj" to "file" through a YamlChan in the NATIVE encoding, and
+   return the Object a YamlChan reads back from it, or NULL. */
+AstObject *native_roundtrip( AstObject *obj, const char *file ){
+   AstObject *result = NULL;
+   AstYamlChan *ch;
+
+   ch = astYamlChan( NULL, NULL, "YamlEncoding=NATIVE,SinkFile=%s", file );
+   if( astWrite( ch, obj ) == 1 ) {
+      astAnnul( ch );
+      ch = astYamlChan( NULL, NULL, "YamlEncoding=NATIVE,SourceFile=%s",
+                        file );
+      result = astRead( ch );
+   }
+   astAnnul( ch );
+   remove( file );
+   return result;
+}
+
+/* Read back a SpecFrame with an Ident and a standard of rest written in
+   the NATIVE encoding. The SpecFrame's items follow the second IsA, and
+   the first of them, SoR, has a name as long as IsA's. */
+void test_native_item_after_isa( int *status ){
+   AstObject *obj;
+   AstObject *obj2;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   obj = (AstObject *) astSpecFrame( "Ident=spec,StdOfRest=Bary,"
+                                     "RestFreq=1.4204 GHz" );
+   obj2 = native_roundtrip( obj, "testyamlchan_item_after_isa.yaml" );
+   if( !obj2 ) {
+      stopit( 340, status );
+   } else {
+      if( !astTest( obj2, "StdOfRest" ) ||
+          !chrMatch( astGetC( obj2, "StdOfRest" ), "Barycentric" ) ) {
+         printf( "      The SoR item after the second IsA was lost\n" );
+         stopit( 341, status );
+      }
+      if( !chrMatch( astGetC( obj2, "Ident" ), "spec" ) ||
+          astGetD( obj2, "RestFreq" ) != astGetD( obj, "RestFreq" ) ) {
+         stopit( 342, status );
+      }
+      astAnnul( obj2 );
+   }
+   astAnnul( obj );
 }
 
 #endif /* YAML_BACKEND */

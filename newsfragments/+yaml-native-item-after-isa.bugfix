@@ -1,0 +1,1 @@
+A YamlChan reading an Object in the NATIVE encoding no longer loses the item after the second IsA of the Object when that item's name is as long as IsA, such as the standard of rest of a SpecFrame that has an Ident; the item was taken to continue the IsA before it.

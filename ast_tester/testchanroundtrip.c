@@ -50,8 +50,6 @@
 /* Round trips known to fail.  Each names the file (relative to the fixture
    root), the index of the Object within the file, the channel ("xml" or
    "yaml") and why it fails. */
-#define LOST_ISA "YamlChan reader: the item after the second IsA, its " \
-                 "name as long as IsA, is appended to that IsA"
 #define LOST_TEXT "YamlChan reader: a string item that looks like a " \
                   "number is read as a number and loses its text"
 #define LOST_DBL "YamlChan writer and reader: a double loses its last " \
@@ -101,42 +99,23 @@ static const struct {
    { "simplify/regbasepick_prism_subset.simp", 1, "yaml", LOST_DBL },
    { "simplify/tranmap_adjacent_merge_inverse_order.simp", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/ait-highlatpole-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/awav-a2f-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/awav-gra-mars-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/axref-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/beta-frq-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/cd-cross-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/class-spec-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/class-spec-hel-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/cname-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/crota-3d-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/ecliptic-tan-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/ener-vel-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/fk4-aips-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/freq-f2w-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/freq-ghz-bary-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/freq-log-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/freq-wav-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/grism-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/iraf-longpole-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/ncp-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/pixel-rotated-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/restfreq-ghz-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/restfreq-mhz-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/rfval-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/tan-cdmatrix-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/tan-rotated-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/velo-aips-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/velo-vel-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/vopt-f2w-head.ast", 1, "yaml", LOST_DBL },
    { "wcsconv/framesets/vopt-geo-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/vopt-wav-head.ast", 1, "yaml", LOST_ISA },
    { "wcsconv/framesets/vrad-lsrd-head.ast", 1, "yaml", LOST_DBL },
-   { "wcsconv/framesets/vrad-v2f-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/vrad-wav-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/wave-w2f-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/wavn-frq-head.ast", 1, "yaml", LOST_ISA },
-   { "wcsconv/framesets/zopt-frq-head.ast", 1, "yaml", LOST_ISA },
    { NULL, 0, NULL, NULL }
 };
 
