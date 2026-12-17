@@ -1,35 +1,47 @@
 /*
- *  testchanroundtrip -- round-trip every Native fixture through the NATIVE
- *  formats of XmlChan and YamlChan.
- *
- *  Every file below $srcdir/fixtures whose name ends in ".map", ".simp" or
- *  ".ast" is read with a plain Channel, one Object after another.  Each
- *  Object read is written through an XmlChan with XmlFormat=NATIVE and
- *  through a YamlChan with YamlEncoding=NATIVE, each into a buffer of lines,
- *  and read back from that buffer by a fresh channel of the same kind and
- *  format.  The Object read back and the Object first read are both dumped
- *  through a plain Channel, and the two dumps must be identical, byte for
- *  byte: an XmlChan or a YamlChan in its NATIVE format is a transliteration
- *  of the dump, so any difference is a value its writer or its reader lost.
- *
- *  An Object the plain Channel cannot read is counted as unread and is not
- *  a failure; reading stops at the first such Object of a file.
- *
- *  One line is printed for each failure, naming the file, the index of the
- *  Object within it (counting from 1), the channel, and the first line at
- *  which the two dumps differ.  The test fails if a failure is not listed
- *  in "expected" below, if a listed failure does not occur, or if the
- *  number of files found or of Objects read, unread or compared is not the
- *  number recorded below.
- *
- *  The YamlChan half is skipped, with a message, when AST was built without
- *  a YAML backend: the probe write then fails with AST__NOYAML.
- *
- *  The fixtures are read from the source tree.  A cut-down distribution
- *  carries only some of them (fixtures/DIST_TIER says "cutdown"), so there
- *  the test exits with 77, which automake reports as a skip; the CMake build
- *  does not register it there at all.
- */
+*  Name:
+*     testchanroundtrip
+
+*  Purpose:
+*     Round-trip every Native fixture through the NATIVE formats of
+*     XmlChan and YamlChan.
+
+*  Description:
+*     Every file below $srcdir/fixtures whose name ends in ".map", ".simp"
+*     or ".ast" is read with a plain Channel, one Object after another.
+*     Each Object read is written through an XmlChan with XmlFormat=NATIVE
+*     and through a YamlChan with YamlEncoding=NATIVE, each into a buffer
+*     of lines, and read back from that buffer by a fresh channel of the
+*     same kind and format. The Object read back and the Object first read
+*     are both dumped through a plain Channel, and the two dumps must be
+*     identical, byte for byte: an XmlChan or a YamlChan in its NATIVE
+*     format is a transliteration of the dump, so any difference is a
+*     value its writer or its reader lost.
+*
+*     An Object the plain Channel cannot read is counted as unread and is
+*     not a failure; reading stops at the first such Object of a file.
+*
+*     One line is printed for each failure, naming the file, the index of
+*     the Object within it (counting from 1), the channel, and the first
+*     line at which the two dumps differ. The test fails if a failure is
+*     not listed in "expected" below, if a listed failure does not occur,
+*     or if the number of files found or of Objects read, unread or
+*     compared is not the number recorded below.
+
+*  Notes:
+*     - This is a native C test with no Fortran original.
+*     - The YamlChan half is skipped, with a message, when AST was built
+*       without a YAML backend: the probe write then fails with
+*       AST__NOYAML.
+*     - The fixtures are read from the source tree. A cut-down
+*       distribution carries only some of them (fixtures/DIST_TIER says
+*       "cutdown"), so there the test exits with 77, which automake
+*       reports as a skip, and the CMake build registers it as a disabled
+*       test that does not run this program.
+*     - The fixture tree is walked with the POSIX <dirent.h> and
+*       <sys/stat.h>, as transform_oracle_util.c walks the oracle's
+*       fixtures.
+*/
 #include "ast.h"
 #include "ast_err.h"
 

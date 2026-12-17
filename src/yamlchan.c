@@ -5169,11 +5169,11 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
                }
                km = astAnnul( km );
 
-/* Otherwise, store a void pointer to the current KeyMap and the index within the current
-   KeyMap so that we can reinstated them when the object has been read.
-   Note we cannot store a full Object pointer using astMapPut0A because
-   that would result in a circular referecne (km would contain this->obj
-   which would contain km). */
+/* Otherwise, store a void pointer to the current KeyMap and the index
+   within the current KeyMap so that we can reinstate them when the
+   object has been read. Note we cannot store a full Object pointer using
+   astMapPut0A because that would result in a circular reference (km
+   would contain this->obj which would contain km). */
             } else {
                astMapPut0P( km, "PARENT_KM", this->obj, NULL );
                astMapPut0I( km, "PARENT_INDEX", this->index, NULL );
@@ -12826,8 +12826,9 @@ static void ReadYAMLItem( AstYamlChan *this, AstYamlParser *parser,
       AstYamlParserError( parser, status );
       /* LCOV_EXCL_STOP */
 
-/* Read data indicated by the event into the KeyMap. Keep the text of
-   a quoted scalar beside the value read from it. */
+/* Read data indicated by the event into the KeyMap. Keep the text of a
+   quoted scalar, or of a plain integer too large for an int, beside the
+   value read from it. */
    } else {
       ReadYAMLEvent( this, parser, &event, km, id, status );
       if( event.type == YAML_SCALAR_EVENT ) {
@@ -14606,11 +14607,14 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
 *     NATIVE Object reads such an item from this text (see GetNextData),
 *     whatever type ReadYAMLEvent read the scalar as, so that a string
 *     that looks like a number keeps its text, and a 64-bit integer that
-*     a double cannot hold keeps all its digits. For a key whose entry holds more than one value, the
-*     text is kept only if the first value was quoted, and it is the
-*     first value's text, since GetNextData gives the first value. The
-*     value ReadYAMLEvent stored is unchanged, and it is what the ASDF
-*     reader reads.
+*     a double cannot hold keeps all its digits.
+*
+*     For a key whose entry holds more than one value, a text is kept
+*     only for the first value, since GetNextData gives the first value.
+*     If the mapping has an item of its own named SOURCE_TEXT whose value
+*     is not a KeyMap, no texts are kept for the mapping. The value
+*     ReadYAMLEvent stored is unchanged, and it is what the ASDF reader
+*     reads.
 
 *  Parameters:
 *     km
