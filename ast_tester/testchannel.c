@@ -30,6 +30,65 @@ static void iflag_sink( const char *line ) {
    }
 }
 
+/* The lines a source function hands to a Channel, ending with NULL. */
+static const char **source_lines;
+
+static const char *lines_source( void ) {
+   return *source_lines ? *source_lines++ : NULL;
+}
+
+/* The text of the error messages reported, one per line. */
+static char err_text[ 1000 ];
+
+static void capture_err( int status_value, const char *message ) {
+   (void) status_value;
+   if( strlen( err_text ) + strlen( message ) + 1 < sizeof( err_text ) ) {
+      strcat( err_text, message );
+      strcat( err_text, "\n" );
+   }
+}
+
+/* A CmpMap dump in which an item named "IsA" or "End" has an Object as
+   its value. Such an item is read as any other Object item, so the
+   CmpMap has no MapA and the CmpMap loader reports that. */
+static void isa_end_object_items( int *status ) {
+   static const char *isa_text[] = {
+      " Begin CmpMap", " Nin = 1", " IsA =", " Begin ZoomMap",
+      " Nin = 1", " IsA Mapping", " Zoom = 2", " End ZoomMap",
+      " End CmpMap", NULL
+   };
+   static const char *end_text[] = {
+      " Begin CmpMap", " Nin = 1", " IsA Mapping", " End =",
+      " Begin ZoomMap", " Nin = 1", " IsA Mapping", " Zoom = 2",
+      " End ZoomMap", " End CmpMap", NULL
+   };
+   const char **texts[] = { isa_text, end_text };
+   AstChannel *ch;
+   AstObject *obj;
+   int i;
+
+   for( i = 0; i < 2 && astOK; i++ ) {
+      source_lines = texts[ i ];
+      ch = astChannel( lines_source, NULL, " " );
+      err_text[ 0 ] = 0;
+      astSetPutErr( capture_err );
+      obj = astRead( ch );
+      astSetPutErr( NULL );
+      if( astOK ) {
+         if( obj ) astAnnul( obj );
+         stopit( 9 + i, status );
+      } else if( astStatus != AST__LDERR ||
+                 !strstr( err_text, "The first component Mapping is "
+                          "missing" ) ) {
+         astClearStatus;
+         stopit( 9 + i, status );
+      } else {
+         astClearStatus;
+      }
+      astAnnul( ch );
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -104,6 +163,10 @@ int main( void ) {
          stopit( 8, status );
       }
    }
+
+   /* An "IsA" or "End" item whose value is an Object is read as an
+      Object item. The read crashed taking it for the end of a class. */
+   isa_end_object_items( status );
 
    astEnd;
 

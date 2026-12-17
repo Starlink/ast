@@ -127,6 +127,7 @@ static void test_native_double_digits( int *status );
 static void test_load_long_item_name( int *status );
 static void test_native_untagged_object( int *status );
 static void test_native_large_integer( int *status );
+static void test_native_isa_end_object( int *status );
 #endif
 
 
@@ -297,6 +298,7 @@ int main(void){
    test_load_long_item_name( status );
    test_native_untagged_object( status );
    test_native_large_integer( status );
+   test_native_isa_end_object( status );
 #endif
 
    astEnd;
@@ -5377,6 +5379,70 @@ void test_native_large_integer( int *status ){
       astAnnul( obj2 );
    }
    astAnnul( km );
+}
+
+
+/* Write the YAML document "text" to the file "file" and read an Object
+   from it, collecting any error messages in err_buf. Return NULL, with
+   the error cleared, if none could be read. The file is removed. */
+static AstObject *read_yaml_text( const char *text, const char *file ){
+   AstObject *obj;
+   FILE *fd;
+
+   fd = fopen( file, "w" );
+   if( !fd ) return NULL; /* LCOV_EXCL_LINE */
+   fputs( text, fd );
+   fclose( fd );
+   obj = read_asdf_file( file );
+   remove( file );
+   return obj;
+}
+
+
+/* An item of a NATIVE Object named IsA or End whose value is an Object
+   is read as any other Object item, so a CmpMap with such an item in
+   place of its MapA cannot be loaded. The read crashed taking the item
+   for the end of a class, whose class name it compared. */
+void test_native_isa_end_object( int *status ){
+   AstObject *obj;
+   const char *documents[] = {
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "CmpMap: !CmpMap\n"
+      "  Nin: 1\n"
+      "  IsA: !ZoomMap\n"
+      "    Nin: 1\n"
+      "    IsA: Mapping\n"
+      "    Zoom: 2.0\n"
+      "...\n",
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "CmpMap: !CmpMap\n"
+      "  Nin: 1\n"
+      "  IsA: Mapping\n"
+      "  End: !ZoomMap\n"
+      "    Nin: 1\n"
+      "    IsA: Mapping\n"
+      "    Zoom: 2.0\n"
+      "...\n"
+   };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      obj = read_yaml_text( documents[ i ], "testyamlchan_isa_end.yaml" );
+      if( obj ) {
+         astAnnul( obj ); /* LCOV_EXCL_LINE */
+         stopit( 363, status ); /* LCOV_EXCL_LINE */
+      } else if( !strstr( err_buf, "The first component Mapping is "
+                          "missing" ) ) {
+         printf( "      Unexpected error: %s", err_buf ); /* LCOV_EXCL_LINE */
+         stopit( 364, status ); /* LCOV_EXCL_LINE */
+      }
+   }
 }
 
 #endif /* YAML_BACKEND */

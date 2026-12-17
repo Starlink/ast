@@ -139,6 +139,11 @@ f     - AST_WRITE: Write an Object to a Channel
 *     11-DEC-2026 (TIMJ):
 *        Format values with snprintf into the size of the buffer rather
 *        than sprintf (-Wdeprecated-declarations on macOS).
+*     16-DEC-2026 (TIMJ):
+*        ReadClassData: read an item named IsA or End whose value is an
+*        Object as any other Object item. It was taken for the end of a
+*        class, and its NULL class name was passed to strcmp, which
+*        crashed.
 *class--
 */
 
@@ -2856,8 +2861,10 @@ static void ReadClassData( AstChannel *this, const char *class, int *status ) {
    "values_class" and note whether this is the class whose data we
    wanted in "values_ok". If the data we have read do not belong to
    the class we wanted, they will simply be kept until the right class
-   comes looking for them. */
-            } else if ( !strcmp( name, "isa" ) ) {
+   comes looking for them. An item named "IsA" whose value is an Object
+   (indicated by a NULL "val") is not a class terminator, and is handled
+   below as any other Object value. */
+            } else if ( val && !strcmp( name, "isa" ) ) {
                values_class[ nest ] = val;
                values_ok[ nest ] = !strcmp( val, class );
 
@@ -2874,8 +2881,9 @@ static void ReadClassData( AstChannel *this, const char *class, int *status ) {
    the "end_of_object" flag (for the current nesting level) which
    prevents any further data being read for this Object. This flag is
    also used (by Read) to check that an "End" item was actually
-   read. */
-            } else if ( !strcmp( name, "end" ) ) {
+   read. As for "IsA", an item named "End" whose value is an Object is
+   handled below as any other Object value. */
+            } else if ( val && !strcmp( name, "end" ) ) {
                end_of_object[ nest ] = 1;
 
 /* Check that the class name in the "End" item matches that of the
