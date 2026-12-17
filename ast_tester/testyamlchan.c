@@ -5096,6 +5096,16 @@ void test_native_quoted_text( int *status ){
       "  IsA: Mapping\n"
       "  Zoom: '3.0'\n"
       "...\n";
+   const char *repeated =
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "ZoomMap: !ZoomMap\n"
+      "  Nin: 2\n"
+      "  IsA: Mapping\n"
+      "  Zoom: 3.0\n"
+      "  Zoom: '4.0'\n"
+      "...\n";
 
    if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
 
@@ -5131,6 +5141,30 @@ void test_native_quoted_text( int *status ){
    } else {
       if( astGetI( obj, "Nin" ) != 2 || astGetD( obj, "Zoom" ) != 3.0 ) {
          stopit( 347, status );
+      }
+      astAnnul( obj );
+   }
+   astAnnul( ch );
+   remove( file );
+
+/* An item repeated in a mapping is read from its first value, which is
+   plain here, not from the quoted text of a later one. */
+   fd = fopen( file, "w" );
+   if( !fd ) {
+      stopit( 352, status ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
+   fputs( repeated, fd );
+   fclose( fd );
+   ch = astYamlChan( NULL, NULL, "SourceFile=%s", file );
+   obj = astRead( ch );
+   if( !obj ) {
+      stopit( 353, status );
+   } else {
+      if( astGetD( obj, "Zoom" ) != 3.0 ) {
+         printf( "      A repeated item was read as %.17g, not its first "
+                 "value 3\n", astGetD( obj, "Zoom" ) );
+         stopit( 354, status );
       }
       astAnnul( obj );
    }

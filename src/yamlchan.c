@@ -548,6 +548,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        made the value 10 or more characters shorter, so a value such as
 *        0.50000000000000011 was written 0.5. The ASDF writer still drops
 *        them.
+*     16-DEC-2026 (TIMJ):
+*        StoreSourceText: keep a text only for the first value of an entry,
+*        which is the value GetNextData gives. The first quoted text was
+*        kept, so an item whose first value was plain and a later one
+*        quoted was read from the later one's text.
 *class--
 */
 
@@ -4983,8 +4988,8 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
    char dbuf[ 60 ];
    const char *cptr;
    const char *key;
-   double dval;
    const char *suf_start;
+   double dval;
    int klen;
    void *pv;
 
@@ -14561,9 +14566,11 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
 *     ReadYAMLEvent stored the value in. A NATIVE Object reads a quoted
 *     item from this text (see GetNextData), whatever type ReadYAMLEvent
 *     read the scalar as, so that a string that looks like a number keeps
-*     its text. Only the first text is kept for a key whose entry holds
-*     more than one value. The value ReadYAMLEvent stored is unchanged,
-*     and it is what the ASDF reader reads.
+*     its text. For a key whose entry holds more than one value, the
+*     text is kept only if the first value was quoted, and it is the
+*     first value's text, since GetNextData gives the first value. The
+*     value ReadYAMLEvent stored is unchanged, and it is what the ASDF
+*     reader reads.
 
 *  Parameters:
 *     km
@@ -14595,6 +14602,12 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
    PutIntoKeyMap records. */
    if( !astMapGet0C( km, "PREVIOUS_KEY", &pkey ) ) return;
    key = astStore( NULL, pkey, strlen( pkey ) + 1 );
+
+/* Return without action unless the value is the first in its entry. */
+   if( astMapLength( km, key ) != 1 ) {
+      key = astFree( key );
+      return;
+   }
 
 /* Get the KeyMap holding the texts, creating it if it does not exist,
    and store the text unless one is already stored for the key. */
