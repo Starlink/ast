@@ -561,6 +561,13 @@ f     The YamlChan class does not define any new routines beyond those
 *        GetNextData: report an error for an item of a NATIVE Object whose
 *        value is a YAML mapping or sequence with no AST class tag. Its
 *        class was taken to be a NULL string, and the read crashed.
+*     16-DEC-2026 (TIMJ):
+*        StoreSourceText: also keep the text of a plain decimal integer
+*        that ReadYAMLEvent stored as a double because it is too large for
+*        an int. A 64-bit integer item of a NATIVE Object was given to the
+*        Channel as that double, so one above 2^53 lost its last digits,
+*        and one beyond the double's exact range could not be read as an
+*        integer.
 *class--
 */
 
@@ -647,8 +654,9 @@ f     The YamlChan class does not define any new routines beyond those
 #define ANON_TYPE "<anonymous>"
 
 /* The key of the entry in a KeyMap read from a YAML mapping that holds,
-   for each entry read from a quoted scalar, the scalar's text as the
-   document spells it (see StoreSourceText). */
+   for each entry read from a quoted scalar or from a plain integer too
+   large for an int, the scalar's text as the document spells it (see
+   StoreSourceText). */
 #define SOURCE_TEXT "SOURCE_TEXT"
 
 /* The type given to YAML Sequences (these can contain objects of
@@ -5116,7 +5124,10 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
    KeyMap's string form of it (AST__BAD as "<bad>"). A plain scalar is
    not given as its text because some classes write an integer item as
    a double, which is written with a decimal point ("2.0") that the
-   Channel does not read as an integer. */
+   Channel does not read as an integer. The exception is a plain decimal
+   integer too large for an int, which the reading layer holds as a
+   double: it is given as its text too (StoreSourceText keeps it), so
+   that a 64-bit integer keeps all its digits. */
             texts = NULL;
             cptr = NULL;
             if( astMapGet0A( this->obj, SOURCE_TEXT, &texts ) ) {
@@ -14581,13 +14592,15 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
 *  Description:
 *     Invoke this immediately after ReadYAMLEvent has stored the value of
 *     a scalar that is the value of an item of a YAML mapping. If the
-*     scalar is quoted, it stores the scalar's text, as the document
-*     spells it, in the KeyMap held in the SOURCE_TEXT entry of the
-*     supplied KeyMap, creating it if needed, under the key of the entry
-*     ReadYAMLEvent stored the value in. A NATIVE Object reads a quoted
-*     item from this text (see GetNextData), whatever type ReadYAMLEvent
-*     read the scalar as, so that a string that looks like a number keeps
-*     its text. For a key whose entry holds more than one value, the
+*     scalar is quoted, or is a plain decimal integer that ReadYAMLEvent
+*     stored as a double because it is too large for an int, it stores
+*     the scalar's text, as the document spells it, in the KeyMap held in
+*     the SOURCE_TEXT entry of the supplied KeyMap, creating it if needed,
+*     under the key of the entry ReadYAMLEvent stored the value in. A
+*     NATIVE Object reads such an item from this text (see GetNextData),
+*     whatever type ReadYAMLEvent read the scalar as, so that a string
+*     that looks like a number keeps its text, and a 64-bit integer that
+*     a double cannot hold keeps all its digits. For a key whose entry holds more than one value, the
 *     text is kept only if the first value was quoted, and it is the
 *     first value's text, since GetNextData gives the first value. The
 *     value ReadYAMLEvent stored is unchanged, and it is what the ASDF
@@ -14606,23 +14619,43 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
    AstKeyMap *texts;
    char *key;
    const char *pkey;
+   const char *pt;
    const char *text;
+   int integer;
    int quoted;
 
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* Get the text of the scalar. Return without action unless it is
-   quoted. */
+/* Get the text of the scalar, and note whether it is quoted, and whether
+   it is a plain decimal integer: an optional sign and one or more
+   digits. */
    text = (const char *) event->value;
+   if( !text ) return;
    quoted = ( event->style == AST_YAML_STYLE_SINGLE_QUOTED ||
               event->style == AST_YAML_STYLE_DOUBLE_QUOTED );
-   if( !text || !quoted ) return;
+   integer = 0;
+   if( !quoted ) {
+      pt = text;
+      if( *pt == '+' || *pt == '-' ) pt++;
+      if( isdigit( (unsigned char) *pt ) ) {
+         while( isdigit( (unsigned char) *pt ) ) pt++;
+         integer = ( *pt == 0 );
+      }
+   }
+   if( !quoted && !integer ) return;
 
 /* Get the key of the entry ReadYAMLEvent stored the value in, which
    PutIntoKeyMap records. */
    if( !astMapGet0C( km, "PREVIOUS_KEY", &pkey ) ) return;
    key = astStore( NULL, pkey, strlen( pkey ) + 1 );
+
+/* A plain integer's text is kept only when ReadYAMLEvent stored it as a
+   double, which it does for an integer too large for an int. */
+   if( integer && astMapType( km, key ) != AST__DOUBLETYPE ) {
+      key = astFree( key );
+      return;
+   }
 
 /* Return without action unless the value is the first in its entry. */
    if( astMapLength( km, key ) != 1 ) {

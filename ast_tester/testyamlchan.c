@@ -126,6 +126,7 @@ static void test_native_quoted_text( int *status );
 static void test_native_double_digits( int *status );
 static void test_load_long_item_name( int *status );
 static void test_native_untagged_object( int *status );
+static void test_native_large_integer( int *status );
 #endif
 
 
@@ -295,6 +296,7 @@ int main(void){
    test_native_double_digits( status );
    test_load_long_item_name( status );
    test_native_untagged_object( status );
+   test_native_large_integer( status );
 #endif
 
    astEnd;
@@ -5334,6 +5336,47 @@ void test_native_untagged_object( int *status ){
       astAnnul( ch );
       remove( file );
    }
+}
+
+
+/* A 64-bit integer that a double cannot hold, or that is beyond the
+   range of a double's exact integers, is read back exactly from the
+   NATIVE encoding. The reading layer holds a plain integer too large for
+   an int as a double, and the integer was given to the Channel as that
+   double. */
+void test_native_large_integer( int *status ){
+   AstKeyMap *km;
+   AstObject *obj2;
+   const char *keys[] = { "Above2To53", "Max", "Min", "AboveInt" };
+   int64_t values[ 4 ];
+   int64_t value;
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   values[ 0 ] = INT64_C( 9007199254740993 );
+   values[ 1 ] = INT64_MAX;
+   values[ 2 ] = INT64_MIN;
+   values[ 3 ] = INT64_C( 3000000000 );
+
+   km = astKeyMap( " " );
+   for( i = 0; i < 4; i++ ) astMapPut0K( km, keys[ i ], values[ i ], NULL );
+   obj2 = native_roundtrip( (AstObject *) km,
+                            "testyamlchan_large_integer.yaml" );
+   if( !obj2 ) {
+      stopit( 361, status );
+   } else {
+      for( i = 0; i < 4; i++ ) {
+         if( !astMapGet0K( (AstKeyMap *) obj2, keys[ i ], &value ) ||
+             value != values[ i ] ) {
+            printf( "      %s %lld read back as %lld\n", keys[ i ],
+                    (long long) values[ i ], (long long) value );
+            stopit( 362, status );
+         }
+      }
+      astAnnul( obj2 );
+   }
+   astAnnul( km );
 }
 
 #endif /* YAML_BACKEND */
