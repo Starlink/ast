@@ -557,6 +557,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        astLoadYamlChan: do not compare the YamlEnc text when reading it
 *        failed. An error reading an earlier item, such as an item name
 *        too long for a Channel, left it NULL and the load crashed.
+*     16-DEC-2026 (TIMJ):
+*        GetNextData: report an error for an item of a NATIVE Object whose
+*        value is a YAML mapping or sequence with no AST class tag. Its
+*        class was taken to be a NULL string, and the read crashed.
 *class--
 */
 
@@ -5137,19 +5141,32 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
 /* Get a pointer to the KeyMap holding the object data. */
             astMapGet0A( this->obj, key, &km );
 
-/* Store a void pointer to the current KeyMap and the index within the current
+/* A YAML mapping or sequence that is not tagged with an AST class
+   cannot be read as an Object. */
+            if( astOK && !GetNativeClass( km, status ) ) {
+               if( astOK ) {
+                  astError( AST__BADIN, "astRead(%s): The value of \"%s\" "
+                            "is a YAML mapping or sequence that is not "
+                            "tagged as an AST Object.", status,
+                            astGetClass( this ), *name );
+               }
+               km = astAnnul( km );
+
+/* Otherwise, store a void pointer to the current KeyMap and the index within the current
    KeyMap so that we can reinstated them when the object has been read.
    Note we cannot store a full Object pointer using astMapPut0A because
    that would result in a circular referecne (km would contain this->obj
    which would contain km). */
-            astMapPut0P( km, "PARENT_KM", this->obj, NULL );
-            astMapPut0I( km, "PARENT_INDEX", this->index, NULL );
+            } else {
+               astMapPut0P( km, "PARENT_KM", this->obj, NULL );
+               astMapPut0I( km, "PARENT_INDEX", this->index, NULL );
 
 /* Store the new pointer in the YamlChan structure, and re-initialise the
    index so that subsequent calls to this function will read data items from
    it. */
-            this->obj = km;
-            this->index = -1;
+               this->obj = km;
+               this->index = -1;
+            }
          }
       }
    }

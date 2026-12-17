@@ -125,6 +125,7 @@ static void test_native_item_after_isa( int *status );
 static void test_native_quoted_text( int *status );
 static void test_native_double_digits( int *status );
 static void test_load_long_item_name( int *status );
+static void test_native_untagged_object( int *status );
 #endif
 
 
@@ -293,6 +294,7 @@ int main(void){
    test_native_quoted_text( status );
    test_native_double_digits( status );
    test_load_long_item_name( status );
+   test_native_untagged_object( status );
 #endif
 
    astEnd;
@@ -5264,6 +5266,74 @@ void test_load_long_item_name( int *status ){
       }
    }
    dump = astFree( dump );
+}
+
+
+/* An item of a NATIVE Object whose value is a YAML mapping with no AST
+   class tag, whether the item is a scalar or an Object, is refused with
+   an error. The read took the class of such a mapping to be a NULL
+   string, and crashed. */
+void test_native_untagged_object( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+   FILE *fd;
+   const char *file = "testyamlchan_untagged.yaml";
+   const char *documents[] = {
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "ZoomMap: !ZoomMap\n"
+      "  Nin: 1\n"
+      "  IsA: Mapping\n"
+      "  Zoom:\n"
+      "    value: 2.5\n"
+      "...\n",
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "CmpMap: !CmpMap\n"
+      "  Nin: 1\n"
+      "  IsA: Mapping\n"
+      "  MapA: !<tag:stsci.edu:asdf/transform/shift-1.2.0>\n"
+      "    offset: 4.0\n"
+      "  MapB: !ZoomMap\n"
+      "    Nin: 1\n"
+      "    IsA: Mapping\n"
+      "    Zoom: 2.0\n"
+      "...\n"
+   };
+   int i;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 2 && *status == SAI__OK; i++ ) {
+      fd = fopen( file, "w" );
+      if( !fd ) {
+         stopit( 358, status ); /* LCOV_EXCL_LINE */
+         return; /* LCOV_EXCL_LINE */
+      }
+      fputs( documents[ i ], fd );
+      fclose( fd );
+
+      ch = astYamlChan( NULL, NULL, "SourceFile=%s", file );
+      err_buf[0] = '\0';
+      astSetPutErr( capture_err );
+      obj = astRead( ch );
+      astSetPutErr( NULL );
+      if( astOK ) {
+         if( obj ) astAnnul( obj ); /* LCOV_EXCL_LINE */
+         stopit( 359, status ); /* LCOV_EXCL_LINE */
+      } else {
+         astClearStatus;
+         if( !strstr( err_buf, "is a YAML mapping or sequence that is not "
+                      "tagged as an AST Object" ) ) {
+            printf( "      Unexpected error: %s", err_buf ); /* LCOV_EXCL_LINE */
+            stopit( 360, status ); /* LCOV_EXCL_LINE */
+         }
+      }
+      astAnnul( ch );
+      remove( file );
+   }
 }
 
 #endif /* YAML_BACKEND */
