@@ -128,6 +128,7 @@ static void test_load_long_item_name( int *status );
 static void test_native_untagged_object( int *status );
 static void test_native_large_integer( int *status );
 static void test_native_isa_end_object( int *status );
+static void test_source_text_key( int *status );
 #endif
 
 
@@ -299,6 +300,7 @@ int main(void){
    test_native_untagged_object( status );
    test_native_large_integer( status );
    test_native_isa_end_object( status );
+   test_source_text_key( status );
 #endif
 
    astEnd;
@@ -5443,6 +5445,78 @@ void test_native_isa_end_object( int *status ){
          stopit( 364, status ); /* LCOV_EXCL_LINE */
       }
    }
+}
+
+
+
+/* A document whose mapping has an item of its own named SOURCE_TEXT, the
+   name of the entry that holds the texts of the mapping's quoted
+   scalars, is read, ASDF or NATIVE. No texts are kept for that mapping,
+   so a NATIVE item in it is given as its value. The read failed when the
+   mapping also held a quoted scalar. */
+void test_source_text_key( int *status ){
+   AstFrame *frm;
+   AstObject *obj;
+   double zoom;
+   const char *asdf =
+      "#ASDF 1.0.0\n"
+      "%YAML 1.1\n"
+      "%TAG ! tag:stsci.edu:asdf/\n"
+      "--- !core/asdf-1.1.0\n"
+      "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n"
+      "  name: ''\n"
+      "  steps:\n"
+      "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+      "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+      "      SOURCE_TEXT: 5\n"
+      "      name: 'pixel'\n"
+      "    transform: !transform/shift-1.2.0\n"
+      "      offset: 4.0\n"
+      "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n"
+      "    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n"
+      "      name: world\n"
+      "...\n";
+   const char *native =
+      "%YAML 1.1\n"
+      "%TAG ! tag:starlink.ac.uk:ast/\n"
+      "---\n"
+      "ZoomMap: !ZoomMap\n"
+      "  SOURCE_TEXT: 5\n"
+      "  Ident: '1.0'\n"
+      "  IsA: Object\n"
+      "  Nin: 1\n"
+      "  IsA: Mapping\n"
+      "  Zoom: '2.5'\n"
+      "...\n";
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   obj = read_yaml_text( asdf, "testyamlchan_source_text.asdf" );
+   if( !obj || !astIsAFrameSet( obj ) ) {
+      printf( "      ASDF document not read: %s", err_buf ); /* LCOV_EXCL_LINE */
+      stopit( 365, status ); /* LCOV_EXCL_LINE */
+   } else {
+      frm = astGetFrame( (AstFrameSet *) obj, AST__BASE );
+      if( strcmp( astGetC( frm, "Domain" ), "PIXEL" ) ) {
+         stopit( 366, status ); /* LCOV_EXCL_LINE */
+      }
+      frm = astAnnul( frm );
+   }
+   if( obj ) obj = astAnnul( obj );
+
+   obj = read_yaml_text( native, "testyamlchan_source_text.yaml" );
+   if( !obj || !astIsAZoomMap( obj ) ) {
+      printf( "      NATIVE document not read: %s", err_buf ); /* LCOV_EXCL_LINE */
+      stopit( 367, status ); /* LCOV_EXCL_LINE */
+   } else {
+      zoom = astGetD( obj, "Zoom" );
+      if( zoom != 2.5 || strcmp( astGetC( obj, "Ident" ), "1" ) ) {
+         printf( "      Zoom %g Ident %s\n", zoom, /* LCOV_EXCL_LINE */
+                 astGetC( obj, "Ident" ) ); /* LCOV_EXCL_LINE */
+         stopit( 368, status ); /* LCOV_EXCL_LINE */
+      }
+   }
+   if( obj ) obj = astAnnul( obj );
 }
 
 #endif /* YAML_BACKEND */

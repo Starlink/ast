@@ -568,6 +568,11 @@ f     The YamlChan class does not define any new routines beyond those
 *        Channel as that double, so one above 2^53 lost its last digits,
 *        and one beyond the double's exact range could not be read as an
 *        integer.
+*     16-DEC-2026 (TIMJ):
+*        StoreSourceText, GetNextData: keep and look up the texts of a
+*        mapping's scalars only when its SOURCE_TEXT entry is a KeyMap.
+*        A document, ASDF or NATIVE, whose mapping had an item of its own
+*        named SOURCE_TEXT and a quoted scalar could not be read.
 *class--
 */
 
@@ -5130,7 +5135,8 @@ static void GetNextData( AstChannel *this_channel, int skip, char **name,
    that a 64-bit integer keeps all its digits. */
             texts = NULL;
             cptr = NULL;
-            if( astMapGet0A( this->obj, SOURCE_TEXT, &texts ) ) {
+            if( astMapType( this->obj, SOURCE_TEXT ) == AST__OBJECTTYPE &&
+                astMapGet0A( this->obj, SOURCE_TEXT, &texts ) ) {
                if( !astMapGet0C( texts, key, &cptr ) ) cptr = NULL;
             }
             if( !cptr && astMapType( this->obj, key ) == AST__DOUBLETYPE &&
@@ -14664,10 +14670,17 @@ static void StoreSourceText( AstKeyMap *km, AstYamlEvent *event,
    }
 
 /* Get the KeyMap holding the texts, creating it if it does not exist,
-   and store the text unless one is already stored for the key. */
-   if( !astMapGet0A( km, SOURCE_TEXT, &texts ) ) {
+   and store the text unless one is already stored for the key. If the
+   document's mapping has an item of its own named SOURCE_TEXT, which is
+   not a KeyMap, no texts are kept for the mapping. */
+   if( astMapType( km, SOURCE_TEXT ) == AST__OBJECTTYPE ) {
+      astMapGet0A( km, SOURCE_TEXT, &texts );
+   } else if( !astMapHasKey( km, SOURCE_TEXT ) ) {
       texts = astKeyMap( " ", status );
       astMapPut0A( km, SOURCE_TEXT, texts, NULL );
+   } else {
+      key = astFree( key );
+      return;
    }
    if( key && !astMapHasKey( texts, key ) ) {
       astMapPut0C( texts, key, text, NULL );
