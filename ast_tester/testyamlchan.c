@@ -124,6 +124,7 @@ static AstObject *native_roundtrip( AstObject *obj, const char *file );
 static void test_native_item_after_isa( int *status );
 static void test_native_quoted_text( int *status );
 static void test_native_double_digits( int *status );
+static void test_load_long_item_name( int *status );
 #endif
 
 
@@ -291,6 +292,7 @@ int main(void){
    test_native_item_after_isa( status );
    test_native_quoted_text( status );
    test_native_double_digits( status );
+   test_load_long_item_name( status );
 #endif
 
    astEnd;
@@ -5225,6 +5227,43 @@ void test_native_double_digits( int *status ){
    astAnnul( map );
    astAnnul( fs );
    remove( file );
+}
+
+
+/* A YamlChan dump holding an item whose name is too long for a Channel
+   (PreserveName) is refused with an error. When the dump also held an
+   item of the Channel class, the YamlChan loader went on to compare the
+   YamlEnc text it could not read, and crashed. */
+void test_load_long_item_name( int *status ){
+   AstObject *obj;
+   AstYamlChan *ch;
+   char *dump;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   ch = astYamlChan( NULL, NULL, "Indent=3,PreserveName=1,YamlEncoding=NATIVE" );
+   dump = astToString( ch );
+   astAnnul( ch );
+   if( !dump ) {
+      stopit( 355, status ); /* LCOV_EXCL_LINE */
+      return; /* LCOV_EXCL_LINE */
+   }
+
+   err_buf[0] = '\0';
+   astSetPutErr( capture_err );
+   obj = astFromString( dump );
+   astSetPutErr( NULL );
+   if( astOK ) {
+      if( obj ) astAnnul( obj ); /* LCOV_EXCL_LINE */
+      stopit( 356, status ); /* LCOV_EXCL_LINE */
+   } else {
+      astClearStatus;
+      if( !strstr( err_buf, "PreserveName = 1" ) ) {
+         printf( "      Unexpected error: %s", err_buf ); /* LCOV_EXCL_LINE */
+         stopit( 357, status ); /* LCOV_EXCL_LINE */
+      }
+   }
+   dump = astFree( dump );
 }
 
 #endif /* YAML_BACKEND */

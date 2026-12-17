@@ -553,6 +553,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        which is the value GetNextData gives. The first quoted text was
 *        kept, so an item whose first value was plain and a later one
 *        quoted was read from the later one's text.
+*     16-DEC-2026 (TIMJ):
+*        astLoadYamlChan: do not compare the YamlEnc text when reading it
+*        failed. An error reading an earlier item, such as an item name
+*        too long for a Channel, left it NULL and the load crashed.
 *class--
 */
 
@@ -22299,7 +22303,7 @@ AstYamlChan *astLoadYamlChan_( void *mem, size_t size,
       if ( TestPreserveName( new, status ) ) SetPreserveName( new, new->preservename, status );
 
       text = astReadString( channel, "yamlenc", UNKNOWN_STRING );
-      if( strcmp( text, UNKNOWN_STRING ) ) {
+      if( text && strcmp( text, UNKNOWN_STRING ) ) {
          new->yamlencoding = FindString( MAX_ENCODING + 1, xencod, text,
                                          "the YamlChan component 'YamlEnc'",
                                          "astRead", astGetClass( channel ),
