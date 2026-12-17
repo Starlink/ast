@@ -220,6 +220,17 @@ static AstObject *Through( AstObject *obj, const char *channel,
    return result;
 }
 
+/* Print line "line" of a dump, labelled "label": the "n" characters at
+   "text", or a marker if the dump has ended. */
+static void PrintLine( int line, const char *label, const char *text,
+                       size_t n ) {
+   if( *text ) {
+      printf( "    line %d %s %.*s\n", line, label, (int) n, text );
+   } else {
+      printf( "    line %d %s <end of dump>\n", line, label );
+   }
+}
+
 /* Print the first line at which "a" and "b" differ. */
 static void PrintFirstDifference( const char *a, const char *b ) {
    int line = 1;
@@ -234,10 +245,8 @@ static void PrintFirstDifference( const char *a, const char *b ) {
       na = ea ? (size_t) ( ea - a ) : strlen( a );
       nb = eb ? (size_t) ( eb - b ) : strlen( b );
       if( na != nb || strncmp( a, b, na ) ) {
-         printf( "    line %d first:   %.*s\n", line, (int) na,
-                 *a ? a : "<end of dump>" );
-         printf( "    line %d through: %.*s\n", line, (int) nb,
-                 *b ? b : "<end of dump>" );
+         PrintLine( line, "first:  ", a, na );
+         PrintLine( line, "through:", b, nb );
          return;
       }
       a += na + ( ea ? 1 : 0 );
