@@ -78,6 +78,11 @@ f     The TranMap class does not define any new routines beyond those
 *        astLoadTranMap now checks that both component Mappings were read
 *        from the dump and are Mappings, that they have the same numbers of
 *        inputs and outputs, and that the TranMap shares them.
+*     17-DEC-2026 (TIMJ):
+*        Transform: store the results of the component Mapping in the
+*        output PointSet made by the parent method. When no output
+*        PointSet was supplied the component Mapping made a second one,
+*        and the first was never freed.
 *class--
 */
 
@@ -1510,8 +1515,9 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    old_inv = astGetInvert( cmap );
    astSetInvert( cmap, cinv );
 
-/* Use the Transform method of the component Mapping. */
-   result = astTransform( cmap, in, forward, out );
+/* Use the Transform method of the component Mapping, storing its results
+   in the output PointSet obtained above. */
+   (void) astTransform( cmap, in, forward, result );
 
 /* Re-instate the Invert flag of the component Mapping. */
    astSetInvert( cmap, old_inv );
