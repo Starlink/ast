@@ -573,6 +573,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        mapping's scalars only when its SOURCE_TEXT entry is a KeyMap.
 *        A document, ASDF or NATIVE, whose mapping had an item of its own
 *        named SOURCE_TEXT and a quoted scalar could not be read.
+*     17-DEC-2026 (TIMJ):
+*        MergeAsdf: annul the two component transforms obtained from a
+*        concatenate. Both were leaked each time a conversion between
+*        radians and degrees was merged into a concatenate.
 *class--
 */
 
@@ -7384,7 +7388,10 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
       if( ok ) {
 
 /* Get pointers to the KeyMaps holding the two component transforms
-   inside the concatenate. */
+   inside the concatenate. These are new references, which are annulled
+   below. */
+         tr[ 0 ] = NULL;
+         tr[ 1 ] = NULL;
          if( !astMapGet1A( km, "forward", 2, &nel, tr ) ) {
             if( astOK ) {
                astError( AST__INTER, "astWrite(YamlChan): Supplied ASDF concatenate "
@@ -7419,6 +7426,8 @@ static AstKeyMap *MergeAsdf( AstYamlChan *this, AstKeyMap *km,
 /* Free resoures. */
          if( new0 ) new0 = astAnnul( new0 );
          if( new1 ) new1 = astAnnul( new1 );
+         if( tr[ 0 ] ) tr[ 0 ] = astAnnul( tr[ 0 ] );
+         if( tr[ 1 ] ) tr[ 1 ] = astAnnul( tr[ 1 ] );
       }
 
 /* Free resoures. */

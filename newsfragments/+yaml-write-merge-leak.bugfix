@@ -1,0 +1,1 @@
+astWrite on a YamlChan no longer leaks memory when it writes, as ASDF, a step whose transform is a concatenate into which a conversion between degrees and radians is merged, such as a ZoomMap of two axes next to a SkyFrame.
