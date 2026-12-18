@@ -130,6 +130,7 @@ static void test_native_untagged_object( int *status );
 static void test_native_large_integer( int *status );
 static void test_native_isa_end_object( int *status );
 static void test_source_text_key( int *status );
+static void test_write_whole_cmpmap_name( int *status );
 #endif
 
 
@@ -302,6 +303,7 @@ int main(void){
    test_native_large_integer( status );
    test_native_isa_end_object( status );
    test_source_text_key( status );
+   test_write_whole_cmpmap_name( status );
 #endif
 
    astEnd;
@@ -5518,6 +5520,91 @@ void test_source_text_key( int *status ){
       }
    }
    if( obj ) obj = astAnnul( obj );
+}
+
+/* Write a CmpMap that is, as a whole, one affine, and one that is one
+   rotate3d, each with an ID and each with an Ident. The affine or
+   rotate3d written takes the CmpMap's Ident as its name when the
+   PreserveName attribute of the YamlChan is set, and its ID otherwise.
+   Then write a FrameSet holding the affine with an Ident, which must read
+   back holding a Mapping with that Ident. */
+void test_write_whole_cmpmap_name( int *status ){
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstObject *obj;
+   AstYamlChan *ch;
+   char *dump;
+   const char *attr[ 2 ] = { "ID", "Ident" };
+   const char *file = "testyamlchan_whole_cmpmap_name.asdf";
+   const char *kind[ 2 ] = { "affine", "rotate3d" };
+   const char *tag[ 2 ] = { "!transform/affine-", "!transform/rotate3d-" };
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double r[ 9 ] = { 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   int imap;
+   int nobj;
+   int preserve;
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( imap = 0; imap < 2; imap++ ) {
+      for( preserve = 0; preserve < 2 && *status == SAI__OK; preserve++ ) {
+         if( imap == 0 ) {
+            map = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m, " " ),
+                                            astShiftMap( 2, shift, " " ),
+                                            1, " " );
+         } else {
+            map = (AstMapping *) astCmpMap( astCmpMap( astSphMap( "Invert=1" ),
+                                                       astMatrixMap( 3, 3, 0,
+                                                                     r, " " ),
+                                                       1, " " ),
+                                            astSphMap( " " ), 1, " " );
+         }
+         astSetC( map, attr[ preserve ], "whole" );
+
+         ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF,PreserveName=%d",
+                           preserve );
+         astSet( ch, "SinkFile=%s", file );
+         nobj = astWrite( ch, map );
+         astAnnul( ch );
+         if( nobj != 1 || file_count( file, tag[ imap ] ) != 1 ||
+             file_count( file, "name: whole\n" ) != 1 ) {
+            printf( "  A CmpMap that is one %s, with an %s, was not "
+                    "written as one %s with that name\n", kind[ imap ],
+                    attr[ preserve ], kind[ imap ] );
+            stopit( 369, status );
+         }
+         astAnnul( map );
+      }
+   }
+
+   if( *status == SAI__OK ) {
+      map = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, m, " " ),
+                                      astShiftMap( 2, shift, " " ), 1,
+                                      "Ident=whole" );
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, map, astFrame( 2, "Domain=WORLD" ) );
+      ch = astYamlChan( NULL, NULL, "YamlEncoding=ASDF,PreserveName=1" );
+      astSet( ch, "SinkFile=%s", file );
+      nobj = astWrite( ch, fs );
+      astAnnul( ch );
+
+      ch = astYamlChan( NULL, NULL, "PreserveName=1" );
+      astSet( ch, "SourceFile=%s", file );
+      obj = astRead( ch );
+      astAnnul( ch );
+      dump = obj ? astToString( obj ) : NULL;
+      if( nobj != 1 || !dump || !strstr( dump, "Ident = \"whole\"" ) ) {
+         printf( "  A FrameSet holding an affine with an Ident was not "
+                 "read back holding a Mapping with that Ident\n" );
+         stopit( 370, status );
+      }
+      dump = astFree( dump );
+      if( obj ) astAnnul( obj );
+      astAnnul( fs );
+      astAnnul( map );
+   }
+   remove( file );
 }
 
 #endif /* YAML_BACKEND */

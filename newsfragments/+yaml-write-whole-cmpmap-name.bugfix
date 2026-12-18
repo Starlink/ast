@@ -1,0 +1,1 @@
+A CmpMap that a YamlChan writes as ASDF as a single affine, rotate3d or divide transform now gives that transform its ID as its name, or its Ident if the PreserveName attribute of the YamlChan is set. The transform was written with no name.

@@ -577,6 +577,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        MergeAsdf: annul the two component transforms obtained from a
 *        concatenate. Both were leaked each time a conversion between
 *        radians and degrees was merged into a concatenate.
+*     17-DEC-2026 (TIMJ):
+*        IsAsdfTransform: give a CmpMap that is, as a whole, one affine,
+*        rotate3d or divide the name that GetName gives for the supplied
+*        CmpMap. The name was looked for on the new CmpMap made to hold
+*        its Mappings, which has no ID or Ident, so the transform was
+*        written with no name.
 *class--
 */
 
@@ -6644,9 +6650,13 @@ static AstKeyMap *IsAsdfTransform( AstYamlChan *this, AstCmpMap *map,
       if( changed ) {
 
 /* If the list contains only a single element, it must be a CmpMap that
-   is equivalent to an ASDF transform. So write it out. */
+   is equivalent to an ASDF transform. So write it out. It is a new CmpMap,
+   holding the Mappings of the supplied CmpMap, so the name to use, if none
+   was supplied, is that of the supplied CmpMap. */
          if( nmap == 1 ) {
-            ret = WriteProxy( this, map_list[ 0 ], mapinv, name, status );
+            ret = WriteProxy( this, map_list[ 0 ], mapinv,
+                              GetName( this, name, (AstMapping *) map,
+                                       status ), status );
 
 /* Annul the Mapping */
             map_list[ 0 ] = astAnnul( map_list[ 0 ] );
