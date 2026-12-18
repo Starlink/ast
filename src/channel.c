@@ -144,6 +144,10 @@ f     - AST_WRITE: Write an Object to a Channel
 *        Object as any other Object item. It was taken for the end of a
 *        class, and its NULL class name was passed to strcmp, which
 *        crashed.
+*     17-DEC-2026 (TIMJ):
+*        Read: report a missing "Begin" for an item named Begin whose
+*        value is an Object. It was taken to begin an Object, and its
+*        NULL class name was passed to astGetLoader, which crashed.
 *class--
 */
 
@@ -2627,9 +2631,11 @@ f     is invoked with STATUS set to an error value, or if it should fail
                       "read an AST Object.", status, astGetClass( this ) );
          }
 
-/* If a data item was found, check it is a "Begin" item. If not, there
-   is a data item missing, so report an error and free all memory. */
-      } else if ( strcmp( name, "begin" ) ) {
+/* If a data item was found, check it is a "Begin" item. An item named
+   "Begin" whose value is an Object (indicated by a NULL "class") names no
+   class, so is not a "Begin" item. If it is not one, there is a data item
+   missing, so report an error and free all memory. */
+      } else if ( strcmp( name, "begin" ) || !class ) {
          astError( AST__BADIN,
                    "astRead(%s): Missing \"Begin\" when expecting an Object.", status,
                    astGetClass( this ) );

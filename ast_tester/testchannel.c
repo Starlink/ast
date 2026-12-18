@@ -89,6 +89,47 @@ static void isa_end_object_items( int *status ) {
    }
 }
 
+/* A dump in which an item named "Begin" has an Object as its value,
+   where an Object is expected: as the first line, and as the first line
+   of the value of a CmpMap's MapA. Such an item names no class, so it
+   does not begin an Object, and the read reports that the "Begin" is
+   missing. */
+static void begin_object_item( int *status ) {
+   static const char *top_text[] = {
+      " Begin =", " Begin ZoomMap", " Nin = 1", " IsA Mapping",
+      " Zoom = 2", " End ZoomMap", NULL
+   };
+   static const char *nested_text[] = {
+      " Begin CmpMap", " Nin = 1", " IsA Mapping", " MapA =", " Begin =",
+      " Begin ZoomMap", " Nin = 1", " IsA Mapping", " Zoom = 2",
+      " End ZoomMap", " End CmpMap", NULL
+   };
+   const char **texts[] = { top_text, nested_text };
+   AstChannel *ch;
+   AstObject *obj;
+   int i;
+
+   for( i = 0; i < 2 && astOK; i++ ) {
+      source_lines = texts[ i ];
+      ch = astChannel( lines_source, NULL, " " );
+      err_text[ 0 ] = 0;
+      astSetPutErr( capture_err );
+      obj = astRead( ch );
+      astSetPutErr( NULL );
+      if( astOK ) {
+         if( obj ) astAnnul( obj );
+         stopit( 11 + i, status );
+      } else if( astStatus != AST__BADIN ||
+                 !strstr( err_text, "Missing \"Begin\"" ) ) {
+         astClearStatus;
+         stopit( 11 + i, status );
+      } else {
+         astClearStatus;
+      }
+      astAnnul( ch );
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -167,6 +208,10 @@ int main( void ) {
    /* An "IsA" or "End" item whose value is an Object is read as an
       Object item. The read crashed taking it for the end of a class. */
    isa_end_object_items( status );
+
+   /* An item named "Begin" whose value is an Object does not begin an
+      Object. */
+   begin_object_item( status );
 
    astEnd;
 
