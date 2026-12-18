@@ -156,6 +156,7 @@ corrupt-ndarray-ragged kind=rejected
 corrupt-fitswcs-projection-version kind=rejected
 corrupt-repeated-key-scalar-then-mapping kind=rejected
 corrupt-divide-no-outputs kind=rejected
+corrupt-constant-dimensions kind=rejected
 class-truncated-transform kind=rejected
 class-truncated-reference-frame kind=rejected
 class-longer-transform kind=rejected

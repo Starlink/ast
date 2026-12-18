@@ -583,6 +583,12 @@ f     The YamlChan class does not define any new routines beyond those
 *        CmpMap. The name was looked for on the new CmpMap made to hold
 *        its Mappings, which has no ID or Ident, so the transform was
 *        written with no name.
+*     17-DEC-2026 (TIMJ):
+*        ReadConstant: report an error for a "dimensions" property that is
+*        not from 1 to AST__MXAXES, before it is used as the size of an
+*        array. A value of thousands of millions made the read allocate
+*        and fill that much memory, and a value of zero made a PermMap
+*        with no inputs.
 *class--
 */
 
@@ -8459,11 +8465,21 @@ static AstMapping *ReadConstant( AstKeyMap *km, int *status ){
 /* Get the constant value. */
       value = Get0D( km, "value", 0, AST__BAD, status );
 
-/* Get the number of dimensions. */
+/* Get the number of dimensions. This is the number of inputs of the
+   PermMap, so it must be a number of inputs that a Mapping can have.
+   Check it before it is used as the size of the inperm array, so that
+   the memory allocated cannot be out of proportion to the document. */
       ndim = Get0I( km, "dimensions", 0, 0, status );
+      inperm = NULL;
+      if( astOK && ( ndim < 1 || ndim > AST__MXAXES ) ) {
+         astError( AST__BYAML, "astRead(YamlChan): Property 'dimensions' "
+                   "in a '%s' holds %d, which is not a number of inputs "
+                   "from 1 to %d.", status, GetAsdfClass( km, status ),
+                   ndim, AST__MXAXES );
+      }
 
 /* Allocate the inperm array. */
-      inperm = astMalloc( ndim*sizeof(*inperm) );
+      if( astOK ) inperm = astMalloc( ndim*sizeof(*inperm) );
       if( astOK ) {
 
 /* Create an equivalent PermMap. Fill the inperm array with the index of

@@ -131,6 +131,7 @@ static void test_native_large_integer( int *status );
 static void test_native_isa_end_object( int *status );
 static void test_source_text_key( int *status );
 static void test_write_whole_cmpmap_name( int *status );
+static void test_read_constant_dimensions( int *status );
 #endif
 
 
@@ -304,6 +305,7 @@ int main(void){
    test_native_isa_end_object( status );
    test_source_text_key( status );
    test_write_whole_cmpmap_name( status );
+   test_read_constant_dimensions( status );
 #endif
 
    astEnd;
@@ -5605,6 +5607,56 @@ void test_write_whole_cmpmap_name( int *status ){
       astAnnul( map );
    }
    remove( file );
+}
+
+/* Read an ASDF constant whose "dimensions" property, the number of
+   inputs of the PermMap it is read as, is 1, which must be read, and is
+   0, negative, one more than a Mapping may have (AST__MXAXES) and a
+   thousand million, each of which must be refused for that property. */
+void test_read_constant_dimensions( int *status ){
+   AstObject *obj;
+   char text[ 1200 ];
+   int i;
+   static const char *dims[] = { "1", "0", "-1", "65537", "1000000000" };
+
+   if( *status != SAI__OK ) return; /* LCOV_EXCL_LINE */
+
+   for( i = 0; i < 5 && *status == SAI__OK; i++ ) {
+      snprintf( text, sizeof( text ),
+                "#ASDF 1.0.0\n"
+                "%%YAML 1.1\n"
+                "%%TAG ! tag:stsci.edu:asdf/\n"
+                "--- !core/asdf-1.1.0\n"
+                "wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>\n"
+                "  name: ''\n"
+                "  steps:\n"
+                "  - !<tag:stsci.edu:gwcs/step-1.3.0>\n"
+                "    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>\n"
+                "      axes_names: [x]\n"
+                "      name: pixel\n"
+                "    transform: !transform/constant-1.4.0\n"
+                "      dimensions: %s\n"
+                "      value: 2.5\n"
+                "  - !<tag:stsci.edu:gwcs/step-1.3.0>\n"
+                "    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>\n"
+                "      axes_names: [y]\n"
+                "      name: world\n"
+                "    transform: null\n"
+                "...\n", dims[ i ] );
+      obj = read_yaml_text( text, "testyamlchan_constant_dimensions.asdf" );
+      if( i == 0 ) {
+         if( !obj || !astIsAFrameSet( obj ) ) {
+            printf( "  A constant of 1 dimension was not read:\n%s",
+                    err_buf );
+            stopit( 371, status );
+         }
+      } else if( obj || !strstr( err_buf, "Property 'dimensions'" ) ) {
+         printf( "  A constant of %s dimensions was not refused for its "
+                 "dimensions:\n%s", dims[ i ], err_buf );
+         stopit( 372, status );
+      }
+      if( obj ) obj = astAnnul( obj );
+   }
 }
 
 #endif /* YAML_BACKEND */
