@@ -3739,7 +3739,7 @@ void test_write_frame_many_axes( int *status ){
    AstFrame *frm2;
    AstFrameSet *fs;
    AstObject *obj;
-   char attr[ 80 ];
+   char attr[ 100 ];
    char value[ 20 ];
    const char *file = "testyamlchan_frame_many_axes.asdf";
    double in[ 15 ];
