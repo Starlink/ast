@@ -1,0 +1,1 @@
+astMapPutElem<X> left an extra element of uninitialised memory in a KeyMap entry when it could not convert the value to the entry's data type, and deleting the KeyMap then crashed. The element is now removed again, so the entry keeps its length. A YamlChan reading a mapping key that repeats an empty value's key crashed this way.

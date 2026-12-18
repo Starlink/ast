@@ -1,0 +1,30 @@
+#ASDF 1.0.0
+#ASDF_STANDARD 1.6.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [x, y, z]
+      axes_order: [0, 1, 2]
+      axis_physical_types: ['custom:x', 'custom:y', 'custom:z']
+      name: cartesian_in
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+    transform: !transform/rotate_sequence_3d-1.0.0
+      angles: [10.0, 20.0, 30.0]
+      axes_order: zyx
+      inputs: [x, y, z]
+      outputs: [x, y, z]
+      rotation_type: cartesian
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [u, v, w]
+      axes_order: [0, 1, 2]
+      axis_physical_types: ['custom:u', 'custom:v', 'custom:w']
+      name: cartesian_out
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+    transform: null
+...

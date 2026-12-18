@@ -1,0 +1,1 @@
+A YamlChan now reads a hexadecimal number with a fraction, such as `0x1.8p0`, as a floating point value. It was read as an integer, losing the fraction.

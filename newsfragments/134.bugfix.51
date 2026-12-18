@@ -1,0 +1,1 @@
+A YamlChan writing an Object in the NATIVE encoding now writes each floating point value with all its significant digits, so that it is read back exactly. The last two digits were dropped where that made the value much shorter, so a value such as 0.50000000000000011 was written as 0.5. ASDF documents are written as before.

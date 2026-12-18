@@ -1,0 +1,38 @@
+#ASDF 1.0.0
+#ASDF_STANDARD 1.6.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      name: pixel
+    transform: !transform/concatenate-1.2.0
+      forward:
+      - !transform/shift-1.2.0
+        offset: .nan
+      - !transform/shift-1.2.0
+        offset: .NaN
+      - !transform/shift-1.2.0
+        offset: .NAN
+      - !transform/shift-1.2.0
+        offset: .inf
+      - !transform/shift-1.2.0
+        offset: .Inf
+      - !transform/shift-1.2.0
+        offset: .INF
+      - !transform/shift-1.2.0
+        offset: +.inf
+      - !transform/shift-1.2.0
+        offset: -.inf
+      - !transform/shift-1.2.0
+        offset: -.Inf
+      - !transform/shift-1.2.0
+        offset: -.INF
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      name: world
+    transform: null
+...

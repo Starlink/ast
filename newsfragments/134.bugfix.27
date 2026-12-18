@@ -1,0 +1,1 @@
+The ASDF writer now writes a chain of Mappings as a divide only if its PermMaps copy the inputs to both operands and interleave their outputs; a chain whose PermMaps permuted the axes otherwise was written as a divide that transformed points differently.

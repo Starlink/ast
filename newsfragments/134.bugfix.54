@@ -1,0 +1,1 @@
+A YamlChan reading an Object in the NATIVE encoding now reads a 64-bit integer item exactly. An integer too large for an int was read as a floating point value, so a KeyMap's 64-bit integer above 2^53 lost its last digits, and one near the limits of a 64-bit integer could not be read.

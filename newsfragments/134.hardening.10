@@ -1,0 +1,1 @@
+A Channel no longer crashes reading a dump in which an item named Begin has an Object as its value, such as a line holding only "Begin =". astRead now reports that a Begin is missing and returns a null pointer.

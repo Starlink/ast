@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan no longer allocates and fills memory in proportion to the dimensions property of a constant transform, which a document of a few lines could give as thousands of millions. astRead now reports an error for a value that is not from 1 to 65536 and returns a null pointer.

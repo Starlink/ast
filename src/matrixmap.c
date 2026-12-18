@@ -252,6 +252,10 @@ f     The MatrixMap class does not define any new routines beyond those
 *        for rounding. MatWin uses it, as does the WinMap class, so that the
 *        shift terms no longer depend on which of the two classes swaps
 *        the Mappings.
+*     13-DEC-2026 (TIMJ):
+*        MtrGet: return NULL, without error, if the MatrixMap has no
+*        matrix for the requested direction. An array of uninitialised
+*        memory was returned.
 *class--
 */
 
@@ -4751,7 +4755,10 @@ static double *MtrGet( AstMatrixMap *this, int fwd, int expand, int *form,
 *     pointer should be freed using astFree when no longer needed. The
 *     returned array will contain Nin*Nout elements if "form" is 0 (full),
 *     MIN(Nin,Nout) elements if "form" is 1 (diagonal) and zero elements if
-*     form is 2 (unit).
+*     form is 2 (unit). NULL is also returned, without error, if the
+*     MatrixMap has no matrix for the requested direction, as for the
+*     inverse of a singular matrix; the caller should check for it before
+*     using the matrix.
 *-
 */
 
@@ -4791,8 +4798,8 @@ static double *MtrGet( AstMatrixMap *this, int fwd, int expand, int *form,
       nel = 0;
    }
 
-/* Create a copy of the matrix. */
-   result = astStore( NULL, matrix, nel*sizeof( *matrix ) );
+/* Create a copy of the matrix, if it exists. */
+   result = matrix ? astStore( NULL, matrix, nel*sizeof( *matrix ) ) : NULL;
 
 /* Ensure that the MatrixMap is left in compressed form. */
    CompressMatrix( this, status );

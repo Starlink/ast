@@ -1,0 +1,1 @@
+The ASDF writer writes an affine, rotate3d or divide held in a CmpMap that is not itself an ASDF transform as what it is, rather than as a compose, whatever CmpMap holds it and whatever was written before.

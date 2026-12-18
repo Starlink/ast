@@ -1,0 +1,1 @@
+Writing a PermMap through a YamlChan with the ASDF encoding crashed when an output was given a negative index and the PermMap had no constants, which makes the output bad. Such an output is now written as a constant holding AST__BAD, as an output with an index beyond the last input already was.

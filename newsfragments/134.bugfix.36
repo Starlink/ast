@@ -1,0 +1,1 @@
+The ASDF writer no longer takes a MatrixMap and a ShiftMap, or a SphMap, a MatrixMap and a SphMap, applied in parallel to be an affine or a rotate3d; such Mappings were written as one transform of fewer axes, which transformed points differently.

@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan overflowed a fixed-size array when a polynomial gave its coefficients as a list of more than 100 rows. astRead now reports an error and returns a null pointer.

@@ -1,0 +1,1 @@
+A YamlChan now reads an ASDF celestial_frame whose reference frame has astropy's tag barycentricmeanecliptic, which it writes for an ECLIPTIC SkyFrame; such a frame was refused.

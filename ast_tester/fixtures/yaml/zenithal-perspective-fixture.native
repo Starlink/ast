@@ -1,0 +1,94 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "NATIVE" 	# Coordinate system domain
+#   Lbl1 = "custom:phi" 	# Label for axis 1
+#   Lbl2 = "custom:theta" 	# Label for axis 2
+#   Uni1 = "deg" 	# Units for axis 1 (degree)
+#   Uni2 = "deg" 	# Units for axis 2 (degree)
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "DETECTOR" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Uni1 = "deg" 	# Units for axis 1 (degree)
+#         Uni2 = "deg" 	# Units for axis 2 (degree)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "deg" 	# Axis units (degree)
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "deg" 	# Axis units (degree)
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "NATIVE" 	# Coordinate system domain
+#         Lbl1 = "custom:phi" 	# Label for axis 1
+#         Lbl2 = "custom:theta" 	# Label for axis 2
+#         Uni1 = "deg" 	# Units for axis 1 (degree)
+#         Uni2 = "deg" 	# Units for axis 2 (degree)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:phi" 	# Axis Label
+                Symbol = "phi" 	# Axis symbol
+                Unit = "deg" 	# Axis units (degree)
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:theta" 	# Axis Label
+                Symbol = "theta" 	# Axis symbol
+                Unit = "deg" 	# Axis units (degree)
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                InvB = 1 	# Second Mapping used in inverse direction
+                MapA = 	# First component Mapping
+                   Begin ZoomMap 	# Zoom about the origin
+                      Nin = 2 	# Number of input coordinates
+                      AlSimp = 1 	# Will be used by restricted Simplify
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Zoom = 0.017453292519943295 	# Zoom factor
+                   End ZoomMap
+                MapB = 	# Second component Mapping
+                   Begin WcsMap 	# FITS-WCS sky projection
+                      Nin = 2 	# Number of input coordinates
+                      Invert = 1 	# Mapping inverted
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Type = "AZP" 	# Zenithal perspective projection
+                      PV2_1 = 2 	# Projection parameter 1 for axis 2
+                      PV2_2 = 30 	# Projection parameter 2 for axis 2
+                   End WcsMap
+             End CmpMap
+          MapB = 	# Second component Mapping
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 2 	# Number of input coordinates
+                AlSimp = 1 	# Will be used by restricted Simplify
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 57.295779513082323 	# Zoom factor
+             End ZoomMap
+       End CmpMap
+ End FrameSet

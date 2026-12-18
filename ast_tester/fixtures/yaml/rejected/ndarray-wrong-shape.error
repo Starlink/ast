@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): The matrix inside an ASDF affine transform has dimensions (3,2) - matrices must be square.

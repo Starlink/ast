@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan crashed when a divide transform divided transforms with no outputs, such as two identity transforms of no dimensions. astRead now reports that the divide has no outputs and returns a null pointer.

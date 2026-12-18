@@ -1,0 +1,1 @@
+A YamlChan now writes a basic Frame of more than ten axes, alone or in a FrameSet, with the symbol, unit and label of every axis. It wrote past the end of a fixed array of ten elements, which could crash.

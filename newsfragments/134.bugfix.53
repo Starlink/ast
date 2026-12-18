@@ -1,0 +1,1 @@
+A YamlChan reading an Object in the NATIVE encoding now reports an error when an item's value is a YAML mapping or sequence that is not tagged as an AST Object, instead of crashing.

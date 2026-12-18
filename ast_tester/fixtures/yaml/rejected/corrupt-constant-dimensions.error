@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): Property 'dimensions' in a 'asdf/transform/constant-1.4.0' holds 1000000000, which is not a number of inputs from 1 to 65536.

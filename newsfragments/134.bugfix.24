@@ -1,0 +1,1 @@
+When the ASDF writer merges a conversion between degrees and radians into a scale or affine transform that has a custom inverse, it now merges the opposite conversion into the inverse, or leaves the conversion unmerged if it cannot; the inverse was left unscaled, so it no longer inverted the transform.

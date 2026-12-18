@@ -284,6 +284,11 @@ f     - AST_MAPTYPE: Return the data type of a named entry in a map
 *     10-DEC-2026 (TIMJ):
 *        Declare the astMap*AId_ functions locally (-Wmissing-prototypes).
 *        astMapGetC_: remove line continuations left over from a macro.
+*     12-DEC-2026 (TIMJ):
+*        astMapPutElem<X>: remove the element added to hold a value that
+*        cannot be converted to the entry's data type. It was left holding
+*        uninitialised memory, which was freed or annulled when the entry
+*        was deleted.
 *class--
 */
 
@@ -8723,6 +8728,11 @@ static void MapPutElem##X( AstKeyMap *this, const char *skey, int elem, \
                       "value cannot be converted to the data type of " \
                       "KeyMap key \"%s\".", status, astGetClass( this ), \
                       key ); \
+\
+/* An element added to hold the value holds nothing, so remove it again. \
+   Otherwise deleting the entry would free or annul whatever its \
+   uninitialised memory happened to hold. */ \
+            if( new ) mapentry->nel = elem; \
 \
 /* For strings, the "raw" value is a copy of a pointer stored in the global \
    "convertvalue_strings" array. These pointers should never be freed other \

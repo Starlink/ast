@@ -1,0 +1,1 @@
+A Channel, or a YamlChan reading an Object in the NATIVE encoding, now reads an item named IsA or End whose value is an Object as any other Object item, instead of crashing. Such an item is not part of any class's data, so the read reports the error the class loader gives for the data it lacks.

@@ -1,0 +1,1 @@
+A FrameSet whose path from its base Frame to its current Frame uses Mappings in different directions, such as a path up a tree of Frames and then down, is now written as ASDF with each Mapping in the direction the path uses it; the Mappings used in the other direction from the first were written inverted.

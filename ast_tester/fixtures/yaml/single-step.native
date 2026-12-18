@@ -1,0 +1,37 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "FOCAL" 	# Coordinate system domain
+#   Lbl1 = "custom:u" 	# Label for axis 1
+#   Lbl2 = "custom:v" 	# Label for axis 2
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 1 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+#   Currnt = 1 	# Index of current Frame
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "FOCAL" 	# Coordinate system domain
+#         Lbl1 = "custom:u" 	# Label for axis 1
+#         Lbl2 = "custom:v" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:u" 	# Axis Label
+                Symbol = "u" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:v" 	# Axis Label
+                Symbol = "v" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+ End FrameSet
