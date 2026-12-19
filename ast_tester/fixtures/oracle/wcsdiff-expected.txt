@@ -4,6 +4,7 @@
 # Classes, in precedence order: MISSING, NOMETA, NATIVE, WCSLIB_REJECT, AXES, UNITS, OFFSET, DIFF, MASK, AGREE.
 # The note is written by a person after triage and names the cause of any
 # divergence; "wcsdiff.py --write-expected" keeps a non-empty note as it is.
+ifu.head | AXES | 0 | 0 | 0 | 0 | two pixel axes and three world axes (NAXIS = 2, WCSAXES = 3, no CRPIX3): AST's FrameSet takes two pixel coordinates and wcslib takes three, so the rows are not compared; given 0 for the third, which is what AST uses for an axis with no CRPIX, wcslib agrees with AST; given 1, which is what FITS-WCS paper I section 2.2 implies for an axis beyond NAXIS, its wavelength is one CDELT3 (2.5E-10 m) greater; see https://github.com/Starlink/ast/issues/11
 plot/proj/air-oblique.head | AGREE | 2.77e-10 | 0 | 2.27e-13 | 0 |
 plot/proj/air.head | AGREE | 2.74e-10 | 0 | 1.71e-13 | 0 |
 plot/proj/ait-oblique.head | AGREE | 4.22e-10 | 0 | 1.14e-13 | 0 |

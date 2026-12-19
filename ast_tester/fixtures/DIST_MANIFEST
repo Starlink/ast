@@ -66,6 +66,8 @@ plot3d/expected/*
 wcsconv/inputs/
 oracle/headers.oracle
 oracle/transform_oracle_overrides.txt
+# The integral-field header, whose section the header oracle holds.
+ifu.head
 # Read by the wcsdiff ctest, the comparison of the header oracle with wcslib.
 oracle/wcsdiff-expected.txt
 oracle/README.md
