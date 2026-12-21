@@ -11819,12 +11819,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    int set;                      /* Attribute value set? */
    int64_t *pr;                 /* Pointer to next range's bound value */
 
-/* A union used to convert an signed 8 byte integer into two 4 byte
-   integers. */
-   union {
-      int a[2];
-      int64_t b;
-   } un;
+/* Channel fields I/K contain the low word and J/L the high word,
+   independent of the host byte order. */
+   int32_t low, high;
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -11868,31 +11865,31 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 
 /* The ranges of nested indices in the MOC. */
 /* ---------------------------------------- */
-/* The Channel class does not have support for 64 bit ints, so each 64 bit
-   int is written out as two 4 byte ints. Each is only written out if it
-   is non-zero. Only write out the upper bound if it is not the same as
-   the lower bound. */
+/* Preserve the two signed 32-bit fields per bound used by existing
+   little-endian dumps. Omit zero words and repeated upper bounds. */
    pr = this->range;
    for( irange = 0; irange < this->nrange; irange++, pr += 2 ) {
-      un.b = pr[0];
-      if( un.a[0] ) {
+      low = (int32_t) pr[0];
+      high = (int32_t) ( (uint64_t) pr[0] >> 32 );
+      if( low ) {
          sprintf( name, "I%d", irange );
-         astWriteInt( channel, name, 1, 0, un.a[0], "" );
+         astWriteInt( channel, name, 1, 0, low, "" );
       }
-      if( un.a[1] ) {
+      if( high ) {
          sprintf( name, "J%d", irange );
-         astWriteInt( channel, name, 1, 0, un.a[1], "" );
+         astWriteInt( channel, name, 1, 0, high, "" );
       }
 
       if( pr[1] != pr[0] ) {
-         un.b = pr[1];
-         if( un.a[0] ) {
+         low = (int32_t) pr[1];
+         high = (int32_t) ( (uint64_t) pr[1] >> 32 );
+         if( low ) {
             sprintf( name, "K%d", irange );
-            astWriteInt( channel, name, 1, 0, un.a[0], "" );
+            astWriteInt( channel, name, 1, 0, low, "" );
          }
-         if( un.a[1] ) {
+         if( high ) {
             sprintf( name, "L%d", irange );
-            astWriteInt( channel, name, 1, 0, un.a[1], "" );
+            astWriteInt( channel, name, 1, 0, high, "" );
          }
       }
    }
@@ -12339,12 +12336,9 @@ AstMoc *astLoadMoc_( void *mem, size_t size, AstMocVtab *vtab,
    int64_t ulast;               /* Upper bounds of last range */
    int64_t max_nest;            /* No of cells in whole sky */
 
-/* A union used to convert an signed 8 byte integer into two 4 byte
-   integers. */
-   union {
-      int a[2];
-      int64_t b;
-   } un;
+/* Channel fields I/K contain the low word and J/L the high word,
+   independent of the host byte order. */
+   int32_t low, high;
 
 /* Initialise. */
    new = NULL;
@@ -12440,16 +12434,17 @@ AstMoc *astLoadMoc_( void *mem, size_t size, AstMocVtab *vtab,
          pr = new->range + 2*irange;
 
          (void) sprintf( buff, "i%d", irange );
-         un.a[0] = astReadInt( channel, buff, 0 );
+         low = astReadInt( channel, buff, 0 );
          (void) sprintf( buff, "j%d", irange );
-         un.a[1] = astReadInt( channel, buff, 0 );
-         pr[ 0 ] = un.b;
+         high = astReadInt( channel, buff, 0 );
+         pr[ 0 ] = (int64_t) ( ( (uint64_t) (uint32_t) high << 32 ) | (uint32_t) low );
 
          (void) sprintf( buff, "k%d", irange );
-         un.a[0] = astReadInt( channel, buff, 0 );
+         low = astReadInt( channel, buff, 0 );
          (void) sprintf( buff, "l%d", irange );
-         un.a[1] = astReadInt( channel, buff, 0 );
-         pr[ 1 ] = ( un.b > 0 ) ? un.b : pr[ 0 ];
+         high = astReadInt( channel, buff, 0 );
+         pr[ 1 ] = (int64_t) ( ( (uint64_t) (uint32_t) high << 32 ) | (uint32_t) low );
+         if( pr[ 1 ] <= 0 ) pr[ 1 ] = pr[ 0 ];
 
          if( pr[ 0 ] < 0 ) {
             astError( AST__LDERR, "astLoadMoc(Moc): Ill-formed Moc.",
