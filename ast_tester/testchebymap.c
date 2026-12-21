@@ -8,6 +8,7 @@
 #include "ast.h"
 #include <stdio.h>
 #include <math.h>
+#include <float.h>
 #include "ast_err.h"
 
 static void inverse_tests( int *status );
@@ -110,7 +111,8 @@ int main( void ) {
       for( j = 2; j < 5; j++ )
          work[j] = 2.0*xin[i]*work[j-1] - work[j-2];
       dval = 1.5*work[0] - 1.0*work[2] + 2.0*work[3] + 1.3*work[4];
-      if( xout[i] != dval ) stopit( 3, status );
+      /* Allow rounding differences between x87 registers and stored doubles. */
+      if( !( fabs( xout[i] - dval ) <= 8*DBL_EPSILON ) ) stopit( 3, status );
    }
 
    if( !astGetL( cm, "IterInverse" ) ) stopit( 4, status );
@@ -220,8 +222,8 @@ int main( void ) {
       yi = 2.0*(yin[i] - lbnd[1])/(ubnd[1] - lbnd[1]) - 1.0;
       xv = 1 - 2*xi*(2*yi*yi - 1) + yi;
       yv = 1.5 - 2.5*xi*(2*yi*yi - 1);
-      if( fabs( xout[i] - xv ) > 1.0e-6*fabs(xv) ||
-          fabs( yout[i] - yv ) > 1.0e-6*fabs(yv) )
+      if( fabs( xout[i] - xv ) > 1.0e-6*fabs(xv) + 8*DBL_EPSILON ||
+          fabs( yout[i] - yv ) > 1.0e-6*fabs(yv) + 8*DBL_EPSILON )
          stopit( 10, status );
    }
 
