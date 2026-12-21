@@ -351,7 +351,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 #define HALF 0.49999
 
 /* The maximum "npix" value for a given order. */
-#define MaxNpix(order) (12*(1L<<(2*(order)))-1)
+#define MaxNpix(order) (12*(INT64_C(1)<<(2*(order)))-1)
 
 /* The largest number of cells that the initial grid placed over a Region
    or pixel mask by astAddRegion and astAddPixelMask may hold when the
@@ -520,7 +520,7 @@ typedef struct SourceData {
    the last NPIX value in the range. */
 typedef struct List {
    int64_t nval;            /* Number of ranges */
-   size_t *values;          /* Two values for each range */
+   int64_t *values;          /* Two values for each range */
 } List;
 
 typedef struct EndPoint {
@@ -851,7 +851,7 @@ f        The global status.
    } else if( npix < 0 || npix > MaxNpix( order ) ) {
       astError( AST__INVAR, "astAddCell(%s): Invalid value (%" PRId64 ") "
                 "supplied for parameter 'npix' - must be greater "
-                "than 0 and less than %zu.", status, astGetClass( this ),
+                "than 0 and less than %" PRId64 ".", status, astGetClass( this ),
                 npix, MaxNpix( order ) + 1 );
 
 /* Get MaxOrder, if set, and check "order" is no greater than MaxOrder. */
@@ -1389,8 +1389,7 @@ void astAddMocText_( AstMoc *this, int maxorder,
    int64_t npix0;
    int64_t npix;
    int64_t nval;
-   size_t *values;
-   size_t nbyte;
+   int64_t *values;
    size_t nc;
 
 /* Initialise */
@@ -1602,8 +1601,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
                   if( state != 6 ) {
                      nval = orders[ order ].nval;
                      if( nval == 0 && order > mxord ) mxord = order;
-                     nbyte = ( 2*nval + 2 )*sizeof( size_t );
-                     values = astGrow( orders[ order ].values, 1, nbyte );
+                     values = astGrow( orders[ order ].values, nval + 1,
+                                       2*sizeof( *values ) );
                      if( astOK ) {
                         values[ 2*nval ] = npix;
                         values[ 2*nval + 1 ] = npix;
@@ -1725,8 +1724,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
    range is not expanded into its values, of which there can be very
    many. */
                      nval = orders[ order ].nval;
-                     nbyte = ( 2*nval + 2 )*sizeof( size_t );
-                     values = astGrow( orders[ order ].values, 1, nbyte );
+                     values = astGrow( orders[ order ].values, nval + 1,
+                                       2*sizeof( *values ) );
                      if( astOK ) {
                         values[ 2*nval ] = npix0;
                         values[ 2*nval + 1 ] = npix;
@@ -1827,8 +1826,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
                }
 
                nval = orders[ order ].nval;
-               nbyte = ( 2*nval + 2 )*sizeof( size_t );
-               values = astGrow( orders[ order ].values, 1, nbyte );
+               values = astGrow( orders[ order ].values, nval + 1,
+                                 2*sizeof( *values ) );
                if( astOK ) {
                   values[ 2*nval ] = npix0;
                   values[ 2*nval + 1 ] = npix;
@@ -1844,8 +1843,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
          for( order = 0; order <= AST__MXORDHPX && astOK; order++ ) {
             for( ipix = 0; ipix < orders[ order ].nval; ipix++ ) {
                if( orders[ order ].values[ 2*ipix + 1 ] >=
-                   (size_t) ( 12*( ONE << ( 2*order ) ) ) ) {
-                  astError( AST__INMOC, "%s(%s): Invalid NPIX value (%zu) "
+                   ( 12*( ONE << ( 2*order ) ) ) ) {
+                  astError( AST__INMOC, "%s(%s): Invalid NPIX value (%" PRId64 ") "
                             "for order %d in the supplied MOC - there are "
                             "%" PRId64 " cells at that order.", status,
                             method, astGetClass( this ),
@@ -10669,7 +10668,7 @@ f        included in the Moc. .FALSE. otherwise.
    } else if( npix < 0 || npix > MaxNpix( order ) ) {
       astError( AST__INVAR, "astTestCell(%s): Invalid value (%" PRId64 ") "
                 "supplied for parameter 'npix' - must be greater "
-                "than 0 and less than %zu.", status, astGetClass( this ),
+                "than 0 and less than %" PRId64 ".", status, astGetClass( this ),
                 npix, MaxNpix( order ) + 1 );
    }
 
