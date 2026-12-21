@@ -612,7 +612,7 @@ static const char *CleanExp( const char *exp, int *status ) {
 
 /* If the last character written to the string was a space, reduce the
    length of the string by one since we do not want any trailing spaces. */
-      if( ps ) w--;
+      if( ps && w > result ) w--;
 
 /* Terminate the string. */
       *w = 0;
