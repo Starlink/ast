@@ -16,7 +16,7 @@
 #include <stdlib.h>
 
 extern int astRegPins_( AstRegion *, AstPointSet *, AstRegion *, int **, int * );
-extern AstPointSet *astPointSet_( int, int, const char *, int *, ... );
+extern AstPointSet *astPointSet_( AstDim, int, const char *, int *, ... );
 extern double **astGetPoints_( AstPointSet *, int * );
 
 static void stopit( const char *text, int *status ) {
