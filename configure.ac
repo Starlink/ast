@@ -48,14 +48,19 @@ dnl   Fortran tests against real Starlink libraries vs standalone stubs.
 AC_PATH_PROG([STARCONF], [starconf], [no])
 AM_CONDITIONAL([STARLINK_BUILD], [test "x$STARCONF" != "xno"])
 
-#   Checks for programs
+#   Checks for programs. The C compiler is checked first so that it, not
+#   the Fortran compiler required by STAR_DEFAULTS, determines the object
+#   file suffix.
 AC_PROG_CC
 AC_PROG_CPP
-LT_INIT
-AC_PROG_LN_S
 
 #   Include defaults for Starlink configurations
 STAR_DEFAULTS
+
+#   Libtool comes after STAR_DEFAULTS, which requires the Fortran compiler,
+#   so that libtool configures Fortran once that compiler is known.
+LT_INIT
+AC_PROG_LN_S
 
 #   See if the --without-topinclude option has been provided. This sets the
 #   automake conditional TOPINCLUDE. By default header files are installed
