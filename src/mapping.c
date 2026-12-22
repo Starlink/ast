@@ -493,6 +493,15 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        Correct the local prototypes of astDecomposeId_ and astMapBoxId_ so
 *        that they declare those functions (-Wmissing-prototypes), and
 *        compare loop counters with the linear fit size as unsigned values.
+*     22-DEC-2026 (TIMJ):
+*        MatrixDet: use astMtrSolve in place of palDmat, which returned zero
+*        for a determinant below 1.0E-20, so that flux was lost by
+*        astResample, and could not be conserved by astRebinSeq, for grids
+*        of three or more axes with very different pixel sizes.
+*        QuadApprox: likewise, and form the sums from the offsets from the
+*        centre of the box, in units of its half-width. There was no fit if
+*        the box was small, and the fit lost its quadratic terms if the box
+*        was far from the origin.
 *class--
 */
 
@@ -528,10 +537,10 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 #include "channel.h"             /* I/O channels */
 #include "mapping.h"             /* Interface definition for this class */
 #include "cmpmap.h"              /* Compund Mappings */
+#include "matrixmap.h"           /* Matrix multiplication mappings */
 #include "unitmap.h"             /* Unit Mappings */
 #include "permmap.h"             /* Axis permutations */
 #include "winmap.h"              /* Window scalings */
-#include "pal.h"                 /* SLALIB interface */
 #include "globals.h"             /* Thread-safe global data access */
 
 /* Error code definitions. */
@@ -8181,15 +8190,11 @@ static double MatrixDet( int nrow, int ncol, const double *matrix, int *status )
    const double *sqmat;
    const double *m;
    double *a;
-   double *y;
    double result;
-   int *iw;
    int *usecol;
    int *userow;
-   int i;
    int icol;
    int irow;
-   int jf;
    int ncoluse;
    int ndim;
    int nrowuse;
@@ -8267,14 +8272,7 @@ static double MatrixDet( int nrow, int ncol, const double *matrix, int *status )
 
       } else {
          a = astStore( NULL, sqmat, sizeof( double )*(size_t) (ndim*ndim) );
-         iw = astMalloc( sizeof( int )*(size_t) ndim );
-         y = astMalloc( sizeof( double )*(size_t) ndim );
-         if( y ) {
-            for( i = 0; i < ndim; i++ ) y[ i ] = 1.0;
-            palDmat( ndim, a, y, &result, &jf, iw );
-         }
-         y = astFree( y );
-         iw = astFree( iw );
+         if( astOK ) (void) astMtrSolve( ndim, a, NULL, &result );
          a = astFree( a );
       }
 
@@ -8674,7 +8672,6 @@ f     - A value of .FALSE.
    double *px;
    double *py;
    double *pz;
-   double det;
    double dx;
    double dy;
    double mat[ 6*6 ];
@@ -8700,14 +8697,17 @@ f     - A value of .FALSE.
    double szy2;
    double szy;
    double x;
+   double xcen;
+   double xhalf;
    double xx;
    double xy;
    double y;
+   double ycen;
+   double yhalf;
    double yy;
    double z;
    int i;
    int iout;
-   int iw[ 6 ];
    int ix;
    int iy;
    int n;
@@ -8716,7 +8716,6 @@ f     - A value of .FALSE.
    int np;
    int ntot;
    int result;
-   int sing;
 
 /* Initialise the returned values. */
    result = 0;
@@ -8758,6 +8757,19 @@ f     - A value of .FALSE.
 /* Find the cell dimensions on X and Y input axes. */
       dx = ( ubnd[ 0 ] - lbnd[ 0 ] )/( nx - 1 );
       dy = ( ubnd[ 1 ] - lbnd[ 1 ] )/( ny - 1 );
+
+/* Find the centre and half-width of the box on each input axis. The fit is
+   done in terms of the offset from the centre in units of the half-width.
+   The sums below then have similar sizes. If they were formed from the input
+   values, they would involve powers of up to four of the units and of the
+   distance from the origin, and the coefficients could not be separated if
+   the box was far from the origin compared with its size. */
+      xcen = 0.5*( lbnd[ 0 ] + ubnd[ 0 ] );
+      ycen = 0.5*( lbnd[ 1 ] + ubnd[ 1 ] );
+      xhalf = 0.5*( ubnd[ 0 ] - lbnd[ 0 ] );
+      yhalf = 0.5*( ubnd[ 1 ] - lbnd[ 1 ] );
+      if( xhalf == 0.0 ) xhalf = 1.0;
+      if( yhalf == 0.0 ) yhalf = 1.0;
 
 /* Create a regular grid of input positions. */
       px = pdat1[ 0 ];
@@ -8814,8 +8826,8 @@ f     - A value of .FALSE.
          pz = pdat2[ iout ];
 
          for( i = 0; i < np; i++ ) {
-            x = *(px++);
-            y = *(py++);
+            x = ( *(px++) - xcen )/xhalf;
+            y = ( *(py++) - ycen )/yhalf;
             z = *(pz++);
 
             if( z != AST__BAD ) {
@@ -8902,10 +8914,9 @@ f     - A value of .FALSE.
 
 /* Now find the solution vector (the solution over-writes teh current
    contents of "ofit"). */
-         palDmat( 6, mat, ofit, &det, &sing, iw );
+         if( !astMtrSolve( 6, mat, ofit, NULL ) ) {
 
 /* If the fit failed, fill the coefficient array with bad values. */
-         if( sing != 0 ) {
             for( i = 0; i < 6; i++ ) ofit[ i ] = AST__BAD;
             result = 0;
             break;
@@ -8936,6 +8947,21 @@ f     - A value of .FALSE.
                        ofit[ 4 ]*szx2 +
                        ofit[ 5 ]*szy2
                     );
+
+/* Convert the coefficients so that they multiply powers of the input
+   values. First remove the scaling by the half-widths, and then expand the
+   powers of the offsets from the centre. */
+            ofit[ 1 ] /= xhalf;
+            ofit[ 2 ] /= yhalf;
+            ofit[ 3 ] /= xhalf*yhalf;
+            ofit[ 4 ] /= xhalf*xhalf;
+            ofit[ 5 ] /= yhalf*yhalf;
+
+            ofit[ 0 ] += -ofit[ 1 ]*xcen - ofit[ 2 ]*ycen +
+                          ofit[ 3 ]*xcen*ycen +
+                          ofit[ 4 ]*xcen*xcen + ofit[ 5 ]*ycen*ycen;
+            ofit[ 1 ] -= ofit[ 3 ]*ycen + 2*ofit[ 4 ]*xcen;
+            ofit[ 2 ] -= ofit[ 3 ]*xcen + 2*ofit[ 5 ]*ycen;
          }
       }
    }

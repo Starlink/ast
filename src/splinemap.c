@@ -145,6 +145,11 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        NaN passed them, and it then selected coefficients beyond the end
 *        of the array. The iterative inverse can produce a NaN when the
 *        coefficients are very large.
+*     22-DEC-2026 (TIMJ):
+*        IterInverse: use astMtrSolve in place of palDmat, which took the
+*        Jacobian matrix to be singular, and so returned bad positions, if
+*        its determinant was below 1.0E-20. That depends on the units of the
+*        axes.
 *class--
 */
 
@@ -170,9 +175,9 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 #include "pointset.h"            /* Sets of points/coordinates */
 #include "unitmap.h"             /* Unit mappings */
 #include "mapping.h"             /* Coordinate mappings (parent class) */
+#include "matrixmap.h"           /* Matrix multiplication mappings */
 #include "channel.h"             /* I/O channels */
 #include "splinemap.h"           /* Interface definition for this class */
-#include "pal.h"                 /* SLALIB function definitions */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -1479,7 +1484,6 @@ static void IterInverse( AstSplineMap *this, AstPointSet *out,
    double *pb;
    double *vec;
    double a;
-   double det;
    double dwork[ 4*MAX_K ];
    double maxerr;
    double vlensq;
@@ -1493,12 +1497,11 @@ static void IterInverse( AstSplineMap *this, AstPointSet *out,
    int icoord;
    int ipoint;
    int iter;
-   int iw[ 2 ];
    int maxiter;
    int nconv;
    int npoint;
    int outunit;
-   int sing;
+   int ok;
 
 /* Check inherited status */
    if( !astOK ) return;
@@ -1730,14 +1733,14 @@ static void IterInverse( AstSplineMap *this, AstPointSet *out,
                if( vec[ 0 ] != AST__BAD && vec[ 1 ] != AST__BAD &&
                    mat[ 0 ] != AST__BAD && mat[ 1 ] != AST__BAD &&
                    mat[ 2 ] != AST__BAD && mat[ 3 ] != AST__BAD ){
-                  palDmat( 2, mat, vec, &det, &sing, iw );
+                  ok = astMtrSolve( 2, mat, vec, NULL );
                } else {
-                  sing = 1;
+                  ok = 0;
                }
 
 /* If the matrix was singular, the input position cannot be evaluated so
    store a bad value for it and indicate it has converged. */
-               if( sing ) {
+               if( !ok ) {
                   *px = AST__BAD;
                   *py = AST__BAD;
                   flags[ ipoint ] = 1;
