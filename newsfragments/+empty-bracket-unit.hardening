@@ -1,0 +1,3 @@
+Converting between two Frames with the ActiveUnit flag set no longer crashes if the Unit attribute of either holds only parentheses, as it does for an axis read from a FITS header with CUNIT1 = '()'.
+An error is now reported, as it is for other units that cannot be parsed.
+The error for a function with no argument, such as "sqrt()", now names the function; it used to read beyond the end of the units string.

@@ -126,6 +126,13 @@
 *        CleanExp: do not remove a trailing space from a blank string, from
 *        which nothing has been copied. The terminating null was written to
 *        the byte before the start of the string.
+*     22-DEC-2026 (TIMJ):
+*        CreateTree: report an error if a units string holds only
+*        parentheses, such as "()". There is no tree for such a string, and
+*        the NULL pointer was dereferenced.
+*        MakeTree: if a function has no argument, as in "sqrt()", take its
+*        name for the error message from the start of the string. It was
+*        read from beyond the end.
 */
 
 /* Module Macros. */
@@ -1446,6 +1453,13 @@ static UnitNode *CreateTree( const char *exp, int basic, int lock, int *status )
    nodes which refer to the unit symbols contained in the supplied string. */
    if( cleanex && (*cleanex) ) {
       result = MakeTree( cleanex, strlen( cleanex ), lock, status );
+
+/* MakeTree finds nothing in a string made up only of parentheses, such as
+   "()", and returns NULL without reporting an error. */
+      if( !result && astOK ) {
+         astError( AST__BADUN, "No units found within the parentheses.",
+                   status );
+      }
 
 /* Replace each subtree which simply combines constants (i.e. which has no
    OP_LDVAR nodes) with a single OP_LDCON node. */
@@ -4021,7 +4035,7 @@ static UnitNode *MakeTree( const char *exp, int nc, int lock, int *status ){
    name. Report an error if it cannot be done. */
                result->arg[ 0 ] = MakeTree( exp + oplen, nc - oplen, lock, status );
                if( !result->arg[ 0 ] && astOK ) {
-                  for( i = 0; i < oplen; i++ ) buff[ i ] = c[ i ];
+                  for( i = 0; i < oplen; i++ ) buff[ i ] = exp[ i ];
                   buff[ oplen ] = 0;
                   astError( AST__BADUN, "Missing argument for '%s'.", status, buff );
                }
