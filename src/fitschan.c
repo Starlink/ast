@@ -1725,6 +1725,15 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        the thread exits. Previously they were shared by all threads but
 *        locked by the first to use the FitsChan class, so other threads could
 *        wait for ever when reading a header with an MJD value.
+*     22-DEC-2026 (TIMJ):
+*        MakeIntWorld: use astMtrSolve in place of palDmat to find the
+*        CRPIX values, and do not write the axis descriptions if it finds
+*        that the matrix is singular. The singularity flag was ignored, and
+*        was set for a matrix with a determinant below 1.0E-20, so wrong
+*        CRPIX values were written for (say) a rotated cube with
+*        wavelength in metres. OrthVector: use astMtrSolve here too.
+*        AddVersion: do not round the CRPIX value of an axis that has no
+*        corresponding pixel axis.
 *class--
 */
 
@@ -3197,6 +3206,7 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
    int fits_j;              /* FITS pixel axis index */
    int iax;                 /* Frame axis index */
    int icurr;               /* Index of current Frame */
+   int npix;                /* No. of pixel axes */
    int nwcs;                /* No. of axes in WCS frame */
    int ret;                 /* Returned value */
    int sipok;               /* Should SIP headers be produced? */
@@ -3394,8 +3404,13 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
          }
       }
 
-/* Round CRPIX values to the nearest millionth of a pixel. */
-      for( iax = 0; iax < nwcs; iax++ ) {
+/* Round CRPIX values to the nearest millionth of a pixel. Do not do this
+   for the axes that MakeIntWorld added if there are fewer pixel axes than
+   WCS axes. The size of a pixel on such an axis is arbitrary, and may be
+   many times the change in a WCS axis value from one real pixel to the
+   next, so that a millionth of it is significant. */
+      npix = astGetNin( fset );
+      for( iax = 0; iax < nwcs && iax < npix; iax++ ) {
          crpix = GetItem( &(store->crpix), 0, iax, s, NULL, method, class, status );
          if( crpix != AST__BAD ) {
             SetItem( &(store->crpix), 0, iax, s,
@@ -22814,14 +22829,12 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    double crpix_sip[2];
    double crv;
    double cv;
-   double det;
    double err;
    double k;
    double mxcv;
    double skydiag0;
    double skydiag1;
    double val;
-   int *iw;
    int *lin;
    int *pperm;
    int *skycol;
@@ -22839,12 +22852,12 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    int paxis;
    int ret;
    int sipax[2];
-   int sing;
    int skycol0;
    int skycol1;
 
 /* Initialise */
    ret = 0;
+   y = NULL;
 
 /* Check the inherited status. */
    if( !astOK ) return ret;
@@ -23074,28 +23087,31 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    The "g0" array only contains "nin" values. If nout>nin, then the
    missing g0 values will be assumed to be zero when we come to find the
    CRPIX values below.
-   We use palDmat to solve this system of simultaneous equations to get
-   crpix. The "y" array initially holds "w0" but is over-written to hold
-   "g0 - crpix". */
+   We use astMtrSolve to solve this system of simultaneous equations to
+   get crpix. The "y" array initially holds "w0" but is over-written to
+   hold "g0 - crpix". There are no CRPIX values if the matrix is
+   singular. */
          mat = astMalloc( sizeof( double )*(size_t)( nout*nout ) );
          y = astMalloc( sizeof( double )*(size_t) nout );
-         iw = astMalloc( sizeof( int )*(size_t) nout );
          if( astOK ) {
             m = mat;
             for( i = 0; i < nout; i++ ) {
                for( j = 0; j < nout; j++ ) *(m++) = fullmat[ j ][ i ];
                y[ i ] = w0[ i ];
             }
-            palDmat( nout, mat, y, &det, &sing, iw );
+            if( !astMtrSolve( nout, mat, y, NULL ) ) ret = 0;
          }
          mat = astFree( mat );
-         iw = astFree( iw );
+      }
+
+/* Check the CRPIX values were found. */
+      if( ret ) {
 
 /* Loop round all axes, storing the column vector pointer. */
          for( j = 0; j < nout; j++ ) {
             colvec = fullmat[ j ];
 
-/* Get the CRPIX values from the "y" vector created above by palDmat.
+/* Get the CRPIX values from the "y" vector created above by astMtrSolve.
    First deal with axes for which there are Mapping inputs. If we are
    using SIP distortion, replace the crpix values for the celestial
    axes found above with the values found by SIPIntWorld. */
@@ -23269,10 +23285,10 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
 /* Finally, if there are fewer input axes than output axes, put a value for
    the WCSAXES keyword into the store. */
          if( nin < nwcs ) SetItem( &(store->wcsaxes), 0, 0, s, nwcs, status );
+      }
 
 /* Release resources. */
-         y = astFree( y );
-      }
+      y = astFree( y );
 
 /* Produce and store PC and CDELT values from the above CD matrix. This
    can only be done if every element of the CD matrix was found. */
@@ -24849,7 +24865,7 @@ static double *OrthVector( int n, int m, double **in, int *status ){
 *     returned vectors, but indices into an array of indices which have
 *     been sorted into column magnitude order. This is now a set of MxM
 
-*     simultaneous linear equations which we can solve using palDmat:
+*     simultaneous linear equations which we can solve using astMtrSolve:
 *
 *     MAT.R = V
 *
@@ -24858,7 +24874,7 @@ static double *OrthVector( int n, int m, double **in, int *status ){
 *     required vector (just the components which have *not* been set
 *     constant), and V is a constant vector equal to the column of values
 *     on the right hand side in the above set of simultaneous equations.
-*     The palDmat function solves this equation to obtain R.
+*     The astMtrSolve function solves this equation to obtain R.
 
 *  Parameters:
 *     n
@@ -24891,17 +24907,15 @@ static double *OrthVector( int n, int m, double **in, int *status ){
    double *mel;
    double *ret;
    double *rhs;
-   double det;
    double sl;
    int *colperm;
-   int *iw;
    int done;
    int i;
    int ih;
    int ii;
    int il;
    int j;
-   int sing;
+   int ok;
 
 /* Initialise */
    ret = NULL;
@@ -24918,7 +24932,6 @@ static double *OrthVector( int n, int m, double **in, int *status ){
    ret = astMalloc( sizeof( double )*(size_t) n );
    rhs = astMalloc( sizeof( double )*(size_t) m );
    mat = astMalloc( sizeof( double )*(size_t) m*m );
-   iw = astMalloc( sizeof( int )*(size_t) m );
    colmag = astMalloc( sizeof( double )*(size_t) n );
    colperm = astMalloc( sizeof( int )*(size_t) n );
 
@@ -24965,7 +24978,7 @@ static double *OrthVector( int n, int m, double **in, int *status ){
    V vector (other elements hold the indices of the columns which are
    being ignored because they will be mutiplied by a value of zero - the
    assumed value of the corresponding components of the returned vector). We
-   now copy the these values into arrays which can be passed to palDmat.
+   now copy the these values into arrays which can be passed to astMtrSolve.
    First, initialise a pointer used to step through the mat array. */
       mel = mat;
 
@@ -24975,20 +24988,20 @@ static double *OrthVector( int n, int m, double **in, int *status ){
          d = in[ i ];
 
 /* Copy the required M elements of this supplied vector into the work array
-   which will be passed to palDmat. */
+   which will be passed to astMtrSolve. */
          for( j = 0; j < m; j++ ) *(mel++) = d[ colperm[ j ] ];
 
 /* Put the next right-hand side value into the "rhs" array. */
          rhs[ i ] = -d[ colperm[ m ] ];
       }
 
-/* Use palDmat to find the first M elements of the returned array. These
+/* Use astMtrSolve to find the first M elements of the returned array. These
    are stored in "rhs", over-writing the original right-hand side values. */
-      palDmat( m, mat, rhs, &det, &sing, iw );
+      ok = astMtrSolve( m, mat, rhs, NULL );
 
 /* If the supplied vectors span fewer than M axes, the above call will fail.
    In this case, annul the returned vector. */
-      if( sing != 0 ) {
+      if( !ok ) {
          ret = astFree( ret );
 
 /* If succesful, copy the M elements of the solution vector into the
@@ -25023,7 +25036,6 @@ static double *OrthVector( int n, int m, double **in, int *status ){
 /* Free workspace. */
    rhs = astFree( rhs );
    mat = astFree( mat );
-   iw = astFree( iw );
    colmag = astFree( colmag );
    colperm = astFree( colperm );
 
