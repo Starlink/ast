@@ -22,7 +22,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -126,14 +125,16 @@ static void puteg( const char *filename, int ifl, int *status ) {
    FILE *fp;
    int nline;
    size_t len;
-   char path[PATH_MAX];
+   char *path;
+   int nc;
    const char *srcdir;
 
    if( *status != 0 ) return;
 
    srcdir = getenv("srcdir") ? getenv("srcdir") : ".";
 
-   if (snprintf(path, sizeof(path), "%s/%s", srcdir, filename) < 0) {
+   path = astAppendStringf( NULL, &nc, "%s/%s", srcdir, filename );
+   if( !path ) {
       *status = 1;
       return;
    }
@@ -141,9 +142,12 @@ static void puteg( const char *filename, int ifl, int *status ) {
    fp = fopen( path, "r" );
    if( !fp ) {
       printf( "Cannot open file: %s\n", path );
+      astFree( path );
       stopit( status, "puteg: cannot open file" );
       return;
    }
+
+   astFree( path );
 
    nline = 0;
    while( nline < MXLINE && fgets( filedata[ifl][nline], LINELEN, fp ) ) {

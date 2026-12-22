@@ -43,7 +43,6 @@
 
 #include "ast.h"
 #include "ast_err.h"
-#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -417,16 +416,10 @@ static void tabsource( AstFitsChan *fc, const char *extnam, int extver,
 static AstObject *readobj( const char *file, int *status ) {
    AstChannel *ch;
    AstObject *obj;
-   char opts[PATH_MAX];
    if( *status != 0 ) return NULL;
 
    const char *srcdir = getenv("srcdir") ? getenv("srcdir") : ".";
-   if ( snprintf(opts, sizeof(opts), "SourceFile=%s/%s", srcdir, file) < 0 ) {
-      *status = 1;
-      return NULL;
-   }
-
-   ch = astChannel( NULL, NULL, "%s", opts );
+   ch = astChannel( NULL, NULL, "SourceFile=%s/%s", srcdir, file );
    obj = astRead( ch );
    astAnnul( ch );
    if( !obj ) *status = 1;

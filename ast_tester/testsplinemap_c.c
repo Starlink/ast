@@ -1,6 +1,5 @@
 #include "ast.h"
 #include "ast_err.h"
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -123,11 +122,13 @@ int main( void ){
    harness points at via the 'srcdir' environment variable (falling back to
    the current directory for a plain in-source run). */
    const char *srcdir = getenv( "srcdir" );
-   char fname[ PATH_MAX ];
+   char *fname;
+   int nc;
    FILE *in;
    if( !srcdir || !*srcdir ) srcdir = ".";
-   snprintf( fname, sizeof( fname ), "%s/"
-             "fixtures/programs/testsplinemap/2dspline_c.dat", srcdir );
+   fname = astAppendStringf( NULL, &nc, "%s/fixtures/programs/"
+                             "testsplinemap/2dspline_c.dat", srcdir );
+   if( !fname ) return 1;
    in = fopen( fname, "r" );
    if( !in ){
       astError( AST__INTER, "Could not open file '%s'", fname );
@@ -140,6 +141,7 @@ int main( void ){
 
       fclose( in );
    }
+   astFree( fname );
 
 /* Create a SplineMap from these values. */
    sm = astSplineMap( k, k, nx, ny, tx, ty, cu, cv, " " );
