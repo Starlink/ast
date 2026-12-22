@@ -1,0 +1,2 @@
+Using a blank units string no longer writes a byte before the start of an allocated block of memory.
+This corrupted the memory allocator on some big-endian systems.

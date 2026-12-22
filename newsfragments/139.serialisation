@@ -1,0 +1,2 @@
+A Moc written by a Channel on a big-endian system can now be read on a little-endian system, and vice versa.
+Dumps from little-endian systems are unchanged, but a Moc written on a big-endian system by an earlier version of AST can no longer be read correctly.
