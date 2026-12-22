@@ -2822,6 +2822,16 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
          } else {
             x = x*scales[ coord ] + offsets[ coord ];
 
+/* At an endpoint the product has magnitude at most 1 + |offset|.
+   Rounding the stored coefficients and evaluating the affine expression
+   can therefore move an endpoint outside [-1,1], especially when the
+   terms nearly cancel. Allow for this round-off only on the outside
+   and never extrapolate the Chebyshev recurrence. */
+            if( fabs( x ) > 1.0 && isfinite( x ) &&
+                fabs( x ) - 1.0 <= 2.0*DBL_EPSILON*( 1.0 + fabs( offsets[ coord ] ) ) ) {
+               x = copysign( 1.0, x );
+            }
+
 /* Return bad values for input positions outside the bounding box
    associated with the transformation. */
             if( fabs( x ) <= 1.0 ) {

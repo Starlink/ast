@@ -446,6 +446,25 @@ int main( void ) {
    inverse_tests( status );
    polytran_tests( status );
 
+   /* T1 returns the normalised coordinate. Check both endpoints,
+      cancellation on a shifted interval and points outside the box. */
+   {
+      double coeff[] = { 1.0, 1, 1 };
+      double lo[] = { 0.0, 1.0, -6.0, 1.0e8 };
+      double hi[] = { 10.0, 6.0, -1.0, 1.0e8 + 9.0 };
+      for( i = 0; i < 4; i++ ) {
+         double in[] = { lo[i] - 1.0e-5, lo[i], hi[i], hi[i] + 1.0e-5 };
+         double out[4];
+         cm = astChebyMap( 1, 1, 1, coeff, 0, NULL,
+                           lo + i, hi + i, NULL, NULL, " " );
+         astTran1( cm, 4, in, 1, out );
+         if( out[0] != AST__BAD || out[3] != AST__BAD ||
+             !( out[1] >= -1.0 && out[1] < -0.99999999 &&
+                out[2] <= 1.0 && out[2] >  0.99999999 ) )
+            stopit( 710 + i, status );
+      }
+   }
+
    astEnd;
    astFlushMemory( 1 );
 
