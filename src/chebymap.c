@@ -239,6 +239,11 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *     10-DEC-2026 (TIMJ):
 *        FitPoly1DInit and FitPoly2DInit: initialise the scale and offset,
 *        which are not set if the bounding box has zero width.
+*     22-DEC-2026 (TIMJ):
+*        IterInverse: use astMtrSolve in place of palDmat, which did not
+*        recognise a singular Jacobian matrix if rounding errors gave it a
+*        determinant above 1.0E-20. Whether the iteration was moved off a
+*        stationary point then depended on the units of the outputs.
 *class--
 */
 
@@ -263,10 +268,9 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 #include "cmpmap.h"              /* Compound mappings */
 #include "chebymap.h"            /* Interface definition for this class */
 #include "unitmap.h"             /* Unit mappings */
-#include "matrixmap.h"           /* Affine initial guesses */
+#include "matrixmap.h"           /* Affine initial guesses, Newton steps */
 #include "shiftmap.h"
 #include "permmap.h"
-#include "pal.h"                 /* Linear equation solver for Newton steps */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -1910,13 +1914,11 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    double *ubnd;
    double *vec;
    double *width;
-   double det;
    double norm;
    double stepnorm;
    double tol;
    double xx;
    int *flags;
-   int *iw;
    int *nudged;
    int *stepping;
    int exact;
@@ -2041,7 +2043,6 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    vec = astMalloc( sizeof( double )*ncoord );
 
 /* Allocate memory to hold work space for palDmat. */
-   iw = astMalloc( sizeof( int )*ncoord );
 
 /* Allocate memory to hold the deferred Newton update for each position of
    the batch. */
@@ -2159,7 +2160,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
                }
 
 /* Check the residual before the Jacobian: an exact solution is usable
-   even at a singular point. BAD values must never reach palDmat. */
+   even at a singular point. BAD values must never reach astMtrSolve. */
                sing = 0;
                norm = 0.0;
                valid = 1;
@@ -2201,7 +2202,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
                   norm = astMAX( norm, fabs(vec[irow]) );
                }
                if( !valid ) sing = 1;
-               if( !sing ) palDmat( ncoord, mat, vec, &det, &sing, iw );
+               if( !sing ) sing = !astMtrSolve( ncoord, mat, vec, NULL );
 
 /* If the matrix was singular, nudge the position once off the seed that
    produced it and try again next iteration. A position singular a second
@@ -2284,7 +2285,6 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    norms = astFree( norms );
    stepping = astFree( stepping );
    vec = astFree( vec );
-   iw = astFree( iw );
    mat = astFree( mat );
    flags = astFree( flags );
    nudged = astFree( nudged );

@@ -26,11 +26,17 @@
  *     - a matrix whose inputs, rather than outputs, have very different
  *       units has an inverse;
  *     - a singular matrix has no inverse, however large or small its
- *       elements are.
+ *       elements are;
+ *     - the iterative inverse of a PolyMap, SplineMap or ChebyMap does not
+ *       depend on the units of its outputs;
+ *     - neither does the factor by which astResample and astRebinSeq
+ *       conserve flux, nor the fit made by astQuadApprox, which also does not
+ *       depend on the origin of the inputs.
  */
 #include "ast.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -318,6 +324,220 @@ static void testsingular( void ) {
    }
 }
 
+/* Multiplying the outputs of a PolyMap or SplineMap by a constant must not
+   change its iterative inverse. */
+static void testiterative( void ) {
+   static const double scales[] = { 1.0, 1.0E-6, 1.0E-11, 1.0E-20, 1.0E6 };
+   const char *options = "IterInverse=1,NiterInverse=20,TolInverse=1.0E-10";
+   char test[ 100 ];
+   double knotx[] = { 0.0, 0.0, 0.0, 0.0, 40.0, 40.0, 40.0, 40.0 };
+   double knoty[] = { 0.0, 0.0, 0.0, 0.0, 20.0, 20.0, 20.0, 20.0 };
+
+/* A distorted cube with sky axes in radians and wavelength in metres. */
+   double cube[] = { 5.0E-6, 1.0, 1.0, 0.0, 0.0,
+                     2.0E-6, 1.0, 0.0, 1.0, 0.0,
+                     1.0E-9, 1.0, 2.0, 0.0, 0.0,
+                    -2.0E-6, 2.0, 1.0, 0.0, 0.0,
+                     5.0E-6, 2.0, 0.0, 1.0, 0.0,
+                     6.0E-7, 3.0, 0.0, 0.0, 0.0,
+                     1.0E-12, 3.0, 1.0, 0.0, 0.0,
+                     5.0E-11, 3.0, 0.0, 0.0, 1.0 };
+   checkinverse( "PolyMap in radians and metres",
+                 (AstMapping *) astPolyMap( 3, 3, 8, cube, 0, NULL, "%s",
+                                            options ) );
+
+   for( size_t is = 0; is < sizeof( scales )/sizeof( scales[ 0 ] ); is++ ) {
+      double s = scales[ is ];
+      double coeffs[] = { s, 1.0, 1.0, 0.0,
+                          0.3*s, 1.0, 0.0, 1.0,
+                          1.0E-4*s, 1.0, 2.0, 0.0,
+                         -0.3*s, 2.0, 1.0, 0.0,
+                          s, 2.0, 0.0, 1.0,
+                          2.0E-4*s, 2.0, 1.0, 1.0 };
+      double cu[ 16 ], cv[ 16 ];
+      double bad[ 2 ] = { AST__BAD, AST__BAD }, back[ 2 ];
+
+      AstPolyMap *poly = astPolyMap( 2, 2, 6, coeffs, 0, NULL, "%s", options );
+      snprintf( test, sizeof( test ), "PolyMap scaled by %g", s );
+      checkinverse( test, (AstMapping *) poly );
+
+/* A bad output position has no input position. */
+      for( int i = 0; i < 2; i++ ) {
+         bad[ 1 - i ] = 5.0*s;
+         bad[ i ] = AST__BAD;
+         astTranN( poly, 1, 2, 1, bad, 0, 2, 1, back );
+         if( back[ 0 ] != AST__BAD || back[ 1 ] != AST__BAD ) {
+            fail( test, "a bad output position gives a good input position" );
+         }
+      }
+
+/* The first coefficients of each pair are those of a linear function. */
+      for( int i = 0; i < 4; i++ ) {
+         for( int j = 0; j < 4; j++ ) {
+            double x = 40.0*i/3.0;
+            double y = 20.0*j/3.0;
+            cu[ i*4 + j ] = s*( x + 0.3*y + 1.0E-3*i*i );
+            cv[ i*4 + j ] = s*( y - 0.3*x + 2.0E-3*i*j );
+         }
+      }
+      snprintf( test, sizeof( test ), "SplineMap scaled by %g", s );
+      checkinverse( test, (AstMapping *)
+                    astSplineMap( 4, 4, 4, 4, knotx, knoty, cu, cv,
+                                  "InvNiter=20,InvTol=1.0E-10" ) );
+   }
+}
+
+/* The Jacobian of this ChebyMap is singular at the middle of its box, where
+   the iterative inverse starts. That must be recognised whatever the ratio
+   between the units of the two outputs. */
+static void testchebymap( void ) {
+   double lbnd[ 2 ] = { 0.0, 0.0 };
+   double ubnd[ 2 ] = { 40.0, 20.0 };
+   double in[ 2 ] = { 33.0, 17.0 };
+   char test[ 100 ];
+
+   for( int k = 1; k <= 12; k++ ) {
+      double coeffs[] = { 0.3, 1.0, 1.0, 0.0,
+                          0.7, 1.0, 0.0, 1.0,
+                         -0.1, 1.0, 2.0, 0.0,
+                          0.3*k, 2.0, 1.0, 0.0,
+                          0.7*k, 2.0, 0.0, 1.0,
+                         -0.1*k, 2.0, 0.0, 2.0 };
+      double out[ 2 ], back[ 2 ], out2[ 2 ];
+      AstChebyMap *map = astChebyMap( 2, 2, 6, coeffs, 0, NULL, lbnd, ubnd,
+                                      NULL, NULL, "IterInverse=1,"
+                                      "NiterInverse=50,TolInverse=1.0E-10" );
+      astTranN( map, 1, 2, 1, in, 1, 2, 1, out );
+      astTranN( map, 1, 2, 1, out, 0, 2, 1, back );
+      astTranN( map, 1, 2, 1, back, 1, 2, 1, out2 );
+      snprintf( test, sizeof( test ), "ChebyMap with output 2 scaled by %d", k );
+      if( back[ 0 ] == AST__BAD || back[ 1 ] == AST__BAD ) {
+         fail( test, "the inverse was not found" );
+      } else if( !( fabs( out2[ 0 ] - out[ 0 ] ) <= 1.0E-8 ) ||
+                 !( fabs( out2[ 1 ] - out[ 1 ] ) <= 1.0E-8*k ) ) {
+         fail( test, "the inverse is wrong" );
+      }
+   }
+}
+
+/* Flux is conserved by multiplying by the determinant of the matrix that
+   relates the two grids, which is tiny if one is much finer than the other. */
+static void testflux( void ) {
+   static const double scales[] = { 1.0, 1.0E-3, 1.0E-7, 1.0E-9 };
+   enum { NFINE = 8*8*8, NCOARSE = 41*41*41 };
+   int lfine[ 3 ] = { 1, 1, 1 };
+   int ufine[ 3 ] = { 8, 8, 8 };
+   int lcoarse[ 3 ] = { -20, -20, -20 };
+   int ucoarse[ 3 ] = { 20, 20, 20 };
+   static double fine[ NFINE ], coarse[ NCOARSE ], weights[ NCOARSE ];
+   char test[ 100 ];
+
+   for( size_t is = 0; is < sizeof( scales )/sizeof( scales[ 0 ] ); is++ ) {
+      double s = scales[ is ];
+      double matrix[ 9 ] = { 0.8*s, 0.6*s, 0.0, -0.6*s, 0.8*s, 0.0, 0.0, 0.0, s };
+      double worst = 0.0;
+      int64_t nused = 0;
+      int ngood = 0;
+
+/* The shift puts the fine pixels on both sides of a boundary between two
+   coarse pixels. */
+      double shift[ 3 ] = { 0.5, 0.5, 0.0 };
+      AstCmpMap *map = astCmpMap( astMatrixMap( 3, 3, 0, matrix, " " ),
+                                  astShiftMap( 3, shift, " " ), 1, " " );
+
+/* A coarse pixel has the volume of 1/s**3 fine pixels, so has that many
+   times the value of each. */
+      snprintf( test, sizeof( test ), "astRebinSeq with a scale of %g", s );
+      for( int i = 0; i < NFINE; i++ ) fine[ i ] = 1.0;
+      astRebinSeqD( map, 0.0, 3, lfine, ufine, fine, NULL, AST__NEAREST, NULL,
+                    AST__REBININIT | AST__REBINEND | AST__CONSERVEFLUX, 0.1,
+                    100, AST__BAD, 3, lcoarse, ucoarse, lfine, ufine, coarse,
+                    NULL, weights, &nused );
+      if( !astOK ) {
+         astClearStatus;
+         fail( test, "flux could not be conserved" );
+      } else {
+         for( int i = 0; i < NCOARSE; i++ ) {
+            if( coarse[ i ] != AST__BAD ) {
+               double error = fabs( coarse[ i ]*s*s*s - 1.0 );
+               if( !( error <= worst ) ) worst = error;
+               ngood++;
+            }
+         }
+         if( !ngood || !( worst <= 1.0E-6 ) ) fail( test, "flux is wrong" );
+      }
+
+/* In the other direction, a fine pixel has s**3 of the value of the coarse
+   pixel that it falls in. */
+      snprintf( test, sizeof( test ), "astResample with a scale of %g", s );
+      for( int i = 0; i < NCOARSE; i++ ) coarse[ i ] = 1.0;
+      astInvert( map );
+      astResampleD( map, 3, lcoarse, ucoarse, coarse, NULL, AST__NEAREST, NULL,
+                    NULL, AST__CONSERVEFLUX, 0.1, 100, AST__BAD, 3, lfine,
+                    ufine, lfine, ufine, fine, NULL );
+      if( !astOK ) {
+         astClearStatus;
+         fail( test, "flux could not be conserved" );
+      } else {
+         worst = 0.0;
+         for( int i = 0; i < NFINE; i++ ) {
+            double error = fabs( fine[ i ]/( s*s*s ) - 1.0 );
+            if( !( error <= worst ) ) worst = error;
+         }
+         if( !( worst <= 1.0E-6 ) ) fail( test, "flux is wrong" );
+      }
+   }
+}
+
+/* A quadratic Mapping must be fitted exactly, whatever the size of the
+   region and however far it is from the origin. */
+static void testquadapprox( void ) {
+   static const double sizes[] = { 10.0, 1.0E-3, 1.0E-6, 1.0E6 };
+   static const double offsets[] = { 0.0, 10.0, 1.0E3, 1.0E4 };
+   char test[ 100 ];
+
+   for( int k = 0; k < 16; k++ ) {
+      double h = sizes[ k/4 ];
+      double x0 = h*offsets[ k % 4 ];
+      double y0 = -0.5*x0;
+      double lbnd[ 2 ] = { x0 - h, y0 - h };
+      double ubnd[ 2 ] = { x0 + h, y0 + h };
+      double shift[ 2 ] = { -x0, -y0 };
+      double coeffs[] = { 1.0/h, 1.0, 1.0, 0.0,
+                          0.2/h, 1.0, 0.0, 1.0,
+                          0.1/( h*h ), 1.0, 2.0, 0.0,
+                          1.0/h, 2.0, 0.0, 1.0,
+                          0.1/( h*h ), 2.0, 1.0, 1.0,
+                          0.3/( h*h ), 2.0, 0.0, 2.0 };
+      double fit[ 12 ], rms, worst = 0.0;
+      AstCmpMap *map = astCmpMap( astShiftMap( 2, shift, " " ),
+                                  astPolyMap( 2, 2, 6, coeffs, 0, NULL, " " ),
+                                  1, " " );
+
+      snprintf( test, sizeof( test ), "astQuadApprox over %g at %g", h, x0 );
+      if( !astQuadApprox( map, lbnd, ubnd, 10, 10, fit, &rms ) ) {
+         fail( test, "there is no fit" );
+         continue;
+      }
+      for( int i = 0; i < 25; i++ ) {
+         double in[ 2 ], out[ 2 ];
+         in[ 0 ] = x0 + 0.5*h*( i % 5 - 2 );
+         in[ 1 ] = y0 + 0.5*h*( i/5 - 2 );
+         astTranN( map, 1, 2, 1, in, 1, 2, 1, out );
+         for( int j = 0; j < 2; j++ ) {
+            const double *f = fit + 6*j;
+            double error = fabs( f[ 0 ] + f[ 1 ]*in[ 0 ] + f[ 2 ]*in[ 1 ] +
+                                 f[ 3 ]*in[ 0 ]*in[ 1 ] +
+                                 f[ 4 ]*in[ 0 ]*in[ 0 ] +
+                                 f[ 5 ]*in[ 1 ]*in[ 1 ] - out[ j ] );
+            if( !( error <= worst ) ) worst = error;
+         }
+      }
+      if( !( worst <= 1.0E-6 ) ) fail( test, "the fit is wrong" );
+      if( !( rms <= 1.0E-6 ) ) fail( test, "the RMS residual is wrong" );
+   }
+}
+
 int main( void ) {
    int status = 0;
    astWatch( &status );
@@ -327,6 +547,10 @@ int main( void ) {
    testsimplify();
    testcolumns();
    testsingular();
+   testiterative();
+   testchebymap();
+   testflux();
+   testquadapprox();
 
    if( !astOK ) {
       fprintf( stderr, "Unexpected AST error %d\n", status );
