@@ -255,7 +255,7 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        so the iterative inverse of a PolyMap whose outputs all ignore one
 *        input reported an error instead of returning bad positions.
 *     22-DEC-2026 (TIMJ):
-*        IterInverse: use astMtrSolve in place of palDmat, which took the
+*        IterInverse: use astMtrSolveVec in place of palDmat, which took the
 *        Jacobian matrix to be singular, and so returned bad positions, if
 *        its determinant was below 1.0E-20. That depends on the units of the
 *        axes. Do not solve for a position that has a bad value.
@@ -2800,7 +2800,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Find the corresponding offset from the current input position to the required
    input position. */
-               if( ok ) ok = astMtrSolve( ncoord, mat, vec, NULL );
+               if( ok ) ok = astMtrSolveVec( ncoord, mat, vec );
 
 /* If the matrix was singular, or any value was bad, the input position
    cannot be evaluated so store a bad value for it and indicate it has

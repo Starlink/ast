@@ -146,7 +146,7 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        of the array. The iterative inverse can produce a NaN when the
 *        coefficients are very large.
 *     22-DEC-2026 (TIMJ):
-*        IterInverse: use astMtrSolve in place of palDmat, which took the
+*        IterInverse: use astMtrSolveVec in place of palDmat, which took the
 *        Jacobian matrix to be singular, and so returned bad positions, if
 *        its determinant was below 1.0E-20. That depends on the units of the
 *        axes.
@@ -1735,7 +1735,7 @@ static void IterInverse( AstSplineMap *this, AstPointSet *out,
                if( vec[ 0 ] != AST__BAD && vec[ 1 ] != AST__BAD &&
                    mat[ 0 ] != AST__BAD && mat[ 1 ] != AST__BAD &&
                    mat[ 2 ] != AST__BAD && mat[ 3 ] != AST__BAD ){
-                  ok = astMtrSolve( 2, mat, vec, NULL );
+                  ok = astMtrSolveVec( 2, mat, vec );
                } else {
                   ok = 0;
                }

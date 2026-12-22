@@ -263,7 +263,8 @@ f     The MatrixMap class does not define any new routines beyond those
 *        singular if its determinant was below 1.0E-20, as it is for a
 *        rotated cube with sky axes in radians and wavelength in metres.
 *        A singular matrix for which rounding left a larger determinant
-*        was given a meaningless inverse.
+*        was given a meaningless inverse. Also added astMtrSolveVec, for use
+*        where the inverse is not needed.
 *class--
 */
 
@@ -285,6 +286,17 @@ f     The MatrixMap class does not define any new routines beyond those
 
 /* The largest number of rows for which astMtrSolve allocates no memory. */
 #define MTRSOLVE_NSMALL 10
+
+/* astMtrSolveVec takes a 2x2 or 3x3 matrix to be singular if its determinant
+   is less than this fraction of the sum of the absolute values of the terms
+   that are added to form it. It allows for errors of a few times DBL_EPSILON
+   in each element. */
+#define MTRSOLVE_DETTOL (16*DBL_EPSILON)
+
+/* The range of that sum for which astMtrSolveVec evaluates the terms
+   directly. The terms may underflow or overflow outside it. */
+#define MTRSOLVE_MINSUM 1.0E-200
+#define MTRSOLVE_MAXSUM 1.0E200
 
 /* Include files. */
 /* ============== */
@@ -7326,6 +7338,134 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
 
 /* Return the result. */
    return astOK ? result : 0;
+}
+
+int astMtrSolveVec_( int n, double *a, double *y, int *status ){
+/*
+*+
+*  Name:
+*     astMtrSolveVec
+
+*  Purpose:
+*     Solve a set of simultaneous equations without inverting the matrix.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     int astMtrSolveVec( int n, double *a, double *y )
+
+*  Class Membership:
+*     MatrixMap function.
+
+*  Description:
+*     This function finds the vector X for which A.X = Y. It is faster than
+*     astMtrSolve if there are two or three equations, and is intended for
+*     iterative algorithms that solve a different set of equations for every
+*     point that is transformed.
+*
+*     Like astMtrSolve, it does not let the units of the equations decide
+*     whether the matrix is singular. The determinant of the matrix is a sum
+*     of products that each contain one element from every row and column.
+*     So multiplying a row or column by a constant multiplies every product
+*     by the same constant, and does not change the ratio of the determinant
+*     to the sum of the absolute values of the products. The matrix is
+*     singular if that ratio is no greater than could be caused by rounding
+*     errors.
+
+*  Parameters:
+*     n
+*        The number of equations.
+*     a
+*        Pointer to the "n*n" elements of the matrix, in row order. None
+*        of them should be AST__BAD. The contents are undefined on exit.
+*     y
+*        Pointer to the "n" elements of the vector Y. They are replaced by
+*        those of X on exit. The contents are undefined if the matrix is
+*        singular.
+
+*  Returned Value:
+*     One if the equations were solved, and zero if the matrix is singular.
+*     No error is reported if it is singular.
+
+*  Notes:
+*     - Zero is returned if this function is invoked with the global error
+*     status set, or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   double c0;                 /* Cofactor of first element in row */
+   double c1;                 /* Cofactor of second element in row */
+   double c2;                 /* Cofactor of third element in row */
+   double det;                /* Determinant */
+   double p0;                 /* A product of elements */
+   double p1;                 /* A product of elements */
+   double p2;                 /* A product of elements */
+   double p3;                 /* A product of elements */
+   double p4;                 /* A product of elements */
+   double p5;                 /* A product of elements */
+   double sum;                /* Sum of the absolute values of the terms */
+   double x0;                 /* First element of solution */
+   double x1;                 /* Second element of solution */
+   double x2;                 /* Third element of solution */
+
+/* Check the global error status. */
+   if( !astOK ) return 0;
+
+/* Two equations. The test on "sum" fails if it is a NaN. */
+   if( n == 2 ) {
+      p0 = a[ 0 ]*a[ 3 ];
+      p1 = a[ 1 ]*a[ 2 ];
+      sum = fabs( p0 ) + fabs( p1 );
+      if( sum > MTRSOLVE_MINSUM && sum < MTRSOLVE_MAXSUM ) {
+         det = p0 - p1;
+         if( fabs( det ) <= MTRSOLVE_DETTOL*sum ) return 0;
+         x0 = ( a[ 3 ]*y[ 0 ] - a[ 1 ]*y[ 1 ] )/det;
+         x1 = ( a[ 0 ]*y[ 1 ] - a[ 2 ]*y[ 0 ] )/det;
+         y[ 0 ] = x0;
+         y[ 1 ] = x1;
+         return 1;
+      }
+
+/* Three equations. Find the cofactors of the first row, and so the
+   determinant. */
+   } else if( n == 3 ) {
+      p0 = a[ 4 ]*a[ 8 ];
+      p1 = a[ 5 ]*a[ 7 ];
+      p2 = a[ 5 ]*a[ 6 ];
+      p3 = a[ 3 ]*a[ 8 ];
+      p4 = a[ 3 ]*a[ 7 ];
+      p5 = a[ 4 ]*a[ 6 ];
+      sum = fabs( a[ 0 ] )*( fabs( p0 ) + fabs( p1 ) ) +
+            fabs( a[ 1 ] )*( fabs( p2 ) + fabs( p3 ) ) +
+            fabs( a[ 2 ] )*( fabs( p4 ) + fabs( p5 ) );
+      if( sum > MTRSOLVE_MINSUM && sum < MTRSOLVE_MAXSUM ) {
+         c0 = p0 - p1;
+         c1 = p2 - p3;
+         c2 = p4 - p5;
+         det = a[ 0 ]*c0 + a[ 1 ]*c1 + a[ 2 ]*c2;
+         if( fabs( det ) <= MTRSOLVE_DETTOL*sum ) return 0;
+
+/* Each element of the solution is the product of Y with the cofactors of
+   one column, divided by the determinant. */
+         x0 = c0*y[ 0 ] + ( a[ 2 ]*a[ 7 ] - a[ 1 ]*a[ 8 ] )*y[ 1 ] +
+                          ( a[ 1 ]*a[ 5 ] - a[ 2 ]*a[ 4 ] )*y[ 2 ];
+         x1 = c1*y[ 0 ] + ( a[ 0 ]*a[ 8 ] - a[ 2 ]*a[ 6 ] )*y[ 1 ] +
+                          ( a[ 2 ]*a[ 3 ] - a[ 0 ]*a[ 5 ] )*y[ 2 ];
+         x2 = c2*y[ 0 ] + ( a[ 1 ]*a[ 6 ] - a[ 0 ]*a[ 7 ] )*y[ 1 ] +
+                          ( a[ 0 ]*a[ 4 ] - a[ 1 ]*a[ 3 ] )*y[ 2 ];
+         y[ 0 ] = x0/det;
+         y[ 1 ] = x1/det;
+         y[ 2 ] = x2/det;
+         return 1;
+      }
+   }
+
+/* Use the general method for more equations, or if the terms could not be
+   evaluated safely. */
+   return astMtrSolve( n, a, y, NULL );
 }
 
 AstPointSet *astMtrTranShift_( AstMatrixMap *this, AstPointSet *in,

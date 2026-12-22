@@ -327,7 +327,8 @@ static void testsingular( void ) {
 /* Multiplying the outputs of a PolyMap or SplineMap by a constant must not
    change its iterative inverse. */
 static void testiterative( void ) {
-   static const double scales[] = { 1.0, 1.0E-6, 1.0E-11, 1.0E-20, 1.0E6 };
+   static const double scales[] = { 1.0, 1.0E-6, 1.0E-11, 1.0E-20, 1.0E-120,
+                                    1.0E6, 1.0E120 };
    const char *options = "IterInverse=1,NiterInverse=20,TolInverse=1.0E-10";
    char test[ 100 ];
    double knotx[] = { 0.0, 0.0, 0.0, 0.0, 40.0, 40.0, 40.0, 40.0 };
@@ -384,6 +385,48 @@ static void testiterative( void ) {
       checkinverse( test, (AstMapping *)
                     astSplineMap( 4, 4, 4, 4, knotx, knoty, cu, cv,
                                   "InvNiter=20,InvTol=1.0E-10" ) );
+   }
+}
+
+/* If the outputs of a PolyMap are not independent, its Jacobian is singular
+   everywhere, and no position has an inverse. */
+static void testdependent( void ) {
+   static const double scales[] = { 1.0, 1.0E-6, 1.0E-20, 1.0E-120, 1.0E120 };
+   char test[ 100 ];
+
+   for( int n = 2; n <= 4; n++ ) {
+      for( size_t is = 0; is < sizeof( scales )/sizeof( scales[ 0 ] ); is++ ) {
+         double coeffs[ 4*4*6 ], in[ 4 ], out[ 4 ], back[ 4 ];
+         double *c = coeffs;
+         int ngood = 0;
+
+/* The last output is the sum of the others. */
+         for( int i = 0; i < n; i++ ) {
+            for( int j = 0; j < n; j++ ) {
+               double v = ( j == i ) ? 0.7 : 0.1*( j + 1 );
+               if( i == n - 1 ) {
+                  v = 0.0;
+                  for( int k = 0; k < n - 1; k++ ) {
+                     v += ( j == k ) ? 0.7 : 0.1*( j + 1 );
+                  }
+               }
+               *(c++) = v*scales[ is ];
+               *(c++) = i + 1;
+               for( int k = 0; k < n; k++ ) *(c++) = ( k == j );
+            }
+            in[ i ] = 3.0 + i;
+         }
+         AstPolyMap *map = astPolyMap( n, n, n*n, coeffs, 0, NULL,
+                                       "IterInverse=1" );
+         astTranN( map, 1, n, 1, in, 1, n, 1, out );
+         astTranN( map, 1, n, 1, out, 0, n, 1, back );
+         for( int i = 0; i < n; i++ ) if( back[ i ] != AST__BAD ) ngood++;
+         if( ngood ) {
+            snprintf( test, sizeof( test ), "Dependent %d-D PolyMap scaled by %g",
+                      n, scales[ is ] );
+            fail( test, "there is an inverse position" );
+         }
+      }
    }
 }
 
@@ -548,6 +591,7 @@ int main( void ) {
    testcolumns();
    testsingular();
    testiterative();
+   testdependent();
    testchebymap();
    testflux();
    testquadapprox();
