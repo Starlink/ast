@@ -502,6 +502,12 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        centre of the box, in units of its half-width. There was no fit if
 *        the box was small, and the fit lost its quadratic terms if the box
 *        was far from the origin.
+*        RebinSeq<X>: when finding the mean weight per input pixel, use the
+*        number of output pixels that have a non-zero weight, rather than
+*        twice the integer half of it. That was zero if there was only one,
+*        so unused output pixels were set to NaN and "wlim" was ignored. It
+*        was too small for any odd number, so "wlim" was applied too
+*        leniently.
 *class--
 */
 
@@ -12450,6 +12456,7 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
    int nout;                     /* Number of Mapping output coordinates */ \
    int64_t nw;                   /* Number of values summed */ \
    int64_t nwlim;                /* Minimum allowed number of values summed */ \
+   int64_t nwuse = 0;            /* Number of usable output pixels */ \
 \
 /* Check the global error status. */ \
    if ( !astOK ) return; \
@@ -12793,7 +12800,10 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
                   nw++; \
                } \
             } \
-            if( nwlim == -1 ) nwlim = nw/2; \
+            if( nwlim == -1 ) { \
+               nwuse = nw; \
+               nwlim = nw/2; \
+            } \
             if( nw > nwlim ) { \
                newval = sw/nw; \
                if( mwpip != AST__BAD ){ \
@@ -12810,8 +12820,9 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
             } \
          } \
 \
-/* Convert mean weight per output point to mean weight per input point */ \
-         mwpip *= ((double) 2*nwlim)/( *nused ); \
+/* Convert mean weight per output point to mean weight per input point. It \
+   is still bad if there are no usable points. */ \
+         if( mwpip != AST__BAD ) mwpip *= ((double) nwuse)/( *nused ); \
       } \
 \
 /* Normalise each output pixel. */ \
