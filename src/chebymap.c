@@ -245,7 +245,7 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        position on a bound of the box could be normalised to a value just
 *        outside [-1,1], and was then given a bad output value.
 *     22-DEC-2026 (TIMJ):
-*        IterInverse: use astMtrSolve in place of palDmat, which did not
+*        IterInverse: use astMtrSolveVec in place of palDmat, which did not
 *        recognise a singular Jacobian matrix if rounding errors gave it a
 *        determinant above 1.0E-20. Whether the iteration was moved off a
 *        stationary point then depended on the units of the outputs.
@@ -2165,7 +2165,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
                }
 
 /* Check the residual before the Jacobian: an exact solution is usable
-   even at a singular point. BAD values must never reach astMtrSolve. */
+   even at a singular point. BAD values must never reach astMtrSolveVec. */
                sing = 0;
                norm = 0.0;
                valid = 1;
@@ -2207,7 +2207,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
                   norm = astMAX( norm, fabs(vec[irow]) );
                }
                if( !valid ) sing = 1;
-               if( !sing ) sing = !astMtrSolve( ncoord, mat, vec, NULL );
+               if( !sing ) sing = !astMtrSolveVec( ncoord, mat, vec );
 
 /* If the matrix was singular, nudge the position once off the seed that
    produced it and try again next iteration. A position singular a second

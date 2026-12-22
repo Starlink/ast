@@ -66,6 +66,8 @@
 *           Rotate a MatrixMap.
 *        astMtrSolve
 *           Invert a square matrix and solve simultaneous equations.
+*        astMtrSolveVec
+*           Solve simultaneous equations without inverting the matrix.
 *        astMtrTranShift
 *           Transform the shift terms of a WinMap.
 
@@ -145,7 +147,7 @@
 *     21-NOV-2026 (TIMJ):
 *        Added protected function astMtrTranShift.
 *     22-DEC-2026 (TIMJ):
-*        Added protected function astMtrSolve.
+*        Added protected functions astMtrSolve and astMtrSolveVec.
 *-
 */
 
@@ -275,6 +277,7 @@ double *astMtrGet_( AstMatrixMap *, int, int, int *, int * );
 int astIsDiagonal_( AstMatrixMap *, int * );
 AstPointSet *astMtrTranShift_( AstMatrixMap *, AstPointSet *, int, int * );
 int astMtrSolve_( int, double *, double *, double *, int * );
+int astMtrSolveVec_( int, double *, double *, int * );
 #endif
 
 /* Function interfaces. */
@@ -355,6 +358,7 @@ astINVOKE(V,astIsDiagonal_(astCheckMatrixMap(this),STATUS_PTR))
 astINVOKE(O,astMtrTranShift_(astCheckMatrixMap(this),astCheckPointSet(in),forward,STATUS_PTR))
 
 #define astMtrSolve(n,a,y,det) astMtrSolve_(n,a,y,det,STATUS_PTR)
+#define astMtrSolveVec(n,a,y) astMtrSolveVec_(n,a,y,STATUS_PTR)
 
 #endif
 #endif
