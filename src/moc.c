@@ -115,6 +115,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 
 *  Authors:
 *     DSB: David S. Berry (Starlink)
+*     OS: Ole Streicher (Debian)
 
 *  History:
 *     10-OCT-2018 (DSB):
@@ -317,6 +318,14 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        assigned. astGetCell_: call the member function as a statement
 *        rather than returning its void result (-Wpedantic). Use an unsigned
 *        range counter where it is compared with the number of ranges.
+*     22-DEC-2026 (OS):
+*        - Hold cell indices and the number of cells at an order in 64-bit
+*        integers. The number of cells overflowed at the higher orders where
+*        a size_t or a long has 32 bits.
+*        - Dump and astLoadMoc: put the low word of each range bound in items
+*        I and K and the high word in J and L on every host. The words were
+*        in the order used by the host, so a dump could not be exchanged
+*        between big-endian and little-endian systems.
 *class--
 */
 

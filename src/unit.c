@@ -37,6 +37,7 @@
 
 *  Authors:
 *     DSB: D.S. Berry (Starlink)
+*     OS: Ole Streicher (Debian)
 
 *  History:
 *     10-DEC-2002 (DSB):
@@ -121,6 +122,10 @@
 *        astUnitAnalyser: the powers array has ten elements, one for each
 *        basic unit. Compare the strcspn result with the token length as
 *        unsigned values, and remove variables that were set but never read.
+*     22-DEC-2026 (OS):
+*        CleanExp: do not remove a trailing space from a blank string, from
+*        which nothing has been copied. The terminating null was written to
+*        the byte before the start of the string.
 */
 
 /* Module Macros. */
