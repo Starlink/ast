@@ -92,6 +92,7 @@ C_TESTS = \
     testregionlogic \
     testfields \
     testmapmerge \
+    testmatrixinv \
     testfitswrite \
     testcast \
     testchanroundtrip \
@@ -178,6 +179,8 @@ testfields_SOURCES  = testfields.c
 testfields_LDADD    = $(CTEST_LDADD)
 testmapmerge_SOURCES  = testmapmerge.c
 testmapmerge_LDADD    = $(CTEST_LDADD)
+testmatrixinv_SOURCES = testmatrixinv.c
+testmatrixinv_LDADD   = $(CTEST_LDADD)
 testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
 testcast_SOURCES  = testcast.c

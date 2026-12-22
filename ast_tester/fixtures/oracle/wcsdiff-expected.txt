@@ -110,7 +110,7 @@ wcsconv/inputs/class-spec.head | AGREE | 0 | 8.25e-17 | 5.68e-14 | 0 |
 wcsconv/inputs/class-write.head | DIFF | 3.13e-11 | 1 | 2.82e+06 | 0 | CLASS encoding: wcslib reads the FREQ axis literally (CRVAL=0 at the reference pixel); AST derives the frequency from RESTFREQ and IMAGFREQ
 wcsconv/inputs/cname.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
 wcsconv/inputs/cobe.head | AGREE | 4.14e-10 | 0 | 8.53e-14 | 0 |
-wcsconv/inputs/crota-3d.head | AGREE | 7.33e-11 | 0 | 0 | 0 |
+wcsconv/inputs/crota-3d.head | AGREE | 7.33e-11 | 0 | 2.27e-10 | 0 |
 wcsconv/inputs/cube-reorder.head | AGREE | 6.87e-11 | 0 | 4.87e-11 | 0 |
 wcsconv/inputs/date-frac.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/date-short.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |

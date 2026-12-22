@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 139 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 140 default tests + 20 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -245,6 +245,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers a WinMap beside a unit MatrixMap, beside two Mappings in parallel, with a scale of zero, and followed by a MatrixMap that discards an axis the WinMap shifts.
   It covers astEqual for MathMaps whose functions differ only in their last operation or are a single constant, since astEqual decides whether a Mapping cancels with the inverse of its neighbour, and a SwitchMap followed by the inverse of a SwitchMap with a different route.
   Run it with the sanitizers enabled, which is how the memory faults are detected.
+- testmatrixinv — whether a matrix can be inverted must not depend on the units of its axes.
+  A rotated cube with sky axes in radians and wavelength in metres has a matrix with a determinant of about 1e-22, which used to be taken as singular, so the header had no inverse transformation or was written out with the wrong CRPIX values.
+  It covers rotated cubes with a spectral axis in m, nm, Hz and J, on each axis and with several pixel sizes, and headers with more WCS axes than pixel axes: each must recover its pixel positions, and be written as a FITS-WCS header that gives the same world coordinates.
+  It covers two invertible MatrixMaps that are merged by astSimplify, a matrix whose columns carry the units, and singular matrices at several scales, which must have no inverse.
 - testfitswrite — an unusual FrameSet must be written to a FITS header without harm.
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
