@@ -1,0 +1,1 @@
+A YamlChan no longer crashes writing a divide whose supplied inverse has no ASDF form, such as the forward transformation of a TranMap whose inverse is a LutMap. The divide is now treated as a transform that cannot be written, as other transforms with such an inverse are: `astWrite` returns zero and reports no error.

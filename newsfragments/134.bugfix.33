@@ -1,0 +1,1 @@
+A YamlChan now reads an ASDF celestial_frame whose latitude axis comes first, as it writes for a SkyFrame with permuted axes; such a frame was refused with an invalid axis permutation.

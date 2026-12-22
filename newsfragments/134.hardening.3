@@ -1,0 +1,1 @@
+Reading an ASDF file with a YamlChan crashed, or wrote outside an array, when a fix_inputs transform fixed the same input twice or named an input that its transform does not have, or when its forward list was missing, had one element, or held numbers rather than transforms. astRead now reports an error and returns a null pointer.

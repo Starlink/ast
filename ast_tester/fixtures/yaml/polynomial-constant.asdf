@@ -1,0 +1,31 @@
+#ASDF 1.0.0
+#ASDF_STANDARD 1.6.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [x]
+      axes_order: [0]
+      axis_physical_types: ['custom:x']
+      name: pixel
+      unit: [!unit/unit-1.0.0 pixel]
+    transform: !transform/polynomial-1.2.0
+      coefficients: !core/ndarray-1.0.0
+        data: [7.0, 0.0]
+        datatype: float64
+        shape: [2]
+      inputs: [x]
+      outputs: [y]
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [y]
+      axes_order: [0]
+      axis_physical_types: ['custom:y']
+      name: world
+      unit: [!unit/unit-1.0.0 pixel]
+    transform: null
+...

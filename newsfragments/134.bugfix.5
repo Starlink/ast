@@ -1,0 +1,1 @@
+Writing a FrameSet through a YamlChan with the ASDF encoding crashed, or reported an error, when two of its Frames were joined by a Mapping the ASDF encoding cannot describe, such as a MathMap or a LutMap. astWrite now returns zero without an error and writes nothing, as it does for such a Mapping written alone.

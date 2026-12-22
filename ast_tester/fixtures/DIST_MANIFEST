@@ -39,6 +39,14 @@ xml/
 # the FrameSet oracle use it there too.
 serialisation/c_dssmap.ast
 
+# The three documents of the YAML corpus that testyamlchan reads: those whose
+# tag gives a class name cut short or lengthened, which must be refused.  The
+# rest of the corpus is not distributed, and its checker is reported as a
+# skipped test.
+yaml/rejected/class-truncated-transform.asdf
+yaml/rejected/class-truncated-reference-frame.asdf
+yaml/rejected/class-longer-transform.asdf
+
 # The 24 grid tests: their manifest and their SVG references.  Their head files
 # come from wcsconv/inputs/ below.
 plot/cases.txt

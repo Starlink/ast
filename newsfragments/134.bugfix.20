@@ -1,0 +1,1 @@
+A YamlChan no longer writes a MatrixMap in a direction for which it has no matrix, such as an inverted MatrixMap whose matrix is singular, alone or as the matrix of an affine. The matrix was taken from uninitialised memory. Such a Mapping is now one that cannot be written: `astWrite` returns zero and reports no error.

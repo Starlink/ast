@@ -1,0 +1,1 @@
+A YamlChan now reads a quoted YAML spelling of NaN or of infinity, such as `'.nan'`, as a string, as YAML does. It was read as a bad value or an infinity, whatever its quotes.

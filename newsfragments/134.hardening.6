@@ -1,0 +1,1 @@
+An ASDF ortho_polynomial of one input with a window of [-1, 1] is now read by a YamlChan as a ChebyMap over the domain of the transform. The test of the window read values that were never set, and the result depended on them: on macOS aarch64 the domain was lost.

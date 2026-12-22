@@ -1,0 +1,1 @@
+The protected function astMtrGet now returns NULL, without an error, when the MatrixMap has no matrix for the requested direction, as for the inverse of a singular matrix; it returned an array of uninitialised memory.

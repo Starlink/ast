@@ -1,0 +1,1 @@
+Transforming points with a TranMap no longer leaks memory when no output PointSet is supplied, such as when the TranMap is the first Mapping applied by a series CmpMap. A PointSet was leaked by each such transformation.

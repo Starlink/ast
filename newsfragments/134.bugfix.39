@@ -1,0 +1,1 @@
+The ASDF writer no longer discards the custom inverse of a transform that converts between radians and degrees, or of an identity, such as a TranMap whose forward Mapping is an angle conversion or a UnitMap, when it simplifies a step.

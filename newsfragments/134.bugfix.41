@@ -1,0 +1,1 @@
+The ASDF writer writes the steps of a FrameSet of one Frame, and the axis names, units and physical types of a Frame of one axis, as sequences of one element, as the gwcs schemas require, rather than as single values.

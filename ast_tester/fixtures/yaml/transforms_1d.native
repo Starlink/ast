@@ -1,0 +1,74 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "1-d coordinate system" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "OUT" 	# Coordinate system domain
+#   Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#   Uni1 = "pixel" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "IN" 	# Coordinate system domain
+#         Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#         Uni1 = "pixel" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:SPATIAL" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "OUT" 	# Coordinate system domain
+#         Lbl1 = "custom:SPATIAL" 	# Label for axis 1
+#         Uni1 = "pixel" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:SPATIAL" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 1 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin PermMap 	# Coordinate permutation
+                      Nin = 1 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Out1 = -1 	# Output coordinate 1 = constant no. 1
+                      In1 = 0 	# Input coordinate 1 is "bad"
+                      Nconst = 1 	# Number of constants
+                      Con1 = 2.5 	# Constant number 1
+                   End PermMap
+                MapB = 	# Second component Mapping
+                   Begin WinMap 	# Map one window on to another
+                      Nin = 1 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Sft1 = 1 	# Shift for axis 1
+                      Scl1 = 2 	# Scale factor for axis 1
+                   End WinMap
+             End CmpMap
+          MapB = 	# Second component Mapping
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 1 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 3 	# Zoom factor
+             End ZoomMap
+       End CmpMap
+ End FrameSet

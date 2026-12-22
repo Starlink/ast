@@ -1,0 +1,1 @@
+The ASDF written for a step from a SkyFrame whose transform absorbs the conversion from degrees to radians, and for the custom inverse of a concatenate into which that conversion is merged, is now scaled by the right factor; it was scaled by the square of the number of degrees in a radian, or of its reciprocal.

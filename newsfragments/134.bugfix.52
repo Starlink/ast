@@ -1,0 +1,1 @@
+Reading the Native dump of a YamlChan with the PreserveName or VerboseRead attribute set, and another attribute inherited from the Channel class, now reports an error instead of crashing. The dump still cannot be read, as those item names are longer than a Channel accepts.

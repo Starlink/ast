@@ -1,0 +1,1 @@
+The ASDF reader reads a transform whose custom inverse is a remap_axes, such as the remap_axes the writer writes for a PermMap that permutes three or more axes cyclically, with the inverse the document gives, and keeps the value of a constant whose custom inverse is a remap_axes.

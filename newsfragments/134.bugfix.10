@@ -1,0 +1,1 @@
+A YamlChan now writes an inverted ZoomMap with the factor it applies, the reciprocal of its Zoom attribute. It was written with Zoom itself, so it was written, and read back, as the ZoomMap it inverts.

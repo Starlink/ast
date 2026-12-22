@@ -1,0 +1,1 @@
+A Mapping held in two places by a CmpMap, in its two directions, is now written as ASDF in the direction used at each place; it could be written in one direction at both.

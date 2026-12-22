@@ -1,0 +1,1 @@
+Writing a HELIOECLIPTIC or UNKNOWN SkyFrame, or a FrameSet holding one, as ASDF now returns zero without an error, as for any other Object the ASDF encoding cannot describe; it reported an invalid NULL Object.

@@ -1,0 +1,1 @@
+A YamlChan now gives its sink whole lines only. A document longer than 16 KB was broken part way through a line wherever the YAML emitter flushed its buffer, so it could not be read back, and every document written with libyaml ended with an empty line.

@@ -1,0 +1,1 @@
+A YamlChan reading an Object in the NATIVE encoding now reads a string item, which the NATIVE encoding writes quoted, as the text written, and a floating point item at full precision. A string that looked like a number, such as 1.0, was read back as the number written again (1), and a floating point value could lose its last digits.

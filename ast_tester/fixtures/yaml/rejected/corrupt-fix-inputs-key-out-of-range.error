@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): Property 'keys' in a 'asdf/transform/fix_inputs-1.2.0' holds 5, which is not the index of one of the 2 inputs of the transform.

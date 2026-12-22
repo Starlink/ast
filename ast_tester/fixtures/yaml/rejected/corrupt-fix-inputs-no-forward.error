@@ -1,0 +1,2 @@
+AST__BYAML
+astRead(YamlChan): Failed to find property 'forward' in a 'asdf/transform/fix_inputs-1.2.0'.
