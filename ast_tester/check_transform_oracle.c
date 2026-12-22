@@ -792,12 +792,14 @@ static int has_ext( const char *relpath, const char *ext ) {
 }
 
 /* Scan the corpus named by spec ("SUBDIR:SUFFIX") below root, loading each
-   uncovered fixture from that same tree, and report every fixture that has
-   a forward or inverse transform but no section in secs.  gen_transform_oracle writes a section for each such fixture, so
-   one with none means the oracle predates the fixture.  A fixture that
-   loads as something other than a Mapping, or has no transform in either
-   direction, is rightly absent.  Adds the number of fixtures scanned to
-   *nscanned and returns the number reported. */
+   fixture that lacks a section for either direction from that same tree,
+   and report every direction that the fixture defines but secs does not
+   cover.  gen_transform_oracle writes a section for each direction that a
+   fixture defines, so a missing one means that the oracle predates the
+   fixture, or predates a change that gave it that direction.  A fixture
+   that loads as something other than a Mapping, or has no transform in
+   either direction, is rightly absent.  Adds the number of fixtures scanned
+   to *nscanned and returns the number of directions reported. */
 static int check_coverage( const char *root, const Section *secs, int nsec,
                            const char *spec, int *nscanned ) {
     const char *colon = strchr( spec, ':' );
@@ -815,18 +817,24 @@ static int check_coverage( const char *root, const Section *secs, int nsec,
     char **files = oracle_scan_tree( root, subdir, colon + 1, &n );
     int nfail = 0;
     for ( int i = 0; i < n; i++ ) {
-        int covered = 0;
-        for ( int j = 0; j < nsec && !covered; j++ )
-            covered = ( strcmp( secs[j].relpath, files[i] ) == 0 );
-        if ( covered ) continue;
+        int covered[2] = { 0, 0 };      /* inverse, forward */
+        for ( int j = 0; j < nsec; j++ )
+            if ( strcmp( secs[j].relpath, files[i] ) == 0 )
+                covered[secs[j].forward ? 1 : 0] = 1;
+        if ( covered[0] && covered[1] ) continue;
         astBegin;
         AstMapping *map = oracle_load_mapping( root, files[i], NULL, NULL );
         if ( map ) {
-            if ( astGetI( map, "TranForward" ) ||
-                 astGetI( map, "TranInverse" ) ) {
-                fprintf( stderr, "NOSECTION %s (fixture has a transform but "
-                                 "no section)\n", files[i] );
-                nfail++;
+            int defined[2];
+            defined[0] = astGetI( map, "TranInverse" );
+            defined[1] = astGetI( map, "TranForward" );
+            for ( int dir = 1; dir >= 0; dir-- ) {
+                if ( defined[dir] && !covered[dir] ) {
+                    fprintf( stderr, "NOSECTION %s dir=%s (fixture has this "
+                                     "transform but no section)\n", files[i],
+                             dir ? "forward" : "inverse" );
+                    nfail++;
+                }
             }
             map = astAnnul( map );
         }
