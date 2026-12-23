@@ -16023,8 +16023,9 @@ c     - K  - "int64_t *".
 c     - L  - "int *".
 c     - S  - "char **" (a pointer to a static "char" array is returned at the
 c            location given by the "value" parameter, Note, the stored string
-c            may change on subsequent invocations of astGetFitsS so a
-c            permanent copy should be taken of the string if necessary).
+c            may change on subsequent invocations of astGetFitsS, and is
+c            freed when the calling thread exits, so a permanent copy should
+c            be taken of the string if necessary).
 c     - CN - Like"S".
 f     - CF - DOUBLE PRECISION(2) (a 2 element array to hold the real and
 f            imaginary parts of the complex value).

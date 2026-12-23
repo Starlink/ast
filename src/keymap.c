@@ -4763,6 +4763,8 @@ c     string to which it points will not be over-written for a total
 c     of 50 successive invocations of this function. After this, the
 c     memory containing the string may be re-used, so a copy of the
 c     string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 c     - A NULL pointer will be returned if this function is invoked
 c     with the AST error status set, or if it should fail for any
 c     reason.
@@ -5663,6 +5665,8 @@ c     the memory containing the string may be re-used, so a copy of
 c     the string should be made if it is needed for longer than this. The
 c     calling code should never attempt to free the returned pointer
 c     (for instance, using astFree).
+c     The string is also freed when the thread that called this function
+c     exits.
 *     - If the returned value is an AST Object pointer, the Object's reference
 *     count is incremented by this call. Any subsequent changes made to
 *     the Object using the returned pointer will be reflected in any
@@ -6833,6 +6837,8 @@ c     the memory containing the string may be re-used, so a copy of
 c     the string should be made if it is needed for longer than this. The
 c     calling code should never attempt to free the returned pointer
 c     (for instance, using astFree).
+c     The string is also freed when the thread that called this function
+c     exits.
 *--
 */
 

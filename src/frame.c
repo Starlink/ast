@@ -16142,6 +16142,8 @@ c     string to which it points will not be over-written for a total
 c     of 50 successive invocations of this function. After this, the
 c     memory containing the string may be re-used, so a copy of the
 c     string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 c     - A formatted value may be converted back into a numerical (double)
 c     value using astUnformat.
 f     - A formatted value may be converted back into a numerical

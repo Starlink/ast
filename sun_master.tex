@@ -3907,6 +3907,16 @@ to be annulled (this is similar to using astExempt on the Object). When the
 Object is subsequently locked by another thread using astLock, it will be
 imported into the context that was active when astLock was called.
 
+\subsubsection{Strings Returned by AST Functions}
+
+Several AST functions (\emph{e.g.} astGetC, astFormat, astMapKey and
+astGetFitsS) return a pointer to a string held in memory that belongs to
+the calling thread.
+The string may be over-written by later calls made by that thread, and is
+freed when the thread exits.
+If a string is to be used by another thread, the thread that obtained it
+should first make a copy (using astStore, for example) and pass that instead.
+
 c-
 
 

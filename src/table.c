@@ -864,6 +864,8 @@ c     string to which it points will not be over-written for a total
 c     of 50 successive invocations of this function. After this, the
 c     memory containing the string may be re-used, so a copy of the
 c     string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 c     - A NULL pointer will be returned if this function is invoked
 c     with the AST error status set, or if it should fail for any
 c     reason.
@@ -3490,6 +3492,8 @@ c     string to which it points will not be over-written for a total
 c     of 50 successive invocations of this function. After this, the
 c     memory containing the string may be re-used, so a copy of the
 c     string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 c     - A NULL pointer will be returned if this function is invoked
 c     with the AST error status set, or if it should fail for any
 c     reason.

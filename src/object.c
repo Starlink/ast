@@ -2848,6 +2848,8 @@ c     and the string to which it points will not be over-written for a
 c     total of 50 successive invocations of this function. After this,
 c     the memory containing the string may be re-used, so a copy of
 c     the string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 *--
 */
 
