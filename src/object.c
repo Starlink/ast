@@ -274,6 +274,10 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        class identifier rather than class name in ChangeThreadVtab, and
 *        skip the search when the Object already uses one of the calling
 *        thread's vtabs.
+*     23-DEC-2026 (TIMJ):
+*        The thread that locked an Object may exit without unlocking it, so
+*        use the calling thread's global data, rather than that of the
+*        thread that locked the Object, in astUnlock and astDelete.
 *class--
 */
 
@@ -1691,6 +1695,7 @@ f     value
 */
 
 /* Local Variables: */
+   astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
    AstObjectVtab *vtab;          /* Pointer to virtual function table */
    int dynamic;                  /* Was memory allocated dynamically? */
    int i;                        /* Loop counter for destructors */
@@ -1701,6 +1706,14 @@ f     value
 /* Check the pointer to ensure it identifies a valid Object (this
    generates an error if it doesn't). */
    if ( !astIsAObject( this ) ) return NULL;
+
+/* The Object may still be locked by another thread. If that thread has
+   exited, its global data has been freed, so make sure that the destructors
+   use the global data of the calling thread. */
+#if defined(THREAD_SAFE)
+   astGET_GLOBALS(NULL);
+   this->globals = AST__GLOBALS;
+#endif
 
 /* Loop through all the destructors associated with the Object by derived
    classes (working up the class hierarchy). */
@@ -8062,8 +8075,10 @@ c--
    an error if the Object is not currently locked by the calling thread. */
    if ( !astIsAObject( this = astMakePointer_NoLockCheck( this_id ) ) ) return;
 
-/* Ensure the global data for this class is accessable. */
-   astGET_GLOBALS(this);
+/* Ensure the global data for this class is accessable. Do not use the
+   globals pointer stored in "*this" because "*this" may be locked by
+   another thread and so we would pick up the wrong globals. */
+   astGET_GLOBALS(NULL);
 
 /* Start a new error reporting context. This saves any existing error status
    and then clear the status value. It also defer further error reporting. */

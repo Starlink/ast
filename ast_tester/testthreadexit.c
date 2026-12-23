@@ -419,6 +419,101 @@ static int test_fitschan_other_thread( void ) {
    return ok;
 }
 
+static AstFitsChan *lock_chan;
+static int nsink;
+
+static void count_sink( const char *card ) {
+   if( card ) {
+      nsink++;
+   }
+}
+
+static void *lock_and_annul_worker( void *arg ) {
+   int status = SAI__OK;
+   int *old_status = astWatch( &status );
+   (void) arg;
+
+   astLock( lock_chan, 1 );
+   lock_chan = astAnnul( lock_chan );
+
+   if( !astOK ) {
+      printf( "FAIL: lock_and_annul: worker status %d\n", astStatus );
+   }
+   astWatch( old_status );
+   return (void *) (size_t) status;
+}
+
+/* A thread may lock an object, annul its pointer and exit, leaving the
+ * object locked.  Annulling the last pointer to it then runs the class
+ * destructor (which for a FitsChan writes out its cards) on an object that
+ * is still marked as locked by the thread that has gone. */
+static int test_lock_and_annul( void ) {
+   int status = SAI__OK;
+   int *old_status = astWatch( &status );
+   int ok;
+   AstFitsChan *clone;
+
+   nsink = 0;
+   lock_chan = astFitsChan( NULL, count_sink, " " );
+   astPutFits( lock_chan, "OBJECT  = 'M31'", 0 );
+   clone = astClone( lock_chan );
+   astUnlock( lock_chan, 1 );
+
+   ok = ( run_thread( lock_and_annul_worker, NULL ) == SAI__OK );
+   clone = astAnnul( clone );
+
+   if( !astOK || nsink != 1 ) {
+      printf( "FAIL: lock_and_annul: status %d, %d cards written\n",
+              astStatus, nsink );
+      ok = 0;
+   }
+   astWatch( old_status );
+   return ok;
+}
+
+static AstSkyFrame *lock_sky;
+
+static void *lock_and_exit_worker( void *arg ) {
+   int status = SAI__OK;
+   int *old_status = astWatch( &status );
+   (void) arg;
+
+   astLock( lock_sky, 1 );
+   if( !astOK ) {
+      printf( "FAIL: lock_and_exit: worker status %d\n", astStatus );
+   }
+   astWatch( old_status );
+   return (void *) (size_t) status;
+}
+
+/* Unlocking an object that is still locked by a thread that has exited
+ * must report an error. */
+static int test_lock_and_exit( void ) {
+   int status = SAI__OK;
+   int *old_status = astWatch( &status );
+   int ok;
+
+   lock_sky = astSkyFrame( " " );
+   astUnlock( lock_sky, 1 );
+   ok = ( run_thread( lock_and_exit_worker, NULL ) == SAI__OK );
+
+   if( astOK ) {
+      printf( " The following error is expected:\n" );
+      fflush( stdout );
+      astUnlock( lock_sky, 1 );
+      if( astOK ) {
+         printf( "FAIL: lock_and_exit: no error from astUnlock\n" );
+         ok = 0;
+      }
+      astClearStatus;
+   } else {
+      printf( "FAIL: lock_and_exit: status %d\n", astStatus );
+      ok = 0;
+   }
+   astWatch( old_status );
+   return ok;
+}
+
 int main( void ) {
    int status = SAI__OK;
    int fails = 0;
@@ -447,6 +542,12 @@ int main( void ) {
       fails++;
    }
    if( !test_class_globals_freed() ) {
+      fails++;
+   }
+   if( !test_lock_and_annul() ) {
+      fails++;
+   }
+   if( !test_lock_and_exit() ) {
       fails++;
    }
 

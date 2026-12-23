@@ -320,7 +320,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   exits, while Objects it created stay usable after being unlocked and handed
   to another thread. Also checks that the resources classes keep for each
   thread (cached helper Objects, returned-string buffers, the memory cache)
-  are released at exit, and that a thread can read a FITS header with an MJD
+  are released at exit, that an Object still locked by an exited thread can be
+  annulled safely, and that a thread can read a FITS header with an MJD
   value after another thread has used the FitsChan class first. Its leak
   checks need LeakSanitizer, which the CMake build enables for this test on
   Linux only.
