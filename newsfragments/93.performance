@@ -1,0 +1,1 @@
+astLock is faster, most noticeably for a FrameSet or other Object that contains many component Objects. An unlock and lock of a typical FITS-WCS FrameSet by the same thread takes about half as long as before.

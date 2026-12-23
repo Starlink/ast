@@ -1,0 +1,1 @@
+Threads that use AST no longer leak memory when they exit. Each thread that called AST lost about 140 kB of thread-specific data, together with the strings and other memory AST had cached for it. This data is now freed when the thread exits or, if Objects it created are still in use by other threads, once the last of them has been deleted.

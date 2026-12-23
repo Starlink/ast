@@ -1,0 +1,1 @@
+Strings returned by functions such as astGetC, astFormat, astMapKey and astGetFitsS are now freed when the thread that called the function exits. They used to remain in memory after that, so code that passes such a string to another thread, for instance as the return value of the thread, must now make a copy of it first.

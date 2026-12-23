@@ -1,0 +1,1 @@
+Reading FITS headers that contain MJD values, formatting or unformatting the ObsLat, ObsLon, RefRA and RefDec attributes, and using a Plot3D are now safe in several threads at once. Each relied on an internal Object shared by all threads, and a thread reading an MJD value from a FitsChan could wait for ever for another thread to release it.
