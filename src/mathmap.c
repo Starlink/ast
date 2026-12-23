@@ -126,7 +126,8 @@ f     The MathMap class does not define any new routines beyond those
 *     23-DEC-2026 (TIMJ):
 *        EvaluateFunction(): treat a NaN as a bad value, whether it is a
 *        coordinate or the result of an operation that has no value, and
-*        never return one.
+*        never return one. The "gauss" function no longer loops for ever if
+*        the mean is infinite and the standard deviation is zero.
 *class--
 */
 
@@ -2564,8 +2565,12 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
       result = ABS( (x2) ); \
       result = SAFE_MUL( ran, result ); \
 \
-/* If OK, add "x1", again trapping possible overflow. */ \
-      if ( result != AST__BAD ) result = SAFE_ADD( result, (x1) ); \
+/* If OK, add "x1", again trapping possible overflow. An infinite mean \
+   gives an infinite value, which is not an overflow, and no other value \
+   would be found by trying again. */ \
+      if ( result != AST__BAD ) { \
+         result = isinf( (x1) ) ? result + (x1) : SAFE_ADD( result, (x1) ); \
+      } \
 \
 /* Continue generating values until one is found which does not cause \
    overflow. A NaN, which infinite arguments can give, ends the loop as \

@@ -39,7 +39,8 @@
 *       - the "isbad" function is true for a NaN;
 *       - the boolean operators and the "qif", "min" and "max" functions
 *         treat a NaN as they treat AST__BAD;
-*       - an infinity is a good value.
+*       - an infinity is a good value, and as the mean of the "gauss"
+*         function it does not make that function loop for ever.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -326,6 +327,7 @@ int main( void ) {
       nfail += check_values( "y = x == x", 1.0, 1.0, 1.0, bad );
       nfail += check_values( "y = x > 0", 1.0, 1.0, 0.0, bad );
       nfail += check_values( "y = max(x, 3)", 3.0, inf, 3.0, bad );
+      nfail += check_values( "y = gauss(x, 0)", 2.0, inf, -inf, bad );
    }
 
    astEnd;
