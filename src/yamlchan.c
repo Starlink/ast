@@ -666,11 +666,14 @@ f     The YamlChan class does not define any new routines beyond those
 /* The ASDF version header. */
 #define ASDF_HEADER "#ASDF 1.0.0"
 
-/* The ASDF standard version the written tags belong to. Without this line a
-   reader has to assume the oldest standard, whose tag set does not include
-   the tags written here, and the whole tree comes back untagged. 1.5.0 is the
-   version whose tag set matches what this class writes: its core/asdf is
-   1.1.0 (see ROOT_TAG) and its core/ndarray is 1.0.0. */
+/* The version of the ASDF standard that a written document declares. Without
+   this line a reader has to assume the oldest version, whose tag set does not
+   include the tags written here, and the whole tree comes back untagged. The
+   core, time and unit tags written by this class (e.g. core/ndarray-1.0.0)
+   all belong to version 1.5.0, and are not all in later versions. Note, the
+   gwcs/fitswcs_imaging-1.0.0 and gwcs/spherical_cartesian-1.3.0 tags are only
+   defined for version 1.6.0 and later, so the Python asdf package does not
+   recognise those two transforms in a document written by this class. */
 #define ASDF_STANDARD_HEADER "#ASDF_STANDARD 1.5.0"
 
 /* The major version numbers required by this module for the two
