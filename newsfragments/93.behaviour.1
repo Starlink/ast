@@ -1,0 +1,1 @@
+The AST shared library now stays in memory until the process ends, once it has been loaded into a program, if AST was built with thread support and the system provides dladdr. Calling dlclose on it, or on a plugin that uses it, no longer unloads it, because AST has to free a thread's data when the thread exits.

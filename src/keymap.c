@@ -289,6 +289,9 @@ f     - AST_MAPTYPE: Return the data type of a named entry in a map
 *        cannot be converted to the entry's data type. It was left holding
 *        uninitialised memory, which was freed or annulled when the entry
 *        was deleted.
+*     22-DEC-2026 (EMB):
+*        Added astFreeKeyMapGlobals to free the strings returned by
+*        astMapGet0C and astMapKey when a thread exits.
 *class--
 */
 
@@ -492,18 +495,35 @@ static int (* parent_managelock)( AstObject *, int, int, AstObject **, int * );
 /* Define macros for accessing each item of thread specific global data. */
 #ifdef THREAD_SAFE
 
-/* Define how to initialise thread-specific globals. */
-#define GLOBAL_inits \
-   globals->Class_Init = 0; \
-   globals->GetAttrib_Buff[ 0 ] = 0; \
-   globals->ConvertValue_Init = 0; \
-   globals->ConvertValue_Istr = 0; \
-   globals->ConvertValue_Buff[ 0 ] = 0; \
-   globals->MapKey_Init = 0; \
-   globals->MapKey_Istr = 0;
-
 /* Create the function that initialises global data for this module. */
-astMAKE_INITGLOBALS(KeyMap)
+astMAKE_INITGLOBALS(KeyMap) {
+   globals->Class_Init = 0;
+   globals->GetAttrib_Buff[ 0 ] = 0;
+   globals->ConvertValue_Init = 0;
+   globals->ConvertValue_Istr = 0;
+   globals->ConvertValue_Buff[ 0 ] = 0;
+   globals->MapKey_Init = 0;
+   globals->MapKey_Istr = 0;
+}
+
+/* Create the function that frees the per-thread resources held in the
+   global data for this module when the owning thread exits: free the
+   strings returned by recent calls to astMapGet0C and astMapKey. */
+astMAKE_FREEGLOBALS(KeyMap) {
+/* Local Variables: */
+   int i;
+
+   if( globals->ConvertValue_Init ) {
+      for( i = 0; i < AST__KEYMAP_CONVERTVALUE_MAX_STRINGS; i++ ) {
+         globals->ConvertValue_Strings[ i ] = astFree( globals->ConvertValue_Strings[ i ] );
+      }
+   }
+   if( globals->MapKey_Init ) {
+      for( i = 0; i < AST__KEYMAP_MAPKEY_MAX_STRINGS; i++ ) {
+         globals->MapKey_Strings[ i ] = astFree( globals->MapKey_Strings[ i ] );
+      }
+   }
+}
 
 /* Define macros for accessing each item of thread specific global data. */
 #define class_init astGLOBAL(KeyMap,Class_Init)
@@ -4743,6 +4763,8 @@ c     string to which it points will not be over-written for a total
 c     of 50 successive invocations of this function. After this, the
 c     memory containing the string may be re-used, so a copy of the
 c     string should be made if it is needed for longer than this.
+c     The string is also freed when the thread that called this function
+c     exits.
 c     - A NULL pointer will be returned if this function is invoked
 c     with the AST error status set, or if it should fail for any
 c     reason.
@@ -5643,6 +5665,8 @@ c     the memory containing the string may be re-used, so a copy of
 c     the string should be made if it is needed for longer than this. The
 c     calling code should never attempt to free the returned pointer
 c     (for instance, using astFree).
+c     The string is also freed when the thread that called this function
+c     exits.
 *     - If the returned value is an AST Object pointer, the Object's reference
 *     count is incremented by this call. Any subsequent changes made to
 *     the Object using the returned pointer will be reflected in any
@@ -6813,6 +6837,8 @@ c     the memory containing the string may be re-used, so a copy of
 c     the string should be made if it is needed for longer than this. The
 c     calling code should never attempt to free the returned pointer
 c     (for instance, using astFree).
+c     The string is also freed when the thread that called this function
+c     exits.
 *--
 */
 

@@ -302,6 +302,12 @@ check_function_exists(strtok_r HAVE_STRTOK_R)
 check_function_exists(vsnprintf HAVE_VSNPRINTF)
 check_function_exists(backtrace HAVE_BACKTRACE)
 
+# dladdr is used to keep libast loaded once it has been used by a thread. Some
+# C libraries put it in a library of its own.
+set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_DL_LIBS})
+check_function_exists(dladdr HAVE_DLADDR)
+unset(CMAKE_REQUIRED_LIBRARIES)
+
 check_type_size("long double" LONG_DOUBLE)
 check_type_size("int64_t" INT64_T)
 check_type_size("uint64_t" UINT64_T)
@@ -1145,7 +1151,7 @@ foreach(_target ast ast-static)
     target_link_libraries(${_target} PRIVATE m)
 
     if(HAVE_PTHREADS)
-        target_link_libraries(${_target} PRIVATE Threads::Threads)
+        target_link_libraries(${_target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
     endif()
 
     if(HAVE_YAML)
@@ -1291,6 +1297,7 @@ if(BUILD_TESTING)
     ast_apply_dev_options(ast_test)
     add_test(NAME ast_test COMMAND ast_test)
     add_subdirectory(ast_tester)
+    add_subdirectory(perf)
 
     if(AST_ENABLE_COVERAGE)
         if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
