@@ -212,6 +212,15 @@ AC_ARG_WITH([pthreads],
 if test "$use_pthreads" = "1"; then
 AC_CHECK_LIB([pthread], [pthread_create], ,[use_pthreads="0"])
 fi
+
+#  A thread-safe libast uses dladdr to keep itself loaded, since it has to be
+#  there when a thread that has used it exits. Some C libraries put dladdr in
+#  a library of its own.
+if test "$use_pthreads" = "1"; then
+AC_SEARCH_LIBS([dladdr], [dl],
+               [AC_DEFINE([HAVE_DLADDR], [1],
+                          [Define to 1 if you have the dladdr function.])])
+fi
 AM_CONDITIONAL(NOTHREADS, test x$use_pthreads = x0)
 AC_SUBST(THREADS, $use_pthreads)
 

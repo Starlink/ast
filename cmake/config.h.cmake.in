@@ -30,6 +30,9 @@
 /* Define to 1 if you have the `backtrace' function. */
 #cmakedefine HAVE_BACKTRACE 1
 
+/* Define to 1 if you have the `dladdr' function. */
+#cmakedefine HAVE_DLADDR 1
+
 /* Define to 1 if the system has the type `long double'. */
 #cmakedefine HAVE_LONG_DOUBLE 1
 

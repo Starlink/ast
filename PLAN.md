@@ -325,6 +325,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   value after another thread has used the FitsChan class first. Its leak
   checks need LeakSanitizer, which the CMake build enables for this test on
   Linux only.
+- testthreadunload (conditional on pthreads and dladdr) — a thread that has used
+  AST can exit after the module that brought AST into the process has been
+  unloaded with dlclose.
 
 **Optional manual stress test:**
 - testhuge_c

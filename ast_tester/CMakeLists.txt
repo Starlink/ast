@@ -1265,6 +1265,26 @@ if(HAVE_PTHREADS)
         set_tests_properties(testthreadexit PROPERTIES
             ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=1")
     endif()
+
+    # testthreadunload must not itself be linked with AST: it loads and
+    # unloads AST by way of a module.
+    if(HAVE_DLADDR)
+        add_library(testthreadunload_module MODULE testthreadunload_module.c)
+        target_include_directories(testthreadunload_module PRIVATE ${TEST_INCLUDES})
+        target_link_libraries(testthreadunload_module PRIVATE ${TEST_LIBS})
+        ast_apply_dev_options(testthreadunload_module)
+
+        add_executable(testthreadunload testthreadunload.c)
+        target_link_libraries(testthreadunload PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        ast_apply_dev_options(testthreadunload)
+        add_dependencies(testthreadunload testthreadunload_module)
+        add_test(NAME testthreadunload
+                 COMMAND testthreadunload $<TARGET_FILE:testthreadunload_module>)
+        if(AST_ENABLE_SANITIZERS)
+            set_tests_properties(testthreadunload PROPERTIES
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endif()
 endif()
 
 # --- Grid smoke tests (no PLplot dependency) ---

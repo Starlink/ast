@@ -1,3 +1,9 @@
+/* Needed for the declaration of dladdr in dlfcn.h with some C libraries. It
+   must be defined before any system header is included. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 /* A translation unit must contain a declaration, and everything else here
    is only needed for thread-safe builds. */
 #include <stdlib.h>
@@ -15,6 +21,10 @@
 /* ---------------------- */
 #if HAVE_CONFIG_H
 #include <config.h>
+#endif
+
+#if HAVE_DLADDR
+#include <dlfcn.h>
 #endif
 
 /* Select the appropriate memory management functions. These will be the
@@ -61,6 +71,13 @@ pthread_key_t starlink_ast_status_key;
 
 static void FreeGlobals( AstGlobals * );
 static void ThreadExit( void * );
+
+/* Can the library be prevented from being unloaded? */
+#if HAVE_DLADDR && defined( RTLD_NOLOAD ) && defined( RTLD_NODELETE ) && \
+    defined( __GNUC__ )
+#define CAN_PIN_LIBRARY 1
+static void PinLibrary( void ) __attribute__((constructor));
+#endif
 
 
 /* Function definitions: */
@@ -382,6 +399,50 @@ static void FreeGlobals( AstGlobals *globals ) {
    pthread_mutex_destroy( &globals->ref_mutex );
    FREE( globals );
 }
+
+#if CAN_PIN_LIBRARY
+static void PinLibrary( void ) {
+/*
+*  Name:
+*     PinLibrary
+
+*  Purpose:
+*     Prevent the AST library from being unloaded.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     void PinLibrary( void )
+
+*  Description:
+*     When a thread that has used AST exits, pthreads calls the ThreadExit
+*     function. If the shared object containing AST had been unloaded by
+*     then (using dlclose), that function would no longer exist and the
+*     process would crash. This function asks for the shared object to be
+*     kept in memory for the life of the process. If AST has been linked
+*     statically into another shared object, it is that shared object which
+*     is kept.
+*
+*     It is run automatically when the shared object is loaded. It is not
+*     left until AST is first used, since dlopen could then wait for a lock
+*     held by another thread that is itself waiting to use AST.
+
+*  Notes:
+*     - A failure is ignored. It is expected if AST is linked statically
+*     into the main program, which is never unloaded.
+*/
+
+/* Local Variables: */
+   Dl_info info;
+
+/* The library is already loaded, so this just changes its flags. The
+   returned handle is deliberately never closed. */
+   if( dladdr( (void *) &nthread, &info ) && info.dli_fname ) {
+      (void) dlopen( info.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE );
+   }
+}
+#endif
 
 static void ThreadExit( void *data ) {
 /*
