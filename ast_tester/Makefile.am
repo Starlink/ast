@@ -53,6 +53,14 @@ noinst_HEADERS = \
 
 AM_TESTS_ENVIRONMENT = srcdir='$(srcdir)'; export srcdir;
 
+# Every program here is a test that is never installed.  -no-install has
+# libtool link each one against the uninstalled libraries directly, rather
+# than behind a wrapper script that sets the library path on each run,
+# which dominates the run time of the tests that start a program for every
+# fixture.  Libtool still uses a wrapper on platforms such as macOS whose
+# loader needs one.
+AM_LDFLAGS = -no-install
+
 # The data-driven tests (test_*.tap) emit TAP so automake reports one result
 # per case listed in the matching fixtures/*/cases.txt.  Run them through
 # automake's TAP driver; other tests keep the default (exit-status) driver.

@@ -1,0 +1,1 @@
+Running bootstrap for the autotools build no longer gives an autoconf warning that AC_PROG_FC was expanded before it was required. The autotools test programs are now linked with the libtool option -no-install, so on Linux make check runs them directly instead of through a wrapper script each time, which makes it faster.
