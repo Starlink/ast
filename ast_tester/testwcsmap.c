@@ -50,7 +50,9 @@ static void check_value( const char *label, const char *which, double got,
       fail( text );
    } else {
       if( tol == 0.0 ) {
-         bad = ( got*AST__DR2D != want );
+         /* Round the conversion to double before an exact comparison on x87. */
+         volatile double degrees = got*AST__DR2D;
+         bad = ( degrees != want );
       } else {
          bad = ( fabs( got*AST__DR2D - want ) > tol );
       }

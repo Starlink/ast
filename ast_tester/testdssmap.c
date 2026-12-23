@@ -42,7 +42,6 @@
 *       detect when it is run under UndefinedBehaviorSanitizer.
 */
 
-#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,17 +58,20 @@
    if the file cannot be read. */
 static char *read_fixture( void ) {
    const char *srcdir = getenv( "srcdir" );
-   char fname[ PATH_MAX ];
+   char *fname;
+   int nc;
    char *dump = NULL;
    FILE *in;
    long size;
 
    if ( !srcdir || !*srcdir ) srcdir = ".";
-   (void) snprintf( fname, sizeof( fname ), "%s/fixtures/serialisation/"
-                    "c_dssmap.ast", srcdir );
+   fname = astAppendStringf( NULL, &nc, "%s/fixtures/serialisation/"
+                             "c_dssmap.ast", srcdir );
+   if ( !fname ) return NULL;
    in = fopen( fname, "r" );
    if ( !in ) {
       fprintf( stderr, "testdssmap: could not open '%s'\n", fname );
+      astFree( fname );
       return NULL;
    }
    if ( fseek( in, 0L, SEEK_END ) == 0 && ( size = ftell( in ) ) > 0 &&
@@ -85,6 +87,7 @@ static char *read_fixture( void ) {
    }
    (void) fclose( in );
    if ( !dump ) fprintf( stderr, "testdssmap: could not read '%s'\n", fname );
+   astFree( fname );
    return dump;
 }
 

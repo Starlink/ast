@@ -115,6 +115,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 
 *  Authors:
 *     DSB: David S. Berry (Starlink)
+*     OS: Ole Streicher (Debian)
 
 *  History:
 *     10-OCT-2018 (DSB):
@@ -317,6 +318,14 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        assigned. astGetCell_: call the member function as a statement
 *        rather than returning its void result (-Wpedantic). Use an unsigned
 *        range counter where it is compared with the number of ranges.
+*     22-DEC-2026 (OS):
+*        - Hold cell indices and the number of cells at an order in 64-bit
+*        integers. The number of cells overflowed at the higher orders where
+*        a size_t or a long has 32 bits.
+*        - Dump and astLoadMoc: put the low word of each range bound in items
+*        I and K and the high word in J and L on every host. The words were
+*        in the order used by the host, so a dump could not be exchanged
+*        between big-endian and little-endian systems.
 *class--
 */
 
@@ -351,7 +360,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 #define HALF 0.49999
 
 /* The maximum "npix" value for a given order. */
-#define MaxNpix(order) (12*(1L<<(2*(order)))-1)
+#define MaxNpix(order) (12*(INT64_C(1)<<(2*(order)))-1)
 
 /* The largest number of cells that the initial grid placed over a Region
    or pixel mask by astAddRegion and astAddPixelMask may hold when the
@@ -520,7 +529,7 @@ typedef struct SourceData {
    the last NPIX value in the range. */
 typedef struct List {
    int64_t nval;            /* Number of ranges */
-   size_t *values;          /* Two values for each range */
+   int64_t *values;          /* Two values for each range */
 } List;
 
 typedef struct EndPoint {
@@ -851,7 +860,7 @@ f        The global status.
    } else if( npix < 0 || npix > MaxNpix( order ) ) {
       astError( AST__INVAR, "astAddCell(%s): Invalid value (%" PRId64 ") "
                 "supplied for parameter 'npix' - must be greater "
-                "than 0 and less than %zu.", status, astGetClass( this ),
+                "than 0 and less than %" PRId64 ".", status, astGetClass( this ),
                 npix, MaxNpix( order ) + 1 );
 
 /* Get MaxOrder, if set, and check "order" is no greater than MaxOrder. */
@@ -1389,8 +1398,7 @@ void astAddMocText_( AstMoc *this, int maxorder,
    int64_t npix0;
    int64_t npix;
    int64_t nval;
-   size_t *values;
-   size_t nbyte;
+   int64_t *values;
    size_t nc;
 
 /* Initialise */
@@ -1602,8 +1610,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
                   if( state != 6 ) {
                      nval = orders[ order ].nval;
                      if( nval == 0 && order > mxord ) mxord = order;
-                     nbyte = ( 2*nval + 2 )*sizeof( size_t );
-                     values = astGrow( orders[ order ].values, 1, nbyte );
+                     values = astGrow( orders[ order ].values, nval + 1,
+                                       2*sizeof( *values ) );
                      if( astOK ) {
                         values[ 2*nval ] = npix;
                         values[ 2*nval + 1 ] = npix;
@@ -1725,8 +1733,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
    range is not expanded into its values, of which there can be very
    many. */
                      nval = orders[ order ].nval;
-                     nbyte = ( 2*nval + 2 )*sizeof( size_t );
-                     values = astGrow( orders[ order ].values, 1, nbyte );
+                     values = astGrow( orders[ order ].values, nval + 1,
+                                       2*sizeof( *values ) );
                      if( astOK ) {
                         values[ 2*nval ] = npix0;
                         values[ 2*nval + 1 ] = npix;
@@ -1827,8 +1835,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
                }
 
                nval = orders[ order ].nval;
-               nbyte = ( 2*nval + 2 )*sizeof( size_t );
-               values = astGrow( orders[ order ].values, 1, nbyte );
+               values = astGrow( orders[ order ].values, nval + 1,
+                                 2*sizeof( *values ) );
                if( astOK ) {
                   values[ 2*nval ] = npix0;
                   values[ 2*nval + 1 ] = npix;
@@ -1844,8 +1852,8 @@ void astAddMocText_( AstMoc *this, int maxorder,
          for( order = 0; order <= AST__MXORDHPX && astOK; order++ ) {
             for( ipix = 0; ipix < orders[ order ].nval; ipix++ ) {
                if( orders[ order ].values[ 2*ipix + 1 ] >=
-                   (size_t) ( 12*( ONE << ( 2*order ) ) ) ) {
-                  astError( AST__INMOC, "%s(%s): Invalid NPIX value (%zu) "
+                   ( 12*( ONE << ( 2*order ) ) ) ) {
+                  astError( AST__INMOC, "%s(%s): Invalid NPIX value (%" PRId64 ") "
                             "for order %d in the supplied MOC - there are "
                             "%" PRId64 " cells at that order.", status,
                             method, astGetClass( this ),
@@ -10669,7 +10677,7 @@ f        included in the Moc. .FALSE. otherwise.
    } else if( npix < 0 || npix > MaxNpix( order ) ) {
       astError( AST__INVAR, "astTestCell(%s): Invalid value (%" PRId64 ") "
                 "supplied for parameter 'npix' - must be greater "
-                "than 0 and less than %zu.", status, astGetClass( this ),
+                "than 0 and less than %" PRId64 ".", status, astGetClass( this ),
                 npix, MaxNpix( order ) + 1 );
    }
 
@@ -11820,12 +11828,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    int set;                      /* Attribute value set? */
    int64_t *pr;                 /* Pointer to next range's bound value */
 
-/* A union used to convert an signed 8 byte integer into two 4 byte
-   integers. */
-   union {
-      int a[2];
-      int64_t b;
-   } un;
+/* Channel fields I/K contain the low word and J/L the high word,
+   independent of the host byte order. */
+   int32_t low, high;
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -11869,31 +11874,31 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 
 /* The ranges of nested indices in the MOC. */
 /* ---------------------------------------- */
-/* The Channel class does not have support for 64 bit ints, so each 64 bit
-   int is written out as two 4 byte ints. Each is only written out if it
-   is non-zero. Only write out the upper bound if it is not the same as
-   the lower bound. */
+/* Preserve the two signed 32-bit fields per bound used by existing
+   little-endian dumps. Omit zero words and repeated upper bounds. */
    pr = this->range;
    for( irange = 0; irange < this->nrange; irange++, pr += 2 ) {
-      un.b = pr[0];
-      if( un.a[0] ) {
+      low = (int32_t) pr[0];
+      high = (int32_t) ( (uint64_t) pr[0] >> 32 );
+      if( low ) {
          sprintf( name, "I%d", irange );
-         astWriteInt( channel, name, 1, 0, un.a[0], "" );
+         astWriteInt( channel, name, 1, 0, low, "" );
       }
-      if( un.a[1] ) {
+      if( high ) {
          sprintf( name, "J%d", irange );
-         astWriteInt( channel, name, 1, 0, un.a[1], "" );
+         astWriteInt( channel, name, 1, 0, high, "" );
       }
 
       if( pr[1] != pr[0] ) {
-         un.b = pr[1];
-         if( un.a[0] ) {
+         low = (int32_t) pr[1];
+         high = (int32_t) ( (uint64_t) pr[1] >> 32 );
+         if( low ) {
             sprintf( name, "K%d", irange );
-            astWriteInt( channel, name, 1, 0, un.a[0], "" );
+            astWriteInt( channel, name, 1, 0, low, "" );
          }
-         if( un.a[1] ) {
+         if( high ) {
             sprintf( name, "L%d", irange );
-            astWriteInt( channel, name, 1, 0, un.a[1], "" );
+            astWriteInt( channel, name, 1, 0, high, "" );
          }
       }
    }
@@ -12340,12 +12345,9 @@ AstMoc *astLoadMoc_( void *mem, size_t size, AstMocVtab *vtab,
    int64_t ulast;               /* Upper bounds of last range */
    int64_t max_nest;            /* No of cells in whole sky */
 
-/* A union used to convert an signed 8 byte integer into two 4 byte
-   integers. */
-   union {
-      int a[2];
-      int64_t b;
-   } un;
+/* Channel fields I/K contain the low word and J/L the high word,
+   independent of the host byte order. */
+   int32_t low, high;
 
 /* Initialise. */
    new = NULL;
@@ -12441,16 +12443,17 @@ AstMoc *astLoadMoc_( void *mem, size_t size, AstMocVtab *vtab,
          pr = new->range + 2*irange;
 
          (void) sprintf( buff, "i%d", irange );
-         un.a[0] = astReadInt( channel, buff, 0 );
+         low = astReadInt( channel, buff, 0 );
          (void) sprintf( buff, "j%d", irange );
-         un.a[1] = astReadInt( channel, buff, 0 );
-         pr[ 0 ] = un.b;
+         high = astReadInt( channel, buff, 0 );
+         pr[ 0 ] = (int64_t) ( ( (uint64_t) (uint32_t) high << 32 ) | (uint32_t) low );
 
          (void) sprintf( buff, "k%d", irange );
-         un.a[0] = astReadInt( channel, buff, 0 );
+         low = astReadInt( channel, buff, 0 );
          (void) sprintf( buff, "l%d", irange );
-         un.a[1] = astReadInt( channel, buff, 0 );
-         pr[ 1 ] = ( un.b > 0 ) ? un.b : pr[ 0 ];
+         high = astReadInt( channel, buff, 0 );
+         pr[ 1 ] = (int64_t) ( ( (uint64_t) (uint32_t) high << 32 ) | (uint32_t) low );
+         if( pr[ 1 ] <= 0 ) pr[ 1 ] = pr[ 0 ];
 
          if( pr[ 0 ] < 0 ) {
             astError( AST__LDERR, "astLoadMoc(Moc): Ill-formed Moc.",

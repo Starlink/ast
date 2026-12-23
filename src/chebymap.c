@@ -112,6 +112,7 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 
 *  Authors:
 *     DSB: D.S. Berry (EAO)
+*     OS: Ole Streicher (Debian)
 
 *  History:
 *     1-MAR-2017 (DSB):
@@ -239,6 +240,10 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *     10-DEC-2026 (TIMJ):
 *        FitPoly1DInit and FitPoly2DInit: initialise the scale and offset,
 *        which are not set if the bounding box has zero width.
+*     22-DEC-2026 (OS):
+*        PolyPowers: allow for round-off in the normalised coordinate. A
+*        position on a bound of the box could be normalised to a value just
+*        outside [-1,1], and was then given a bad output value.
 *class--
 */
 
@@ -462,9 +467,9 @@ f    AST_MAPBOX
 *    box that was supplied with descending bounds is returned descending.
 *    Each bound may differ from the value supplied when the ChebyMap was
 *    created by a few units in the last place, since it is moved inwards
-*    where rounding would otherwise put it outside the range over which
-*    the transformation can be evaluated. An axis whose normalisation
-*    leaves no such position is returned as AST__BAD.
+*    where rounding would otherwise put its normalised coordinate outside
+*    the range -1 to +1. An axis whose normalisation leaves no such
+*    position is returned as AST__BAD.
 *    - If the above procedure fails to determine a bounding box, the supplied
 *    arrays are filled with AST__BAD values but no error is reported.
 
@@ -1256,16 +1261,15 @@ static int GetIterDomain( AstChebyMap *this, double *lbnd, double *ubnd,
 *     transformation. Such a transformation has no finite iteration
 *     domain, and zero is returned for it. Zero is also returned if the
 *     normalisation of any axis describes no interval holding a position
-*     the forward evaluator accepts. The contents of the supplied arrays
-*     are undefined when zero is returned.
+*     whose normalised coordinate is in [-1,1]. The contents of the
+*     supplied arrays are undefined when zero is returned.
 *
 *     A reconstructed bound can round to a position whose normalised
 *     coordinate lies just outside [-1,1]. Each bound is moved towards
-*     the other by adjacent representable values to bring it within the
-*     range accepted by the forward evaluator. This does not enable
-*     extrapolation of the forward series. The bounds are returned in
-*     ascending order on each axis, whichever way round the box was
-*     supplied.
+*     the other by adjacent representable values to bring it within that
+*     range, so that it does not depend on the allowance for round-off
+*     made by the forward evaluator. The bounds are returned in ascending
+*     order on each axis, whichever way round the box was supplied.
 
 *  Parameters:
 *     this
@@ -1310,7 +1314,7 @@ static double NudgeIntoDomain( double bound, double towards, double scale,
 *     NudgeIntoDomain
 
 *  Purpose:
-*     Move a bound to a position the forward evaluator accepts.
+*     Move a bound to a position with a normalised coordinate in [-1,+1].
 
 *  Type:
 *     Private function.
@@ -1321,15 +1325,20 @@ static double NudgeIntoDomain( double bound, double towards, double scale,
 *                             double offset )
 
 *  Description:
-*     The forward Chebyshev series is evaluated only where the normalised
+*     The forward Chebyshev series is defined where the normalised
 *     coordinate "bound*scale + offset" lies in [-1,+1]. Recovering a bound
 *     from the scale and offset can round it to a position just outside
 *     that range. This function moves the bound towards the other end of
 *     the interval, one representable value at a time, for as long as that
 *     reduces the magnitude of the normalised coordinate.
 *
+*     The forward evaluator (see PolyPowers) treats a normalised coordinate
+*     that is outside the range by no more than round-off as if it were on
+*     the end of the range. No such allowance is made here, so any bound
+*     brought into the range is one that the evaluator accepts.
+*
 *     Stopping as soon as a step makes no improvement leaves the bound
-*     unchanged where no representable position is evaluable, which the
+*     unchanged where no representable position is in the range, which the
 *     caller detects. Such normalisations describe an interval narrower
 *     than the spacing of the values around it.
 
@@ -1383,8 +1392,8 @@ static int AxisBounds( double scale, double offset, double *lbnd,
 *     This function returns the range of axis values over which a
 *     Chebyshev series with the given normalisation can be evaluated. The
 *     bounds are the positions whose normalised coordinates are -1 and +1,
-*     in that order, moved inwards if necessary so that the forward
-*     evaluator accepts them. A negative scale therefore returns a lower
+*     in that order, moved inwards if necessary to bring their normalised
+*     coordinates within [-1,+1]. A negative scale therefore returns a lower
 *     bound greater than the upper bound: the box was supplied that way
 *     round, and callers that rebuild a ChebyMap from the bounds depend
 *     on getting it back that way round.
@@ -1392,7 +1401,7 @@ static int AxisBounds( double scale, double offset, double *lbnd,
 *     Zero is returned, and the supplied bounds are left unchanged, if the
 *     normalisation describes no interval at all. That covers a zero or
 *     non-finite scale or offset, bounds that overflow, and bounds that
-*     cannot be moved to positions the evaluator accepts without crossing.
+*     cannot be moved to positions within that range without crossing.
 *     An interval containing a single representable value is returned as
 *     such; it is for the caller to decide what to do with it.
 
@@ -1866,8 +1875,8 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *
 *     If the forward series is an ordinary polynomial, the parent PolyMap
 *     algorithm is used instead. If it is a Chebyshev series whose box
-*     holds no position the forward evaluator accepts, every position is
-*     returned as AST__BAD.
+*     holds no position with a normalised coordinate in [-1,1], every
+*     position is returned as AST__BAD.
 
 *  Parameters:
 *     map
@@ -1961,10 +1970,10 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
       return;
    }
 
-/* A Chebyshev series whose box holds no position the forward evaluator
-   accepts can be inverted nowhere. The unbounded algorithm would iterate
-   on bad forward values and return finite nonsense, so every position is
-   returned bad instead. */
+/* A Chebyshev series whose box holds no position with a normalised
+   coordinate in [-1,1] is inverted nowhere. The unbounded algorithm would
+   iterate on bad forward values and return finite nonsense, so every
+   position is returned bad instead. */
    if( !GetIterDomain( this, lbnd, ubnd, status ) ) {
       lbnd = astFree( lbnd );
       ubnd = astFree( ubnd );
@@ -2821,6 +2830,16 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
 /* Otherwise, apply the required scaling to the input */
          } else {
             x = x*scales[ coord ] + offsets[ coord ];
+
+/* At an endpoint the product has magnitude at most 1 + |offset|.
+   Rounding the stored coefficients and evaluating the affine expression
+   can therefore move an endpoint outside [-1,1], especially when the
+   terms nearly cancel. Allow for this round-off only on the outside
+   and never extrapolate the Chebyshev recurrence. */
+            if( fabs( x ) > 1.0 && isfinite( x ) &&
+                fabs( x ) - 1.0 <= 2.0*DBL_EPSILON*( 1.0 + fabs( offsets[ coord ] ) ) ) {
+               x = copysign( 1.0, x );
+            }
 
 /* Return bad values for input positions outside the bounding box
    associated with the transformation. */

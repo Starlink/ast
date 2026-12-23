@@ -1,0 +1,2 @@
+A ChebyMap no longer returns bad values for positions that are on the bounds of its own bounding box.
+Rounding could put such a position just outside the range over which the polynomial is defined, as it did for a box that extends from 1 to 6.

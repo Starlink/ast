@@ -29,7 +29,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <limits.h>
 #include <math.h>
 #include <float.h>
 #include <stdlib.h>
@@ -412,13 +411,10 @@ static void check_unit_error( AstStcsChan *ch, int doc, const char *what,
 static AstObject *readast( const char *file, int *status ) {
    AstChannel *ch;
    AstObject *obj;
-   char attrib[PATH_MAX + 12];
    const char *srcdir;
    if( *status != 0 ) return NULL;
-   ch = astChannel( NULL, NULL, " " );
    srcdir = getenv("srcdir") ? getenv("srcdir") : ".";
-   snprintf( attrib, sizeof(attrib), "SourceFile=%s/%s", srcdir , file );
-   astSet( ch, "%s", attrib );
+   ch = astChannel( NULL, NULL, "SourceFile=%s/%s", srcdir, file );
    obj = astRead( ch );
    astAnnul( ch );
    return obj;
@@ -447,24 +443,29 @@ static void dump_sink( const char *line ) {
 static int dump_matches( AstObject *obj, const char *file ) {
    AstChannel *ch;
    FILE *fp;
-   char path[ PATH_MAX ];
+   char *path;
+   int nc = 0;
    char *want;
    const char *srcdir;
    long size;
    int result = 0;
 
    srcdir = getenv("srcdir") ? getenv("srcdir") : ".";
-   snprintf( path, sizeof( path ), "%s/%s", srcdir, file );
+   path = astAppendStringf( NULL, &nc, "%s/%s", srcdir, file );
+   if( !path ) return 0;
    fp = fopen( path, "rb" );
    if( !fp ) {
       printf( "Cannot open %s\n", path );
+      path = astFree( path );
       return 0;
    }
    if( fseek( fp, 0, SEEK_END ) || ( size = ftell( fp ) ) < 0 ) {
       printf( "Cannot find the size of %s\n", path );
       fclose( fp );
+      path = astFree( path );
       return 0;
    }
+   path = astFree( path );
    rewind( fp );
    want = astMalloc( (size_t) size + 1 );
    if( want && fread( want, 1, (size_t) size, fp ) == (size_t) size ) {
