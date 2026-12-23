@@ -86,6 +86,8 @@ frame2d kind=object
 obstime-iso kind=object
 obstime-byear kind=object
 obstime-jyear kind=object
+obstime-byear-str kind=object
+obstime-jyear-str kind=object
 obstime-jd kind=object
 obstime-mjd kind=object
 
