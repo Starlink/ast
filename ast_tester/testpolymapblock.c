@@ -32,11 +32,15 @@
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
 
+*     Each comparison also checks that the single call raises no overflow or
+*     invalid floating-point exception that the small calls do not.
+
 *  Notes:
 *     - This is a native C test with no Fortran original.
 *     - Public C API only.
 */
 
+#include <fenv.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,8 +157,17 @@ static int same_bits( const double *a, const double *b, int n ) {
    return memcmp( a, b, (size_t) n*sizeof( double ) ) == 0;
 }
 
+/* The floating-point exceptions that a program may choose to trap. */
+#if defined(FE_OVERFLOW) && defined(FE_INVALID)
+#define TRAPS ( FE_OVERFLOW | FE_INVALID )
+#else
+#define TRAPS 0
+#endif
+
 /* Transform "npoint" points through "map" in one call and in calls of
-   "chunk" points, and check that every output agrees bit for bit. The
+   "chunk" points, and check that every output agrees bit for bit and that
+   the one call raises no floating-point exception that the others do not,
+   as arithmetic on the AST__BAD flag value could. The
    one-call results are left in "out". */
 static void check_agree( const char *what, AstMapping *map, int npoint,
                          int nin, const double **in, int forward, int nout,
@@ -164,8 +177,16 @@ static void check_agree( const char *what, AstMapping *map, int npoint,
    char msg[ 200 ];
 
    for( int i = 0; i < nout; i++ ) pref[ i ] = ref[ i ];
+   feclearexcept( TRAPS );
    astTranP( map, npoint, nin, in, forward, nout, out );
+   int raised = fetestexcept( TRAPS );
+   feclearexcept( TRAPS );
    tran_chunked( map, npoint, nin, in, forward, nout, pref, chunk );
+   if( raised & ~fetestexcept( TRAPS ) ) {
+      snprintf( msg, sizeof msg, "%s: one call raised a floating-point "
+                "exception that small calls did not", what );
+      fail( msg );
+   }
    if( !astOK ) {
       snprintf( msg, sizeof msg, "%s: transformation failed", what );
       fail( msg );

@@ -270,6 +270,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        Jacobian matrix to be singular, and so returned bad positions, if
 *        its determinant was below 1.0E-20. That depends on the units of the
 *        axes. Do not solve for a position that has a bad value.
+*     23-DEC-2026 (TIMJ):
+*        TransformLoopBlocked takes a bad input value as zero when it forms
+*        the powers of a block. It formed the powers of the AST__BAD flag
+*        value, which overflow, so a program that traps floating-point
+*        exceptions was stopped by a bad input.
 *class--
 */
 
@@ -6515,12 +6520,13 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
 *
 *     The rows of powers are plain powers of the input values, so this
 *     function must only be used when the astPolyPowers method has not been
-*     over-ridden. The rows for a bad input value are nonsense (they are
-*     the powers of the AST__BAD flag value), so after each block any point
+*     over-ridden. A bad input value is taken as zero when the rows are
+*     formed, since arithmetic on the AST__BAD flag value could overflow
+*     and so raise a floating-point exception. After each block any point
 *     with a bad input is evaluated again by TransformLoopScalar, which
-*     applies the rules for bad values. That re-evaluation reads the inputs of the
-*     point after the block's outputs have been written, so this function
-*     must not be used when an output array is also an input array.
+*     applies the rules for bad values. That re-evaluation reads the inputs
+*     of the point after the block's outputs have been written, so this
+*     function must not be used when an output array is also an input array.
 
 *  Parameters:
 *     this
@@ -6554,6 +6560,7 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
    double *term;                 /* Value of the current term at each point */
    double *wp;                   /* Row holding the current power */
    double *wprev;                /* Row holding the previous power */
+   double *w1;                   /* Row holding the first power */
    double *xvec;                 /* Input values for the current block */
    double c;                     /* Current coefficient value */
    int ***power;                 /* Pointer to coefficient power arrays */
@@ -6622,16 +6629,22 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
       for( start = 0; start < npoint; start += blen ) {
          n = astMIN( blen, npoint - start );
 
-/* Form each power of each input at every point of the block, each power
-   being the previous power times the input value, as astPolyPowers forms
-   it for a single point. */
+/* Form each power of each input at every point of the block. The first
+   power is the input value, with zero in place of a bad value, and each
+   higher power is the previous power times the first, as astPolyPowers
+   forms it for a single point. */
          for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
             xvec = ptr_in[ in_coord ] + start;
-            wprev = buf + (size_t) row0[ in_coord ]*(size_t) blen;
-            for( pow = 1; pow <= mxpow[ in_coord ]; pow++ ) {
+            if( mxpow[ in_coord ] < 1 ) continue;
+            w1 = buf + (size_t) ( row0[ in_coord ] + 1 )*(size_t) blen;
+            for( point = 0; point < n; point++ ) {
+               w1[ point ] = ( xvec[ point ] == AST__BAD ) ? 0.0 : xvec[ point ];
+            }
+            wprev = w1;
+            for( pow = 2; pow <= mxpow[ in_coord ]; pow++ ) {
                wp = wprev + blen;
                for( point = 0; point < n; point++ ) {
-                  wp[ point ] = wprev[ point ]*xvec[ point ];
+                  wp[ point ] = wprev[ point ]*w1[ point ];
                }
                wprev = wp;
             }
@@ -6679,10 +6692,10 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
             }
          }
 
-/* The rows of powers for a bad input value are the powers of the AST__BAD
-   flag value, so the outputs stored above for a point with a bad input are
-   meaningless. Evaluate each such point again, point by point, which
-   applies the rules for bad inputs and coefficients. */
+/* The rows of powers hold zero in place of a bad input value, so the
+   outputs stored above for a point with a bad input are meaningless.
+   Evaluate each such point again, point by point, which applies the rules
+   for bad inputs and coefficients. */
          for( point = 0; point < n; point++ ) {
             bad = 0;
             for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {

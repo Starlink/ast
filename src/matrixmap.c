@@ -304,6 +304,11 @@ f     The MatrixMap class does not define any new routines beyond those
 *        element below DBL_EPSILON was ignored, whatever the units of the
 *        axes, so a constant that is fed to a MatrixMap could lose its
 *        effect on the other axes when the Mapping was simplified.
+*     23-DEC-2026 (TIMJ):
+*        TransformLoopBlocked takes a bad input value as zero when it forms
+*        the sums for a block. It multiplied the AST__BAD flag value by the
+*        matrix element, which can overflow, so a program that traps
+*        floating-point exceptions could be stopped by a bad input.
 *     24-DEC-2026 (TIMJ):
 *        CompressMatrix: reduce the relative size of an off-diagonal element
 *        that is set to zero from sqrt(DBL_EPSILON) to 1.0E3*DBL_EPSILON.
@@ -6148,14 +6153,15 @@ static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
 *     compiler can vectorise, and the block's inputs stay in cache while
 *     the outputs are accumulated.
 *
-*     The products for a bad input value are nonsense (they are multiples
-*     of the AST__BAD flag value), so after each block each input is
-*     scanned for bad values, and the outputs whose element for a bad input
-*     is non-zero are set bad, as TransformLoopScalar does; an output whose
-*     element for the bad input is zero is unchanged, since the product of
-*     the flag value and zero is a zero, which leaves the sum as it was.
+*     Each input of a block is first scanned for bad values. If there are
+*     any, a bad input value is taken as zero when the sums are formed,
+*     since the product of the AST__BAD flag value and an element could
+*     overflow and so raise a floating-point exception. The outputs whose
+*     element for a bad input is non-zero are then set bad, as
+*     TransformLoopScalar does; an output whose element for the bad input is
+*     zero is left with its sum, to which the bad input added nothing.
 *     An output whose row of the matrix holds a bad element is set bad at
-*     every point. The scan reads the inputs of a block after its outputs
+*     every point. Setting outputs bad reads the inputs of a block after its outputs
 *     have been written, so this function must not be used when an output
 *     array is also an input array.
 
@@ -6188,9 +6194,10 @@ static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
    double *matrix;               /* Pointer to start of matrix element array */
    double *pout;                 /* Output values for the current block */
    double m;                     /* Current matrix element */
+   double val;                   /* Input value, or zero if it is bad */
    int blen;                     /* Number of points in the current block */
    int in_coord;                 /* Index of input coordinate */
-   int nbad;                     /* Number of bad values of an input in a block */
+   int nbad;                     /* Number of bad input values in the block */
    int out_coord;                /* Index of output coordinate */
    int point;                    /* Index of point within the block */
    int row_bad;                  /* Does the row hold a bad element? */
@@ -6212,6 +6219,16 @@ static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
       blen = npoint - start;
       if( blen > MATRIXMAP_BLOCK_POINTS ) blen = MATRIXMAP_BLOCK_POINTS;
 
+/* See if any input is bad at any point of the block. The scan only counts,
+   so that it vectorises. */
+      nbad = 0;
+      for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+         pin = ptr_in[ in_coord ] + start;
+         for( point = 0; point < blen; point++ ) {
+            nbad += ( pin[ point ] == AST__BAD );
+         }
+      }
+
 /* Each output is the sum over the inputs of the input value times the
    element of the output's row of the matrix. */
       for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
@@ -6225,6 +6242,22 @@ static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
          }
          if( row_bad ) {
             for( point = 0; point < blen; point++ ) pout[ point ] = AST__BAD;
+            continue;
+         }
+
+/* If the block has any bad inputs, take each as zero, since the product of
+   the AST__BAD flag value and an element could overflow and so raise a
+   floating-point exception. Adding the zero leaves the sum unchanged. */
+         if( nbad ) {
+            for( point = 0; point < blen; point++ ) pout[ point ] = 0.0;
+            for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+               m = row[ in_coord ];
+               pin = ptr_in[ in_coord ] + start;
+               for( point = 0; point < blen; point++ ) {
+                  val = ( pin[ point ] == AST__BAD ) ? 0.0 : pin[ point ];
+                  pout[ point ] += m*val;
+               }
+            }
             continue;
          }
 
@@ -6247,23 +6280,13 @@ static void TransformLoopBlocked( AstMatrixMap *this, int forward, int npoint,
          }
       }
 
-/* Scan each input of the block for bad values. The scan only counts, so
-   that it vectorises; the points are visited again only if it finds any. */
+/* A bad input makes bad every output whose element for that input is not
+   zero. An output whose element is zero keeps its sum. */
+      if( !nbad ) continue;
       for ( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
          pin = ptr_in[ in_coord ] + start;
-         nbad = 0;
-         for( point = 0; point < blen; point++ ) {
-            nbad += ( pin[ point ] == AST__BAD );
-         }
-         if( !nbad ) continue;
-
-/* A bad input makes bad every output whose element for that input is not
-   zero. The products already summed for such an output are nonsense and
-   are overwritten; an output whose element is zero keeps its sum, to
-   which the product of the flag value and zero added a zero. */
          for ( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
-            m = matrix[ out_coord*ncoord_in + in_coord ];
-            if( m == 0.0 ) continue;
+            if( matrix[ out_coord*ncoord_in + in_coord ] == 0.0 ) continue;
             pout = ptr_out[ out_coord ] + start;
             for( point = 0; point < blen; point++ ) {
                if( pin[ point ] == AST__BAD ) pout[ point ] = AST__BAD;

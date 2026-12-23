@@ -105,8 +105,10 @@ program that compares a build against a baseline run of another build.
 ### Bad values
 
 1. **Evaluate again, point by point** (chosen).
-   The blocked loop forms the powers of the `AST__BAD` flag value for a bad
-   input, so its outputs for that point are nonsense.
+   The blocked loop takes a bad input as zero when it forms the powers, so its
+   outputs for that point are nonsense.
+   Powers of the `AST__BAD` flag value itself would overflow, and stop a program
+   that traps floating-point exceptions.
    After each block, every point with a bad input is evaluated again by the
    per-point code, which applies the rules.
    This is what the Rust port does, and it keeps the bad-value rule exactly.
@@ -198,12 +200,11 @@ The leading `0.0 +` is the per-point loop's `sum = 0.0; sum += ...`, and keeps
 a product that is a negative zero from changing the sign of the output; no
 term is skipped for a zero element, so an infinite input times a zero element
 is NaN as before.
-Bad inputs need no special case in the sums: the flag value times a zero
-element is a zero, which adds nothing, and the flag value times a non-zero
-element is garbage that is overwritten.
-After the block each input is scanned for the flag value (a count, which
-vectorises), and for each input that has any, every output whose element for
-it is non-zero is set bad at those points.
+The inputs of a block are first scanned for the flag value (a count, which
+vectorises).
+If there are any, each is taken as zero in the sums, since the flag value times
+an element could overflow and raise a floating-point exception, and then every
+output whose element for a bad input is non-zero is set bad at those points.
 Unlike PolyMap no point is re-evaluated, since the rule for a matrix is simply
 "bad where the element is non-zero".
 There is no workspace and no allocation.
