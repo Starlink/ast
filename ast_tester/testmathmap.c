@@ -3,7 +3,8 @@
 *     testmathmap
 
 *  Purpose:
-*     Check that a MathMap gives the same results in place as out of place.
+*     Check that a MathMap gives the same results in place as out of place,
+*     and that it takes a NaN as a bad value.
 
 *  Description:
 *     A Mapping may be asked to transform an array of coordinates into the
@@ -27,12 +28,25 @@
 *       - the same MathMap through astTran2 with the first output array
 *         being the second input array, and with the two output arrays
 *         being the two input arrays in the opposite order.
+*
+*     It then evaluates a set of expressions at a finite value, at both
+*     infinities, at a NaN and at AST__BAD.  A NaN is a bad value, whether
+*     it is supplied as a coordinate or is the result of an operation that
+*     has no value, such as the difference of two infinities, so:
+*
+*       - the result of an operation on a NaN, or that has no value, is
+*         AST__BAD;
+*       - the "isbad" function is true for a NaN;
+*       - the boolean operators and the "qif", "min" and "max" functions
+*         treat a NaN as they treat AST__BAD;
+*       - an infinity is a good value.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
 *     - Public C API only.
 */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "sae_par.h"
@@ -101,6 +115,49 @@ static int check_trann( const char *what, AstMapping *map, int forward,
    }
    nfail = compare( what, outofplace[ 0 ], inplace[ 0 ], NPOINT );
    nfail |= compare( what, outofplace[ 1 ], inplace[ 1 ], NPOINT );
+   return nfail;
+}
+
+/* Evaluate "expr", a function of "x", at a finite value (2.0), at both
+   infinities, at a NaN and at AST__BAD, and compare the results with those
+   expected. The results for a NaN and for AST__BAD must both be "bad".
+   Returns 1 if any differ, and 0 otherwise. */
+static int check_values( const char *expr, double finite, double plus,
+                         double minus, double bad ) {
+   const double in[ 5 ] = { 2.0, INFINITY, -INFINITY, NAN, AST__BAD };
+   const char *name[ 5 ] = { "2", "+infinity", "-infinity", "NaN", "AST__BAD" };
+   const char *fwd[ 1 ];
+   const char *inv[] = { "x" };
+   double want[ 5 ];
+   double out[ 5 ];
+   int i;
+   int nfail = 0;
+   AstMathMap *mm;
+
+   want[ 0 ] = finite;
+   want[ 1 ] = plus;
+   want[ 2 ] = minus;
+   want[ 3 ] = bad;
+   want[ 4 ] = bad;
+
+   fwd[ 0 ] = expr;
+   mm = astMathMap( 1, 1, 1, fwd, 1, inv, " " );
+   astTran1( mm, 5, in, 1, out );
+   if ( !astOK ) {
+      fprintf( stderr, "testmathmap: \"%s\" reported an error\n", expr );
+      astClearStatus;
+      return 1;
+   }
+   for ( i = 0; i < 5; i++ ) {
+
+/* A NaN is not equal to anything, so it fails this test, as it should. */
+      if ( !( out[ i ] == want[ i ] ) ) {
+         fprintf( stderr, "testmathmap: \"%s\" gave %.17g for x = %s, "
+                  "expected %.17g\n", expr, out[ i ], name[ i ], want[ i ] );
+         nfail = 1;
+      }
+   }
+   astAnnul( mm );
    return nfail;
 }
 
@@ -223,6 +280,54 @@ int main( void ) {
       }
    }
 
+/* A NaN is a bad value. The arguments of check_values are the results
+   expected at 2, at both infinities, and at a bad value.  First come
+   operations that have no value for an infinity. */
+   {
+      const double bad = AST__BAD;
+      const double inf = INFINITY;
+      nfail += check_values( "y = x - x", 0.0, bad, bad, bad );
+      nfail += check_values( "y = x*0", 0.0, bad, bad, bad );
+      nfail += check_values( "y = x/x", 1.0, bad, bad, bad );
+      nfail += check_values( "y = 0*sin(x)", 0.0, bad, bad, bad );
+      nfail += check_values( "y = sin(x) - sin(x)", 0.0, bad, bad, bad );
+      nfail += check_values( "y = x + x", 4.0, bad, bad, bad );
+
+/* The result of such an operation, used by another. */
+      nfail += check_values( "y = isbad(x - x)", 0.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = isbad(x*0)", 0.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = isbad(x/x)", 0.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = isbad(sin(x))", 0.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = isbad(x + x)", 0.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = (x - x) == 0", 1.0, bad, bad, bad );
+      nfail += check_values( "y = (x - x) != 0", 0.0, bad, bad, bad );
+      nfail += check_values( "y = !(x - x)", 1.0, bad, bad, bad );
+      nfail += check_values( "y = min(3, x - x)", 0.0, bad, bad, bad );
+      nfail += check_values( "y = max(x - x, 3)", 3.0, bad, bad, bad );
+      nfail += check_values( "y = 3*(x - x)", 0.0, bad, bad, bad );
+
+/* The boolean operators, which can have a value when an argument is bad. */
+      nfail += check_values( "y = (x - x) || 1", 1.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = 1 || (x - x)", 1.0, 1.0, 1.0, 1.0 );
+      nfail += check_values( "y = (x - x) || 0", 0.0, bad, bad, bad );
+      nfail += check_values( "y = (x - x) || <bad>", bad, bad, bad, bad );
+      nfail += check_values( "y = (x - x) && 1", 0.0, bad, bad, bad );
+      nfail += check_values( "y = 1 && (x - x)", 0.0, bad, bad, bad );
+      nfail += check_values( "y = (x - x) && 0", 0.0, 0.0, 0.0, 0.0 );
+      nfail += check_values( "y = (x - x) ^^ 1", 1.0, bad, bad, bad );
+      nfail += check_values( "y = qif(isbad(x - x), 7, 8)", 8.0, 7.0, 7.0,
+                             7.0 );
+
+/* A NaN or an infinity that is a coordinate. An infinity is a good value. */
+      nfail += check_values( "y = x", 2.0, inf, -inf, bad );
+      nfail += check_values( "y = isbad(x)", 0.0, 0.0, 0.0, 1.0 );
+      nfail += check_values( "y = -x", -2.0, -inf, inf, bad );
+      nfail += check_values( "y = 1/x", 0.5, 0.0, 0.0, bad );
+      nfail += check_values( "y = x == x", 1.0, 1.0, 1.0, bad );
+      nfail += check_values( "y = x > 0", 1.0, 1.0, 0.0, bad );
+      nfail += check_values( "y = max(x, 3)", 3.0, inf, 3.0, bad );
+   }
+
    astEnd;
    if ( !astOK ) {
       fprintf( stderr, "testmathmap: error on exit\n" );
@@ -231,9 +336,9 @@ int main( void ) {
    }
 
    if ( nfail == 0 ) {
-      printf( " All MathMap in-place tests passed\n" );
+      printf( " All MathMap tests passed\n" );
       return 0;
    }
-   printf( "MathMap in-place tests failed (%d)\n", nfail );
+   printf( "MathMap tests failed (%d)\n", nfail );
    return 1;
 }

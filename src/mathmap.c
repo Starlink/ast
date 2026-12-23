@@ -123,6 +123,10 @@ f     The MathMap class does not define any new routines beyond those
 *        was read, and a later function read an input that an earlier
 *        output had overwritten.
 *        ExtractVariables: initialise the end index of the parsed name.
+*     23-DEC-2026 (TIMJ):
+*        EvaluateFunction(): treat a NaN as a bad value, whether it is a
+*        coordinate or the result of an operation that has no value, and
+*        never return one.
 *class--
 */
 
@@ -1959,6 +1963,15 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
          stack[ istk ] = work + ( istk - 1 ) * npoint;
       }
 
+/* Define a test for a bad value. */
+/* ============================== */
+/* A NaN is a bad value. It may be supplied as a coordinate, or be the
+   result of an operation that has no value, such as the difference of two
+   infinities, which the "safe" operations defined below do not trap. The
+   argument is evaluated twice. An infinity is not a bad value, so
+   astISBAD is not suitable. */
+#define ISBAD(x) ( ( (x) == AST__BAD ) || isnan( (x) ) )
+
 /* Define stack operations. */
 /* ======================== */
 /* We now define a set of macros for performing vector operations on
@@ -2007,7 +2020,8 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
 /* Loop to access each vector element, obtaining its value and \
    checking that it is not bad. */ \
       for ( point = 0; point < npoint; point++ ) { \
-         if ( ( x = xv[ point ] ) != AST__BAD ) { \
+         x = xv[ point ]; \
+         if ( !ISBAD( x ) ) { \
 \
 /* Also obtain a pointer to the element. */ \
             y = xv + point; \
@@ -2064,7 +2078,8 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
 /* Loop to access each vector element, obtaining the value of the \
    first argument and checking that it is not bad. */ \
       for ( point = 0; point < npoint; point++ ) { \
-         if ( ( x1 = xv1[ point ] ) != AST__BAD ) { \
+         x1 = xv1[ point ]; \
+         if ( !ISBAD( x1 ) ) { \
 \
 /* Also obtain a pointer to the element which is to receive the \
    result. */ \
@@ -2072,7 +2087,8 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
 \
 /* Obtain the value of the second argument, again checking that it is \
    not bad. */ \
-            if ( ( x2 = xv2[ point ] ) != AST__BAD ) { \
+            x2 = xv2[ point ]; \
+            if ( !ISBAD( x2 ) ) { \
 \
 /* Perform the processing, which uses the two argument values and then \
    assigns the result to the appropriate top of stack element. */ \
@@ -2220,14 +2236,14 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
 #define TRISTATE_OR(x1,x2) \
 \
 /* Test if the first argument is bad. */ \
-   ( (x1) == AST__BAD ) ? ( \
+   ISBAD( x1 ) ? ( \
 \
 /* If so, test the second argument. */ \
-      ( ( (x2) == 0.0 ) || ( (x2) == AST__BAD ) ) ? AST__BAD : 1.0 \
+      ( ( (x2) == 0.0 ) || ISBAD( x2 ) ) ? AST__BAD : 1.0 \
    ) : ( \
 \
 /* Test if the second argument is bad. */ \
-      ( (x2) == AST__BAD ) ? ( \
+      ISBAD( x2 ) ? ( \
 \
 /* If so, test the first argument. */ \
          ( (x1) == 0.0 ) ? AST__BAD : 1.0 \
@@ -2244,14 +2260,14 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
 #define TRISTATE_AND(x1,x2) \
 \
 /* Test if the first argument is bad. */ \
-   ( (x1) == AST__BAD ) ? ( \
+   ISBAD( x1 ) ? ( \
 \
 /* If so, test the second argument. */ \
       ( (x2) != 0.0 ) ? AST__BAD : 0.0 \
    ) : ( \
 \
 /* Test if the second argument is bad. */ \
-      ( (x2) == AST__BAD ) ? ( \
+      ISBAD( x2 ) ? ( \
 \
 /* If so, test the first argument. */ \
          ( (x1) != 0.0 ) ? AST__BAD : 0.0 \
@@ -2550,7 +2566,8 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
       if ( result != AST__BAD ) result = SAFE_ADD( result, (x1) ); \
 \
 /* Continue generating values until one is found which does not cause \
-   overflow. */ \
+   overflow. A NaN, which infinite arguments can give, ends the loop as \
+   they may give nothing else. */ \
    } while ( result == AST__BAD );
 
 /* Implement the stack-based arithmetic. */
@@ -2658,7 +2675,7 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
             ARG_1( OP_EXP,      *y = CATCH_MATHS_OVERFLOW( exp( x ) ) )
             ARG_1( OP_FLOOR,    *y = floor( x ) )
             ARG_1( OP_INT,      *y = INT( x ) )
-            ARG_1B( OP_ISBAD,   *y = ( x == AST__BAD ) )
+            ARG_1B( OP_ISBAD,   *y = ISBAD( x ) )
             ARG_1( OP_LOG,      *y = ( x > 0.0 ) ? log( x ) : AST__BAD )
             ARG_1( OP_LOG10,    *y = ( x > 0.0 ) ? log10( x ) : AST__BAD )
             ARG_1( OP_NINT,     *y = ( x >= 0 ) ?
@@ -2759,6 +2776,12 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
             ARG_2( OP_XOR,      *y = ( ( x1 != 0.0 ) != ( x2 != 0.0 ) ) )
          }
       }
+
+/* Each operation above treats a NaN as a bad value, but may leave one on
+   the stack. Return AST__BAD for any that is in the final result. */
+      for ( point = 0; point < npoint; point++ ) {
+         if ( isnan( out[ point ] ) ) out[ point ] = AST__BAD;
+      }
    }
 
 /* When all opcodes have been processed, the result of the function
@@ -2770,6 +2793,7 @@ static void EvaluateFunction( Rcontext *rcontext, int npoint,
    stack = astFree( stack );
 
 /* Undefine macros local to this function. */
+#undef ISBAD
 #undef ARG_0
 #undef ARG_1
 #undef ARG_1B
@@ -6700,6 +6724,11 @@ f     be used as a prefix.
 *     to any numerical error (such as division by zero or numerical
 *     overflow), or if an invalid argument value is provided to a function
 *     or operator.
+*
+*     A NaN ("not a number") is also treated as a <bad> value, whether it
+*     is supplied as a coordinate or is the result of an operation that has
+*     no value, such as the difference of two infinite values. It is never
+*     returned as a result. An infinite value is not <bad>.
 
 *  Arithmetic Operators:
 *     The following arithmetic operators are available:
@@ -6973,8 +7002,10 @@ f     - GAUSS(X1, X2): Random sample from a Gaussian distribution with mean
 f       X1 and standard deviation X2.
 c     - int(x): Integer part of "x" (round towards zero), same as aint(x).
 f     - INT(X): Integer part of X (round towards zero), same as AINT(X).
-c     - isbad(x): Returns 1 if "x" has the <bad> value (AST__BAD), otherwise 0.
-f     - ISBAD(X): Returns 1 if X has the <bad> value (AST__BAD), otherwise 0.
+c     - isbad(x): Returns 1 if "x" has the <bad> value (AST__BAD) or is a NaN,
+c     otherwise 0.
+f     - ISBAD(X): Returns 1 if X has the <bad> value (AST__BAD) or is a NaN,
+f     otherwise 0.
 c     - log(x): Natural logarithm of "x".
 f     - LOG(X): Natural logarithm of X.
 c     - log10(x): Logarithm of "x" to base 10.
