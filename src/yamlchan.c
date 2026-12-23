@@ -598,6 +598,8 @@ f     The YamlChan class does not define any new routines beyond those
 *        StartYamlDoc: write the #ASDF_STANDARD line after the #ASDF line.
 *        Accept core/ndarray-1.2.0, and say that the minor version of a class
 *        that is too new should be "at most" the one supported.
+*     23-DEC-2026 (TIMJ):
+*        GetTime: accept the byear_str and jyear_str formats.
 *class--
 */
 
@@ -5808,7 +5810,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
          if( format &&
              strcmp( format, "iso" ) &&
              strcmp( format, "byear" ) &&
+             strcmp( format, "byear_str" ) &&
              strcmp( format, "jyear" ) &&
+             strcmp( format, "jyear_str" ) &&
              strcmp( format, "jd" ) &&
              strcmp( format, "mjd" ) ){
             astError( AST__BYAML, "astRead(YamlChan): Supplied ASDF Time "
@@ -5834,13 +5838,17 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
    astSetObsAlt( tfrm, astGetObsAlt( frm ) );
 
 /* If the format is specified, ensure the string includes any prefix
-   required by the TimeFrame. */
+   required by the TimeFrame. The value should already include it if the
+   format is "byear_str" or "jyear_str", and should not if the format is
+   "byear" or "jyear", but either is accepted with or without it. */
    if( format ) {
-      if( !strcmp( format, "byear" ) &&
+      if( ( !strcmp( format, "byear" ) ||
+            !strcmp( format, "byear_str" ) ) &&
           strncasecmp( value, "B", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "B%s", value );
          value = vbuf;
-      } else if( !strcmp( format, "jyear" ) &&
+      } else if( ( !strcmp( format, "jyear" ) ||
+                   !strcmp( format, "jyear_str" ) ) &&
                  strncasecmp( value, "J", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "J%s", value );
          value = vbuf;
@@ -21536,7 +21544,7 @@ f     affects the behaviour of the AST_WRITE routine  when
 *     barycentricmeanecliptic.
 *     - Earth locations must be specified using the WGS84 ellipsoid.
 *     - Times must be specified in one of the following formats: iso,
-*     byear, jyear, jd, mjd.
+*     byear, byear_str, jyear, jyear_str, jd, mjd.
 *     - Only the following transform classes are supported:
 *     identity, scale, multiplyscale, remap_axes, shift, compose,
 *     concatenate, constant, divide, fix_inputs, affine, rotate2d,

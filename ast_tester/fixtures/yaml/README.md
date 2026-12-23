@@ -72,6 +72,7 @@ The error files are compared exactly.
 - `nested-wcs` holds a complete WCS below a top-level `roman` key, as a Roman file does; the reader looks for the WCS only among the entries of the top-level mapping, so it finds none.
 - `corrupt-step-null-transform` gives a null transform on the middle one of three steps, and `corrupt-first-step-null-transform` on the first of two; a step that is not the last needs a transform, and both are refused as a step with no transform is.
   `single-step` is a wcs whose only step has a null transform: that step is the last, which needs no transform, and it reads as a FrameSet of one Frame.
+- `obstime-byear-str` and `obstime-jyear-str` give the times of `obstime-byear` and `obstime-jyear` in the formats that astropy uses for a year with a prefix (`B1960.5`, `J1960.5`), and give the same dumps.
 - `frame-altaz` and `frame-earth-location` give the observatory's position in metres and in kilometres, and give the same observer position.
 - `frame-barycentricmeanecliptic` gives its reference frame with the tag astropy writes, `barycentricmeanecliptic`, and `frame-ecliptic` with the tag `ecliptic-1.0.0`; both read as the same ECLIPTIC SkyFrame.
 - The `corrupt-*` rows from `corrupt-compose-no-forward` to `corrupt-ndarray-ragged` are documents that crashed the reader, or made it read or write outside an array, before it checked what each names; each is now refused with the error given in its `.error` file.
