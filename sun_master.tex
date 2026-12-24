@@ -18289,7 +18289,11 @@ HEALPix) are supported.}{Determined by the System attribute
 of the SkyFrame and the WcsType attribute of the
 WcsMap within the FrameSet.}
 
-\fitskey{CUNIT\emph{ia}}{Ignored (assumed to be 'degrees').}{Not written.}
+\fitskey{CUNIT\emph{ia}}{Used to convert the CRVAL and CDELT values of
+celestial axes to degrees, unless the axis uses the ``-TAB'' algorithm.
+Assumed to be 'degrees' if absent, or, with a ``BadUnit'' warning, if not
+a unit of angle.}{Not written for celestial axes, whose values are always
+in degrees, except that a card already present is changed to ``deg''.}
 
 \fitskey{PV\emph{i\_ma}}{Used to create the pixel to WCS Mapping (values
 are stored as attributes of a WcsMap within this Mapping).}{Values are
