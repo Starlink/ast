@@ -1943,6 +1943,90 @@ static void testdatewriteback( int *status ) {
    }
 }
 
+/* Check that a DATE-OBS written for a time at, or just before, midnight can
+   be read. */
+static void testdatemidnight( int *status ) {
+   static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                      "FITS-AIPS", "FITS-AIPS++" };
+/* Midnights which are not exactly representable as a time of day after
+   conversion between time scales, followed by the midnight at which the
+   format of DATE-OBS changes. The old format holds only the day, so that
+   the last Epoch need not be recovered to better than a day. */
+   static const struct { double mjd; double tol; } dates[] = {
+      { 58850.0, 1.0E-8 }, { 58851.0, 1.0E-8 }, { 51179.0, 1.1/365.25 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "EQUINOX = 2000.0",
+                           "TIMESYS = 'TDB'",
+                           "DATE-OBS= '2020-01-01T00:00:00'", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char card[ 81 ];
+   char msg[ 160 ];
+   double epoch;
+   int i;
+   int idate;
+   int ienc;
+
+   for( ienc = 0; ienc < 5; ienc++ ) {
+      for( idate = 0; idate < 3 && *status == 0; idate++ ) {
+         fc = astFitsChan( NULL, NULL, " " );
+         astSetC( fc, "Encoding", encodings[ ienc ] );
+         for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be read",
+                      encodings[ ienc ], idate );
+            stopit( 1100, msg, status );
+            fc = astAnnul( fc );
+            continue;
+         }
+
+         epoch = 2000.0 + ( dates[ idate ].mjd - 51544.5 )/365.25;
+         astSetD( fs, "Epoch", epoch );
+         astClear( fc, "Card" );
+         if( astWrite( fc, fs ) != 1 ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be written",
+                      encodings[ ienc ], idate );
+            stopit( 1101, msg, status );
+         }
+         fs = astAnnul( fs );
+
+/* Remove MJD-OBS, so that DATE-OBS is the only date left. */
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "MJD-OBS", NULL, 0 ) ) astDelFits( fc );
+
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "%f", card, 1 ) ) {
+            if( strstr( card, "T24:" ) ) {
+               snprintf( msg, sizeof msg, "%s wrote %.32s", encodings[ ienc ],
+                         card );
+               stopit( 1102, msg, status );
+            }
+         }
+
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be read again",
+                      encodings[ ienc ], idate );
+            stopit( 1103, msg, status );
+         } else {
+            if( fabs( astGetD( fs, "Epoch" ) - epoch ) > dates[ idate ].tol ) {
+               snprintf( msg, sizeof msg, "%s date %d read back Epoch %.10f",
+                         encodings[ ienc ], idate, astGetD( fs, "Epoch" ) );
+               stopit( 1104, msg, status );
+            }
+            fs = astAnnul( fs );
+         }
+         fc = astAnnul( fc );
+      }
+   }
+}
+
 static void testemptykeepsattributes( int *status ) {
    AstFitsChan *fc;
    const char *what[] = { "astEmptyFits", "astPutCards", "astWriteFits" };
@@ -3070,6 +3154,7 @@ int main( void ) {
    testblankdates( status );
    testepochkeywords( status );
    testdatewriteback( status );
+   testdatemidnight( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );

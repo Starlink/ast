@@ -1944,6 +1944,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        card to agree with it, and add a DATE-AVG card if MJD-BEG or
 *        DATE-BEG would otherwise be read in preference to it. DATE-AVG
 *        holds the time of day for any date.
+*     24-DEC-2026 (TIMJ):
+*        Round a date to the millisecond before formatting it, so that a
+*        time just before midnight is not written as 24:00:00.000 in
+*        DATE-OBS or DATE-AVG, which cannot be read.
+*     24-DEC-2026 (TIMJ):
+*        Treat an MJD-AVG, DATE-AVG, MJD-BEG or DATE-BEG card with no value
+*        as absent, and allow any card with no value to be over-written.
 *class--
 */
 
@@ -10018,7 +10025,8 @@ static int MjdToIsoDate( double mjd, char *buf, size_t len, int *status ) {
 *  Description:
 *     This function creates the string that represents a date in the
 *     "ccyy-mm-ddThh:mm:ss.sss" format used by FITS date keywords, whatever
-*     the date.
+*     the date. A date within half a millisecond of the end of a day is
+*     given as the start of the next day.
 
 *  Parameters:
 *     mjd
@@ -10063,6 +10071,16 @@ static int MjdToIsoDate( double mjd, char *buf, size_t len, int *status ) {
    palDjcl( mjd, iymdf, iymdf+1, iymdf+2, &fd, &jj );
    if( jj == 0 ) {
       palDd2tf( 3, fd, sign, ihmsf );
+
+/* Rounding the time of day to a millisecond can carry it to 24:00:00.000,
+   which is not a valid time. Use the start of the next day instead. */
+      if( ihmsf[ 0 ] == 24 ) {
+         palDjcl( floor( mjd ) + 1.0, iymdf, iymdf+1, iymdf+2, &fd, &jj );
+         palDd2tf( 3, fd, sign, ihmsf );
+      }
+   }
+
+   if( jj == 0 ) {
       (void) snprintf( buf, len, "%4.4d-%2.2d-%2.2dT%2.2d:%2.2d:%2.2d.%3.3d",
                        iymdf[0], iymdf[1], iymdf[2], ihmsf[0], ihmsf[1],
                        ihmsf[2], ihmsf[3] );
@@ -37691,11 +37709,7 @@ static void UpdateDateAvg( AstFitsChan *this, double mjd, const char *method,
       write = ( mjdbeg != AST__BAD && fabs( mjdbeg - mjd ) > 1.0E-7 );
    }
 
-/* Format the date after rounding it to the nearest millisecond, the
-   precision of the string. Otherwise a time just before midnight is
-   written as hour 24, which cannot be read. */
-   if( write && MjdToIsoDate( floor( mjd*86400000.0 + 0.5 )/86400000.0,
-                              combuf, sizeof( combuf ), status ) ) {
+   if( write && MjdToIsoDate( mjd, combuf, sizeof( combuf ), status ) ) {
       cval = combuf;
       SetValue( this, "DATE-AVG", (void *) &cval, AST__STRING,
                 "Average date of observation", status );
