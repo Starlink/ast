@@ -157,4 +157,5 @@ differ:
 | 90 | agrees with the AIPS formula | 180 degrees from it in longitude |
 | -90 | agrees with the AIPS formula | 180 degrees from it in longitude |
 
-Neither case is likely in a real header.
+Neither case is likely in a real header.  See
+`2026-12-24-fiducial-point-at-native-pole.md` for the reason at -90 degrees.
