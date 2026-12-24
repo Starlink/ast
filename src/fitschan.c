@@ -1951,6 +1951,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     24-DEC-2026 (TIMJ):
 *        Treat an MJD-AVG, DATE-AVG, MJD-BEG or DATE-BEG card with no value
 *        as absent, and allow any card with no value to be over-written.
+*     24-DEC-2026 (TIMJ):
+*        Honour CUNIT on celestial axes, which were assumed to be in
+*        degrees. Add the "BadUnit" warning, and include it in the default
+*        value of Warnings. When writing a celestial axis, change any
+*        existing units card for it to "deg".
 *class--
 */
 
@@ -2063,7 +2068,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
    number of axes that the FITS standard allows an array to have, and the
    largest axis number that fits in a keyword such as CTYPEn. */
 #define MXWCSAXES         999
-#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt "
+#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit "
 #define NPFIT             10
 #define SPD               86400.0
 #define FL  1.0/298.257  /*  Reference spheroid flattening factor */
@@ -2581,6 +2586,12 @@ static void SetFitsTol( AstFitsChan *, double, int * );
 
 
 static AstFitsChan *SpecTrans( AstFitsChan *, int, const char *, const char *, int * );
+static double CardFactor( AstFitsChan *, AstFitsChan *, int, char, const char *, const char *, int * );
+static double CelestialFactor( const char *, int * );
+static int CelestialAxis( const char *, char [ 4 ] );
+static void CelestialUnits( AstFitsChan *, FitsStore *, const char *, const char *, int * );
+static int UnitApplies( const char * );
+static void DegreeUnits( AstFitsChan *, FitsStore *, int, char, const char *, const char *, const char *, int * );
 static AstFitsTable *GetNamedTable( AstFitsChan *, const char *, int, int, int, const char *, int * );
 static AstFrameSet *MakeFitsFrameSet( AstFitsChan *, AstFrameSet *, int, int, int, const char *, const char *, int * );
 static AstGrismMap *ExtractGrismMap( AstMapping *, int, AstMapping **, int * );
@@ -4560,6 +4571,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -5074,6 +5088,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -5830,6 +5847,82 @@ static void *CardData( AstFitsChan *this, size_t *size, int *status ){
    } else {
       ret =  NULL;
       if( size ) *size = 0;
+   }
+
+/* Return the answer. */
+   return ret;
+}
+
+static double CardFactor( AstFitsChan *this1, AstFitsChan *this2, int iaxis,
+                          char s, const char *method, const char *class,
+                          int *status ){
+/*
+*  Name:
+*     CardFactor
+
+*  Purpose:
+*     Find the number of degrees in the unit of a celestial axis keyword.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double CardFactor( AstFitsChan *this1, AstFitsChan *this2, int iaxis,
+*                        char s, const char *method, const char *class,
+*                        int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the factor which converts the CRVALi and CDELTi
+*     values of a celestial axis into degrees, as indicated by the CUNITi
+*     card for the axis (see UnitApplies). It is for use while the header is
+*     being translated, before the values are stored in a FitsStore.
+
+*  Parameters:
+*     this1
+*        The first FitsChan to search for the CUNITi card.
+*     this2
+*        The FitsChan to search if the card is not in "this1".
+*     iaxis
+*        The zero based index of the axis.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The factor, or 1.0 if there is no CUNITi card, the unit does not
+*     apply to the axis, or its value is not a unit of angle.
+*/
+
+/* Local Variables: */
+   char *ctype;          /* CTYPE value */
+   char *cunit;          /* CUNIT value */
+   double ret;           /* Returned factor */
+
+/* Initialise */
+   ret = 1.0;
+
+/* Check the inherited status. */
+   if( !astOK ) return ret;
+
+/* The CUNITi value may not describe the CRVALi and CDELTi values. */
+   if( GetValue2( this1, this2, FormatKey( "CTYPE", iaxis + 1, -1, s, status ),
+                  AST__STRING, (void *) &ctype, 0, method, class, status ) &&
+       UnitApplies( ctype ) &&
+       GetValue2( this1, this2, FormatKey( "CUNIT", iaxis + 1, -1, s, status ),
+                  AST__STRING, (void *) &cunit, 0, method, class, status ) ){
+      ret = CelestialFactor( cunit, status );
+      if( ret == AST__BAD ) ret = 1.0;
    }
 
 /* Return the answer. */
@@ -6955,6 +7048,272 @@ static double *Cheb2Poly( double *c, int nx, int ny, double xmin, double xmax,
    return d;
 }
 
+static int CelestialAxis( const char *ctype, char type[ 4 ] ){
+/*
+*  Name:
+*     CelestialAxis
+
+*  Purpose:
+*     See if a CTYPE value describes a celestial longitude or latitude axis.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int CelestialAxis( const char *ctype, char type[ 4 ] )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     A longitude axis is one whose CTYPE value starts "RA--", "AZ--",
+*     "xLON" or "yzLN". A latitude axis is one whose CTYPE value starts
+*     "DEC-", "EL--", "xLAT" or "yzLT". The part before any algorithm code
+*     may also be given alone (e.g. "RA" or "GLON").
+
+*  Parameters:
+*     ctype
+*        The CTYPE value.
+*     type
+*        Returned holding a string which identifies the celestial system:
+*        "EQU" for equatorial co-ordinates, "AZL" for azimuth and elevation,
+*        and otherwise the "x" or "yz" characters. It is left unchanged if
+*        the axis is not a celestial axis.
+
+*  Returned Value:
+*     1 for a longitude axis, 2 for a latitude axis, and 0 otherwise.
+*/
+
+/* Local Variables: */
+   int nc;               /* Length of CTYPE string */
+   int ret;              /* Returned value */
+
+/* Initialise */
+   ret = 0;
+   nc = strlen( ctype );
+
+/* Equatorial and horizontal axes have their own names. */
+   if( !strcmp( ctype, "RA" ) || !strncmp( ctype, "RA--", 4 ) ){
+      strcpy( type, "EQU" );
+      ret = 1;
+   } else if( !strcmp( ctype, "DEC" ) || !strncmp( ctype, "DEC-", 4 ) ){
+      strcpy( type, "EQU" );
+      ret = 2;
+   } else if( !strcmp( ctype, "AZ" ) || !strncmp( ctype, "AZ--", 4 ) ){
+      strcpy( type, "AZL" );
+      ret = 1;
+   } else if( !strcmp( ctype, "EL" ) || !strncmp( ctype, "EL--", 4 ) ){
+      strcpy( type, "AZL" );
+      ret = 2;
+
+/* Other systems are identified by one or two characters ahead of the
+   axis name. */
+   } else if( nc > 1 && ( !strcmp( ctype + 1, "LON" ) ||
+                          !strncmp( ctype + 1, "LON-", 4 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = 0;
+      ret = 1;
+   } else if( nc > 1 && ( !strcmp( ctype + 1, "LAT" ) ||
+                          !strncmp( ctype + 1, "LAT-", 4 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = 0;
+      ret = 2;
+   } else if( nc > 2 && ( !strcmp( ctype + 2, "LN" ) ||
+                          !strncmp( ctype + 2, "LN-", 3 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = ctype[ 1 ];
+      type[ 2 ] = 0;
+      ret = 1;
+   } else if( nc > 2 && ( !strcmp( ctype + 2, "LT" ) ||
+                          !strncmp( ctype + 2, "LT-", 3 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = ctype[ 1 ];
+      type[ 2 ] = 0;
+      ret = 2;
+   }
+
+/* Return the answer. */
+   return ret;
+}
+
+static double CelestialFactor( const char *cunit, int *status ){
+/*
+*  Name:
+*     CelestialFactor
+
+*  Purpose:
+*     Find the number of degrees in a unit of angle.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double CelestialFactor( const char *cunit, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the factor which converts a value in the given
+*     units into degrees. No error is reported if the string does not
+*     describe a unit of angle.
+
+*  Parameters:
+*     cunit
+*        The units string, as used in a CUNITi keyword.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The factor, 1.0 if the string is blank, or AST__BAD if the string does
+*     not describe a unit of angle.
+*/
+
+/* Local Variables: */
+   AstMapping *map;      /* Mapping from "cunit" to degrees */
+   double in[ 3 ];       /* Input values */
+   double out[ 3 ];      /* Output values */
+   double ret;           /* Returned factor */
+   int report;           /* Original error reporting flag */
+
+/* Initialise */
+   ret = AST__BAD;
+
+/* Check the inherited status. */
+   if( !astOK ) return ret;
+
+/* A blank string gives the default units. */
+   if( astChrLen( cunit ) == 0 ) return 1.0;
+
+/* Parse the units string without reporting any errors. */
+   report = astReporting( 0 );
+   map = astUnitMapper( cunit, "deg", NULL, NULL );
+
+/* A unit of angle is a simple multiple of a degree, so that zero maps to
+   zero and the Mapping is linear. This excludes values such as "log(deg)". */
+   if( map ) {
+      in[ 0 ] = 0.0;
+      in[ 1 ] = 1.0;
+      in[ 2 ] = 2.0;
+      astTran1( map, 3, in, 1, out );
+      if( astOK && out[ 0 ] == 0.0 && out[ 1 ] != AST__BAD &&
+          out[ 2 ] != AST__BAD &&
+          fabs( out[ 2 ] - 2.0*out[ 1 ] ) <= 1.0E-10*fabs( out[ 2 ] ) ) {
+         ret = out[ 1 ];
+      }
+      map = astAnnul( map );
+   }
+
+/* Clear any error caused by the units string. */
+   if( !astOK ) {
+      astClearStatus;
+      ret = AST__BAD;
+   }
+   astReporting( report );
+
+/* Return the answer. */
+   return ret;
+}
+
+static void CelestialUnits( AstFitsChan *this, FitsStore *store,
+                            const char *method, const char *class,
+                            int *status ){
+/*
+*  Name:
+*     CelestialUnits
+
+*  Purpose:
+*     Convert the celestial axis values in a FitsStore into degrees.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void CelestialUnits( AstFitsChan *this, FitsStore *store,
+*                          const char *method, const char *class,
+*                          int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     For each celestial axis with a CUNITi value, in every co-ordinate
+*     description, the CRVALi and CDELTi values in the FitsStore are scaled
+*     from the CUNITi units into degrees. An absent CDELTi is taken to be 1.
+*     Axes which use the -TAB algorithm are left alone (see UnitApplies).
+*     A "BadUnit" warning is issued for a CUNITi
+*     value which is not a unit of angle, and the axis values are then taken
+*     to be in degrees.
+*
+*     The CUNITi values in the FitsStore are not changed.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan.
+*     store
+*        Pointer to the FitsStore structure.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char buf[ 300 ];      /* Buffer for warning message */
+   char *ctype;          /* CTYPE value */
+   char *cunit;          /* CUNIT value */
+   char s;               /* Co-ordinate version character */
+   double factor;        /* Number of degrees in the CUNIT units */
+   double val;           /* CRVAL or CDELT value */
+   int i;                /* Axis index */
+   int naxis;            /* Number of axes with CUNIT values */
+   int nver;             /* Number of versions with CUNIT values */
+   int si;               /* Integer co-ordinate version index */
+
+/* Check the inherited status. */
+   if( !astOK || !store->cunit ) return;
+
+/* Loop round the co-ordinate versions which have any CUNIT values. */
+   nver = astSizeOf( (void *) store->cunit )/sizeof( *store->cunit );
+   for( si = 0; si < nver && astOK; si++ ) {
+      if( !store->cunit[ si ] ) continue;
+      s = si ? 'A' + si - 1 : ' ';
+
+/* Loop round the axes, looking for celestial axes with units. */
+      naxis = astSizeOf( (void *) store->cunit[ si ] )/sizeof( **store->cunit );
+      for( i = 0; i < naxis && astOK; i++ ) {
+         cunit = GetItemC( &(store->cunit), i, 0, s, NULL, method, class, status );
+         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+         if( !cunit || !ctype || !UnitApplies( ctype ) ) continue;
+
+         factor = CelestialFactor( cunit, status );
+         if( factor == AST__BAD ) {
+/* The text is short enough for one ASTWARN card with most values. */
+            snprintf( buf, sizeof( buf ), "%s='%s' is not an angle: degrees "
+                      "assumed", FormatKey( "CUNIT", i + 1, -1, s, status ),
+                      cunit );
+            Warn( this, "badunit", buf, method, class, status );
+
+         } else if( factor != 1.0 ) {
+            val = GetItem( &(store->crval), i, 0, s, NULL, method, class, status );
+            if( val != AST__BAD ) {
+               SetItem( &(store->crval), i, 0, s, val*factor, status );
+            }
+            val = GetItem( &(store->cdelt), i, 0, s, NULL, method, class, status );
+            if( val == AST__BAD ) val = 1.0;
+            SetItem( &(store->cdelt), i, 0, s, val*factor, status );
+         }
+      }
+   }
+}
+
 static int CheckFitsName( AstFitsChan *this, const char *name,
                           const char *method, const char *class, int *status ){
 /*
@@ -7935,6 +8294,12 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
       for( i = 0; i < naxis; i++ ){
          SetValue( this, FormatKey( "CDELT", i + 1, -1, s, status ), cdelt + i,
                    AST__FLOAT, "Pixel size", status );
+      }
+
+/* Any existing units of the celestial axes must agree with the values. */
+      for( i = 0; i < naxis; i++ ){
+         DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                      status ), method, class, status );
       }
 
 /* Reference equinox */
@@ -10187,6 +10552,93 @@ static void DeleteCard( AstFitsChan *this, const char *method,
 
 /* Return. */
    return;
+}
+
+static void DegreeUnits( AstFitsChan *this, FitsStore *store, int iaxis,
+                         char s, const char *keyname, const char *method,
+                         const char *class, int *status ){
+/*
+*  Name:
+*     DegreeUnits
+
+*  Purpose:
+*     Change an existing units card of a celestial axis to "deg".
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void DegreeUnits( AstFitsChan *this, FitsStore *store, int iaxis,
+*                       char s, const char *keyname, const char *method,
+*                       const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The values written for a celestial axis are in degrees, for which no
+*     units card is needed. If the FitsChan already holds a units card for
+*     the axis, with or without a value, this function changes its value to
+*     "deg" so that it agrees with the new values. Cards which have been
+*     read are no longer part of the header, and are left alone. Nothing is
+*     done for other axes, and no card is added.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan.
+*     store
+*        Pointer to the FitsStore being written.
+*     iaxis
+*        The zero based index of the axis.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     keyname
+*        The name of the units keyword.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   astDECLARE_GLOBALS      /* Declare the thread specific global data */
+   FitsCard *card;         /* Pointer to original current card */
+   char *ctype;            /* CTYPE value */
+   char type[ 4 ];         /* Celestial system */
+   const char *deg;        /* The new units */
+   int unread;             /* Is there a units card which has not been read? */
+   int old_ignore_used;    /* Original setting of ignore_used */
+
+/* Check the inherited status. */
+   if( !astOK ) return;
+
+/* Ignore axes which are not celestial. */
+   ctype = GetItemC( &(store->ctype), iaxis, 0, s, NULL, method, class, status );
+   if( !ctype || !CelestialAxis( ctype, type ) ) return;
+
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this);
+
+/* Find the card which SetValue would over-write, without moving the current
+   card. Leave it alone if it has been read. */
+   card = (FitsCard *) this->card;
+   old_ignore_used = ignore_used;
+   ignore_used = 0;
+   unread = SearchCard( this, keyname, method, class, status ) &&
+            !( *CardFlags( this, status ) & USED );
+   this->card = (void *) card;
+   ignore_used = old_ignore_used;
+
+   if( unread ) {
+      deg = "deg";
+      SetValue( this, keyname, &deg, AST__STRING, "Units for celestial axis",
+                status );
+   }
 }
 
 static void DelFits( AstFitsChan *this, int *status ){
@@ -13060,6 +13512,9 @@ static FitsStore *FitsToStore( AstFitsChan *this, int encoding,
          naxis = GetMaxJM( &(ret->crpix), s, status ) + 1;
          if( naxis > ret->naxis ) ret->naxis = naxis;
       }
+
+/* The rest of the library requires celestial values in degrees. */
+      CelestialUnits( this, ret, method, class, status );
    }
 
 /* If an error has occurred, free the returned FitsStore, and return a null
@@ -21159,6 +21614,9 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
          sprintf( combuf, "Units for axis %d", i + 1 );
          SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                    combuf, status );
+      } else {
+         DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                      status ), method, class, status );
       }
    }
 
@@ -26903,6 +27361,17 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
                sprintf( keyname, "C%dNIT%d", is, i + 1 );
             }
             SetValue( this, keyname, &cval, AST__STRING, combuf, status );
+
+/* A celestial axis of an alternate description may have its units in
+   either of the names, both of which are read. */
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
+            if( s != ' ' ) {
+               snprintf( keyname, sizeof( keyname ), "C%dNIT%d", is, i + 1 );
+               DegreeUnits( this, store, i, s, keyname, method, class,
+                            status );
+            }
          }
       }
 
@@ -33491,6 +33960,9 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
          GetValue2( ret, this, FormatKey( "CDELT", i + 1, -1, ' ', status ),
                     AST__FLOAT, (void *) &cdelt, ( i == axlon ), method, class,
                     status );
+         if( i == axlon || i == axlat ) {
+            cdelt *= CardFactor( ret, this, i, ' ', method, class, status );
+         }
          for( j = 0; j < naxis; j++ ) {
             mat[ i*naxis + j ] = ( i == j ) ? 1.0 : 0.0;
             GetValue2( ret, this, FormatKey( "PC", i + 1, j + 1, ' ', status ),
@@ -34133,7 +34605,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                              class, status ) ){
 
 /* Save the ratio, needed below. */
-                  lambda = cdeltj/cdelti;
+                  lambda = ( cdeltj*CardFactor( ret, this, axlat, ' ', method,
+                                               class, status ) )/
+                           ( cdelti*CardFactor( ret, this, axlon, ' ', method,
+                                               class, status ) );
 
 /* Save a corresponding set of PCi_j keywords in the FitsChan. First do
    the diagonal terms. */
@@ -34519,6 +34994,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 /* Get the latitude reference value, and take is cot. */
          GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                    AST__FLOAT, (void *) &dval, 1, method, class, status );
+         dval *= CardFactor( ret, this, axlat, s, method, class, status );
          sinval = sin( dval*AST__DD2R );
          if( sinval != 0.0 ) {
             dval = cos( dval*AST__DD2R )/sinval;
@@ -34600,6 +35076,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
              GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                         AST__FLOAT, (void *) &dval, 0, method, class, status ) &&
              dval != 0.0 ) {
+            dval *= CardFactor( ret, this, axlat, s, method, class, status );
             sinval = sin( dval*AST__DD2R );
             SetValue( ret, FormatKey( "PV", axlon + 1, 2, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
@@ -37525,6 +38002,45 @@ static char *UnPreQuote( const char *string, int *status ) {
    return result;
 }
 
+static int UnitApplies( const char *ctype ){
+/*
+*  Name:
+*     UnitApplies
+
+*  Purpose:
+*     See if the units of an axis apply to its CRVAL and CDELT values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int UnitApplies( const char *ctype )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The CUNITi value of a celestial axis gives the units of its CRVALi
+*     and CDELTi values, unless the axis uses the -TAB algorithm, in which
+*     case it describes the look-up table.
+
+*  Parameters:
+*     ctype
+*        The CTYPE value.
+
+*  Returned Value:
+*     Non-zero if the axis is a celestial axis which does not use the -TAB
+*     algorithm.
+*/
+
+/* Local Variables: */
+   char type[ 4 ];       /* Celestial system */
+
+   return CelestialAxis( ctype, type ) &&
+          !( strlen( ctype ) > 4 && !strcmp( ctype + 4, "-TAB" ) );
+}
+
 static int Use( AstFitsChan *this, int set, int helpful, int *status ) {
 
 /*
@@ -38540,9 +39056,9 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
    int *axes;                /* Point to a list of axis indices */
    int axlat;                /* Index of latitude physical axis */
    int axlon;                /* Index of longitude physical axis */
+   int axtype;               /* 1 for longitude, 2 for latitude, else 0 */
    int carlin;               /* Assume native and WCS axes are the same? */
    int ctlen;                /* Length of CTYPE string */
-   int gotax;                /* Celestial axis found? */
    int i;                    /* Loop count */
    int j;                    /* Axis index */
    int latprj;               /* Latitude projection type identifier */
@@ -38551,7 +39067,6 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
    int mxpar_lat;            /* Max. projection parameter index on lat axis */
    int mxpar_lon;            /* Max. projection parameter index on lon axis */
    int naxes;                /* Number of axes */
-   int nc;                   /* String length */
    int np;                   /* Max parameter index */
    int prj;                  /* Projection type identifier */
 
@@ -38605,33 +39120,13 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
          Warn( this, "noctype", buf, method, class, status );
       } else {
 
-/* See if this is a longitude axis (e.g. if the first 4 characters of CTYPE
-   are "RA--" or "xLON" or "yzLN" ). If so, store the value of "x" or "yz"
-   (or "EQU" for equatorial coordinates) in variable "type" to indicate which
-   coordinate system is being used. */
-         nc = strlen( ctype );
-         gotax = 0;
-         if( !strcmp( ctype, "RA" ) || !strncmp( ctype, "RA--", 4 ) ){
-            strcpy( wcscelestial_type, "EQU" );
-            gotax = 1;
-         } else if( !strcmp( ctype, "AZ" ) || !strncmp( ctype, "AZ--", 4 ) ){
-            strcpy( wcscelestial_type, "AZL" );
-            gotax = 1;
-         } else if( nc > 1 && ( !strcmp( ctype + 1, "LON" ) ||
-                                !strncmp( ctype + 1, "LON-", 4 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = 0;
-            gotax = 1;
-         } else if( nc > 2 && ( !strcmp( ctype + 2, "LN" ) ||
-                                !strncmp( ctype + 2, "LN-", 3 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = ctype[ 1 ];
-            wcscelestial_type[ 2 ] = 0;
-            gotax = 1;
-         }
+/* See if this is a longitude or latitude axis. If so, variable
+   "wcscelestial_type" is set to indicate which coordinate system is being
+   used. */
+         axtype = CelestialAxis( ctype, wcscelestial_type );
 
 /* If this is a longitude axis... */
-         if( gotax ){
+         if( axtype == 1 ){
 
 /* Check that this is the first longitude axis to be found. */
             if( axlon == -1 ){
@@ -38675,28 +39170,8 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
             }
          }
 
-/* Do the same for the latitude axis, checking for "DEC-" and "xLAT" and
-  "yzLT". */
-         gotax = 0;
-         if( !strcmp( ctype, "DEC" ) || !strncmp( ctype, "DEC-", 4 ) ){
-            strcpy( wcscelestial_type, "EQU" );
-            gotax = 1;
-         } else if( !strcmp( ctype, "EL" ) || !strncmp( ctype, "EL--", 4 ) ){
-            strcpy( wcscelestial_type, "AZL" );
-            gotax = 1;
-         } else if( nc > 1 && ( !strcmp( ctype + 1, "LAT" ) ||
-                                !strncmp( ctype + 1, "LAT-", 4 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = 0;
-            gotax = 1;
-         } else if( nc > 2 && ( !strcmp( ctype + 2, "LT" ) ||
-                                !strncmp( ctype + 2, "LT-", 3 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = ctype[ 1 ];
-            wcscelestial_type[ 2 ] = 0;
-            gotax = 1;
-         }
-         if( gotax ){
+/* Do the same for the latitude axis. */
+         if( axtype == 2 ){
             if( axlat == -1 ){
                ctlen = strlen( ctype );
                if( ctlen > 4 ) {
@@ -40154,6 +40629,9 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -46328,7 +46806,7 @@ astMAKE_TEST(FitsChan,AltAxes,( this->altaxes != INT_MAX ))
 *     AllWarnings attribute for a list of the currently defined names).
 *     Each name indicates a condition which should be reported. The default
 *     value for Warnings is the string "BadKeyName BadKeyValue Tnx Zpx
-*     BadCel BadMat BadPV BadCTYPE".
+*     BadCel BadMat BadPV BadCTYPE BadUnit".
 *
 *     The text of any warning will be stored within the FitsChan in the
 *     form of one or more new header cards with keyword ASTWARN. If
@@ -46361,9 +46839,10 @@ f     AST_WARNINGS
 astMAKE_CLEAR(FitsChan,Warnings,warnings,astFree( this->warnings ))
 
 /* If the Warnings value is not set, supply a default in the form of a
-   pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadCel BadMat BadCTYPE". */
+   pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
+   BadCTYPE BadUnit". */
 astMAKE_GET(FitsChan,Warnings,const char *,NULL,( this->warnings ? this->warnings :
-                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE" ))
+                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit" ))
 
 /* Set a Warnings value by freeing any previously allocated memory, allocating
    new memory, storing the string and saving the pointer to the copy.
@@ -46445,6 +46924,11 @@ astMAKE_TEST(FitsChan,Warnings,( this->warnings != NULL ))
 *     that refers to a projection parameter that is not used by the
 *     projection type specified by CTYPE, or the PV values are otherwise
 *     inappropriate for the projection type.
+*
+*     - "BadUnit": This condition arises when reading a FrameSet from a
+*     non-Native encoded FitsChan if the CUNITi value of a celestial axis
+*     is not a unit of angle. The values on the axis are assumed to be in
+*     degrees.
 *
 *     - "BadVal": This condition arises when reading a FrameSet from a
 *     non-Native encoded FitsChan if it is not possible to convert the
