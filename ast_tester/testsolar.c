@@ -2501,6 +2501,7 @@ static void test_write_offset( void ) {
       { GROUND_CARDS, EPOCH, EPOCH }
    };
    static const char *const systems[ 2 ] = { "HPC", "HPR" };
+   static const char *const orders[ 2 ] = { "<auto>", "<copy>" };
    static const char *const skyref[ 2 ] = {
       "SkyRefIs=Origin,SkyRef(1)=0.002,SkyRef(2)=-0.001",
       "SkyRefIs=Origin,SkyRef(1)=0.5,SkyRef(2)=-1.569"
@@ -2508,44 +2509,54 @@ static void test_write_offset( void ) {
    AstFitsChan *fc;
    AstFrameSet *back;
    AstFrameSet *fs;
+   char attr[ 2 ][ 20 ];
    char what[ 300 ];
    int i;
+   int iax;
    int j;
+   int k;
 
    astBegin;
    for( i = 0; i < 4; i++ ) {
       for( j = 0; j < 2; j++ ) {
-         snprintf( what, sizeof( what ), "%s offset, %s, %s", systems[ j ],
-                   offsets[ i ].cards, offsets[ i ].settings );
-         fs = read_header( HPC_CARDS, "", &fc );
-         check( what, fs && !astTest( fs, "Epoch" ), 1, 0.0 );
-         set_all( (AstObject *) fs, offsets[ i ].settings );
-         astSetC( fs, "System", systems[ j ] );
-         astSet( fs, "%s", skyref[ j ] );
+         for( k = 0; k < 2; k++ ) {
+            snprintf( what, sizeof( what ), "%s offset, %s, %s, %s",
+                      systems[ j ], orders[ k ], offsets[ i ].cards,
+                      offsets[ i ].settings );
+            fs = read_header( HPC_CARDS, "", &fc );
+            check( what, fs && !astTest( fs, "Epoch" ), 1, 0.0 );
+            set_all( (AstObject *) fs, offsets[ i ].settings );
+            astSetC( fs, "System", systems[ j ] );
+            astSet( fs, "%s", skyref[ j ] );
 
-/* Each pair of axes is written with the longitude first. */
-         fc = astFitsChan( NULL, NULL, "FitsAxisOrder=<copy>" );
-         put_cards( fc, offsets[ i ].cards );
-         check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
-         check_text( what, card_text( fc, "CTYPE1" ), "OFLN-TAN" );
-         check( what, card_count( fc, "CTYPE1A" ), 1, 0.0 );
+/* The longitude is written first if the order of the axes is copied. */
+            fc = astFitsChan( NULL, NULL, "FitsAxisOrder=%s", orders[ k ] );
+            put_cards( fc, offsets[ i ].cards );
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            if( k == 1 ) check_text( what, card_text( fc, "CTYPE1" ), "OFLN-TAN" );
+            check( what, card_count( fc, "CTYPE1A" ), 1, 0.0 );
 
 /* The system and the offsets are read as they were. So are the directions,
    once the original has the date and the observer that were read. */
-         back = read_back( fc );
-         check( what, back != NULL, 1, 0.0 );
-         if( !back ) continue;
-         check_text( what, astGetC( back, "SkyRefIs" ), "Origin" );
-         check( what, astGetD( back, "SkyRef(1)" ), astGetD( fs, "SkyRef(1)" ),
-                1.0E-12 );
-         check( what, astGetD( back, "SkyRef(2)" ), astGetD( fs, "SkyRef(2)" ),
-                1.0E-12 );
-         astClear( fs, "SunObsLon" );
-         astClear( fs, "SunObsLat" );
-         astClear( fs, "SunObsDist" );
-         set_all( (AstObject *) fs, offsets[ i ].read );
-         check_round( what, back, fs, TRIPTOL );
-         check_error( what, 0 );
+            back = read_back( fc );
+            check( what, back != NULL, 1, 0.0 );
+            if( !back ) continue;
+            check_text( what, astGetC( back, "SkyRefIs" ), "Origin" );
+            for( iax = 0; iax < 2; iax++ ) {
+               snprintf( attr[ 0 ], sizeof( attr[ 0 ] ), "SkyRef(%d)",
+                         astGetI( back, iax ? "LatAxis" : "LonAxis" ) );
+               snprintf( attr[ 1 ], sizeof( attr[ 1 ] ), "SkyRef(%d)",
+                         astGetI( fs, iax ? "LatAxis" : "LonAxis" ) );
+               check( what, astGetD( back, attr[ 0 ] ),
+                      astGetD( fs, attr[ 1 ] ), 1.0E-12 );
+            }
+            astClear( fs, "SunObsLon" );
+            astClear( fs, "SunObsLat" );
+            astClear( fs, "SunObsDist" );
+            set_all( (AstObject *) fs, offsets[ i ].read );
+            check_round( what, back, fs, TRIPTOL );
+            check_error( what, 0 );
+         }
       }
    }
    astEnd;
