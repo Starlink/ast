@@ -153,6 +153,10 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 *     24-DEC-2026 (TIMJ):
 *        Note in SolarPole where else the direction of the solar pole is
 *        held.
+*     24-DEC-2026 (TIMJ):
+*        Helioprojective-Cartesian longitudes returned by astSTPConv, and so
+*        by the HPCEQ and EQHPC conversions, are now in the range -PI to PI.
+*        They were in the range zero to 2.PI.
 *class--
 */
 
@@ -1959,7 +1963,8 @@ void astSTPConv1_( double mjd, int in_sys, double in_obs[3], double in[3],
 
 *  Notes:
 *     - The "in" and "out" arrays may safely point to the same memory.
-*     - Output longitude values are always in the range 0 - 2.PI.
+*     - Output longitude values are in the range -PI to PI for the AST__HPC
+*     system, and 0 - 2.PI for all other systems.
 
 *-
 */
@@ -2043,7 +2048,8 @@ void astSTPConv_( double mjd, int n, int in_sys, double in_obs[3],
 
 *  Notes:
 *     - The "in" and "out" arrays may safely point to the same memory.
-*     - Output longitude values are always in the range 0 - 2.PI.
+*     - Output longitude values are in the range -PI to PI for the AST__HPC
+*     system, and 0 - 2.PI for all other systems.
 
 *  Supported Coordinate Systems:
 *     Coordinate systems are either spherical or Cartesian, and are right
@@ -2195,7 +2201,8 @@ static void STPConv( double mjd, int ignore_origins, int n, int in_sys,
 *        Pointer to the inherited status variable.
 
 *  Notes:
-*     - Output longitude values are always in the range 0 - 2.PI.
+*     - Output longitude values are in the range -PI to PI for the AST__HPC
+*     system, and 0 - 2.PI for all other systems.
 *     - The "in" and "out" arrays may safely point to the same memory.
 *     - The contents of the output array is left unchanged if an error
 *     has already occurred.
@@ -2456,7 +2463,10 @@ static void STPConv( double mjd, int ignore_origins, int n, int in_sys,
              p[ 2 ] != AST__BAD ) {
              palDvn( p, q, &radius );
              palDcc2s( q, &lng, &lat );
-             *(px++) = palDranrm( lng );
+
+/* The longitude is in the range -PI to PI. Leave it there for AST__HPC, so
+   that it does not jump at the centre of the sun. */
+             *(px++) = ( out_sys == AST__HPC ) ? lng : palDranrm( lng );
              *(py++) = lat;
              *(pz++) = radius;
          } else {
@@ -3397,13 +3407,19 @@ f     This value should then be supplied to AST_SLAADD in ARGS(1).
 *     aberration are taken into account in the conversions but the effects
 *     of atmospheric refraction are not.
 *
+*     The Helioprojective-Cartesian longitude returned by the "EQHPC"
+*     conversion, and by the inverse of the "HPCEQ" conversion, is in the
+*     range -PI to PI. It is zero at the centre of the solar disc and
+*     increases to the west.
+*
 *     The Helioprojective-Radial coordinates used by the "HPREQ" and "EQHPR"
 *     conversions follow the FITS convention (Thompson 2006, Astron.
 *     Astrophys. 449, 791). The longitude is the position angle about the
 *     centre of the solar disc, measured from solar north through east. The
 *     latitude is the angular distance from the centre of the disc, less 90
 *     degrees, so that the centre of the disc is at a latitude of -90 degrees
-*     and the latitude increases outwards.
+*     and the latitude increases outwards. Helioprojective-Radial longitudes
+*     are returned in the range zero to 2.PI.
 
 *--
 */

@@ -378,6 +378,12 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *     24-DEC-2026 (TIMJ):
 *        System: say when two unknown celestial coordinate systems are taken
 *        to be the same.
+*     24-DEC-2026 (TIMJ):
+*        System and AlignSystem: describe the helioprojective coordinate
+*        systems of a SkyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvertX: flag the template used for the first match, so that a
+*        class can make both matches in the same way.
 *class--
 */
 
@@ -3311,6 +3317,14 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    the common axis number/order). */
             common0 = astCopy( icom ? from : to );
             astSetPreserveAxes( common0, 0 );
+
+/* Flag this copy as the template for the first of two matches, and say which
+   of the supplied Frames it came from. A class for which the choice of
+   alignment system depends on both of the supplied Frames can then make that
+   choice in the first match, and pass it on to the second match by storing
+   it in "common1". */
+            astSetFrameFlags( common0, astGetFrameFlags( common0 ) |
+                              ( icom ? AST__FROMFLAG : AST__TOFLAG ) );
 
 /* Also, if the current domain is not blank, set the Domain attribute (so
    we will only find coordinate systems which match the current
@@ -10911,6 +10925,14 @@ static void SetFrameFlags( AstFrame *this, int flags, int *status ){
 *        0 - Used to indicate if the Frame is currently involved in an
 *        attempt to restore the integrity of a FrameSet following
 *        changes to the attribute values of the Frame.
+*
+*        1 - Used to indicate that the Frame is a copy of the "to" Frame
+*        supplied to astConvert, and is being used as the template in the
+*        first of the two matches that astConvert makes. The target of that
+*        match is the "from" Frame, and its result is a temporary Frame that
+*        is then used as the template to match the "to" Frame.
+*
+*        2 - As for bit 1, but with the "to" and "from" Frames swapped.
 
 *-
 */
@@ -13873,7 +13895,34 @@ f     The Mapping returned by astFindFrame or astConvert will use the
 *        The AlignSystem attribute of a FrameSet is the same as that of its
 *        current Frame (as specified by the Current attribute).
 *     SkyFrame
-*        The default AlignSystem attribute for a SkyFrame is "ICRS".
+*        The default AlignSystem attribute for a SkyFrame is "ICRS". The
+*        exception is that two SkyFrames which both have a System value of
+*        "HPC" or "HPR" are aligned in "HPC" if no AlignSystem value has been
+*        set.
+*
+*        Aligning in "HPC" keeps each position at the same offset from the
+*        centre of the Sun, as each observer sees it, whatever the Epochs and
+*        the positions of the two observers (see attribute SunObsDist). A
+*        feature on the Sun has nearly the same offsets for all observers who
+*        look at the same time and are near the Earth. The offsets seen from
+*        the centre of the Earth differ by less than 0.3 arc-seconds from
+*        those seen by an observer as far out as geosynchronous orbit, but by
+*        about 10 arc-seconds from those seen at the L1 point between the
+*        Earth and the Sun. If the observers are far apart, the result has no
+*        meaning on the disc of the Sun, since each observer sees a different
+*        point on the Sun at a given offset. No allowance is made for the
+*        rotation of the Sun between the two Epochs.
+*
+*        Set AlignSystem to "ICRS" to align two such SkyFrames by direction
+*        on the sky instead. Images of the Sun then only overlap if the Sun
+*        was in the same direction for both observers. It moves by about a
+*        degree each day as seen from the Earth.
+*
+c        Note, astEqual only tests whether two Frames are related by a unit
+f        Note, AST_EQUAL only tests whether two Frames are related by a unit
+*        Mapping. So by default it finds that two "HPC" SkyFrames are equal
+*        even if they have different observers or Epochs. Compare the values
+*        of the attributes to find out if they differ.
 *     SpecFrame
 *        The default AlignSystem attribute for a SpecFrame is "Wave"
 *        (wavelength).
@@ -14009,6 +14058,42 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        zero longitude at the date given by the Epoch attribute. Attempts to
 *        set a value for the Equinox attribute will be ignored, since this
 *        system is always referred to J2000.0.
+*
+*        - "HPC": Helioprojective-Cartesian coordinates, which give
+*        directions relative to the centre of the Sun, as seen by a
+*        particular observer. The centre of the Sun is at zero longitude and
+*        zero latitude, and the north pole of the Sun is on the meridian of
+*        zero longitude. Longitude increases to the west, which is the
+*        opposite direction to right ascension. By default, values are
+*        formatted in arc-seconds, and longitudes to the east of the centre
+*        of the Sun are negative (see attribute NegLon).
+*
+*        The position of the Sun on the sky depends on the date and on where
+*        it is seen from, so this system should be qualified by an Epoch, in
+*        the TDB timescale, and by the position of the observer. The observer
+*        can be anywhere in the solar system. The position is given by the
+*        SunObsLon, SunObsLat and SunObsDist attributes, or by ObsLon, ObsLat
+*        and ObsAlt for an observer on the Earth, and is the centre of the
+*        Earth if none of these is set. See attribute SunObsDist for details.
+*
+*        Two SkyFrames that use "HPC" or "HPR" are aligned in "HPC" unless
+*        the AlignSystem attribute has been set. For this reason, changing the
+*        Epoch or the observer of the current Frame of a FrameSet that is
+*        already in one of these systems does not change the coordinates of
+*        any position, and so changes the directions on the sky that they
+*        represent. When the System of a FrameSet is changed to "HPC" or
+c        "HPR", set the Epoch and the observer first, or in the same call to
+c        astSet.
+f        "HPR", set the Epoch and the observer first, or in the same call to
+f        AST_SET.
+*
+*        - "HPR": Helioprojective-Radial coordinates, which give the same
+*        directions as "HPC" in polar form. The longitude is the position
+*        angle around the centre of the Sun, measured from solar north through
+*        east. The latitude is the angular distance from the centre of the
+*        Sun, less 90 degrees, as in FITS. So the centre of the Sun is at a
+*        latitude of -90 degrees. This system should be qualified in the same
+*        way as "HPC".
 *
 *        - "ICRS": The Internation Celestial Reference System, realised
 *        through the Hipparcos catalogue. Whilst not an equatorial system

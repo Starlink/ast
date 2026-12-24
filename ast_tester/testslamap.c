@@ -215,6 +215,19 @@ int main( void ) {
       check_map( "Inverse of HPR to HPC", sm, 0, 0.0833332746, -0.1249996695,
                  213.69006753, -89.84976904, 1.0E-10 );
 
+/* A position to the east of the centre of the disc.  The
+   Helioprojective-Cartesian longitude is negative, but the
+   Helioprojective-Radial longitude is always positive. */
+      check_map( "HPR to HPC (east)", sm, 1, 71.56505118, -89.82431846,
+                 -0.1666661966, 0.0555553031, 1.0E-10 );
+      check_map( "Inverse of HPR to HPC (east)", sm, 0, -0.1666661966,
+                 0.0555553031, 71.56505118, -89.82431846, 1.0E-10 );
+      sm = astSlaMap( 0, " " );
+      astSlaAdd( sm, "HPCEQ", 4, hpc );
+      astSlaAdd( sm, "EQHPR", 4, hpc );
+      check_map( "Inverse of HPC to HPR (east)", sm, 0, 71.56505118,
+                 -89.82431846, -0.1666661966, 0.0555553031, 1.0E-10 );
+
 /* A bad latitude stays bad. */
       sm = astSlaMap( 0, " " );
       astSlaAdd( sm, "HPREQ", 4, hpc );

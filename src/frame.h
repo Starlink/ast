@@ -546,6 +546,8 @@
 *        Add Dtai attribute.
 *     29-SEP-2026 (EMB):
 *        Added astFreeFrameGlobals.
+*     24-DEC-2026 (TIMJ):
+*        Added AST__TOFLAG and AST__FROMFLAG.
 *-
 */
 
@@ -588,6 +590,8 @@
 
 /* Flag bitmasks for use with astSetFrameFlags. */
 # define AST__INTFLAG 1  /* FrameSet integrity is currently being restored */
+# define AST__TOFLAG 2   /* Template made by astConvert from the "to" Frame */
+# define AST__FROMFLAG 4 /* Template made by astConvert from the "from" Frame */
 
 /* Define constants used to size global arrays in this module. */
 #define AST__FRAME_LABEL_BUFF_LEN 100       /* Max length of default axis Label string */
