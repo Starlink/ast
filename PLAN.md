@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 141 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 142 default tests + 20 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (141 default + 20 conditional PLplot + 1 optional)
+### Test inventory (142 default + 20 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -250,9 +250,12 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers rotated cubes with a spectral axis in m, nm, Hz and J, on each axis and with several pixel sizes, and headers with more WCS axes than pixel axes: each must recover its pixel positions, and be written as a FITS-WCS header that gives the same world coordinates.
   It covers integral-field images in which the spectral axis varies across the image at an angle to the pixel axes, and the fixtures `ifu.head` and `degen1.ast`, all of which must also be written correctly.
   It covers two invertible MatrixMaps that are merged by astSimplify, a matrix whose columns carry the units, and singular matrices at several scales, which must have no inverse.
+  It covers matrices that must cancel with their inverses although their axes have very different units, and rotations by very small angles, which must not be lost.
   It covers a MatrixMap that is fed with a constant, whose contribution to the other axes must survive astSimplify.
   It covers a matrix whose inverse has an element that should be zero, which must not be changed by rounding errors.
   It covers the other functions that solve a matrix: the iterative inverses of PolyMap, SplineMap and ChebyMap must not depend on the units of the outputs, a PolyMap whose outputs are not independent must have no inverse position in two, three or four dimensions, astResample and astRebinSeq must conserve flux between 3-D grids of very different pixel size, and astQuadApprox must fit a quadratic exactly over a region of any size and offset.
+- testalign — the Mapping that astConvert finds between the pixels of two images must be accurate.
+  It covers images whose reference points differ by between a microarcsecond and 10 milliarcseconds, with pixels of several sizes.
 - testfitswrite — an unusual FrameSet must be written to a FITS header without harm.
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.

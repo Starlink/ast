@@ -283,6 +283,15 @@ f     The MatrixMap class does not define any new routines beyond those
 *        element below DBL_EPSILON was ignored, whatever the units of the
 *        axes, so a constant that is fed to a MatrixMap could lose its
 *        effect on the other axes when the Mapping was simplified.
+*     24-DEC-2026 (TIMJ):
+*        CompressMatrix: reduce the relative size of an off-diagonal element
+*        that is set to zero from sqrt(DBL_EPSILON) to 1.0E3*DBL_EPSILON.
+*        In a rotation matrix the larger value is an angle of 3
+*        milliarcseconds, so the shift between two images could be lost.
+*        Multiply: set an element of the product to zero if it is no larger
+*        than the rounding errors in the terms that are added to form it. A
+*        matrix now cancels with its inverse whatever the units of its
+*        axes.
 *class--
 */
 
@@ -301,6 +310,14 @@ f     The MatrixMap class does not define any new routines beyond those
 /* A special determinant value that indicates a singular matrix (AST__BAD
    cannot be used as it is used to indicate "determinant not yet found"). */
 #define NODET (AST__BAD/2)
+
+/* An element of a matrix is assumed to be zero, apart from rounding errors, if
+   it is no larger than this fraction of the terms that were added to form it,
+   or of the largest elements in both its row and its column. In a rotation
+   matrix it is an angle of 0.05 microarcseconds. It is large enough to include
+   the errors in elements that have been rounded to 14 significant digits, as
+   they often are in FITS headers. */
+#define MTRZERO (1.0E3*DBL_EPSILON)
 
 /* The largest number of rows for which astMtrSolve allocates no memory. */
 #define MTRSOLVE_NSMALL 10
@@ -794,8 +811,8 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
    } else {
       new_form = FULL;
 
-/* Find the maximum absolute value in each column. Scale by
-   sqrt(DBL_EPSILON) to be come a lower limit for non-zero values. */
+/* Find the maximum absolute value in each column. Scale by MTRZERO to become
+   a lower limit for non-zero values. */
       colmax = astMalloc( ncol*sizeof( double ) );
       if( colmax ) {
          for( j = 0; j < ncol; j++ ) {
@@ -809,12 +826,12 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                }
                i += ncol;
             }
-            colmax[ j ] *= sqrt( DBL_EPSILON );
+            colmax[ j ] *= MTRZERO;
          }
       }
 
-/* Find the maximum absolute value in each row. Scale by
-   sqrt(DBL_EPSILON) to be come a lower limit for non-zero values. */
+/* Find the maximum absolute value in each row. Scale by MTRZERO to become a
+   lower limit for non-zero values. */
       rowmax = astMalloc( nrow*sizeof( double ) );
       if( rowmax ) {
          for( k = 0; k < nrow; k++ ) {
@@ -828,7 +845,7 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                }
                i++;
             }
-            rowmax[ k ] *= sqrt( DBL_EPSILON );
+            rowmax[ k ] *= MTRZERO;
          }
       }
 
@@ -863,10 +880,10 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                      if( *a != 1.0 && new_form == UNIT ) new_form = DIAGONAL;
 
 /* If this is not a diagonal element, and the element value is not zero,
-   then the matrix is not a diagonal matrix. Allow a tolerance of
-   SQRT(DBL_EPSILON) times the largest value in the same row or column as
-   the current matrix element. That is, an element must be insignificant
-   to both its row and its column to be considered as effectively zero.
+   then the matrix is not a diagonal matrix. Allow a tolerance of MTRZERO
+   times the largest value in the same row or column as the current matrix
+   element. That is, an element must be insignificant to both its row and
+   its column to be considered as effectively zero.
    Replace values less than this limit with zero. */
                   } else {
                      mval = fabs( *a );
@@ -3799,6 +3816,7 @@ static AstMatrixMap *Multiply( AstMatrixMap *this, AstMatrixMap *a,
    double *a_matrix;         /* Pointer to the forward "a" matrix */
    double *a_row;            /* Pointer to start of current row in "a" */
    double a_val;             /* Current element value from "a" */
+   double absum;             /* Sum of absolute values of dot product terms */
    double factor;            /* Diagonal matrix term */
    double *new_matrix;       /* Pointer to the new forward "this" matrix */
    double *new_val;          /* Pointer to current output element value */
@@ -3953,16 +3971,26 @@ static AstMatrixMap *Multiply( AstMatrixMap *this, AstMatrixMap *a,
 /* Form the dot product of the current row from "a", and the current
    column from "this", checking for bad values. */
                sum = 0.0;
+               absum = 0.0;
                for( i = 0; i < ncol_a; i++ ){
                   a_val = a_row[ i ];
                   this_val = this_col[ i*ncol_this ];
                   if( a_val != AST__BAD && this_val != AST__BAD ){
                      sum += a_val*this_val;
+                     absum += fabs( a_val*this_val );
                   } else {
                      sum = AST__BAD;
                      break;
                   }
                }
+
+/* If the terms cancel each other, only rounding errors are left. They are
+   compared with the terms because each of these may be far larger than any
+   element of the product. If the units of the axes are very different, that
+   is usually so for the product of a matrix and its inverse. A sum that has
+   overflowed is left as it is. */
+               if( sum != AST__BAD && absum <= DBL_MAX &&
+                   fabs( sum ) <= MTRZERO*absum ) sum = 0.0;
 
 /* Store the output matrix element value. */
                *(new_val++) = sum;

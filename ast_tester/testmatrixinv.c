@@ -26,6 +26,9 @@
  *     - so can the fixtures that have more WCS axes than pixel axes;
  *     - simplifying two MatrixMaps that both have an inverse does not lose
  *       the inverse;
+ *     - a matrix cancels with its inverse, whatever the units of its axes;
+ *     - a very small rotation is not lost when a MatrixMap is created or
+ *       simplified;
  *     - simplifying a MatrixMap that is fed with a constant does not lose
  *       the contribution of the constant to the other axes;
  *     - a matrix whose inputs, rather than outputs, have very different
@@ -380,6 +383,79 @@ static void testsimplify( void ) {
    }
    checkinverse( "simplified rotation and scaling", simp );
    astEnd;
+}
+
+/* Multiplying a matrix by its inverse gives a unit matrix. The rounding
+   error in an element of the product is a small fraction of the terms that are
+   added to form it, and these may be many orders of magnitude larger than the
+   diagonal elements if the axes have different units. The two matrices belong to
+   different MatrixMaps, as they do when two arrays are aligned, and the elements
+   of the second one may have been rounded, as in a FITS header. */
+static void testcancel( void ) {
+   static const double unit[] = { 1.0, 1.0E-3, 1.0E-6, 1.0E-9, 1.0E-12 };
+
+   for( int i = 0; i < 100; i++ ) {
+      double a = 0.1 + 0.37*( i/10 ), b = 0.2 + 0.41*( i/10 );
+      double m1[] = { cos( a ), -sin( a ), 0.0,
+                      sin( a )*cos( b ), cos( a )*cos( b ), -sin( b ),
+                      sin( a )*sin( b ), cos( a )*sin( b ), cos( b ) };
+      double m2[ 9 ];
+      char text[ 50 ];
+
+      astBegin;
+      for( int j = 0; j < 9; j++ ) {
+         if( j > 5 ) m1[ j ] *= unit[ ( i % 10 )/2 ];
+         snprintf( text, sizeof( text ), "%.*G", ( i % 2 ) ? 14 : 17, m1[ j ] );
+         m2[ j ] = atof( text );
+      }
+      AstMatrixMap *map1 = astMatrixMap( 3, 3, 0, m1, " " );
+      AstMatrixMap *map2 = astMatrixMap( 3, 3, 0, m2, " " );
+      astInvert( map2 );
+      AstMapping *pixels = astSimplify( astCmpMap( map1, map2, 1, " " ) );
+      AstMapping *world = astSimplify( astCmpMap( map2, map1, 1, " " ) );
+      snprintf( text, sizeof( text ), "%smatrix %d with a unit of %g",
+                ( i % 2 ) ? "rounded " : "", i/10, unit[ ( i % 10 )/2 ] );
+      if( !astIsAUnitMap( pixels ) ) {
+         fail( text, "it does not cancel when its inverse follows it" );
+      }
+      if( !astIsAUnitMap( world ) ) {
+         fail( text, "it does not cancel when it follows its inverse" );
+      }
+      astEnd;
+   }
+}
+
+/* A rotation of the sky by a few milliarcseconds may be a large part of a pixel,
+   or many pixels, although it is only about 1.0E-8 radians. */
+static void testrotation( void ) {
+   static const double angle[] = { 1.0E-6, 1.0E-8, 1.0E-10, 1.0E-12 };
+   static const char *const message[] = {
+      "it is lost when the MatrixMap is created",
+      "it is lost when the MatrixMap is simplified",
+      "it is lost when two MatrixMaps are merged" };
+
+   for( int i = 0; i < 4; i++ ) {
+      double t = angle[ i ], a = 0.7;
+      double m1[] = { cos( t ), -sin( t ), sin( t ), cos( t ) };
+      double m2[] = { cos( a + t ), -sin( a + t ), sin( a + t ), cos( a + t ) };
+      double m3[] = { cos( a ), sin( a ), -sin( a ), cos( a ) };
+      AstMapping *map[ 3 ];
+      char text[ 50 ];
+
+      astBegin;
+      map[ 0 ] = (AstMapping *) astMatrixMap( 2, 2, 0, m1, " " );
+      map[ 1 ] = astSimplify( map[ 0 ] );
+      map[ 2 ] = astSimplify( astCmpMap( astMatrixMap( 2, 2, 0, m2, " " ),
+                                         astMatrixMap( 2, 2, 0, m3, " " ), 1,
+                                         " " ) );
+      snprintf( text, sizeof( text ), "rotation by %g radians", t );
+      for( int j = 0; j < 3; j++ ) {
+         double x = 0.0, y = 1.0, xout, yout;
+         astTran2( map[ j ], 1, &x, &y, 1, &xout, &yout );
+         if( !( fabs( xout + sin( t ) ) < 1.0E-15 ) ) fail( text, message[ j ] );
+      }
+      astEnd;
+   }
 }
 
 /* A MatrixMap in which one axis is fed with a constant, and in which that
@@ -775,6 +851,8 @@ int main( void ) {
    testtilted();
    testfixtures();
    testsimplify();
+   testcancel();
+   testrotation();
    testconstant();
    testcolumns();
    testzeros();

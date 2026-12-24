@@ -101,6 +101,7 @@ C_TESTS = \
     testfields \
     testmapmerge \
     testmatrixinv \
+    testalign \
     testfitswrite \
     testfitsaxes \
     testcast \
@@ -190,6 +191,8 @@ testmapmerge_SOURCES  = testmapmerge.c
 testmapmerge_LDADD    = $(CTEST_LDADD)
 testmatrixinv_SOURCES = testmatrixinv.c
 testmatrixinv_LDADD   = $(CTEST_LDADD)
+testalign_SOURCES     = testalign.c
+testalign_LDADD       = $(CTEST_LDADD)
 testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
 testfitsaxes_SOURCES   = testfitsaxes.c transform_oracle_util.c transform_oracle.h
