@@ -1790,6 +1790,18 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        position on any other. The Mapping was only required to be linear
 *        along each grid axis, so a Mapping with (say) a term proportional
 *        to the product of two grid axes was described as if it were linear.
+*     23-DEC-2026 (TIMJ):
+*        - CelestialAxes, SpectralAxes, OtherAxes: when an axis is described
+*        by a look-up table, return a Mapping with outputs in the order of
+*        the axes of the WCS Frame, as is done for every other algorithm.
+*        They were in the order of the FITS axes, so if this was different
+*        the header was wrong or was not written.
+*        - IsMapTab2D: return a Mapping with outputs in the order of the two
+*        WCS axes. They were in the order of the grid axes.
+*        - MakeFitsFrameSet: use a copy of the FrameSet to find the position
+*        of the reference point in FK5. The FrameSet was left with Mappings
+*        to FK5 and back again, which could stop the celestial axes being
+*        separated.
 *class--
 */
 
@@ -6455,20 +6467,11 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
                tmap1 = astAnnul( tmap1 );
                tmap3 = astAnnul( tmap3 );
 
-/* Now create a PermMap that permutes the WCS axes into the FITS axis order. */
-               for( i = 0; i < nwcs; i++ ) {
-                  inperm[ i ] = wperm[ i ];
-                  outperm[ wperm[ i ] ] = i;
-               }
-               tmap1 = (AstMapping *) astPermMap( nwcs, inperm, nwcs, outperm,
-                                                  NULL, "", status );
-
-/* Use this PermMap to permute the outputs of the "tmap2" Mapping. The
-   resulting Mapping is the Mapping from the current Frame to IWC and is
-   the Mapping to be returned as the function value. */
-               ret = (AstMapping *) astCmpMap( tmap2, tmap1, 1, " ", status );
-               tmap1 = astAnnul( tmap1 );
-               tmap2 = astAnnul( tmap2 );
+/* The resulting Mapping is the Mapping from the current Frame to IWC and is
+   the Mapping to be returned as the function value. Its outputs are in the
+   order of the WCS Frame axes, not the order of the FITS axes (see function
+   MakeIntWorld). */
+               ret = tmap2;
             }
 
 /* Free remaining resources. */
@@ -21898,7 +21901,7 @@ static AstMapping *IsMapTab2D( AstMapping *map, double scale, const char *unit,
    AstPermMap *pm;
    int *pix_axes;          /* Zero-based indices of corresponding pixel axes */
    int wcs_axes[ 2 ];      /* Zero-based indices of selected WCS axes */
-   int inperm[ 1 ];
+   int inperm[ 2 ];
    int outperm[ 2 ];
 
 /* Initialise */
@@ -21947,6 +21950,33 @@ static AstMapping *IsMapTab2D( AstMapping *map, double scale, const char *unit,
             ret = astAnnul( ret );
             pm = astAnnul( pm );
             ret = tmap;
+
+/* Otherwise, the outputs of the Mapping created by astMapSplit are in the
+   order of the grid axes, but the returned Mapping must have the grid axis
+   for the first WCS axis as its first output. Find the output that is fed by
+   the first WCS axis, and swap the outputs if it is the second one. If the
+   Mapping cannot be split in this way, use the Mappings returned by
+   IsMapTab1D instead. */
+         } else {
+            inperm[ 0 ] = 0;
+            tmap = NULL;
+            pix_axes = astMapSplit( ret, 1, inperm, &tmap );
+            if( !pix_axes || astGetNout( tmap ) != 1 ) {
+               ret = astAnnul( ret );
+            } else if( pix_axes[ 0 ] == 1 ) {
+               inperm[ 0 ] = 1;
+               inperm[ 1 ] = 0;
+               outperm[ 0 ] = 1;
+               outperm[ 1 ] = 0;
+               pm = astPermMap( 2, inperm, 2, outperm, NULL, " ", status );
+               (void) astAnnul( tmap );
+               tmap = (AstMapping *) astCmpMap( ret, pm, 1, " ", status );
+               pm = astAnnul( pm );
+               (void) astAnnul( ret );
+               ret = astClone( tmap );
+            }
+            if( tmap ) tmap = astAnnul( tmap );
+            pix_axes = astFree( pix_axes );
          }
       }
 
@@ -23044,6 +23074,7 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
    AstFrame *tfrm0;        /* Pointer to a temporary Frame */
    AstFrame *tfrm;         /* Pointer to a temporary Frame */
    AstFrame *wcsfrm;       /* Pointer to the FITS WCS Frame */
+   AstFrameSet *fk5fs;     /* FrameSet with sky axes in FK5 J2000 */
    AstFrameSet *ret;       /* The returned FrameSet */
    AstFrameSet *tfs;       /* Pointer to a temporary FrameSet */
    AstMapping *map1;       /* Pointer to pre-WcsMap Mapping */
@@ -23060,18 +23091,13 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
    AstSpecFrame *specfrm;  /* Pointer to the SpecFrame within WCS Frame */
    AstWcsMap *map2;        /* Pointer to WcsMap */
    char card[ AST__FITSCHAN_FITSCARDLEN + 1 ]; /* A FITS header card */
-   char digits_attr[ 40 ]; /* Name of Digits attribute for sky axes */
-   char equinox_attr[ 40 ];/* Name of Equinox attribute for sky axes */
-   char system_attr[ 40 ]; /* Name of System attribute for sky axes */
-   const char *eqn;        /* Pointer to original sky Equinox value */
+   char attr[ 40 ];        /* Name of an attribute of a sky axis */
    const char *extunit;    /* External units string */
    const char *intunit;    /* Internal units string */
-   const char *skysys;     /* Pointer to original sky System value */
    double con;             /* Constant axis value */
    double reflat;          /* Celestial latitude at reference point */
    double reflon;          /* Celestial longitude at reference point */
    int *perm;              /* Pointer to axis permutation array */
-   int digs[ 2 ];          /* Original value of axis Digits attribute */
    int iax;                /* Axis index */
    int icurr;              /* Index of original current Frame in returned FrameSet */
    int ilat;               /* Celestial latitude index within WCS Frame */
@@ -23319,23 +23345,17 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
 
 /* The RefRA and RefDec attributes of the SpecFrame must be set in FK5
    J2000. Therefore we need to know the celestial reference point in
-   FK5 J2000. Modify the SkyFrame within the FrameSet to represent FK5
-   J2000, noting the original sky system and equinox first so that they
-   can be re-instated (if set) later on. */
-               sprintf( system_attr, "System(%d)", ilon + 1 );
-               if( astTest( tfs, system_attr ) ) {
-                  skysys = astGetC( tfs, system_attr );
-               } else {
-                  skysys = NULL;
-               }
-               astSetC( tfs, system_attr, "FK5" );
-               sprintf( equinox_attr, "Equinox(%d)", ilon + 1 );
-               if( astTest( tfs, equinox_attr ) ) {
-                  eqn = astGetC( tfs, equinox_attr );
-               } else {
-                  eqn = NULL;
-               }
-               astSetC( tfs, equinox_attr, "J2000" );
+   FK5 J2000. Modify the SkyFrame within a copy of the FrameSet to represent
+   FK5 J2000. This is not done within the FrameSet itself because the
+   conversion to FK5, and the conversion back to the original system, would
+   then both be left in the Mapping. They do not always cancel when the
+   Mapping is simplified, in which case the longitude and latitude axes
+   cannot be separated. */
+               fk5fs = astCopy( tfs );
+               snprintf( attr, sizeof( attr ), "System(%d)", ilon + 1 );
+               astSetC( fk5fs, attr, "FK5" );
+               snprintf( attr, sizeof( attr ), "Equinox(%d)", ilon + 1 );
+               astSetC( fk5fs, attr, "J2000" );
 
 /* The reference point for the celestial axes is defined by the WcsMap
    contained within the Mapping. Split the mapping up into a list of serial
@@ -23344,7 +23364,7 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
    Mappings up to (but not including) the WcsMap, the second returned Mapping
    is the (inverted) WcsMap, and the third returned Mapping is anything
    following the WcsMap. Only proceed if one and only one WcsMap is found. */
-               tmap0 = astGetMapping( tfs, AST__BASE, AST__CURRENT );
+               tmap0 = astGetMapping( fk5fs, AST__BASE, AST__CURRENT );
                if( SplitMap( tmap0, astGetInvert( tmap0 ), ilon, ilat, &map1, &map2, &map3, status ) ){
 
 /* The reference point in the celestial coordinate system is found by
@@ -23355,35 +23375,14 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
 /* Use reflon and reflat (which represent FK5 J2000 RA and Dec) to set
    the values of the SpecFrame RefRA and RefDec attributes. Format the
    values first so that we can use the FrameSet astSetC method, and so
-   maintain the FrameSet integrity. Use "tfs" rather than "wcsfrm" when
-   calling astFormat, as "wcsfrm" is not affected by the above change
-   to the current frame of "tfs" (i.e. astAddFrame takes a deep copy of the
-   supplied Frame). Also, temporarily set the Digits value of the
-   SkyFrame to a large value (20) so that no precision is lost. */
-
-                     for( iax= 0; iax < 2; iax++ ){
-                        sprintf( digits_attr, "Digits(%d)", ( iax ? ilon : ilat ) + 1 );
-                        if( astTest( tfs, digits_attr ) ){
-                           digs[ iax ] = astGetI( tfs, digits_attr );
-                        } else {
-                           digs[ iax ] = -1;
-                        }
-                        astSetI( tfs, digits_attr, 20 );
-                     }
-
-                     astSetC( tfs, "RefRA", astFormat( tfs, ilon, reflon ) );
-                     astSetC( tfs, "RefDec", astFormat( tfs, ilat, reflat ) );
-
-/* Reinstate the original Digits value for the longitude and latitude
-   axes if originally set. Otherwise, clear them. */
-                     for( iax = 0; iax < 2; iax++ ){
-                        sprintf( digits_attr, "Digits(%d)", ( iax ? ilon : ilat ) + 1 );
-                        if( digs[ iax ] == -1 ){
-                           astClear( tfs, digits_attr );
-                        } else {
-                           astSetI( tfs, digits_attr, digs[ iax ] );
-                        }
-                     }
+   maintain the FrameSet integrity. Set the Digits value of the SkyFrame
+   to a large value (20) so that no precision is lost. */
+                     snprintf( attr, sizeof( attr ), "Digits(%d)", ilon + 1 );
+                     astSetI( fk5fs, attr, 20 );
+                     snprintf( attr, sizeof( attr ), "Digits(%d)", ilat + 1 );
+                     astSetI( fk5fs, attr, 20 );
+                     astSetC( tfs, "RefRA", astFormat( fk5fs, ilon, reflon ) );
+                     astSetC( tfs, "RefDec", astFormat( fk5fs, ilat, reflat ) );
 
 /* If succesfull, return a pointer to the FrameSet. */
                      if( astOK ) ret = astClone( tfs );
@@ -23402,11 +23401,8 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
                }
                tmap0 = astAnnul( tmap0 );
 
-/* Re-instate the original sky system and equinox. */
-               if( skysys ) astSetC( tfs, system_attr, skysys );
-               if( eqn ) astSetC( tfs, equinox_attr, eqn );
-
 /* Release resources. */
+               fk5fs = astAnnul( fk5fs );
                tfs = astAnnul( tfs );
             }
          }
@@ -25665,8 +25661,6 @@ static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
    AstMapping *map;        /* FITS pixel->WCS Mapping */
    AstMapping *ret;        /* Returned Mapping */
    AstMapping *tmap0;      /* Pointer to a temporary Mapping */
-   AstMapping *tmap1;      /* Pointer to a temporary Mapping */
-   AstPermMap *pm;         /* PermMap pointer */
    AstPointSet *pset1;     /* PointSet holding central pixel position */
    AstPointSet *pset2;     /* PointSet holding reference WCS position */
    char buf[80];           /* Text buffer */
@@ -25678,12 +25672,9 @@ static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
    double *ubnd_p;         /* Pointer to array of upper pixel bounds */
    double crval;           /* The value for the FITS CRVAL keyword */
    double err;             /* Rounding error in the axis value */
-   int *inperm;            /* Pointer to permutation array for input axes */
-   int *outperm;           /* Pointer to permutation array for output axes */
    int extver;             /* Table version number for -TAB headers */
    int fits_i;             /* FITS WCS axis index */
    int force_tab;          /* Use TAB even if another code could be used? */
-   int i;                  /* Loop count */
    int iax;                /* WCS Frame axis index */
    int icolindex;          /* Index of table column holding index vector */
    int icolmain;           /* Index of table column holding main coord array */
@@ -25849,34 +25840,12 @@ static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
                   astMapPut0A( store->tables, AST_TABEXTNAME, table, NULL );
 
 /* Create the WCS -> IWC Mapping (AST uses grid coords as IWC coords for
-   the -TAB algorithm). First, get a Mapping that combines the TAB axis
-   Mapping( tmap0) in parallel with one or two UnitMaps in order to put
-   the TAB axis at the required index. */
-                  tmap1 = AddUnitMaps( tmap0, iax, nwcs, status );
-
-/* Now get a PermMap that permutes the WCS axes into the FITS axis order. */
-                  inperm = astMalloc( sizeof( double )*nwcs );
-                  outperm = astMalloc( sizeof( double )*nwcs );
-                  if( astOK ) {
-                     for( i = 0; i < nwcs; i++ ) {
-                        inperm[ i ] = wperm[ i ];
-                        outperm[ wperm[ i ] ] = i;
-                     }
-                  }
-                  pm = astPermMap( nwcs, inperm, nwcs, outperm, NULL, "",
-                                   status );
-
-/* Combine these two Mappings in series, to get the Mapping from WCS to
-   IWC. */
-                  axmap = (AstMapping *) astCmpMap( pm, tmap1, 1, " ",
-                                                    status );
-
-/* Free resources. */
-                  inperm = astFree( inperm );
-                  outperm = astFree( outperm );
-                  pm = astAnnul( pm );
+   the -TAB algorithm). Combine the TAB axis Mapping (tmap0) in parallel
+   with one or two UnitMaps in order to put the TAB axis at the required
+   index. As for the other algorithms, the IWC axes are in the same order
+   as the WCS Frame axes. */
+                  axmap = AddUnitMaps( tmap0, iax, nwcs, status );
                   tmap0 = astAnnul( tmap0 );
-                  tmap1 = astAnnul( tmap1 );
                }
                if( table ) table = astAnnul( table );
             }
@@ -31946,7 +31915,6 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    AstMapping *tmap4;      /* A temporary Mapping */
    AstMapping *tmap5;      /* A temporary Mapping */
    AstMapping *tmap6;      /* A temporary Mapping */
-   AstPermMap *pm;         /* PermMap pointer */
    AstSpecFrame *specfrm;  /* The SpecFrame defining current WCS axis */
    char *cname;            /* Pointer to CNAME value */
    char ctype[ MXCTYPELEN ]; /* The value for the FITS CTYPE keyword */
@@ -31980,10 +31948,8 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    double xval;            /* Value of "X" system at reference point  */
    double xyz[3];          /* Geocentric position vector (in m) */
    double zsource;         /* Redshift of source */
-   int *inperm;            /* Pointer to permutation array for input axes */
    int *pins;              /* Pixel axes feeding the spectral axis */
    int constant;           /* Is the axis value the same at every pixel? */
-   int *outperm;           /* Pointer to permutation array for output axes */
    int extver;             /* Table version number for -TAB headers */
    int fits_i;             /* FITS WCS axis index for current WCS axis */
    int iax;                /* Axis index */
@@ -31993,7 +31959,6 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    int ipix;               /* Pixel axis index */
    int ix;                 /* System index */
    int linear;             /* Is the "X" system linear in pixel coordinates? */
-   int j;                  /* Loop count */
    int npix;               /* Number of pixel axes */
    int nwcs;               /* Number of WCS axes */
    int pax;                /* Pixel axis corresponding to iax */
@@ -32536,34 +32501,12 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                   astMapPut0A( store->tables, AST_TABEXTNAME, table, NULL );
 
 /* Create the WCS -> IWC Mapping (AST uses grid coords as IWC coords for
-   the -TAB algorithm). First, get a Mapping that combines the TAB axis
-   Mapping( tmap0) in parallel with one or two UnitMaps in order to put
-   the TAB axis at the required index. */
-                  tmap1 = AddUnitMaps( tmap0, iax, nwcs, status );
-
-/* Now get a PermMap that permutes the WCS axes into the FITS axis order. */
-                  inperm = astMalloc( sizeof( double )*nwcs );
-                  outperm = astMalloc( sizeof( double )*nwcs );
-                  if( astOK ) {
-                     for( j = 0; j < nwcs; j++ ) {
-                        inperm[ j ] = wperm[ j ];
-                        outperm[ wperm[ j ] ] = j;
-                     }
-                  }
-                  pm = astPermMap( nwcs, inperm, nwcs, outperm, NULL, "",
-                                   status );
-
-/* Combine these two Mappings in series, to get the Mapping from WCS to
-   IWC. */
-                  axmap = (AstMapping *) astCmpMap( pm, tmap1, 1, " ",
-                                                    status );
-
-/* Free resources. */
-                  inperm = astFree( inperm );
-                  outperm = astFree( outperm );
-                  pm = astAnnul( pm );
+   the -TAB algorithm). Combine the TAB axis Mapping (tmap0) in parallel
+   with one or two UnitMaps in order to put the TAB axis at the required
+   index. As for the other algorithms, the IWC axes are in the same order
+   as the WCS Frame axes. */
+                  axmap = AddUnitMaps( tmap0, iax, nwcs, status );
                   tmap0 = astAnnul( tmap0 );
-                  tmap1 = astAnnul( tmap1 );
                }
                if( table ) table = astAnnul( table );
             }

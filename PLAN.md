@@ -267,6 +267,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
   It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies.
   It covers a spectral axis that is not quite linear, and spectra in which the number of channels is not known when the header is written.
+  It covers look-up tables for a spectral axis, a simple axis and a pair of celestial axes, for every order of the pixel and world axes.
   It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
   It covers CAR images whose reference pixel must be moved by whole turns.

@@ -28,6 +28,8 @@
 *         another one, with values that are very small or very large in the
 *         units used, a spectral axis that is not quite linear, and spectra
 *         in which the number of channels is not known.
+*       - Axes that can only be described by a look-up table ("-TAB"), with
+*         every order of the pixel and world coordinate axes.
 *       - A logarithmic axis.
 *       - Mappings that are linear along each pixel axis, but in which the
 *         effect of one axis depends on the position on another. These must
@@ -67,9 +69,14 @@
    millionth of a pixel, and most arrays have at least 30 pixels on an axis. */
 #define TOL 1.0E-7
 
+/* The same for a look-up table, which is accurate to about a tenth of a
+   pixel. */
+#define TABTOL 4.0E-3
+
 /* The largest acceptable error in a pixel position found from the world
-   coordinates, in pixels. */
+   coordinates, in pixels. The second value is for look-up tables. */
 #define PIXTOL 1.0E-4
+#define TABPIXTOL 1.0
 
 /* The rounding error allowed in a celestial position, in radians, and in any
    other value, as a fraction of the value. */
@@ -991,6 +998,108 @@ static void testspectra( void ) {
    astEnd;
 }
 
+/* Arrays in which a spectral axis, a simple axis or a pair of celestial axes
+   can only be described by a look-up table. Use every order of the pixel axes
+   and of the world axes. Each world axis varies along a different pixel axis,
+   or is constant, or the two celestial axes both vary along the same pixel
+   axis (as they do along a slit). */
+static void testtables( void ) {
+   static const struct {
+      const char *name;
+      int sky;
+      const char *other;
+   } tables[] = { { "spectrum-table", 0, "FREQ" }, { "simple-table", 0, "DIST" },
+                  { "sky-table", 1, "" }, { "all-table", 1, "WAVE" } };
+   static const int order[ 6 ][ 3 ] = { { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 },
+                                        { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 } };
+   static const int source[ 14 ][ 3 ] = { { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 },
+                                          { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 },
+                                          { 1, 2, 0 }, { 2, 1, 0 }, { 1, 0, 2 },
+                                          { 2, 0, 1 }, { 0, 1, 2 }, { 0, 2, 1 },
+                                          { 1, 1, 2 }, { 2, 2, 1 } };
+   static const int full[] = { 60, 60, 100 };
+   static const double pixel[] = { 15.0, 15.0, 15.0 };
+   static const int skyaxes[] = { 1, 2 }, lastaxis = 3;
+   char test[ 100 ];
+   int out[ 3 ];
+
+/* Separate the celestial and spectral axes of a cube. */
+   astBegin;
+   AstFrameSet *whole = cube( 3, 0, "FREQ", "Hz", 3.45E11, 1.0E7 );
+   AstFrame *world = astGetFrame( whole, AST__CURRENT );
+   AstFrame *linsky = astPickAxes( world, 2, skyaxes, NULL );
+   AstFrame *spectrum = astPickAxes( world, 1, &lastaxis, NULL );
+   AstMapping *linskymap, *linmap;
+   astMapSplit( mapping( whole ), 2, skyaxes, out, &linskymap );
+   astMapSplit( mapping( whole ), 1, &lastaxis, out, &linmap );
+
+   for( int i = 0; i < 4; i++ ) {
+      for( int j = 0; j < 14; j++ ) {
+
+/* A pair of celestial axes cannot be described by a look-up table if one of
+   them is constant. */
+         if( tables[ i ].sky && !( source[ j ][ 0 ] && source[ j ][ 1 ] ) ) continue;
+
+         for( int k = 0; k < 6; k++ ) {
+            int dim[ 3 ], nax = ( j < 6 ) ? 3 : 2;
+            astBegin;
+            AstFrame *sky = linsky;
+            AstFrame *other = astCopy( spectrum );
+            AstMapping *skymap = linskymap;
+            AstMapping *othermap = linmap;
+
+/* Replace the celestial axes if they need a look-up table. The source is then
+   taken to be at the position of the first pixel when the header is read. */
+            if( tables[ i ].sky ) {
+               sky = (AstFrame *) astSkyFrame( "System=ICRS" );
+               skymap = (AstMapping *) astCmpMap( quadratic( 2.6, 1.0E-4, 1.0E-6 ),
+                                                  quadratic( 0.5, 1.0E-4, 1.0E-6 ),
+                                                  0, " " );
+               astSetRefPos( (AstSpecFrame *) other, (AstSkyFrame *) sky,
+                             2.600101, 0.500101 );
+            }
+
+/* Replace the other axis if it needs a look-up table. The name of a simple
+   axis cannot have more than four characters, since "-TAB" is added to it in
+   the header. The frequencies are so far below the default rest frequency that
+   the corresponding velocities are all equal to the speed of light. */
+            const char *type = tables[ i ].other;
+            if( !strcmp( type, "DIST" ) ) {
+               other = astFrame( 1, "Domain=DIST,Symbol(1)=DIST,Unit(1)=mm" );
+               othermap = quadratic( 500.0, 0.5, 0.005 );
+            } else if( !strcmp( type, "WAVE" ) ) {
+               astSet( other, "System=WAVE,Unit(1)=nm" );
+               othermap = quadratic( 500.0, 0.5, 0.005 );
+            } else if( !strcmp( type, "FREQ" ) ) {
+               astClear( other, "RestFreq" );
+               othermap = quadratic( 1.0E6, 1.0E3, 10.0 );
+            }
+
+/* Put them together, with the axes in the required order. */
+            AstFrameSet *fs = frameset( (AstMapping *) astCmpMap( skymap, othermap,
+                                                                  0, " " ),
+                                        (AstFrame *) astCmpFrame( sky, other,
+                                                                  " " ) );
+            fs = slice( fs, nax, source[ j ], pixel );
+            slicedim( nax, 3, source[ j ], full, dim );
+            astPermAxes( fs, order[ k ] );
+            snprintf( test, sizeof( test ), "%s-%d%d%d-%d%d%d", tables[ i ].name,
+                      source[ j ][ 0 ], source[ j ][ 1 ], source[ j ][ 2 ],
+                      order[ k ][ 0 ], order[ k ][ 1 ], order[ k ][ 2 ] );
+            checkwrite( test, fs, dim, 1, TABTOL, TABPIXTOL );
+            astEnd;
+         }
+      }
+   }
+
+/* A spectrum with no celestial axes. */
+   checkwrite( "spectrum-only-table",
+               frameset( quadratic( 1.0E6, 1.0E3, 10.0 ),
+                         (AstFrame *) astSpecFrame( "System=FREQ,Unit=Hz" ) ),
+               full + 2, 1, TABTOL, TABPIXTOL );
+   astEnd;
+}
+
 /* An array with one pixel axis and two world axes, of which the first is
    logarithmic. The inverse transformation finds the pixel position from both
    world coordinates. If the second is held fixed, the position is a linear
@@ -1233,6 +1342,7 @@ int main( void ) {
    testkeywords();
    testsmall();
    testspectra();
+   testtables();
    testlog();
    testcross();
    testwholesky();
