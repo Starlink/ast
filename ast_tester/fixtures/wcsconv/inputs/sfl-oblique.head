@@ -1,4 +1,4 @@
-SIMPLE  =                    T / SFL with a rotated graticule, unlike GLS
+SIMPLE  =                    T / SFL with a rotated graticule, unlike AIPS GLS
 BITPIX  =                  -32 / IEEE single precision
 NAXIS   =                    2
 NAXIS1  =                  100

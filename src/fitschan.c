@@ -1828,16 +1828,21 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        requires. The code that did so was disabled, so a header with a
 *        non-zero reference latitude was read as an SFL projection with a
 *        rotated graticule. Use the reference latitude of the axis
-*        description being translated, not always the primary one.
-*        Added IsGLS. IRAFFromStore and PCFromStore now use the GLS code only
-*        for an SFL projection that it describes, and IRAFFromStore and
-*        AIPSPPFromStore use it if the projection has the parameters that
-*        SpecTrans sets.
+*        description being translated, not always the primary one. Do not do
+*        this if the header has CDi_j, CDiiijjj, PCiiijjj or CmVALi keywords,
+*        which AIPS does not use. IRAF and the FITS-PC encoding use the GLS
+*        code for any SFL projection.
+*        AIPSPPFromStore: use the GLS code for an SFL projection that has the
+*        parameters which SpecTrans sets. Added IsGLS.
+*        PCFromStore: if the reference latitude of an SFL projection is not
+*        zero, always write an element of the PC matrix, which shows that GLS
+*        does not have the AIPS meaning.
 *     24-DEC-2026 (TIMJ):
 *        - AIPSPPFromStore, PCFromStore: do not write a header if projection
-*        parameters shift the fiducial point, unless the projection is GLS.
-*        These encodings cannot describe this, and the parameters were
-*        ignored, so the header described a different image. Added IsShifted.
+*        parameters shift the fiducial point, unless AIPSPPFromStore can use
+*        the GLS code. These encodings cannot describe this, and the
+*        parameters were ignored, so the header described a different image.
+*        Added IsShifted.
 *        - IsGLS: check that LONPOLE and LATPOLE do not rotate the graticule.
 *        - SpecTrans: set LONPOLE for a GLS projection with its reference
 *        point at the north pole, where the default value would rotate the
@@ -4613,7 +4618,7 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
    int axrot1;         /* Index of first CROTA rotation axis */
    int axrot2;         /* Index of second CROTA rotation axis */
    int axspec;         /* Index of spectral FITS WCS axis */
-   int gls;            /* Is the projection written as GLS? */
+   int gls;            /* Is it the AIPS GLS projection? */
    int i;              /* Axis index */
    int j;              /* Axis index */
    int m;              /* Projection parameter index */
@@ -4629,6 +4634,7 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
    specunit = "";
    specfactor = 1.0;
    maxm = 0;
+   gls = 0;
 
 /* First check that the values in the FitsStore conform to the
    requirements of the AIPS++ encoding. Assume they do to begin with. */
@@ -4666,26 +4672,22 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 /* FITS-AIPS++ cannot handle the AST-specific TPN projection. */
       if( prj == AST__TPN || prj == AST__WCSBAD ) ok = 0;
 
-/* If an SFL projection has parameters for the longitude axis which make it
-   equivalent to the older GLS projection, change the projection code to GLS,
-   which implies the values of the parameters. */
-      gls = 0;
-      if( ok && prj == AST__SFL ) {
-         val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
-         if( val != AST__BAD && val != 0.0 &&
+/* FITS-AIPS++ encoding ignores projection parameters associated with the
+   longitude axis, so cannot describe a projection in which they shift the
+   fiducial point. The exception is an SFL projection that is the same as the
+   AIPS GLS projection, since the GLS code implies the shift. */
+      if( ok && IsShifted( store, axlon, axlat, s, method, class, status ) ) {
+         if( prj == AST__SFL &&
              IsGLS( store, axlon, axlat, s, method, class, status ) ) {
             (void) strcpy( lontype + 4, "-GLS" );
             (void) strcpy( lattype + 4, "-GLS" );
             gls = 1;
+         } else {
+            ok = 0;
          }
       }
 
-/* Projection parameters. FITS-AIPS++ encoding ignores projection parameters
-   associated with the longitude axis, so cannot describe a projection in
-   which they shift the fiducial point. The number of parameters is limited
-   to 10. */
-      if( ok && !gls &&
-          IsShifted( store, axlon, axlat, s, method, class, status ) ) ok = 0;
+/* Projection parameters. The number of parameters is limited to 10. */
       maxm = GetMaxJM( &(store->pv), ' ', status );
       for( i = 0; i < naxis && ok; i++ ){
          if( i != axlon ) {
@@ -4859,9 +4861,12 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
          crota *= AST__DR2D;
 
 /* Use AST__BAD to indicate that CDi_j values should be produced
-   instead of CROTA/CDELT. (I am told AIPS++ can understand CD matrices) */
+   instead of CROTA/CDELT. (I am told AIPS++ can understand CD matrices)
+   The AIPS convention has no CDi_j keywords, and SpecTrans takes GLS to be
+   another name for SFL in a header that has them. */
       } else {
          crota = AST__BAD;
+         if( gls ) ok = 0;
       }
    } else {
       crota = 0.0;
@@ -20594,9 +20599,8 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
 *     which are not set to their default values. The one exception to this
 *     is that SIN projections are acceptable if the associated projection
 *     parameter PV<axlat>_1 is zero and PV<axlat>_2 = cot( reference point
-*     latitude). This is encoded using the string "-NCP". An SFL projection
-*     in which the native and celestial latitudes of the fiducial point are
-*     equal is encoded using the string "-GLS". Note, the original IRAF WCS
+*     latitude). This is encoded using the string "-NCP". The SFL projection
+*     is encoded using the string "-GLS". Note, the original IRAF WCS
 *     system only recognised a small subset of the currently available
 *     projections, but some more recent IRAF-like software recognizes some
 *     of the new projections included in the FITS-WCS encoding.
@@ -20643,11 +20647,8 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
    int axlat;          /* Index of latitude FITS WCS axis */
    int axlon;          /* Index of longitude FITS WCS axis */
    int axspec;         /* Index of spectral FITS WCS axis */
-   int gls;            /* Is the projection written as GLS? */
    int i;              /* Axis index */
    int j;              /* Axis index */
-   int m;              /* Projection parameter index */
-   int maxm;           /* Upper limit on m */
    int naxis;          /* No. of axes */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
    int prj;            /* Projection type */
@@ -20687,7 +20688,6 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
 
 /* Check the projection type is OK. Assume not initially. */
       ok = 0;
-      gls = 0;
 
 /* FITS-IRAF cannot handle the AST-specific TPN projection. */
       if( prj == AST__TPN ||  prj == AST__WCSBAD ) {
@@ -20699,24 +20699,10 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
 /* There must be no projection parameters. */
          if( GetMaxJM( &(store->pv), ' ', status ) == -1 ) ok = 1;
 
-/* Change the new SFL projection code to the older GLS if the two are
-   equivalent. The GLS code implies the values of the projection parameters
-   for the longitude axis, so they do not prevent the header being written,
-   but there must be none for any other axis. */
-         if( prj == AST__SFL &&
-             IsGLS( store, axlon, axlat, s, method, class, status ) ){
+/* Change the new SFL projection code to to the older equivalent GLS */
+         if( prj == AST__SFL ){
             (void) strcpy( lontype + 4, "-GLS" );
             (void) strcpy( lattype + 4, "-GLS" );
-            gls = 1;
-            ok = 1;
-            naxis = GetMaxJM( &(store->crpix), ' ', status ) + 1;
-            maxm = GetMaxJM( &(store->pv), ' ', status );
-            for( i = 0; i < naxis; i++ ){
-               for( m = 0; i != axlon && m <= maxm; m++ ){
-                  if( GetItem( &(store->pv), i, m, s, NULL, method, class, status )
-                      != AST__BAD ) ok = 0;
-               }
-            }
          }
 
 /* SIN projections are only acceptable if the associated projection
@@ -20755,15 +20741,11 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
           strncmp( lontype, "ELON", 4 ) ) ok = 0;
 
 /* If the physical Frame requires a LONPOLE or LATPOLE keyword, it cannot
-   be encoded using FITS-IRAF. The celestial and native poles of a GLS
-   projection coincide, and the native longitude of the celestial pole is
-   then arbitrary: LONPOLE values of 0 and 180 degrees give the same
-   projection, so neither is needed. */
+   be encoded using FITS-IRAF. */
       if( GetItem( &(store->latpole), 0, 0, s, NULL, method, class, status )
+          != AST__BAD ||
+          GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status )
           != AST__BAD ) ok = 0;
-      val = GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status );
-      if( val != AST__BAD &&
-          !( gls && ZEROANG( sin( val*AST__DD2R ) ) ) ) ok = 0;
 
 /* If there are no celestial axes, the physical Frame can be written out
    using FITS-IRAF. */
@@ -22256,8 +22238,10 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
 *     the native and celestial poles coincide, so that the graticule is not
 *     rotated. This function tests if this is true of the SFL projection
 *     described by the supplied FitsStore, in which case it can be described
-*     by the "-GLS" projection code without any projection parameters, LONPOLE
-*     or LATPOLE. SpecTrans does the reverse of this.
+*     in the AIPS convention by the "-GLS" projection code, without any
+*     projection parameters, LONPOLE or LATPOLE. SpecTrans does the reverse of
+*     this. Note, IRAF and the FITS-PC encoding use the same code for any SFL
+*     projection.
 
 *  Parameters:
 *     store
@@ -26546,13 +26530,20 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
    axes. */
          prj = ( nc > 4 ) ? astWcsPrjType( cval + 4 ) : AST__WCSBAD;
 
-/* Change the new SFL projection code to the older GLS if the two are
-   equivalent. */
-         if( prj == AST__SFL && axlon >= 0 && axlat >= 0 &&
-             IsGLS( store, axlon, axlat, s, method, class, status ) ) {
+/* Change the new SFL projection code to to the older equivalent GLS */
+         if( prj == AST__SFL ) {
             snprintf( type, sizeof( type ), "%s", cval );
             (void) strcpy( type + 4, "-GLS" );
             cval = type;
+
+/* In AIPS the same code describes a different projection if the reference
+   latitude is not zero. SpecTrans uses the PCiiijjj keywords to see which is
+   meant, so ensure there is at least one, even if it has its default value. */
+            if( s == ' ' && axlat >= 0 && primpc &&
+                GetItem( &(store->crval), axlat, 0, s, NULL, method, class,
+                         status ) != 0.0 ) {
+               SetValue( this, "PC001001", primpc, AST__FLOAT, NULL, status );
+            }
          }
 
 /* FITS-PC cannot handle the AST-specific TPN projection. */
@@ -26674,11 +26665,8 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
          prj = ( cval ) ? astWcsPrjType( cval + 4 ) : AST__WCSBAD;
 
 /* PC encoding ignores parameters associated with the longitude axis. Pass on
-   to the next Frame if they shift the fiducial point of the projection, unless
-   that is implied by the GLS code. */
-         if( IsShifted( store, axlon, axlat, s, method, class, status ) &&
-             ( prj != AST__SFL ||
-               !IsGLS( store, axlon, axlat, s, method, class, status ) ) ) {
+   to the next Frame if they shift the fiducial point of the projection. */
+         if( IsShifted( store, axlon, axlat, s, method, class, status ) ) {
             ok = 0;
             goto next;
          }
@@ -33284,7 +33272,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 *         B1950.
 *
 *     11) The AIPS NCP and GLS projections are converted into equivalent SIN
-*         or SFL projections.
+*         or SFL projections. In a header that has CDi_j, CDiiijjj, PCiiijjj
+*         or CmVALi keywords, GLS is taken to be another name for SFL.
 *
 *     12) The IRAF "ZPX" projection. If the last 4 chacaters of CTYPEi
 
@@ -33406,6 +33395,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    int iaxis;                     /* Axis index */
    int icoeff;                    /* Index of next PVi_m value */
    int iproj;                     /* Projection parameter index */
+   int issfl;                     /* Is GLS just another name for SFL? */
    int jhi;                       /* Highest axis index */
    int jlo;                       /* Lowest axis index */
    int lbnd[ 2 ];                 /* Lower index bounds */
@@ -34164,13 +34154,30 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
          SetValue( ret, FormatKey( "CTYPE", axlat + 1, -1, s, status ),
                    (void *) &cval, AST__STRING, NULL, status );
 
-/* The graticule of a GLS projection is not rotated, whatever its reference
-   position. FITS-WCS paper 2 (sec. 6.1.4) describes how to handle this,
-   but requires that the axes are not rotated. Instead, we modify the native
-   latitude at the fiducial point, theta_0, as is done in wcslib function
-   celfix in file wcsfix.c (see also FITS-WCS paper II sec. 2.5). We only
-   need to do this if the reference latitude is not zero. */
-         if( GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
+/* GLS has two meanings, which differ if the reference latitude is not zero.
+   IRAF uses it as another name for SFL (see the IRAF file wfgls.x), as did the
+   draft of FITS-WCS paper II that the FITS-PC encoding is based on. The AIPS
+   convention has none of the keywords which these use for the rotation of an
+   image (CDi_j, CDiiijjj or PCiiijjj) and for secondary axis descriptions
+   (CmVALi), so look for any of them. */
+         if( s != ' ' ) {
+            sprintf( template, "CD%%d_%%d%c", s );
+         } else {
+            strcpy( template, "CD%d_%d" );
+         }
+         issfl = astKeyFields( this, template, 0, NULL, NULL ) ||
+                 astKeyFields( this, "CD%3d%3d", 0, NULL, NULL ) ||
+                 astKeyFields( this, "PC%3d%3d", 0, NULL, NULL ) ||
+                 astKeyFields( this, "C%1dVAL%d", 0, NULL, NULL );
+
+/* Otherwise it is the AIPS projection, in which the graticule is not rotated,
+   whatever its reference position. FITS-WCS paper 2 (sec. 6.1.4) describes how
+   to handle this, but requires that the axes are not rotated. Instead, we
+   modify the native latitude at the fiducial point, theta_0, as is done in
+   wcslib function celfix in file wcsfix.c (see also FITS-WCS paper II sec.
+   2.5). We only need to do this if the reference latitude is not zero. */
+         if( !issfl &&
+             GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                         AST__FLOAT, (void *) &dval, 0, method, class, status ) &&
              dval != 0.0 ) {
             sinval = sin( dval*AST__DD2R );

@@ -18447,6 +18447,16 @@ Warnings attribute of the FitsChan is set appropriately). Currently,
 TNX projections that use half cross-terms, in either simple or Chebyshev
 representation, are supported.
 
+\item The AIPS ``GLS'' projection is represented by a WcsMap with type of
+AST\_\_SFL. If the reference latitude is not zero, the PV\emph{i}\_0,
+PV\emph{i}\_1 and PV\emph{i}\_2 attributes of the WcsMap (where ``\emph{i}''
+is the index of the longitude axis) are set so that the graticule is not
+rotated, as required by the AIPS definition of the projection. However, if
+the header contains any CD\emph{i\_j}, CD\emph{iiijjj}, PC\emph{iiijjj} or
+C\emph{m}VAL\emph{i} keywords, none of which are used by AIPS, ``GLS'' is
+taken to be another name for ``SFL'', as it is in IRAF and in the FITS-PC
+encoding.
+
 \item ``QV'' parameters for TAN projections (as produced by
 \xref{AUTOASTROM}{sun242}{}
 \footnote{\url{http://www.astro.gla.ac.uk/users/norman/star/autoastrom/}}

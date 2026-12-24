@@ -1,12 +1,12 @@
-SIMPLE  =                    T / SFL with a rotated graticule, unlike GLS       
+SIMPLE  =                    T / SFL with a rotated graticule, unlike AIPS GLS  
 BITPIX  =                  -32 / IEEE single precision                          
 NAXIS   =                    2                                                  
 NAXIS1  =                  100                                                  
 NAXIS2  =                   80                                                  
-CTYPE1  = 'RA---SFL'           / Type of co-ordinate on axis 1                  
+CTYPE1  = 'RA---GLS'           / Type of co-ordinate on axis 1                  
 CRPIX1  =                 40.0 / Reference pixel on axis 1                      
 CRVAL1  =                 80.0 / Value at ref. pixel on axis 1                  
-CTYPE2  = 'DEC--SFL'           / Type of co-ordinate on axis 2                  
+CTYPE2  = 'DEC--GLS'           / Type of co-ordinate on axis 2                  
 CRPIX2  =                 30.0 / Reference pixel on axis 2                      
 CRVAL2  =                -33.7 / Value at ref. pixel on axis 2                  
 EQUINOX =               2000.0 / Epoch of reference equinox                     

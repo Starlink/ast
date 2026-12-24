@@ -1958,17 +1958,21 @@ static void checkgls( int errnum, const char *text, AstFrameSet *fs,
    }
 }
 
-/* The encodings that can hold any GLS projection. */
-static const char *const glsencs[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
-                                       "FITS-AIPS++" };
+/* The encodings that have a code for the SFL projection, of which AIPS GLS is a
+   special case. The first two call it SFL, and use GLS only for the AIPS
+   projection. The last two call it GLS. */
+static const char *const glsencs[] = { "FITS-WCS", "FITS-AIPS++", "FITS-PC",
+                                       "FITS-IRAF" };
 
-/* Check that a header with a GLS projection is read correctly, that it can be
-   written out in each encoding which can hold a GLS projection, and that the
-   same positions are then read back. */
+/* Check that a header with the AIPS GLS projection is read correctly, and that
+   the same positions are read back from each header that is written for it. The
+   last two encodings can only describe it if the reference latitude is zero, so
+   nothing must be written otherwise. The encoding of each header is found from
+   its contents when it is read. */
 static void checkglsencs( int errbase, double lon, double lat, int *status ) {
    AstFitsChan *out;
    AstFrameSet *fs;
-   int j;
+   int j, written;
 
    fs = astRead( glsheader( "GLS", lon, lat, ' ', status ) );
    checkgls( errbase, "GLS", fs, lon, lat, status );
@@ -1977,11 +1981,14 @@ static void checkglsencs( int errbase, double lon, double lat, int *status ) {
       astPutFits( out, "NAXIS   = 2", 0 );
       astPutFits( out, "NAXIS1  = 100", 0 );
       astPutFits( out, "NAXIS2  = 80", 0 );
-      if( !astWrite( out, fs ) ) {
+      written = astWrite( out, fs );
+      if( written != ( j < 2 || lat == 0.0 ) ) {
          printf( "%s CRVAL=(%g,%g)\n", glsencs[ j ], lon, lat );
-         stopit( errbase + 1, "GLS FrameSet not written", status );
-      } else {
+         stopit( errbase + 1, written ? "GLS written for a different projection"
+                                      : "GLS FrameSet not written", status );
+      } else if( written ) {
          astClear( out, "Card" );
+         astClear( out, "Encoding" );
          checkgls( errbase + 2, glsencs[ j ], astRead( out ), lon, lat,
                    status );
       }
@@ -2011,19 +2018,96 @@ static void checksame( int errnum, const char *text, AstFrameSet *fs1,
    }
 }
 
+/* Software that describes the rotation of an image with CDi_j or PCiiijjj
+   keywords uses GLS as another name for the SFL projection, in which the
+   graticule is rotated unless the reference latitude is zero. IRAF defines it
+   so (in the file wfgls.x), as did the draft of FITS-WCS paper II which the
+   FITS-PC encoding follows. The AIPS convention has no such keywords. Check
+   that these headers are read as SFL, and that an SFL projection is written
+   with the code which each encoding uses. */
+static void testglssfl( int errbase, int *status ) {
+   static const double lats[] = { 0.0, 45.0, -33.7 };
+   static const char *const cards[][ 2 ] = {
+      { "CD1_1   = -0.25", "CD2_2   = 0.25" },
+      { "CD001001= -0.25", "CD002002= 0.25" },
+      { "PC001001= 1.0", "PC002002= 1.0" },
+      { "C1VAL1  = 10.0", "C1VAL2  = 20.0" }
+   };
+   AstFitsChan *fc, *out;
+   AstFrameSet *fs, *fs2;
+   char *cval;
+   char text[ 80 ];
+   int gal, i, j;
+
+   for( i = 0; astOK && i < 6; i++ ) {
+      astBegin;
+
+/* Galactic coordinates need no keyword to say which equinox is used, and there
+   is then less in a header to show which encoding it has. */
+      gal = i % 2;
+      fc = glsheader( "SFL", 80.0, lats[ i/2 ], ' ', status );
+      if( gal ) {
+         astSetFitsS( fc, "CTYPE1", "GLON-SFL", " ", 1 );
+         astSetFitsS( fc, "CTYPE2", "GLAT-SFL", " ", 1 );
+         astClear( fc, "Card" );
+      }
+      fs = astRead( fc );
+
+/* Read the equivalent GLS headers. The last has the start of a secondary axis
+   description, as in the FITS-PC encoding. */
+      for( j = 0; j < 4; j++ ) {
+         fc = glsheader( "GLS", 80.0, lats[ i/2 ], ' ', status );
+         if( gal ) {
+            astSetFitsS( fc, "CTYPE1", "GLON-GLS", " ", 1 );
+            astSetFitsS( fc, "CTYPE2", "GLAT-GLS", " ", 1 );
+         }
+         astSetI( fc, "Card", astGetI( fc, "NCard" ) + 1 );
+         astPutFits( fc, cards[ j ][ 0 ], 0 );
+         astPutFits( fc, cards[ j ][ 1 ], 0 );
+         astClear( fc, "Card" );
+         snprintf( text, sizeof( text ), "GLS with %.8s, latitude %g%s",
+                   cards[ j ][ 0 ], lats[ i/2 ], gal ? ", Galactic" : "" );
+         checksame( errbase, text, fs, astRead( fc ), status );
+      }
+
+/* Write the SFL projection in each encoding, and read it back. */
+      for( j = 0; fs && j < 4; j++ ) {
+         snprintf( text, sizeof( text ), "SFL in %s, latitude %g%s",
+                   glsencs[ j ], lats[ i/2 ], gal ? ", Galactic" : "" );
+         out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
+         astPutFits( out, "NAXIS   = 2", 0 );
+         astPutFits( out, "NAXIS1  = 100", 0 );
+         astPutFits( out, "NAXIS2  = 80", 0 );
+         if( !astWrite( out, fs ) ) {
+            printf( "%s\n", text );
+            stopit( errbase + 1, "SFL FrameSet not written", status );
+         } else {
+            astClear( out, "Card" );
+            if( !astGetFitsS( out, "CTYPE1", &cval ) || strlen( cval ) < 8 ||
+                strncmp( cval + 5, ( j < 2 ) ? "SFL" : "GLS", 3 ) ) {
+               printf( "%s\n", text );
+               stopit( errbase + 2, "wrong projection code", status );
+            }
+            astClear( out, "Card" );
+            astClear( out, "Encoding" );
+            fs2 = astRead( out );
+            checksame( errbase + 3, text, fs, fs2, status );
+         }
+      }
+      astEnd;
+   }
+}
+
 /* A header with the AIPS GLS projection has a graticule that is not rotated,
    whatever its reference latitude (FITS-WCS paper II section 6.1.4). Check
-   that it is read so, and that a FrameSet with an SFL projection is written
-   with a GLS code only if that is the projection it has. */
+   that it is read so, and that the headers written for it describe it. */
 static void testgls( int errbase, int *status ) {
    static const double lats[] = { 0.0, 5.0, 45.0, -33.7, 62.93279, -71.123456789 };
    static const double lons[] = { 80.0, 180.0 };
-   AstFitsChan *fc, *out;
-   AstFrameSet *fs, *fs2;
+   AstFitsChan *fc;
+   AstFrameSet *fs;
    AstFrame *frm;
-   char *cval;
-   double x, y, a, b, a2, b2;
-   int i, j, n;
+   int i, n;
 
    if( !astOK ) return;
    astBegin;
@@ -2052,66 +2136,30 @@ static void testgls( int errbase, int *status ) {
    } else {
       checkgls( errbase + 4, "alternate", fs, 80.0, 45.0, status );
    }
-
-/* An SFL projection with a reference latitude other than zero has a rotated
-   graticule, so must not be written as GLS. */
-   fs = astRead( glsheader( "SFL", 80.0, 45.0, ' ', status ) );
-   x = 20.0;
-   y = 70.0;
-   a = b = AST__BAD;
-   if( fs ) astTran2( fs, 1, &x, &y, 1, &a, &b );
-   if( a == AST__BAD ) stopit( errbase + 5, "SFL header not read", status );
-   for( j = 0; fs && j < 4; j++ ) {
-      out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
-      astPutFits( out, "NAXIS   = 2", 0 );
-      astPutFits( out, "NAXIS1  = 100", 0 );
-      astPutFits( out, "NAXIS2  = 80", 0 );
-      if( astWrite( out, fs ) ) {
-         astClear( out, "Card" );
-         if( !astGetFitsS( out, "CTYPE1", &cval ) ||
-             strncmp( cval, "RA---SFL", 8 ) ) {
-            printf( "%s\n", glsencs[ j ] );
-            stopit( errbase + 6, "oblique SFL not written as SFL", status );
-         }
-         astClear( out, "Card" );
-         fs2 = astRead( out );
-         a2 = b2 = AST__BAD;
-         if( fs2 ) astTran2( fs2, 1, &x, &y, 1, &a2, &b2 );
-         if( a2 == AST__BAD || fabs( a2 - a ) > 1.0E-10 ||
-             fabs( b2 - b ) > 1.0E-10 ) {
-            printf( "%s\n", glsencs[ j ] );
-            stopit( errbase + 7, "oblique SFL changed by writing", status );
-         }
-
-/* The IRAF encoding is allowed to refuse, since it has no LONPOLE. */
-      } else if( strcmp( glsencs[ j ], "FITS-IRAF" ) ) {
-         printf( "%s\n", glsencs[ j ] );
-         stopit( errbase + 8, "oblique SFL not written", status );
-      }
-   }
    astEnd;
 }
 
 /* Check the headers written for an image in which the fiducial point, which has
    the celestial coordinates given by CRVAL, is at the native coordinates given
    by projection parameters PV1_1 and PV1_2, instead of at the usual position
-   for the projection. Only FITS-WCS can describe this, unless the projection
-   happens to be GLS. The other encodings must not write a header that describes
-   a different image. */
+   for the projection. Only FITS-WCS can describe this, except that FITS-AIPS++
+   has a code for the AIPS GLS projection. The other encodings must not write a
+   header that describes a different image. */
 static void testshifted( int errbase, int *status ) {
    static const struct {
       const char *prj;            /* Projection code */
       const char *param;          /* Any other parameter that is needed */
       double crval2;              /* Celestial latitude of fiducial point */
       double phi0, theta0;        /* Its native coordinates */
-      const char *lonpole;        /* LONPOLE or LATPOLE card */
-      int written;                /* Can FITS-PC and FITS-AIPS++ describe it? */
+      const char *card;           /* Any other card */
+      int written;                /* 1: FITS-PC can describe it. 2: FITS-AIPS++
+                                     can. 3: both can. */
    } cases[] = {
 
 /* These are the usual positions, so the parameters have no effect. */
-      { "CAR", NULL, 35.0, 0.0, 0.0, NULL, 1 },
-      { "TAN", NULL, 35.0, 0.0, 90.0, NULL, 1 },
-      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, 1 },
+      { "CAR", NULL, 35.0, 0.0, 0.0, NULL, 3 },
+      { "TAN", NULL, 35.0, 0.0, 90.0, NULL, 3 },
+      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, 3 },
 
 /* Shifted fiducial points. */
       { "CAR", NULL, 35.0, 0.0, 20.0, NULL, 0 },
@@ -2126,18 +2174,22 @@ static void testshifted( int errbase, int *status ) {
       { "CAR", NULL, 90.0, 0.0, 89.9999999, NULL, 0 },
       { "CAR", NULL, 90.0, 0.0, 89.9999999, "LONPOLE = 50.0", 0 },
 
-/* An SFL projection that is the same as GLS. */
-      { "SFL", NULL, 35.0, 0.0, 35.0, NULL, 1 },
-      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", 1 },
-      { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", 1 },
-      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, 1 },
+/* An SFL projection that is the same as AIPS GLS. */
+      { "SFL", NULL, 35.0, 0.0, 35.0, NULL, 2 },
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", 2 },
+      { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", 2 },
+      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, 2 },
 
-/* SFL projections that have the fiducial point of a GLS projection, but a
+/* SFL projections that have the fiducial point of an AIPS GLS projection, but a
    graticule that is rotated by LONPOLE or LATPOLE. */
       { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 30.0", 0 },
       { "SFL", NULL, 35.0, 0.0, 35.0, "LATPOLE = -20.0", 0 },
       { "SFL", NULL, 90.0, 0.0, 90.0, NULL, 0 },
-      { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", 0 }
+      { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", 0 },
+
+/* AIPS GLS, but in an image with shear. FITS-AIPS++ needs CDi_j keywords for
+   this, and GLS does not mean the AIPS projection in a header that has them. */
+      { "SFL", NULL, 35.0, 0.0, 35.0, "PC1_2   = 0.1", 0 }
    };
    static const char *encs[] = { "FITS-WCS", "FITS-PC", "FITS-AIPS++",
                                  "FITS-IRAF" };
@@ -2152,7 +2204,7 @@ static void testshifted( int errbase, int *status ) {
       fc = glsheader( cases[ i ].prj, 80.0, cases[ i ].crval2, ' ', status );
       astSetI( fc, "Card", astGetI( fc, "NCard" ) + 1 );
       if( cases[ i ].param ) astPutFits( fc, cases[ i ].param, 0 );
-      if( cases[ i ].lonpole ) astPutFits( fc, cases[ i ].lonpole, 0 );
+      if( cases[ i ].card ) astPutFits( fc, cases[ i ].card, 0 );
       astPutFits( fc, "PV1_0   = 1.0", 0 );
       snprintf( buf, sizeof( buf ), "PV1_1   = %.17g", cases[ i ].phi0 );
       astPutFits( fc, buf, 0 );
@@ -2162,7 +2214,7 @@ static void testshifted( int errbase, int *status ) {
       fs = astRead( fc );
       snprintf( buf, sizeof( buf ), "%s CRVAL2=%g PV1_1=%g PV1_2=%g %s",
                 cases[ i ].prj, cases[ i ].crval2, cases[ i ].phi0,
-                cases[ i ].theta0, cases[ i ].lonpole ? cases[ i ].lonpole : "" );
+                cases[ i ].theta0, cases[ i ].card ? cases[ i ].card : "" );
       if( !fs ) {
          printf( "%s\n", buf );
          stopit( errbase, "header not read", status );
@@ -2194,7 +2246,7 @@ static void testshifted( int errbase, int *status ) {
                   }
                }
             }
-         } else if( j == 0 || ( j < 3 && cases[ i ].written ) ) {
+         } else if( j == 0 || ( j < 3 && ( cases[ i ].written & j ) ) ) {
             printf( "%s in %s\n", buf, encs[ j ] );
             stopit( errbase + 2, "header not written", status );
          }
@@ -2296,6 +2348,10 @@ int main( void ) {
 
    /* The AIPS GLS projection, read and written. */
    testgls( 12440, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* GLS as another name for the SFL projection. */
+   testglssfl( 12450, status );
    if( *status != 0 ) goto cleanup;
 
    /* Images with a shifted fiducial point. */

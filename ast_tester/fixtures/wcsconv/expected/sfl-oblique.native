@@ -128,7 +128,7 @@ ENDAST_P= 'FrameSet'           / End of object definition
 COMMENT AST ................................................................ AST
 COMMENT AST               End of AST data for FrameSet object                AST
 COMMENT AST ---------------------------------------------------------------- AST
-SIMPLE  =                    T / SFL with a rotated graticule, unlike GLS       
+SIMPLE  =                    T / SFL with a rotated graticule, unlike AIPS GLS  
 BITPIX  =                  -32 / IEEE single precision                          
 NAXIS   =                    2                                                  
 NAXIS1  =                  100                                                  
