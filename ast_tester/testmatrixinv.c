@@ -272,30 +272,41 @@ static void testsimplify( void ) {
    astEnd;
 }
 
-/* A matrix from world coordinates to pixels. The columns carry the units,
-   and the first row couples a sky axis in radians to an energy in joules. */
+/* Matrices from world coordinates to pixels, in which the columns carry the
+   units. In the first, the first row couples a sky axis in radians to an
+   energy in joules. The others describe an image with pixels of 0.2
+   arcseconds and 1 meV, in which the energy in joules is mixed with one sky
+   axis, and the same image with the axes in another order. They contain
+   zeros, so scaling each row and then each column by its largest element
+   does not remove the units. */
 static void testcolumns( void ) {
-   static const double matrix[ 9 ] = { 1.0E+6, 0.0, 8.7E+21,
-                                       0.0, -1.0E+6, 0.0,
-                                       2.0E+5, 0.0, 8.7E+21 };
-   static const double in[ 3 ] = { 3.0E-6, 2.0E-6, 1.0E-21 };
+   static const double matrix[][ 9 ] = {
+      { 1.0E+6, 0.0, 8.7E+21, 0.0, -1.0E+6, 0.0, 2.0E+5, 0.0, 8.7E+21 },
+      { 6.2E+21, 1.0E+6, 0.0, 6.2E+21, -1.0E+6, 0.0, 0.0, 1.0E+6, 1.0E+6 },
+      { 1.0E+6, 1.0E+6, 0.0, 0.0, -1.0E+6, 6.2E+21, 0.0, 1.0E+6, 6.2E+21 } };
+   static const double in[][ 3 ] = { { 3.0E-6, 2.0E-6, 1.0E-21 },
+                                     { 1.0E-21, 3.0E-6, 2.0E-6 },
+                                     { 3.0E-6, 2.0E-6, 1.0E-21 } };
    double out[ 3 ], back[ 3 ];
-   AstMatrixMap *mm;
+   char test[ 100 ];
 
-   astBegin;
-   mm = astMatrixMap( 3, 3, 0, matrix, " " );
-   if( !astGetI( mm, "TranInverse" ) ) {
-      fail( "world to pixel matrix", "there is no inverse transformation" );
-   } else {
-      astTranN( mm, 1, 3, 1, in, 1, 3, 1, out );
-      astTranN( mm, 1, 3, 1, out, 0, 3, 1, back );
-      for( int i = 0; i < 3; i++ ) {
-         if( !( fabs( back[ i ] - in[ i ] ) <= 1.0E-9*in[ i ] ) ) {
-            fail( "world to pixel matrix", "the inverse is wrong" );
+   for( int k = 0; k < 3; k++ ) {
+      astBegin;
+      AstMatrixMap *mm = astMatrixMap( 3, 3, 0, matrix[ k ], " " );
+      snprintf( test, sizeof( test ), "world to pixel matrix %d", k + 1 );
+      if( !astGetI( mm, "TranInverse" ) ) {
+         fail( test, "there is no inverse transformation" );
+      } else {
+         astTranN( mm, 1, 3, 1, in[ k ], 1, 3, 1, out );
+         astTranN( mm, 1, 3, 1, out, 0, 3, 1, back );
+         for( int i = 0; i < 3; i++ ) {
+            if( !( fabs( back[ i ] - in[ k ][ i ] ) <= 1.0E-9*in[ k ][ i ] ) ) {
+               fail( test, "the inverse is wrong" );
+            }
          }
       }
+      astEnd;
    }
-   astEnd;
 }
 
 /* Matrices that are singular, at several scales. */
@@ -305,12 +316,14 @@ static void testsingular( void ) {
       { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0 },
       { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 },
       { 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 4.0, 5.0, 7.0 },
-      { 1.0, 0.0, 3.0, 2.0, 0.0, 5.0, 4.0, 0.0, 7.0 } };
+      { 1.0, 0.0, 3.0, 2.0, 0.0, 5.0, 4.0, 0.0, 7.0 },
+      { 1.0, 3.0, 0.0, 1.0/3.0, 1.0, 0.0, 0.0, 1.0, 1.0 },
+      { 0.1, 0.0, 0.0, 0.3, 0.0, 0.0, 0.7, 0.1, 0.3 } };
    static const double scale[] = { 1.0, 1.0E-3, 1.0E-6, 1.0E-20, 1.0E+20 };
    double scaled[ 9 ];
    char test[ 100 ];
 
-   for( int i = 0; i < 5; i++ ) {
+   for( int i = 0; i < 7; i++ ) {
       for( int j = 0; j < 5; j++ ) {
          astBegin;
          for( int k = 0; k < 9; k++ ) scaled[ k ] = matrix[ i ][ k ]*scale[ j ];

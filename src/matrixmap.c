@@ -265,6 +265,11 @@ f     The MatrixMap class does not define any new routines beyond those
 *        A singular matrix for which rounding left a larger determinant
 *        was given a meaningless inverse. Also added astMtrSolveVec, for use
 *        where the inverse is not needed.
+*     23-DEC-2026 (TIMJ):
+*        astMtrSolve: take a matrix to be singular only if subtracting
+*        nearly equal numbers has left nothing but rounding error. The test
+*        used the condition number of the scaled matrix, which still
+*        depended on the units of the axes if the matrix contained zeros.
 *class--
 */
 
@@ -286,6 +291,10 @@ f     The MatrixMap class does not define any new routines beyond those
 
 /* The largest number of rows for which astMtrSolve allocates no memory. */
 #define MTRSOLVE_NSMALL 10
+
+/* The number of doubles that astMtrSolve needs as work space for "n" rows:
+   two vectors and two matrices. */
+#define MTRSOLVE_NWORK(n) (2*(n)*((n) + 1))
 
 /* astMtrSolveVec takes a 2x2 or 3x3 matrix to be singular if its determinant
    is less than this fraction of the sum of the absolute values of the terms
@@ -7097,15 +7106,18 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
 *     units of those axes, so the size of an element, or of the
 *     determinant, says nothing about whether the matrix is singular. The
 *     matrix for a cube with sky axes in radians and wavelength in metres
-*     may have a determinant of 1.0E-22 or less. So each row, and then
-*     each column, is first scaled so that its largest element is of order
-*     unity, which removes the units. The scaled matrix is taken to be
-*     singular if its condition number is so large that rounding errors
-*     alone could make it singular, in which case no digit of the inverse
-*     would be significant.
+*     may have a determinant of 1.0E-22 or less. So the matrix is taken to
+*     be singular only if subtracting nearly equal numbers has left nothing
+*     but rounding error, either in one of the pivots or in the product of
+*     the inverse with the matrix. Each test compares a sum with the sum of
+*     the absolute values of its terms. Multiplying a row or column of the
+*     matrix by a constant changes both by the same factor, and so does not
+*     affect the result.
 *
-*     The scale factors are powers of two, so that applying and removing
-*     them introduces no rounding error.
+*     Each row, and then each column, is first scaled so that its largest
+*     element is of order unity. This gives a better choice of pivots, and
+*     prevents overflow. The scale factors are powers of two, so that
+*     applying and removing them introduces no rounding error.
 
 *  Parameters:
 *     n
@@ -7144,12 +7156,13 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
    double *alloc;             /* Work space allocated for a large matrix */
    double *cfac;              /* Factor by which each column is scaled */
    double *rfac;              /* Factor by which each row is scaled */
-   double anorm;              /* Norm of the scaled matrix */
    double big;                /* Largest absolute value */
    double d;                  /* Determinant of the scaled matrix */
-   double inorm;              /* Norm of the inverse of the scaled matrix */
-   double small[ 2*MTRSOLVE_NSMALL ]; /* Work space for a small matrix */
-   double sum;                /* Sum of the absolute values in a row */
+   double *mag;               /* Sum of absolute terms in each element */
+   double *orig;              /* Copy of the scaled matrix */
+   double small[ MTRSOLVE_NWORK( MTRSOLVE_NSMALL ) ]; /* Work space for a
+                                 small matrix */
+   double sum;                /* Sum of the absolute values of the terms */
    double t;                  /* Temporary storage */
    int *ialloc;               /* Work space allocated for a large matrix */
    int *pivot;                /* Row swapped with each row */
@@ -7173,12 +7186,14 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
    alloc = NULL;
    ialloc = NULL;
    if( n > MTRSOLVE_NSMALL ) {
-      alloc = astMalloc( 2*sizeof( double )*(size_t) n );
+      alloc = astMalloc( sizeof( double )*(size_t) MTRSOLVE_NWORK( n ) );
       ialloc = astMalloc( sizeof( int )*(size_t) n );
    }
    if( astOK ) {
       rfac = alloc ? alloc : small;
       cfac = rfac + n;
+      orig = cfac + n;
+      mag = orig + n*n;
       pivot = ialloc ? ialloc : ismall;
       result = 1;
       dexp = 0;
@@ -7228,13 +7243,12 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
          }
       }
 
-/* Find the norm of the scaled matrix: the largest sum of the absolute
-   values in any row. */
-      anorm = 0.0;
-      for( i = 0; i < n && result; i++ ) {
-         sum = 0.0;
-         for( j = 0; j < n; j++ ) sum += fabs( a[ i*n + j ] );
-         if( sum > anorm ) anorm = sum;
+/* Save a copy of the scaled matrix. Also initialise the array that holds,
+   for each element of the matrix, the sum of the absolute values of all the
+   terms that have been added together to form it. */
+      for( i = 0; i < n*n && result; i++ ) {
+         orig[ i ] = a[ i ];
+         mag[ i ] = fabs( a[ i ] );
       }
 
 /* Invert the scaled matrix in place, one pivot at a time. */
@@ -7252,7 +7266,11 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
                pivot[ k ] = i;
             }
          }
-         if( big == 0.0 ) {
+
+/* The matrix is singular if the pivot is no larger than the rounding error
+   in the terms from which it was formed. The test is written so that it
+   succeeds if the pivot is zero or a NaN. */
+         if( !( big > MTRSOLVE_DETTOL*mag[ pivot[ k ]*n + k ] ) ) {
             result = 0;
             break;
          }
@@ -7264,6 +7282,9 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
                t = rowk[ j ];
                rowk[ j ] = row[ j ];
                row[ j ] = t;
+               t = mag[ k*n + j ];
+               mag[ k*n + j ] = mag[ pivot[ k ]*n + j ];
+               mag[ pivot[ k ]*n + j ] = t;
             }
             if( y ) {
                t = y[ k ];
@@ -7284,7 +7305,11 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
             if( i != k ) {
                row = a + i*n;
                for( j = 0; j < n; j++ ) {
-                  if( j != k ) row[ j ] -= row[ k ]*rowk[ j ];
+                  if( j != k ) {
+                     t = row[ k ]*rowk[ j ];
+                     row[ j ] -= t;
+                     mag[ i*n + j ] += fabs( t );
+                  }
                }
                if( y ) y[ i ] -= row[ k ]*y[ k ];
                row[ k ] *= -rowk[ k ];
@@ -7305,18 +7330,16 @@ int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
          }
       }
 
-/* The product of the norms of the scaled matrix and of its inverse is the
-   condition number. Relative errors of DBL_EPSILON in the elements can make
-   the matrix singular if this is of order 1.0/DBL_EPSILON. The factor of
-   "n" allows for the errors that accumulate along a row. The test is
-   written so that it fails if the inverse contains a NaN. */
-      inorm = 0.0;
+/* Each diagonal element of the product of the inverse and the matrix is a
+   sum of terms that should come to one. No digit of it is significant if
+   the sum of their absolute values is of order 1.0/DBL_EPSILON, and the
+   matrix is then singular. The test is written so that it fails if the
+   inverse contains a NaN. */
       for( i = 0; i < n && result; i++ ) {
          sum = 0.0;
-         for( j = 0; j < n; j++ ) sum += fabs( a[ i*n + j ] );
-         if( !( sum <= inorm ) ) inorm = sum;
+         for( j = 0; j < n; j++ ) sum += fabs( a[ i*n + j ]*orig[ j*n + i ] );
+         if( !( MTRSOLVE_DETTOL*sum < 1.0 ) ) result = 0;
       }
-      if( result && !( anorm*inorm < 1.0/( n*DBL_EPSILON ) ) ) result = 0;
 
 /* Remove the scaling. The rows of the inverse correspond to the columns
    of the supplied matrix, and its columns to the rows. */
