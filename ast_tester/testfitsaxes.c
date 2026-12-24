@@ -40,6 +40,9 @@
 *       - Images in every projection, with the reference point at a pole or
 *         elsewhere, that cover 20 degrees or the whole sky. The LONPOLE and
 *         LATPOLE keywords must be written only if they are needed.
+*       - Images with the reference point very close to a pole, in projections
+*         that are not symmetrical about it. The orientation can then only be
+*         described by LONPOLE.
 *       - Arrays with a pixel axis that has no effect on the world
 *         coordinates. These must not be written, since the matrix in the
 *         header would be singular, unless the header shows that the axis has
@@ -1371,6 +1374,8 @@ static void testprojections( void ) {
       { "STG", 90.0, { 0.0, 0.0, 0.0 } }, { "SIN", 90.0, { 0.0, 0.0, 0.0 } },
       { "ARC", 90.0, { 0.0, 0.0, 0.0 } }, { "ZPN", 90.0, { 1.0, 0.0, 0.1 } },
       { "ZEA", 90.0, { 0.0, 0.0, 0.0 } }, { "AIR", 90.0, { 45.0, 0.0, 0.0 } },
+      { "AZP", 90.0, { 2.0, 30.0, 0.0 } }, { "SZP", 90.0, { 2.0, 30.0, 60.0 } },
+      { "SIN", 90.0, { 0.1, 0.2, 0.0 } }, { "XPH", 90.0, { 0.0, 0.0, 0.0 } },
       { "CYP", 0.0, { 1.0, 0.7, 0.0 } }, { "CEA", 0.0, { 0.5, 0.0, 0.0 } },
       { "CAR", 0.0, { 0.0, 0.0, 0.0 } }, { "MER", 0.0, { 0.0, 0.0, 0.0 } },
       { "SFL", 0.0, { 0.0, 0.0, 0.0 } }, { "PAR", 0.0, { 0.0, 0.0, 0.0 } },
@@ -1452,6 +1457,57 @@ static void testprojections( void ) {
                                   astTestFits( fc, "LATPOLE", NULL ) ) ) {
             fail( test, "the header has a LONPOLE or LATPOLE keyword" );
          }
+      }
+      astEnd;
+   }
+}
+
+/* Images with the reference point at a pole of the native coordinates, and at or
+   very close to a celestial pole. The native longitude of the celestial pole is
+   the value of LONPOLE, but it cannot be found accurately by transforming the
+   celestial pole. */
+static void testnearpole( void ) {
+   static const struct {
+      const char *name, *pv[ 3 ];
+   } proj[] = {
+      { "AZP", { "PV2_1   = 2.0", "PV2_2   = 30.0" } },
+      { "SZP", { "PV2_1   = 2.0", "PV2_2   = 30.0", "PV2_3   = 60.0" } },
+      { "SIN", { "PV2_1   = 0.1", "PV2_2   = 0.2" } },
+      { "XPH", { NULL } },
+      { "CAR", { "PV1_0   = 1.0", "PV1_1   = 0.0", "PV1_2   = 90.0" } } };
+   static const double distance[] = { 0.0, 1.0E-13, 1.0E-12, 1.0E-10, 1.0E-8,
+                                      1.0E-6 };
+   static const int dim[] = { 100, 100 };
+   char test[ 60 ];
+
+   for( int i = 0; i < 5*6*4; i++ ) {
+      int iproj = i/24, idist = ( i/4 ) % 6, south = ( i/2 ) % 2;
+      double dec = 90.0 - distance[ idist ];
+      if( south ) dec = -dec;
+      snprintf( test, sizeof( test ), "nearpole-%s-%s%.0E-%s", proj[ iproj ].name,
+                south ? "south" : "north", distance[ idist ],
+                ( i % 2 ) ? "lonpole" : "default" );
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      put( fc, "CTYPE1  = 'RA---%s'", proj[ iproj ].name );
+      put( fc, "CTYPE2  = 'DEC--%s'", proj[ iproj ].name );
+      put( fc, "RADESYS = 'ICRS'" );
+      put( fc, "CRPIX1  = 40.5" );
+      put( fc, "CRPIX2  = 45.5" );
+      put( fc, "CRVAL1  = 120.0" );
+      put( fc, "CRVAL2  = %.17g", dec );
+      put( fc, "CDELT1  = -0.2" );
+      put( fc, "CDELT2  = 0.2" );
+      for( int m = 0; m < 3; m++ ) {
+         if( proj[ iproj ].pv[ m ] ) put( fc, "%s", proj[ iproj ].pv[ m ] );
+      }
+      if( i % 2 ) put( fc, "LONPOLE = 50.0" );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+      } else {
+         checkwrite( test, fs, dim, 0, TOL, PIXTOL );
       }
       astEnd;
    }
@@ -1639,6 +1695,7 @@ int main( int argc, char **argv ) {
    testcross();
    testwholesky();
    testprojections();
+   testnearpole();
    testunused();
    testnaxis();
    testcar();

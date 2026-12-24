@@ -1815,6 +1815,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        SkyPole: compare LONPOLE with its default value as an angle. A
 *        rounding error could give a value just below 360 degrees when the
 *        default is zero, and an unnecessary LONPOLE keyword was then written.
+*     24-DEC-2026 (TIMJ):
+*        SkyPole: if the fiducial point is at a native pole, and is nearer to
+*        a celestial pole than to the celestial equator, find LONPOLE from a
+*        point on the equator. It was found from the native longitude of the
+*        celestial pole, which is not defined if that is also a native pole.
+*        In a projection that is not symmetrical about the native pole, the
+*        image was then written with the wrong orientation or not at all.
 *class--
 */
 
@@ -31294,14 +31301,31 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
             latpole = ptr1[ axlat ][ 0 ];
          }
 
+/* The native longitude found above is meaningless if the celestial pole is at
+   a native pole, and inaccurate if it is close to one. This can happen if the
+   fiducial point is a native pole and is at or near a celestial pole. If so,
+   use the native longitude of the point on the celestial equator that has the
+   same celestial longitude as the fiducial point. The meridian through the
+   fiducial point goes through this point and through the celestial north pole,
+   so seen from the fiducial point the two are in the same direction if the
+   fiducial point is south of the equator, and in opposite directions if it is
+   north of the equator. */
+         GetFiducialNSC( map2, &phi0, &theta0, status );
+         if( EQUALANG( fabs( theta0 ), AST__DPIBY2 ) &&
+             fabs( delta0 ) > 0.5*AST__DPIBY2 ) {
+            ptr2[ ilat ][ 0 ] = 0.0;
+            ptr2[ ilon ][ 0 ] = alpha0;
+            (void) astTransform( map3, pset2, 0, pset1 );
+            if( delta0 > 0.0 ) ptr1[ axlon ][ 0 ] += AST__DPI;
+         }
+         lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
+
 /* The default LONPOLE value is zero if the celestial latitude at the
    fiducial point is greater than or equal to the native latitude at the
    fiducial point. Otherwise, the default is (+ or -) 180 degrees. If LONPOLE
    takes the default value, replace it with AST__BAD to prevent an explicit
    keyword being stored in the FitsChan. A rounding error may give a value just
    below 360 degrees where the default is zero, so compare them as angles. */
-         GetFiducialNSC( map2, &phi0, &theta0, status );
-         lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
          if( delta0 >= theta0 ){
             deflonpole = 0.0;
          } else {
