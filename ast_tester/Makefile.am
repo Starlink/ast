@@ -762,6 +762,19 @@ testgridgap_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast_err.la \
     -lm
 
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+check_PROGRAMS += testbodyframe
+TESTS += testbodyframe
+testbodyframe_SOURCES = testbodyframe.c
+testbodyframe_CFLAGS = $(AM_CFLAGS)
+testbodyframe_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_log.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+
 # testgridgeom checks the geometry of every grid line against the Mapping,
 # one TAP result per row of fixtures/plot/geometry.txt; gen_proj_heads writes
 # the committed sweep headers under fixtures/plot/proj.

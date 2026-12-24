@@ -1973,6 +1973,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        CelestialAxes: when the longitude and latitude axes of an offset
 *        SkyFrame are swapped, also swap the values of SkyRef and SkyRefP
 *        and the comments for CTYPE. They were left on the wrong axes.
+*     24-DEC-2026 (TIMJ):
+*        Write the axes of a BodyFrame as linear axes in degrees, with
+*        generic names. They are not celestial axes, although a BodyFrame is
+*        a SkyFrame.
 *class--
 */
 
@@ -1990,8 +1994,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 #define isFits(a) ( islower(a) || isupper(a) || isdigit(a) || (a)=='-' || (a)=='_' )
 
 /* A amacro to test if a Frame is a SkyFrame, and is used to describe the
-   sky (skyframes could be used for other purposes - eg a POLANAL Frame). */
-#define IsASkyFrame(frame) (astIsASkyFrame(frame)&&!strcmp("SKY",astGetDomain(frame)))
+   sky (skyframes could be used for other purposes - eg a POLANAL Frame, or
+   a BodyFrame, which describes positions on the surface of a body). */
+#define IsASkyFrame(frame) (astIsASkyFrame(frame)&&!astIsABodyFrame(frame)&&!strcmp("SKY",astGetDomain(frame)))
 
 /* Macro which takes a pointer to a FitsCard and returns non-zero if the
    card has been used and so should be ignored. */
@@ -2169,6 +2174,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 #include "pointset.h"
 #include "shiftmap.h"
 #include "skyframe.h"
+#include "bodyframe.h"
 #include "timeframe.h"
 #include "keymap.h"
 #include "pal.h"
@@ -25065,7 +25071,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    latax = -1;
    for( i = 0; i < nout; i++ ) {
       astPrimaryFrame( fr, i, &pfrm, &paxis );
-      if( astIsASkyFrame( pfrm ) ) {
+      if( astIsASkyFrame( pfrm ) && !astIsABodyFrame( pfrm ) ) {
          if( paxis == 0 ) {
             lonax = i;
          } else {

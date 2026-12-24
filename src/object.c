@@ -278,6 +278,8 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        The thread that locked an Object may exit without unlocking it, so
 *        use the calling thread's global data, rather than that of the
 *        thread that locked the Object, in astUnlock and astDelete.
+*     24-DEC-2026 (TIMJ):
+*        UseDefs: list the attributes needed by a BodyFrame.
 *class--
 */
 
@@ -5479,6 +5481,12 @@ f     AST_TEST
 *        If UseDefs is zero, an error is reported when aligning SkyFrames
 *        if any of the following attributes are required but have not been
 *        assigned a value explicitly: Epoch, Equinox.
+*     BodyFrame
+*        If UseDefs is zero, an error is reported when aligning BodyFrames if
+*        the Epoch or the distance from the Sun to the observer is required
+*        but has not been assigned a value explicitly. The distance is given
+*        by SunObsDist or, if none of SunObsLon, SunObsLat and SunObsDist has
+*        been assigned a value, by ObsLon and ObsLat.
 *     SpecFrame
 *        If UseDefs is zero, an error is reported when aligning SpecFrames
 *        if any of the following attributes are required but have not been

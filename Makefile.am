@@ -8,6 +8,7 @@ ACLOCAL_AMFLAGS = -I m4
 GRP_C_ROUTINES = \
     src/yamlchan.c \
     src/axis.c \
+    src/bodyframe.c \
     src/bodypos.c \
     src/box.c \
     src/channel.c \
@@ -89,6 +90,7 @@ if !NOFORTRAN
 F_C_ROUTINES = \
     src/fyamlchan.c \
     src/c2f77.c \
+    src/fbodyframe.c \
     src/fbox.c \
     src/fchannel.c \
     src/fchebymap.c \
@@ -221,6 +223,7 @@ AST_H_FILES_TAIL = \
                  src/plot.h \
                      src/plot3d.h \
              src/skyframe.h \
+                 src/bodyframe.h \
              src/specframe.h \
                  src/dsbspecframe.h \
              src/region.h \

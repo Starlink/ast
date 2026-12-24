@@ -384,6 +384,9 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *     24-DEC-2026 (TIMJ):
 *        astConvertX: flag the template used for the first match, so that a
 *        class can make both matches in the same way.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction, Domain and System: describe the values used
+*        by a BodyFrame.
 *class--
 */
 
@@ -12552,6 +12555,11 @@ static int ValidateSystem( AstFrame *this, AstSystemType system, const char *met
 *        The SkyFrame class re-defines the default Direction value to
 *        suggest that certain axes (e.g. right ascension) should be
 *        plotted in reverse when appropriate.
+*     BodyFrame
+*        The BodyFrame class re-defines the default Direction value to be 1
+*        for both axes, because longitudes on the surface of a body increase
+*        from left to right when the body is seen from the outside with north
+*        at the top.
 *     FrameSet
 *        The Direction attribute of a FrameSet axis is the same as
 *        that of its current Frame (as specified by the Current
@@ -13692,6 +13700,9 @@ f     used (by AST_FINDFRAME) as a template to match another (target)
 *     SkyFrame
 *        The SkyFrame class re-defines the default Domain value to be
 *        "SKY".
+*     BodyFrame
+*        The BodyFrame class re-defines the default Domain value to be
+*        "BODY".
 *     CmpFrame
 *        The CmpFrame class re-defines the default Domain value to be
 *        of the form "<dom1>-<dom2>", where <dom1> and <dom2> are the
@@ -13923,6 +13934,13 @@ f        Note, AST_EQUAL only tests whether two Frames are related by a unit
 *        Mapping. So by default it finds that two "HPC" SkyFrames are equal
 *        even if they have different observers or Epochs. Compare the values
 *        of the attributes to find out if they differ.
+*     BodyFrame
+*        The default AlignSystem attribute for a BodyFrame is "FIXED", so that
+*        each point on the surface of the Sun is aligned with itself. If the
+*        two BodyFrames have different Epochs, this allows for the rotation of
+*        the Sun between them. If AlignSystem is set to "STONYHURST",
+*        positions are aligned if they have the same longitude relative to
+*        the Earth, and no allowance is made for the rotation.
 *     SpecFrame
 *        The default AlignSystem attribute for a SpecFrame is "Wave"
 *        (wavelength).
@@ -14134,6 +14152,23 @@ f        AST_SET.
 *        this is what you intend (and can tolerate any associated slight
 *        change in future). If you intend to use the ICRS system
 *        indefinitely, then you should specify it explicitly.
+*     BodyFrame
+*        The BodyFrame class supports the following System values, which
+*        differ in the meridian from which longitudes on the surface of the
+*        Sun are measured (the default is "FIXED"). None of the systems of a
+*        SkyFrame can be used:
+*
+*        - "FIXED" or "CARRINGTON": The meridian rotates with the Sun, so
+*        that a feature on the surface keeps nearly the same longitude. The
+*        value is returned as "FIXED", whichever name is used to set it.
+*        These are Carrington longitudes.
+*
+*        - "STONYHURST": The meridian is the one that faces the Earth. This
+*        system should be qualified with an Epoch value, and with the
+*        position of the observer (see attribute SunObsDist). The latter
+*        gives the time taken by light to travel from the Sun, during which
+*        the Sun rotates. Its effect is about 0.08 degrees for each
+*        astronomical unit.
 *     SpecFrame
 *        The SpecFrame class supports the following System values and
 *        associated spectral coordinate systems (the default is "WAVE" -

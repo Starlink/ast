@@ -326,6 +326,9 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 *        I and K and the high word in J and L on every host. The words were
 *        in the order used by the host, so a dump could not be exchanged
 *        between big-endian and little-endian systems.
+*     24-DEC-2026 (TIMJ):
+*        FindSkyAxes: do not use the axes of a BodyFrame, which describe
+*        positions on the surface of a body.
 *class--
 */
 
@@ -432,6 +435,7 @@ f     - AST_TESTCELL: Test if a single HEALPix cell is included in a Moc
 #include "pointlist.h"           /* Regions holding a set of points */
 #include "shiftmap.h"            /* Shift of origin Mappings */
 #include "skyframe.h"            /* Celestial coordinate systems */
+#include "bodyframe.h"           /* Coordinates on the surface of a body */
 #include "unitmap.h"             /* Unit Mappings */
 #include "wcsmap.h"              /* AST__DR2D */
 #include "winmap.h"              /* Mappings between windows */
@@ -4463,7 +4467,7 @@ static AstFrame *FindSkyAxes( AstFrame *frame, const char *method,
    nax = astGetNaxes( check_frame );
    for( iax = 0; iax < nax; iax++ ) {
       astPrimaryFrame( check_frame, iax, &frm, &pax );
-      if( astIsASkyFrame( frm ) ){
+      if( astIsASkyFrame( frm ) && !astIsABodyFrame( frm ) ){
          if( pax == 0 ){
             skyaxes[ 0 ] = iax;
          } else {

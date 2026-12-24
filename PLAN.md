@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 149 default tests + 21 conditional (PLplot) + 1 optional huge stress test
+## Current status: 150 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (149 default + 21 conditional PLplot + 1 optional)
+### Test inventory (150 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -371,6 +371,11 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It reads the solar keywords from FITS headers, including incomplete, implausible and valueless ones, and writes them for every pair of observers in a primary and an alternate description, in each projection and axis order that AST can read, and to a FitsChan that already holds a header for another observer.
   Every round trip is compared through ICRS positions and the values of the attributes, because astEqual ignores the observer and the Epoch.
   It checks what the other FITS encodings and the other Channels do with these systems, and runs the C examples in the section of SUN/210 on solar coordinates.
+- testbodyframe — the BodyFrame class, which describes positions on the surface of the Sun.
+  It checks the attributes and their defaults; conversion between the "FIXED" and "STONYHURST" systems against the reference positions of testsolar, including permuted axes, other Epochs and values of AlignSystem, and BodyFrames held in a CmpFrame or a FrameSet; and copies and dumps, comparing the values of the attributes as well as using astEqual.
+  It checks that no conversion is found between a BodyFrame and a SkyFrame, on their own or held in a CmpFrame, a Region or a FrameSet.
+  It checks that Regions, astNorm, astDistance, astOffset and the grid drawn by a Plot are the same as for a SkyFrame.
+  It checks that a Moc, a StcsChan, the ASDF encoding of a YamlChan and a SpecFrame reference position do not take positions on a body to be directions on the sky, and that a FITS header gives them linear axes with generic names or is not written.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,
   which includes its copy of every class vtab, is released when the thread
   exits, while Objects it created stay usable after being unlocked and handed

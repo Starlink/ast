@@ -450,6 +450,8 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        MakeSkyMapping: if two SkyFrames with the same Epoch are at
 *        different sites, take account of this when converting between them
 *        in AZEL, or when aligning them in AZEL.
+*     24-DEC-2026 (TIMJ):
+*        NegLon, SkyRefIs and SunObsDist: say how a BodyFrame uses them.
 *class--
 */
 
@@ -12671,6 +12673,9 @@ f     are normalized for display by AST_NORM.
 *  Applicability:
 *     SkyFrame
 *        All SkyFrames have this attribute.
+*     BodyFrame
+*        The default for a BodyFrame is one if System has a value of
+*        "STONYHURST", and zero if it does not.
 *att--
 */
 /* Clear the NegLon value by setting it to -INT_MAX. */
@@ -12801,6 +12806,12 @@ f     If a SkyFrame is used as a template by AST_FINDFRAME, any of these
 *  Applicability:
 *     SkyFrame
 *        All SkyFrames have this attribute.
+*     BodyFrame
+*        Conversion between the "FIXED" and "STONYHURST" systems of a
+*        BodyFrame depends on the distance of the observer, but not on the
+*        direction. The position of the observer is found in the way described
+*        above, and is used in the same way for a "STONYHURST" template as for
+*        a template with a System value of "HPC".
 *att--
 */
 /* The distance from the Sun to the observer (metres). The default is one
@@ -13013,6 +13024,9 @@ astMAKE_TEST(SkyFrame,Projection,( this->projection != NULL ))
 *  Applicability:
 *     SkyFrame
 *        All SkyFrames have this attribute.
+*     BodyFrame
+*        A BodyFrame does not support offset coordinates, so an error is
+*        reported if any value other than "Ignored" is supplied.
 
 *att--
 */

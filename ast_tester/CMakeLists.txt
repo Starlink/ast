@@ -1353,6 +1353,14 @@ ast_add_test(testgridgap
                $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
 )
 
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+ast_add_test(testbodyframe
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+)
+
 # testgridgeom checks the geometry of the grid astGrid draws against the
 # Mapping, one ctest per row of fixtures/plot/geometry.txt (added below).  It
 # is built here without the argument-less ctest that ast_add_test would add.

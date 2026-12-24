@@ -109,6 +109,7 @@ export TEXINPUTS
 srcdir="${here}/src"
 goodsource="${srcdir}/yamlchan.c \
             ${srcdir}/axis.c \
+            ${srcdir}/bodyframe.c \
             ${srcdir}/box.c \
             ${srcdir}/channel.c \
             ${srcdir}/chebymap.c \
