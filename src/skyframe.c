@@ -442,6 +442,10 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        SkyRefP correctly.
 *        - The default NegLon value is zero if SkyRefIs is Pole and System is
 *        HPC.
+*     24-DEC-2026 (TIMJ):
+*        Overlay: do not set AlignSystem in the template if it was not already
+*        set. This happened if the result was not a SkyFrame, as when a
+*        CmpFrame is matched by trying each pairing of its axes.
 *class--
 */
 
@@ -8944,6 +8948,7 @@ static void Overlay( AstFrame *template, const int *template_axes,
    AstSystemType old_system;     /* Code identifying old sky coordinates */
    int axis;                     /* Loop counter for result SkyFrame axes */
    int skyref_changed;           /* Has the SkyRef attribute changed? */
+   int reset_alignsystem;        /* Was the template AlignSystem cleared? */
    int reset_system;             /* Was the template System value cleared? */
    int skyframe;                 /* Result Frame is a SkyFrame? */
    int sun_first;                /* Transfer observer before System? */
@@ -8953,9 +8958,10 @@ static void Overlay( AstFrame *template, const int *template_axes,
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* Indicate that we do not need to reset the System attribute of the
-   template. */
+/* Indicate that we do not need to reset the System or AlignSystem attribute
+   of the template. */
    reset_system = 0;
+   reset_alignsystem = 0;
    new_system = AST__UNKNOWN;
    old_system = AST__UNKNOWN;
 
@@ -9011,9 +9017,13 @@ static void Overlay( AstFrame *template, const int *template_axes,
       if( astTestSystem( template ) ) {
          new_system = astGetSystem( template );
          astClearSystem( template );
-         new_alignsystem = astGetAlignSystem( template );
-         astClearAlignSystem( template );
          reset_system = 1;
+
+         if( astTestAlignSystem( template ) ) {
+            new_alignsystem = astGetAlignSystem( template );
+            astClearAlignSystem( template );
+            reset_alignsystem = 1;
+         }
       }
    }
 
@@ -9034,10 +9044,8 @@ static void Overlay( AstFrame *template, const int *template_axes,
    (*parent_overlay)( template, template_axes, result, status );
 
 /* Reset the System and AlignSystem values if necessary */
-   if( reset_system ) {
-      astSetSystem( template, new_system );
-      astSetAlignSystem( template, new_alignsystem );
-   }
+   if( reset_system ) astSetSystem( template, new_system );
+   if( reset_alignsystem ) astSetAlignSystem( template, new_alignsystem );
 
 /* Check if the result Frame is a SkyFrame or from a class derived from
    SkyFrame. If not, we cannot transfer SkyFrame attributes to it as it is
