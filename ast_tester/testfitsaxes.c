@@ -45,6 +45,15 @@
 *     CAR projection that has a distant reference pixel, and so has to be
 *     moved into the valid range of longitude.
 
+*  Usage:
+*     testfitsaxes [directory]
+*
+*     If a directory is given, each header is saved there in a file with type
+*     ".head", with any look-up tables that it uses in a file with type
+*     ".tab". The world coordinates that the headers should give are saved in
+*     "headers.oracle", in the format of the transform oracles. The program
+*     wcsdiff.py can then check that wcslib finds the same values.
+
 *  Notes:
 *     - This is a native C test with no Fortran original.
 *     - Public C API only.
@@ -86,6 +95,11 @@
 #define PI 3.1415926535897932
 
 static int failures = 0;
+
+/* The directory in which to save headers, and the file that holds the world
+   coordinates that they should give. NULL if they are not to be saved. */
+static const char *savedir = NULL;
+static FILE *oracle = NULL;
 
 static void fail( const char *test, const char *fmt, ... )
    __attribute__((format(printf, 2, 3)));
@@ -202,6 +216,82 @@ static AstFitsChan *writeheader( const char *test, AstFrameSet *fs,
    return nwrite ? fc : NULL;
 }
 
+/* Open a file in the directory in which headers are saved. */
+static FILE *savefile( const char *name, const char *type ) {
+   char path[ 512 ];
+   snprintf( path, sizeof( path ), "%s/%s.%s", savedir, name, type );
+   FILE *fd = fopen( path, "w" );
+   if( !fd ) fail( name, "cannot write the file %s", path );
+   return fd;
+}
+
+/* Save a header in a file. */
+static void saveheader( const char *test, AstFitsChan *fc ) {
+   char card[ 81 ];
+   FILE *fd = savefile( test, "head" );
+   if( !fd ) return;
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "%f", card, 1 ) ) fprintf( fd, "%s\n", card );
+   fprintf( fd, "END\n" );
+   fclose( fd );
+}
+
+/* Save the look-up tables used by a header in a file. They are all in one FITS
+   extension. The first line is the name of the extension. After that there are
+   two lines for each column of the table. The first holds the name of the
+   column and the dimensions of the array in it (the one that varies fastest is
+   first), and the second holds the values in the array. */
+static void savetables( const char *test, AstKeyMap *tables ) {
+   AstFitsTable *table = NULL;
+   char text[ 40 ];
+   FILE *fd = savefile( test, "tab" );
+   if( !fd ) return;
+   astMapGet0A( tables, astMapKey( tables, 0 ), &table );
+   fprintf( fd, "%s\n", astMapKey( tables, 0 ) );
+   for( int i = 1; i <= astGetI( table, "Ncolumn" ); i++ ) {
+      int ndim, dims[ 3 ], nval = 1;
+      const char *name = astColumnName( table, i );
+      astColumnShape( table, name, 3, &ndim, dims );
+      fprintf( fd, "%s", name );
+      for( int j = 0; j < ndim; j++ ) {
+         fprintf( fd, " %d", dims[ j ] );
+         nval *= dims[ j ];
+      }
+      double *values = astMalloc( sizeof( *values )*(size_t) nval );
+      astGetColumnData( table, name, AST__NANF, AST__NAN,
+                        sizeof( *values )*(size_t) nval, values, &nval );
+      for( int j = 0; j < nval; j++ ) {
+         oracle_format_double( text, sizeof( text ), values[ j ] );
+         fprintf( fd, "%c%s", j ? ' ' : '\n', text );
+      }
+      fputc( '\n', fd );
+      values = astFree( values );
+   }
+   fclose( fd );
+}
+
+/* Save the world coordinates that a header should give. */
+static void savevalues( const char *test, AstFrame *frame, int nax,
+                        double in[][ NPOS ], double out[][ NPOS ] ) {
+   char text[ 512 ];
+   fprintf( oracle, "[%s.head  nin=%d nout=%d dir=forward]\n", test, nax,
+            nax );
+   if( !oracle_axes_line( frame, text, sizeof( text ) ) ) {
+      fail( test, "cannot describe the axes" );
+   }
+   fprintf( oracle, "%s\n", text );
+   for( int k = 0; k < NPOS; k++ ) {
+      for( int i = 0; i < 2*nax; i++ ) {
+         oracle_format_double( text, sizeof( text ),
+                               ( i < nax ) ? in[ i ][ k ]
+                                           : out[ i - nax ][ k ] );
+         fprintf( oracle, " %s", text );
+      }
+      fprintf( oracle, "\n" );
+   }
+   fprintf( oracle, "\n" );
+}
+
 /* Check that the algorithm code in every CTYPE keyword is one that the
    FITS-WCS standard defines. In a code such as "-F2W", the two letters must be
    different. */
@@ -224,7 +314,8 @@ static void checkcodes( const char *test, AstFitsChan *fc, int nax ) {
    have the axes in a different order. Any pixel axis that the FrameSet does not
    have is given the value one. A look-up table is only used if "table" is
    non-zero. The largest acceptable error in a world coordinate is "tol" times
-   the range of values on the axis, and in a pixel position it is "pixtol". */
+   the range of values on the axis, and in a pixel position it is "pixtol". A
+   header that is only accurate to a small fraction of a pixel is not saved. */
 static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
                         int table, double tol, double pixtol ) {
    double in[ MXAX ][ NPOS ], world[ MXAX ][ NPOS ];
@@ -242,8 +333,13 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
 
 /* Read the header, together with any tables. Reading removes the cards. */
    checkcodes( test, fc, nout );
+   int saving = oracle && ( table || tol == TOL );
+   if( saving ) saveheader( test, fc );
    AstKeyMap *tables = table ? astGetTables( fc ) : NULL;
-   if( tables ) astPutTables( fc, tables );
+   if( tables ) {
+      if( saving ) savetables( test, tables );
+      astPutTables( fc, tables );
+   }
    astClear( fc, "Card" );
    AstFrameSet *fs2 = (AstFrameSet *) astRead( fc );
    if( !astOK || !fs2 || astGetI( fs2, "Nin" ) != nout ||
@@ -272,12 +368,17 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
    astTranN( cvt, NPOS, nout, NPOS, world[ 0 ], 1, nout, NPOS, want[ 0 ] );
 
 /* Compare them with the world coordinates found from the header, using the
-   Mapping as it was read and then after it has been simplified. */
+   Mapping as it was read and then after it has been simplified. A header that
+   uses a look-up table should give the values in the table, not the original
+   ones, so save the values that AST finds from it. */
    AstMapping *map = mapping( fs2 );
    for( int simple = 0; simple < 2; simple++ ) {
       const char *form = simple ? " (simplified)" : "";
       if( simple ) map = astSimplify( map );
       astTranN( map, NPOS, nout, NPOS, in[ 0 ], 1, nout, NPOS, got[ 0 ] );
+      if( saving && !simple ) {
+         savevalues( test, frame, nout, in, table ? got : want );
+      }
       for( int i = 0; i < nout; i++ ) {
          double worst = 0.0, big = 0.0;
          lo[ i ] = DBL_MAX;
@@ -1330,11 +1431,18 @@ static void testcar( void ) {
    }
 }
 
-int main( void ) {
+int main( int argc, char **argv ) {
    int status_value = 0;
    int *status = &status_value;
 
    astWatch( status );
+   if( argc > 1 ) {
+      char path[ 512 ];
+      savedir = argv[ 1 ];
+      snprintf( path, sizeof( path ), "%s/headers.oracle", savedir );
+      oracle = fopen( path, "w" );
+      if( !oracle ) fail( "testfitsaxes", "cannot write the file %s", path );
+   }
 
    testslices();
    testslits();
@@ -1349,6 +1457,7 @@ int main( void ) {
    testunused();
    testcar();
 
+   if( oracle ) fclose( oracle );
    if( !astOK ) fail( "testfitsaxes", "an AST error was reported" );
    if( failures ) {
       printf( " %d FITS axis tests failed\n", failures );

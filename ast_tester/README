@@ -150,3 +150,22 @@ ast_tester -p test_wcsdiff.py`); both are skipped when the Python found at
 configure time cannot import astropy and numpy.  After adding a header
 fixture, regenerate or splice its oracle sections, run `--write-expected`,
 and write the note for any new row that is not `AGREE`.
+
+The same script checks the headers that AST writes.  `testfitsaxes` writes
+about a thousand FrameSets as FITS-WCS headers.  Given a directory, it saves
+each header there, with any look-up tables in a `.tab` file beside it, and the
+world coordinates that they should give in `headers.oracle`:
+
+    mkdir /tmp/fitsaxes
+    srcdir=ast_tester build/ast_tester/testfitsaxes /tmp/fitsaxes
+    python -I -B ast_tester/wcsdiff.py --root /tmp/fitsaxes \
+        --oracle /tmp/fitsaxes/headers.oracle --other-rel 5e-7 --require-agreement
+
+`--require-agreement` makes any class but `AGREE` a failure, and `--other-rel`
+sets the largest relative difference allowed on an axis that is not celestial.
+The default for that is too strict here: AST and wcslib use different formulae
+for the refractive index of air, and the coordinates are those of the original
+FrameSet, while a header gives the reference pixel to a millionth of a pixel and
+some of the CDELT values to about two parts in 1e8.
+The `wcsdiff_written` ctest does this, and is skipped along with the others
+when astropy is not available.

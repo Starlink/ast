@@ -271,6 +271,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
   It covers CAR images whose reference pixel must be moved by whole turns.
+  With a directory as its argument it saves the headers, and the `wcsdiff_written` ctest then compares them with wcslib using `wcsdiff.py` (skipped if the Python found at configure time cannot import astropy and numpy).
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
   It covers two SpecFluxFrames with different Domains before any plain CmpFrame exists (so that case must stay first in the program), and a CmpFrame that holds a Region.

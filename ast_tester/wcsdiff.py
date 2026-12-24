@@ -11,11 +11,15 @@ units and compares: world coordinates for forward sections, pixels for
 inverse sections, and the validity masks of both.  Each header gets one
 class, from ``AGREE`` through ``DIFF`` and ``MASK`` to the rejects.
 
+A header may have a file beside it with the same name but the type ``.tab``,
+which holds the look-up tables that its ``-TAB`` axes refer to.
+
 Dependencies: Python 3.11, numpy, astropy.  Commands::
 
     wcsdiff.py [--root DIR] [--oracle FILE] [--details DIR]
     wcsdiff.py --write-expected FILE     record every header's class
     wcsdiff.py --check FILE              fail when a class has changed
+    wcsdiff.py --require-agreement       fail when any header is not AGREE
 
 The expectations file lives next to the oracle as
 ``oracle/wcsdiff-expected.txt``; its note column is written by a person after
@@ -170,21 +174,44 @@ def read_cards(path: Path) -> list[str]:
     return cards
 
 
+def read_tables(path: Path) -> fits.BinTableHDU:
+    """Read the look-up tables of a header as a binary table extension.
+
+    The first line of the file is the name of the extension.  Two lines follow
+    for each column: its name and the dimensions of the array that it holds,
+    the one that varies fastest first, and then the values in the array.
+    """
+    name, *lines = path.read_text().splitlines()
+    columns = []
+    for column, values in zip(lines[::2], lines[1::2], strict=True):
+        label, *dims = column.split()
+        data = np.array(values.split(), dtype=float)
+        shape = [int(d) for d in reversed(dims)]
+        columns.append(
+            fits.Column(name=label, format=f"{data.size}D", dim=f"({','.join(dims)})", array=data.reshape(1, *shape))
+        )
+    table = fits.BinTableHDU.from_columns(columns)
+    table.name = name
+    table.ver = 1
+    return table
+
+
 def is_native(cards: list[str]) -> bool:
     """Is this an AST native dump wrapped in FITS cards rather than a WCS?"""
     return any(card.startswith("BEGAST") for card in cards)
 
 
-def classify(r: Result, flags: set[str]) -> str:
+def classify(r: Result, flags: set[str], other_rel: float = OTHER_REL) -> str:
     """The highest-precedence class that applies to a result.
 
     ``flags`` holds the non-metric classes already established while
-    comparing; the metric classes follow from the thresholds.
+    comparing; the metric classes follow from the thresholds, of which the
+    one for axes that are not celestial is ``other_rel``.
     """
     for cls in CLASSES:
         if cls in flags:
             return cls
-    if r.sky_arcsec > SKY_ARCSEC or r.other_rel > OTHER_REL or r.inv_px > INV_PX:
+    if r.sky_arcsec > SKY_ARCSEC or r.other_rel > other_rel or r.inv_px > INV_PX:
         return "DIFF"
     if r.mask_diff > 0:
         return "MASK"
@@ -212,8 +239,8 @@ def error_text(exc: BaseException) -> str:
     return " / ".join(kept) if kept else type(exc).__name__
 
 
-def load_wcs(cards: list[str]) -> tuple[WCS | None, str, list[str]]:
-    """Build an astropy WCS from the cards.
+def load_wcs(cards: list[str], tables: fits.BinTableHDU | None = None) -> tuple[WCS | None, str, list[str]]:
+    """Build an astropy WCS from the cards and any look-up tables.
 
     Returns the WCS (None when wcslib rejects the header), the first line of
     the rejection message, and the texts of any warnings astropy raised while
@@ -223,7 +250,8 @@ def load_wcs(cards: list[str]) -> tuple[WCS | None, str, list[str]]:
         warnings.simplefilter("always")
         try:
             header = fits.Header.fromstring("".join(cards))
-            wcs = WCS(header, relax=True)
+            hdus = None if tables is None else fits.HDUList([fits.PrimaryHDU(), tables])
+            wcs = WCS(header, hdus, relax=True)
         except Exception as exc:  # noqa: BLE001 - any failure is a reject
             return None, error_text(exc), [str(w.message).splitlines()[0] for w in caught]
     return wcs, "", [str(w.message).splitlines()[0] for w in caught]
@@ -295,6 +323,23 @@ def _sky_indices(fixture: Fixture) -> tuple[int | None, int | None]:
         elif kind in ("lat", "latoff"):
             lat = i
     return lon, lat
+
+
+def celestial_axes(ctypes: list[str], lng: int, lat: int) -> tuple[int, int]:
+    """The indices of the longitude and latitude axes, or -1 for none.
+
+    ``lng`` and ``lat`` are the ones that wcslib gives.  It does not count an
+    axis that is described by a look-up table, so look for that in the CTYPE
+    values.
+    """
+    for i, ctype in enumerate(ctypes):
+        if ctype.endswith("-TAB"):
+            name = ctype[:4].rstrip("-")
+            if name == "RA" or name.endswith("LON"):
+                lng = i
+            elif name == "DEC" or name.endswith("LAT"):
+                lat = i
+    return lng, lat
 
 
 def axes_flag(fixture: Fixture, naxis: int, lng: int, lat: int) -> str | None:
@@ -433,8 +478,11 @@ def compare_inverse(r: Result, fixture: Fixture, wcs, cunits: list[str]) -> None
                 )
 
 
-def compare_fixture(fixture: Fixture, root: Path) -> Result:
-    """Compare one header fixture with wcslib and classify it."""
+def compare_fixture(fixture: Fixture, root: Path, other_rel: float = OTHER_REL) -> Result:
+    """Compare one header fixture with wcslib and classify it.
+
+    ``other_rel`` is the threshold for axes that are not celestial.
+    """
     r = Result(fixture.relpath)
     path = root / fixture.relpath
     if not path.is_file():
@@ -454,15 +502,17 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
         r.note = "AST native dump in FITS cards, not a FITS-WCS header"
         r.cls = classify(r, {"NATIVE"})
         return r
-    wcs, error, r.warnings = load_wcs(cards)
+    tables = path.with_suffix(".tab")
+    wcs, error, r.warnings = load_wcs(cards, read_tables(tables) if tables.is_file() else None)
     if wcs is None:
         r.note = error
         r.cls = classify(r, {"WCSLIB_REJECT"})
         return r
-    flag = axes_flag(fixture, wcs.naxis, wcs.wcs.lng, wcs.wcs.lat)
+    lng, lat = celestial_axes(list(wcs.wcs.ctype), wcs.wcs.lng, wcs.wcs.lat)
+    flag = axes_flag(fixture, wcs.naxis, lng, lat)
     if flag or fixture.forward.inputs.shape[1] != wcs.naxis:
         kinds = " ".join(kind for kind, _unit in fixture.axes)
-        r.note = f"wcslib has {wcs.naxis} world axes, celestial at ({wcs.wcs.lng}, {wcs.wcs.lat}); oracle axes: {kinds}"
+        r.note = f"wcslib has {wcs.naxis} world axes, celestial at ({lng}, {lat}); oracle axes: {kinds}"
         r.cls = classify(r, {"AXES"})
         return r
     if any(kind in OFFSET_KINDS for kind, _unit in fixture.axes):
@@ -478,7 +528,11 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
     for i, (kind, _unit) in enumerate(fixture.axes):
         if kind in SKY_KINDS:
             wcs_out[:, i] = np.radians(wcs_out[:, i])
-    cunits = [str(cu) for cu in wcs.wcs.cunit]
+    with warnings.catch_warnings():
+        # astropy warns about a unit that wcslib accepts but its own FITS
+        # parser does not, such as "1/m".
+        warnings.simplefilter("ignore")
+        cunits = [str(cu) for cu in wcs.wcs.cunit]
     flags: set[str] = set()
     if convert_other_axes(r, fixture, cunits, wcs_out) == "UNITS":
         flags.add("UNITS")
@@ -486,7 +540,7 @@ def compare_fixture(fixture: Fixture, root: Path) -> Result:
         compare_forward(r, fixture, fixture.forward.outputs, wcs_out)
         if fixture.inverse is not None:
             compare_inverse(r, fixture, wcs, cunits)
-    r.cls = classify(r, flags)
+    r.cls = classify(r, flags, other_rel)
     return r
 
 
@@ -575,9 +629,6 @@ def metric_moved(old: str, new: str, threshold: float) -> bool:
     return hi / lo >= 10.0
 
 
-METRIC_THRESHOLDS = (SKY_ARCSEC, OTHER_REL, INV_PX)
-
-
 def write_details(results: list[Result], directory: Path) -> None:
     """One text file per header that is not in AGREE."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -598,11 +649,19 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--details", type=Path, help="write a file per non-AGREE header here")
     parser.add_argument("--write-expected", type=Path, help="write the expectations file")
     parser.add_argument("--check", type=Path, help="fail when a class differs from this expectations file")
+    parser.add_argument("--require-agreement", action="store_true", help="fail when any header is not in AGREE")
+    parser.add_argument(
+        "--other-rel",
+        type=float,
+        default=OTHER_REL,
+        help="largest relative difference that is agreement on an axis that is not celestial (default: %(default)g)",
+    )
     args = parser.parse_args(argv)
     oracle = args.oracle or args.root / "oracle" / "headers.oracle"
+    thresholds = (SKY_ARCSEC, args.other_rel, INV_PX)
 
     fixtures = parse_oracle(oracle.read_text())
-    results = [compare_fixture(fixtures[k], args.root) for k in sorted(fixtures)]
+    results = [compare_fixture(fixtures[k], args.root, args.other_rel) for k in sorted(fixtures)]
     for r in results:
         print(format_row(r))
     counts = {cls: sum(1 for r in results if r.cls == cls) for cls in CLASSES}
@@ -615,6 +674,8 @@ def main(argv: list[str]) -> int:
     status = 0
     if any(r.cls in ("MISSING", "NOMETA") for r in results):
         status = 1
+    if args.require_agreement and (not results or any(r.cls != "AGREE" for r in results)):
+        status = 1
     if args.check:
         rows = load_expected_rows(args.check)
         problems = check_expected(results, {k: (v[1], v[-1]) for k, v in rows.items()})
@@ -625,7 +686,7 @@ def main(argv: list[str]) -> int:
             if row and row[1] == r.cls:
                 stored = row[2:6]
                 current = format_row(r).split(" | ")[2:6]
-                moved = any(metric_moved(o, n, t) for o, n, t in zip(stored[:3], current[:3], METRIC_THRESHOLDS, strict=True))
+                moved = any(metric_moved(o, n, t) for o, n, t in zip(stored[:3], current[:3], thresholds, strict=True))
                 if moved or stored[3] != current[3]:
                     print(f"info: {r.relpath}: metrics were {' | '.join(stored)}, now {' | '.join(current)}")
         for problem in problems:

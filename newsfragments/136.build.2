@@ -1,0 +1,1 @@
+The test suite now checks about a thousand FITS-WCS headers written by AST, for many arrangements of the pixel and WCS axes, by reading them with AST and with wcslib. The comparison with wcslib is made by a CMake build, and is skipped if the Python that CMake finds cannot import astropy and numpy.
