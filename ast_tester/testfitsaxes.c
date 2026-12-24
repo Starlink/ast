@@ -4,21 +4,31 @@
 
 *  Purpose:
 *     Check that a FITS-WCS header gives the right world coordinates,
-*     whatever the units of the axes.
+*     whatever the number, order and units of the axes.
 
 *  Description:
-*     This program creates FrameSets, writes each one to a FITS-WCS header,
-*     reads the header back, and checks that this gives the world coordinates
-*     that the original FrameSet gives, at positions spread over the array. It
-*     also checks that the world coordinates give the original positions. The
-*     cases are:
+*     A FITS-WCS header has as many pixel axes as world axes. A FrameSet
+*     may have fewer: an image of a slit has two pixel axes and three world
+*     axes, and any pixel axis may feed any number of the world axes. This
+*     program creates FrameSets of this and other kinds, writes each one to a
+*     FITS-WCS header, reads the header back, and checks that this gives the
+*     world coordinates that the original FrameSet gives, at positions spread
+*     over the array. It also checks that the world coordinates give the
+*     original positions. The cases are:
 *
+*       - Images, slits and spectra that are slices through a cube, and
+*         arrays that have an axis with a single pixel. The world coordinate
+*         axes may each depend on several pixel axes, or be constant. In some
+*         cases, the values of keywords in the header are also checked.
+*       - Images from two real slit spectrometers, and the example files that
+*         describe an array with fewer pixel axes than world axes.
+*       - Axes on which the change in value from one pixel to the next is not
+*         much larger than the rounding error in the value.
 *       - Spectral axes that are linear in the quantity described or in
 *         another one, with values that are very small or very large in the
 *         units used, a spectral axis that is not quite linear, and spectra
 *         in which the number of channels is not known.
-*       - Axes on which the change in value from one pixel to the next is not
-*         much larger than the rounding error in the value.
+*       - A logarithmic axis.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -101,6 +111,35 @@ static AstFrameSet *frameset( AstMapping *map, AstFrame *frame ) {
    return fs;
 }
 
+/* Create an array with "nax" axes from one that has "nin" axes. Axis
+   "source[j]" of the new array (one based) is used as axis "j" of the original
+   array (zero based). If that is zero, the original array is at position
+   "pixel[j]" on the axis. An axis of the new array that is not used has no
+   effect on the world coordinates. */
+static AstFrameSet *slice( AstFrameSet *fs, int nax, const int source[],
+                           const double pixel[] ) {
+   int nin = astGetI( fs, "Nin" );
+   int inperm[ MXAX ], outperm[ MXAX ];
+   for( int i = 0; i < nax; i++ ) inperm[ i ] = -1;
+   for( int j = nin - 1; j >= 0; j-- ) {
+      outperm[ j ] = source[ j ] ? source[ j ] : -( j + 1 );
+      if( source[ j ] ) inperm[ source[ j ] - 1 ] = j + 1;
+   }
+   AstPermMap *pm = astPermMap( nax, inperm, nin, outperm, pixel, " " );
+   return frameset( (AstMapping *) astCmpMap( pm, mapping( fs ), 1, " " ),
+                    astGetFrame( fs, AST__CURRENT ) );
+}
+
+/* Find the dimensions of an array created by "slice". An axis that is not
+   used has a single pixel. */
+static void slicedim( int nax, int nin, const int source[], const int full[],
+                      int dim[] ) {
+   for( int i = 0; i < nax; i++ ) dim[ i ] = 1;
+   for( int j = 0; j < nin; j++ ) {
+      if( source[ j ] ) dim[ source[ j ] - 1 ] = full[ j ];
+   }
+}
+
 /* The rounding error to allow in the values on an axis, none of which are
    larger than "value". A velocity is found from the ratio of two frequencies,
    so its error depends on the speed of light. */
@@ -159,10 +198,10 @@ static void checkcodes( const char *test, AstFitsChan *fc, int nax ) {
 /* Write a FrameSet that describes an array with the given dimensions to a
    FITS-WCS header, read it back, and check that it gives the original world
    coordinates, and that they give the original pixel positions. The header may
-   have the axes in a different order. A look-up table is only used if "table"
-   is non-zero. The largest acceptable error in a world coordinate is "tol"
-   times the range of values on the axis, and in a pixel position it is
-   "pixtol". */
+   have the axes in a different order. Any pixel axis that the FrameSet does not
+   have is given the value one. A look-up table is only used if "table" is
+   non-zero. The largest acceptable error in a world coordinate is "tol" times
+   the range of values on the axis, and in a pixel position it is "pixtol". */
 static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
                         int table, double tol, double pixtol ) {
    double in[ MXAX ][ NPOS ], world[ MXAX ][ NPOS ];
@@ -296,6 +335,166 @@ static AstFrameSet *cube( int nax, int tilted, const char *ctype,
    return (AstFrameSet *) astRead( fc );
 }
 
+/* Slices through a cube, some of which have an axis with a single pixel. The
+   values on some world axes are constant, except for rounding errors. */
+static void testslices( void ) {
+   static const struct {
+      const char *ctype, *cunit;
+      double crval, cdelt;
+   } spec[ 5 ] = { { "WAVE", "m", 6.563E-7, 2.5E-10 },
+                   { "WAVE", "m", 1.2E-10, 1.0E-13 },
+                   { "FREQ", "Hz", 1.42E9, 1.0E4 },
+                   { "ENER", "J", 3.02675E-19, -1.153E-22 },
+                   { "VRAD", "m/s", 7000.0, 500.0 } };
+   static const struct {
+      const char *name;
+      int nax, source[ 4 ];
+   } slices[ 14 ] = { { "cube", 3, { 1, 2, 3, 0 } },
+                      { "image", 2, { 1, 2, 0, 0 } },
+                      { "transposed-image", 2, { 2, 1, 0, 0 } },
+                      { "long-slit", 2, { 1, 0, 2, 0 } },
+                      { "long-slit-north", 2, { 0, 2, 1, 0 } },
+                      { "slit", 1, { 1, 0, 0, 0 } },
+                      { "slit-north", 1, { 0, 1, 0, 0 } },
+                      { "spectrum", 1, { 0, 0, 1, 0 } },
+                      { "image-unit3", 3, { 1, 2, 0, 0 } },
+                      { "image-unit2", 3, { 1, 3, 0, 0 } },
+                      { "image-unit1", 3, { 2, 3, 0, 0 } },
+                      { "slit-unit2", 2, { 1, 0, 0, 0 } },
+                      { "spectrum-unit1", 2, { 0, 0, 2, 0 } },
+                      { "long-slit-unit34", 4, { 0, 2, 1, 0 } } };
+   static const int cubedim[] = { 40, 30, 50 };
+   static const double pixel[] = { 7.123, 12.456, 1.0, 1.0 };
+   char test[ 100 ];
+
+/* Use each spectral axis in a cube with three axes, and the first one in a
+   cube with four. */
+   for( int i = 0; i < 12; i++ ) {
+      int n = i/2, tilted = i%2, nax = 3;
+      if( n == 5 ) {
+         n = 0;
+         nax = 4;
+      }
+      astBegin;
+      AstFrameSet *whole = cube( nax, tilted, spec[ n ].ctype, spec[ n ].cunit,
+                                 spec[ n ].crval, spec[ n ].cdelt );
+
+/* Take each slice, with the world axes in the original order and reversed. */
+      for( int j = 0; j < 28; j++ ) {
+         int reversed = j%2, dim[ MXAX ];
+         const int *source = slices[ j/2 ].source;
+         if( slices[ j/2 ].nax > nax ) continue;
+         astBegin;
+         AstFrameSet *fs = slice( whole, slices[ j/2 ].nax, source, pixel );
+         slicedim( slices[ j/2 ].nax, 3, source, cubedim, dim );
+         if( reversed ) {
+            int perm[ 4 ];
+            for( int k = 0; k < nax; k++ ) perm[ k ] = nax - k;
+            astPermAxes( fs, perm );
+         }
+         snprintf( test, sizeof( test ), "%s-%s%d-%daxes%s%s",
+                   slices[ j/2 ].name, spec[ n ].ctype, n, nax,
+                   tilted ? "-tilted" : "", reversed ? "-reversed" : "" );
+         checkwrite( test, fs, dim, 0, TOL, PIXTOL );
+         astEnd;
+      }
+      astEnd;
+   }
+}
+
+/* The headers of two slit spectrometers. Each describes three world axes, of
+   which two change along the slit and one along the spectrum. */
+static void testslits( void ) {
+
+/* UIST on the United Kingdom Infrared Telescope. */
+   static const char *const uist[] = {
+      "CTYPE1  = 'WAVE    '", "CUNIT1  = 'um      '",
+      "CTYPE2  = 'RA---TAN'", "CTYPE3  = 'DEC--TAN'",
+      "CRVAL1  = 1.5225", "CDELT1  = -0.0002", "CRPIX1  = 512.5",
+      "CRVAL2  = 145.7189803", "CDELT2  = 0.00003339", "CRPIX2  = 480.5",
+      "CRVAL3  = 31.8414684", "CDELT3  = -0.00003339", "CRPIX3  = 480.5",
+      "PC2_2   = -0.707107", "PC2_3   = -0.707107",
+      "PC3_2   = 0.707107", "PC3_3   = -0.707107",
+      "RADESYS = 'FK5     '", "EQUINOX = 2000.0", NULL };
+   static const int uistdim[] = { 1024, 1024 };
+
+/* ViSP on the Daniel K. Inouye Solar Telescope. */
+   static const char *const visp[] = {
+      "CTYPE1  = 'DEC--TAN'", "CTYPE2  = 'AWAV    '", "CTYPE3  = 'RA---TAN'",
+      "CUNIT2  = 'nm      '",
+      "CRVAL1  = -11.84301419340401", "CDELT1  = 8.27777777777777E-06",
+      "CRPIX1  = 1177.644487725673",
+      "CRVAL2  = 630.2051", "CDELT2  = 0.00162511509639976",
+      "CRPIX2  = -23.0",
+      "CRVAL3  = 209.0605605703389", "CDELT3  = 1.48372329380796E-05",
+      "CRPIX3  = 538.5158798322228",
+      "PC1_1   = 0.8902837701898194", "PC1_3   = 0.771966600043408",
+      "PC3_1   = 0.2400175993721449", "PC3_3   = -0.8915165773587704",
+      "LONPOLE = 180.0", "RADESYS = 'ICRS    '", NULL };
+   static const int vispdim[] = { 2555, 976, 1 };
+
+   static const int source[] = { 1, 2, 0 };
+   static const double pixel[] = { 1.0, 1.0, 1.0 };
+
+   astBegin;
+   checkwrite( "uist", slice( readcards( uist ), 2, source, pixel ), uistdim,
+               0, TOL, PIXTOL );
+   checkwrite( "visp", slice( readcards( visp ), 2, source, pixel ), vispdim,
+               0, TOL, PIXTOL );
+   checkwrite( "visp-unit3", readcards( visp ), vispdim, 0, TOL, PIXTOL );
+   astEnd;
+}
+
+/* The example files that describe an array with fewer pixel axes than world
+   axes. AST adds the missing pixel axes when it reads the header of a spectrum
+   that has WCSAXES = 3 and NAXIS = 1, so also check that FrameSet with only the
+   pixel axis that the spectrum has. In degen1.ast, the symbol of the wavelength
+   axis is a CTYPE value from a draft of FITS-WCS paper III. It is replaced here
+   by the standard value, since wcslib does not accept it. */
+static void testexamples( void ) {
+   static const struct {
+      const char *name, *file, *attributes;
+      int dim[ 3 ];
+   } example[ 3 ] = {
+      { "ifu", "ifu.head", "", { 40, 20, 1 } },
+      { "degen1", "wcsconv/inputs/degen1.ast", "Symbol(1)=WAVE",
+        { 40, 20, 1 } },
+      { "degen-wcsaxes", "wcsconv/inputs/degen-wcsaxes.head", "",
+        { 1024, 1, 1 } } };
+   static const int source[] = { 1, 0, 0 };
+   static const double pixel[] = { 1.0, 1.0, 1.0 };
+   const char *srcdir = getenv( "srcdir" ) ? getenv( "srcdir" ) : ".";
+
+   for( int i = 0; i < 3; i++ ) {
+      const char *test = example[ i ].name;
+      AstChannel *ch;
+      astBegin;
+      if( strstr( example[ i ].file, ".head" ) ) {
+         ch = (AstChannel *) astFitsChan( NULL, NULL,
+                                          "SourceFile=%s/fixtures/%s", srcdir,
+                                          example[ i ].file );
+         astClear( ch, "Card" );
+      } else {
+         ch = astChannel( NULL, NULL, "SourceFile=%s/fixtures/%s", srcdir,
+                          example[ i ].file );
+      }
+      AstFrameSet *fs = (AstFrameSet *) astRead( ch );
+      if( fs ) {
+         astSet( fs, "%s", example[ i ].attributes );
+         checkwrite( test, fs, example[ i ].dim, 0, TOL, PIXTOL );
+         if( astGetI( fs, "Nin" ) == 3 ) {
+            checkwrite( "degen-wcsaxes-spectrum",
+                        slice( fs, 1, source, pixel ), example[ i ].dim, 0,
+                        TOL, PIXTOL );
+         }
+      } else {
+         astClearStatus;
+         fail( test, "the file cannot be read" );
+      }
+      astEnd;
+   }
+}
+
 /* Check that a header has the values given by a list of cards. An element of
    the PC matrix may be missing if it has the default value. */
 static void checkcards( const char *test, AstFitsChan *fc,
@@ -327,12 +526,187 @@ static void checkcards( const char *test, AstFitsChan *fc,
    }
 }
 
-/* An array in which the change along a world axis from one pixel to the next is
-   not much larger than the rounding errors in its values. The other axis has a
-   wavelength that is linear in frequency. Both axes vary along both pixel axes,
-   and the rounding error in a date is equivalent to about a thousandth of a
-   pixel. */
+/* The way in which a header describes the axes. There are several headers that
+   give the right world coordinates for an array that has fewer pixel axes than
+   world axes. These should be the ones that are easiest to use. */
+static void testkeywords( void ) {
+
+/* The wavelength varies across the sky, slowly and then rapidly. */
+   static const char *const tilted[] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CTYPE3  = 'WAVE    '",
+      "CUNIT3  = 'nm      '",
+      "CRPIX1  = 20.5", "CRPIX2  = 15.5", "CRPIX3  = 5.0",
+      "CRVAL1  = 150.125", "CRVAL2  = 32.25", "CRVAL3  = 656.3",
+      "CDELT1  = -5.0E-5", "CDELT2  = 5.0E-5", "CDELT3  = 0.25",
+      "PC3_1   = 0.5", "PC3_2   = 0.25", NULL };
+   static const char *const steep[] = {
+      "CTYPE1  = 'WAVE    '", "CTYPE2  = 'RA---TAN'", "CTYPE3  = 'DEC--TAN'",
+      "CUNIT1  = 'nm      '",
+      "CRPIX1  = 20.5", "CRPIX2  = 15.5", "CRPIX3  = 5.0",
+      "CRVAL1  = 656.3", "CRVAL2  = 150.125", "CRVAL3  = 32.25",
+      "CDELT1  = 0.25", "CDELT2  = -5.0E-5", "CDELT3  = 5.0E-5",
+      "PC1_1   = 5.0", "PC1_2   = 2.5", "PC1_3   = 1.0",
+      "PC2_1   = 1.0", "PC2_2   = 0.0", "PC3_2   = 1.0", "PC3_3   = 0.0", NULL };
+
+/* The energy is in joules, so its values are very small. The position at the
+   middle pixel is equivalent to a tiny fraction of a pixel, so it should be
+   written as zero. */
+   static const char *const energy[] = {
+      "CTYPE1  = 'POS     '", "CTYPE2  = 'ENER    '", "CUNIT2  = 'J       '",
+      "CRPIX1  = 20.0", "CRPIX2  = 1.0",
+      "CRVAL1  = 1.0E-10", "CRVAL2  = 3.0E-19",
+      "CDELT1  = 0.5", "CDELT2  = -1.0E-22", NULL };
+
+/* No axis depends on more than one other. */
+   static const char *const plain[] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CTYPE3  = 'FREQ    '",
+      "CUNIT3  = 'Hz      '",
+      "CRPIX1  = 20.5", "CRPIX2  = 15.5", "CRPIX3  = 5.0",
+      "CRVAL1  = 150.125", "CRVAL2  = 32.25", "CRVAL3  = 1.42E+09",
+      "CDELT1  = -5.0E-5", "CDELT2  = 5.0E-5", "CDELT3  = 1.0E+04", NULL };
+
+/* The first pixel axis is a slit that is ten degrees or so from north, and is
+   not quite perpendicular to the spectra. Refraction moves the spectra to the
+   east as the wavelength increases. */
+   static const char *const refraction[] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CTYPE3  = 'WAVE    '",
+      "CUNIT3  = 'nm      '",
+      "CRPIX1  = 20.5", "CRPIX2  = 15.5", "CRPIX3  = 5.0",
+      "CRVAL1  = 150.125", "CRVAL2  = 32.25", "CRVAL3  = 656.3",
+      "CDELT1  = -5.0E-5", "CDELT2  = 5.0E-5", "CDELT3  = 0.25",
+      "PC1_1   = 0.1", "PC1_2   = 0.05", "PC1_3   = 1.0",
+      "PC2_1   = 1.0", "PC2_2   = 0.0", "PC2_3   = -0.1",
+      "PC3_1   = 0.5", "PC3_2   = 1.0", "PC3_3   = 0.0", NULL };
+
+/* The wavelength and position are slightly tilted. */
+   static const char *const distance[] = {
+      "CTYPE1  = 'WAVE    '", "CTYPE2  = 'POS     '", "CTYPE3  = 'DIST    '",
+      "CUNIT1  = 'um      '",
+      "CRPIX1  = 20.0", "CRPIX2  = 15.0", "CRPIX3  = 1.0",
+      "CRVAL1  = 1.5", "CRVAL2  = 0.0", "CRVAL3  = 1.0",
+      "CDELT1  = 4.0E-4", "CDELT2  = 0.5", "CDELT3  = 100.0",
+      "PC1_3   = 2.0E-5", "PC2_1   = 1.0E-4", NULL };
+
+   static const struct {
+      const char *name;
+      const char *const *cards;
+      int nax, source[ 3 ];
+      const char *want[ 8 ];
+   } array[] = {
+
+/* Only the wavelength changes along this spectrum, so it should be the first
+   axis. No other world coordinate can be changed on its own without changing
+   the position in the spectrum. */
+      { "keys-spectrum", tilted, 1, { 0, 0, 1 },
+        { "CTYPE1  = 'WAVE    '", "CTYPE2  = 'RA---TAN'",
+          "CTYPE3  = 'DEC--TAN'", NULL } },
+      { "keys-spectrum-unit13", tilted, 3, { 0, 0, 2 },
+        { "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'WAVE    '",
+          "CTYPE3  = 'DEC--TAN'", NULL } },
+
+/* A change in distance is exactly parallel to the first pixel axis of this
+   image, but is equivalent to much less than a millionth of a pixel. */
+      { "keys-distance", distance, 2, { 1, 2, 0 },
+        { "CTYPE1  = 'WAVE    '", "CTYPE2  = 'POS     '",
+          "CTYPE3  = 'DIST    '", NULL } },
+
+/* The position on the sky should not depend on the third pixel axis, since the
+   image does not have one. */
+      { "keys-image", steep, 2, { 1, 2, 0 },
+        { "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'",
+          "CTYPE3  = 'WAVE    '", "PC1_3   = 0.0", "PC2_3   = 0.0", NULL } },
+
+/* The size of a pixel on an axis with a constant value is arbitrary. It should
+   be simple, but the value must not be lost to rounding errors when the value
+   at pixel zero is found. */
+      { "keys-constant", plain, 2, { 1, 2, 0 },
+        { "CTYPE3  = 'FREQ    '", "CRPIX3  = 1.0", "CRVAL3  = 1.41996E+09",
+          "CDELT3  = 1.0", NULL } },
+      { "keys-energy", energy, 1, { 1, 0 },
+        { "CTYPE2  = 'ENER    '", "CRPIX1  = 20.0", "CRPIX2  = 1.0",
+          "CRVAL1  = 0.0", "CRVAL2  = 3.0E-19", "CDELT2  = 3.0E-19", NULL } },
+
+/* The pixel axis that is missing from the image of a slit is perpendicular to
+   the slit, with the same pixel size. Right ascension increases to the left. */
+      { "keys-slit-east", plain, 2, { 1, 0, 2 },
+        { "CTYPE1  = 'RA---TAN'", "CTYPE3  = 'DEC--TAN'", "CDELT1  = -5.0E-5",
+          "CDELT3  = 5.0E-5", NULL } },
+      { "keys-slit-north", plain, 2, { 0, 1, 2 },
+        { "CTYPE1  = 'DEC--TAN'", "CTYPE3  = 'RA---TAN'", "CDELT1  = 5.0E-5",
+          "CDELT3  = -5.0E-5", NULL } },
+      { "keys-refraction", refraction, 2, { 1, 2, 0 },
+        { "CTYPE1  = 'DEC--TAN'", "CTYPE2  = 'WAVE    '",
+          "CTYPE3  = 'RA---TAN'", "PC1_1   = 0.9950371902",
+          "PC1_2   = 0.0", "PC1_3   = -0.09950371902", NULL } } };
+   static const int full[] = { 40, 30, 50 };
+   static const double pixel[] = { 7.123, 12.456, 1.0 };
+
+   for( size_t i = 0; i < sizeof( array )/sizeof( *array ); i++ ) {
+      const char *test = array[ i ].name;
+      int dim[ 3 ];
+      astBegin;
+      AstFrameSet *fs = readcards( array[ i ].cards );
+      slicedim( array[ i ].nax, astGetI( fs, "Nin" ), array[ i ].source, full,
+                dim );
+      fs = slice( fs, array[ i ].nax, array[ i ].source, pixel );
+      checkwrite( test, fs, dim, 0, TOL, PIXTOL );
+      AstFitsChan *fc = writeheader( test, fs, dim, 0 );
+      if( fc ) checkcards( test, fc, array[ i ].want );
+      astEnd;
+   }
+}
+
+/* Arrays in which the change along a world axis from one pixel to the next is
+   not much larger than the rounding errors in its values. */
 static void testsmall( void ) {
+
+/* The radio velocity, which is found from a frequency that changes by a few
+   times its rounding error over the whole image. */
+   static const char *const velocity[] = {
+      "CTYPE1  = 'FREQ    '", "CTYPE2  = 'RA---TAN'", "CTYPE3  = 'DEC--TAN'",
+      "CUNIT1  = 'Hz      '", "RESTFRQ = 1.420405752E+09",
+      "CRPIX1  = 1.0", "CRPIX2  = 20.5", "CRPIX3  = 15.5",
+      "CRVAL1  = 1.42E+09", "CRVAL2  = 150.125", "CRVAL3  = 32.25",
+      "CDELT1  = 1.0E+04", "CDELT2  = -5.0E-5", "CDELT3  = 5.0E-5",
+      "PC1_1   = 2.0E-12", "PC1_3   = 1.0", "PC2_1   = 1.0", "PC2_2   = 0.0",
+      "PC3_2   = 1.0", "PC3_3   = 0.0", NULL };
+
+/* The right ascension changes by a billionth of a pixel per channel. Positions
+   within about 1.0E-11 degrees of the reference point are not distinguished
+   from it when finding a pixel position. */
+   static const char *const drift[] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CTYPE3  = 'WAVE    '",
+      "CUNIT3  = 'nm      '",
+      "CRPIX1  = 250.0", "CRPIX2  = 1.0", "CRPIX3  = 1.0",
+      "CRVAL1  = 150.125", "CRVAL2  = 32.25", "CRVAL3  = 656.3",
+      "CDELT1  = -2.0E-4", "CDELT2  = 2.0E-4", "CDELT3  = 0.1",
+      "PC1_1   = 1.0E-9", "PC1_2   = 1.0", "PC2_2   = 0.0", "PC2_3   = 1.0",
+      "PC3_1   = 1.0", "PC3_3   = 0.0", NULL };
+
+/* An interferometer image with pixels of a few micro-arcseconds. It is rotated
+   by a small angle, so the change in right ascension along the second pixel
+   axis is small, but is larger than its rounding error. */
+   static const char *const vlbi[] = {
+      "CTYPE1  = 'RA---SIN'", "CTYPE2  = 'DEC--SIN'", "CTYPE3  = 'FREQ    '",
+      "CUNIT3  = 'Hz      '",
+      "CRPIX1  = 20.5", "CRPIX2  = 15.5", "CRPIX3  = 1.0",
+      "CRVAL1  = 150.125", "CRVAL2  = 32.25", "CRVAL3  = 2.3E+11",
+      "CDELT1  = -1.0E-9", "CDELT2  = 1.0E-9", "CDELT3  = 1.0E+09",
+      "PC1_2   = -1.0E-4", "PC2_1   = 1.0E-4", NULL };
+
+/* Dates with a spacing of 2.2 microseconds. This is less than four times larger
+   than the interval between numbers that can be told apart. In a spectrogram,
+   there is a delay between one channel and the next. */
+   static const char *dates[] = { "t=60000+2.55E-11*(y-1)" };
+   static const char *pixels[] = { "y=1+(t-60000)/2.55E-11" };
+   static const char *delayed[] = { "f=1.42E9+1E5*(x-1)",
+                                    "t=60000+2.55E-11*(y-1+0.5*(x-1))" };
+   static const char *undelayed[] = { "x=1+(f-1.42E9)/1E5",
+                              "y=1+(t-60000)/2.55E-11-0.5*(x-1)" };
+
+/* A wavelength that is linear in frequency and varies along both pixel axes, as
+   do the dates. The rounding error in a date is equivalent to about a
+   thousandth of a pixel. */
    static const char *const coupled[] = {
       "CTYPE1  = 'WAVE-F2W'", "CTYPE2  = 'MJD     '",
       "CUNIT1  = 'nm      '", "CUNIT2  = 'd       '",
@@ -341,12 +715,41 @@ static void testsmall( void ) {
       "PC1_2   = 0.1", "PC2_1   = 0.5", NULL };
    static const char *const wantcoupled[] = {
       "CTYPE1  = 'WAVE-F2W'", "CTYPE2  = 'MJD     '", NULL };
-   static const int timedim[] = { 64, 100 };
+
+/* None of these should need a look-up table, even if one is allowed. */
+   static const char *const linvrad[] = { "CTYPE3  = 'VRAD    '", NULL };
+   static const char *const linmjd[] = { "CTYPE1  = 'MJD     '", NULL };
+
+   static const int image[] = { 1, 2, 0 }, spectrum[] = { 1, 0, 0 };
+   static const int dim[] = { 40, 30 }, nchan = 500, timedim[] = { 64, 100 };
+   static const double pixel[] = { 1.0, 1.0, 1.0 };
 
    astBegin;
-   AstFrameSet *fs = readcards( coupled );
+   AstFrameSet *fs = slice( readcards( velocity ), 2, image, pixel );
+   astSet( fs, "System(1)=VRAD,Unit(1)=m/s" );
+   checkwrite( "small-velocity", fs, dim, 0, TOL, PIXTOL );
+   AstFitsChan *fc = writeheader( "small-velocity", fs, dim, 1 );
+   if( fc ) checkcards( "small-velocity", fc, linvrad );
+   checkwrite( "small-drift", slice( readcards( drift ), 1, spectrum, pixel ),
+               &nchan, 0, TOL, 0.05 );
+   checkwrite( "small-vlbi", slice( readcards( vlbi ), 2, image, pixel ), dim, 0,
+               TOL, 10*PIXTOL );
+
+   AstFrame *time = astFrame( 1, "Domain=MJD,Symbol(1)=MJD,Unit(1)=d" );
+   fs = frameset( (AstMapping *) astMathMap( 1, 1, 1, dates, 1, pixels, " " ),
+                  time );
+   checkwrite( "small-time", fs, timedim + 1, 0, TOL, 0.5 );
+   fc = writeheader( "small-time", fs, timedim + 1, 1 );
+   if( fc ) checkcards( "small-time", fc, linmjd );
+   AstFrame *freq = (AstFrame *) astSpecFrame( "System=FREQ,Unit=Hz" );
+   fs = frameset( (AstMapping *) astMathMap( 2, 2, 2, delayed, 2, undelayed,
+                                             " " ),
+                  (AstFrame *) astCmpFrame( freq, time, " " ) );
+   checkwrite( "small-spectrogram", fs, timedim, 0, TOL, 0.5 );
+
+   fs = readcards( coupled );
    checkwrite( "small-coupled", fs, timedim, 0, 1.0E-4, 0.05 );
-   AstFitsChan *fc = writeheader( "small-coupled", fs, timedim, 0 );
+   fc = writeheader( "small-coupled", fs, timedim, 0 );
    if( fc ) checkcards( "small-coupled", fc, wantcoupled );
    astEnd;
 }
@@ -361,7 +764,8 @@ static AstMapping *quadratic( double c0, double c1, double c2 ) {
 }
 
 /* Spectral axes that describe one quantity and are linear in another. Each
-   one is checked on its own and in a cube. */
+   one is checked on its own, in a cube, and in an image across which the
+   wavelength varies. */
 static void testspectra( void ) {
    static const struct {
       const char *system, *unit;
@@ -372,9 +776,13 @@ static void testspectra( void ) {
    static const char *const linear[ 5 ] = { "FREQ", "WAVE", "AWAV", "VELO",
                                             "LOG" };
    static const double freq[ 3 ] = { 1.42E9, 5.0E14, 1.5E18 };
-   static const char *const shape[ 2 ] = { "spectrum", "cube" };
+   static const char *const shape[ 3 ] = { "spectrum", "cube", "image" };
    static const int dim[] = { 40, 30, 100 };
-   static const int skyaxes[] = { 1, 2 };
+   static const int source[] = { 1, 2, 0 }, skyaxes[] = { 1, 2 };
+   static const double pixel[] = { 1.0, 1.0, 10.0 };
+   static const double tilt[] = { 1.0, 0.0, 0.0,
+                                  0.0, 1.0, 0.0,
+                                  0.75, 0.25, 1.0 };
    static const char *fwd[] = { "s=exp(x)" };
    static const char *inv[] = { "x=log(s)" };
    char test[ 100 ];
@@ -390,14 +798,14 @@ static void testspectra( void ) {
 
    for( int i = 0; i < 10; i++ ) {
       for( int j = 0; j < 5; j++ ) {
-         for( int k = 0; k < 6; k++ ) {
-            double f0 = freq[ k/2 ];
+         for( int k = 0; k < 9; k++ ) {
+            double f0 = freq[ k/3 ];
             int uselog = !strcmp( linear[ j ], "LOG" );
             const char *system = uselog ? spec[ i ].system : linear[ j ];
 
 /* Conversions between wavelength in air and in vacuum are only defined for
    visible light. A logarithmic axis cannot have negative values. */
-            if( k/2 != 1 && ( !strcmp( system, "AWAV" ) ||
+            if( k/3 != 1 && ( !strcmp( system, "AWAV" ) ||
                               !strcmp( spec[ i ].system, "AWAV" ) ) ) continue;
             if( uselog && i > 4 ) continue;
 
@@ -408,7 +816,7 @@ static void testspectra( void ) {
             AstSpecFrame *frame = astSpecFrame( "System=FREQ,Unit=Hz,"
                                                 "StdOfRest=Bary,"
                                                 "RestFreq=%.15G Hz", f0 );
-            if( k%2 ) astSet( frame, "RefRA=10:00:30,RefDec=32:15:00" );
+            if( k%3 ) astSet( frame, "RefRA=10:00:30,RefDec=32:15:00" );
             AstSpecFrame *linframe = astCopy( frame );
             astSet( linframe, "System=%s", system );
             astClear( linframe, "Unit(1)" );
@@ -432,17 +840,24 @@ static void testspectra( void ) {
             astSet( fs, "System=%s", spec[ i ].system );
             astSet( fs, "Unit(1)=%s", spec[ i ].unit );
 
-/* If required, use it as the spectral axis of a cube. */
-            if( k%2 ) {
+/* If required, use it as the spectral axis of a cube, and then take a slice
+   that is not perpendicular to the spectral axis. */
+            if( k%3 ) {
                map = (AstMapping *) astCmpMap( skymap, mapping( fs ), 0, " " );
+               if( k%3 == 2 ) {
+                  map = (AstMapping *) astCmpMap( astMatrixMap( 3, 3, 0, tilt,
+                                                                " " ),
+                                                  map, 1, " " );
+               }
                fs = frameset( map, (AstFrame *) astCmpFrame( sky,
                                            astGetFrame( fs, AST__CURRENT ),
                                            " " ) );
+               if( k%3 == 2 ) fs = slice( fs, 2, source, pixel );
             }
 
-            snprintf( test, sizeof( test ), "%s-%s-%s-%.0EHz", shape[ k%2 ],
+            snprintf( test, sizeof( test ), "%s-%s-%s-%.0EHz", shape[ k%3 ],
                       spec[ i ].system, linear[ j ], f0 );
-            checkwrite( test, fs, ( k%2 ) ? dim : dim + 2, 0, TOL, PIXTOL );
+            checkwrite( test, fs, ( k%3 ) ? dim : dim + 2, 0, TOL, PIXTOL );
             astEnd;
          }
       }
@@ -472,6 +887,26 @@ static void testspectra( void ) {
    AstFitsChan *fc = writeheader( "narrow-spectrum", fs, dim + 2, 0 );
    if( fc ) checkcards( "narrow-spectrum", fc, radar );
 
+/* Images in which the value on the third world axis changes by about 1.0E-9
+   (frequency) or 1.0E-10 (distance) of itself. A departure from a straight
+   line of a few rounding errors is then about 1.0E-7 of the change in value.
+   The axis should always be described as linear, and not by some algorithm that
+   happens to fit as well. */
+   static const char *const linfreq[] = { "CTYPE3  = 'FREQ    '", NULL };
+   static const char *const lindist[] = { "CTYPE3  = 'DIST    '", NULL };
+   for( int i = 0; i < 60; i++ ) {
+      double change = pow( 10.0, -8.94 + 0.007*i );
+      fs = cube( 3, 1, "FREQ", "Hz", 1.42E9, 1.42E9*change/27.5 );
+      snprintf( test, sizeof( test ), "tiny-change-FREQ-%d", i );
+      fc = writeheader( test, slice( fs, 2, source, pixel ), dim, 0 );
+      if( fc ) checkcards( test, fc, linfreq );
+      change = pow( 10.0, -10.2 + 0.007*i );
+      fs = cube( 3, 1, "DIST", "m", 244.6, 244.6*change/27.5 );
+      snprintf( test, sizeof( test ), "tiny-change-DIST-%d", i );
+      fc = writeheader( test, slice( fs, 2, source, pixel ), dim, 0 );
+      if( fc ) checkcards( test, fc, lindist );
+   }
+
 /* Radio spectra in which the frequency decreases from 1.4 GHz in steps of 10
    MHz. There are 100 channels, but if this is not known when the header is
    written then a larger number is assumed, and the frequency is not positive in
@@ -491,8 +926,8 @@ static void testspectra( void ) {
       checkwrite( test, fs, unknown, 0, TOL, PIXTOL );
    }
 
-/* The same for cubes of unknown size, in which the spectral value changes along
-   every pixel axis. */
+/* The same for cubes of unknown size, and slices through them, in which the
+   spectral value changes along every pixel axis. */
    static const int smallcube[] = { -40, -30, -20 };
    for( int i = 0; i < 2; i++ ) {
       const char *ctype = i ? "FREQ-W2F" : "WAVE-F2W";
@@ -500,6 +935,9 @@ static void testspectra( void ) {
              : cube( 3, 1, ctype, "m", 6.563E-7, 5.0E-9 );
       snprintf( test, sizeof( test ), "wide-cube-%s", ctype );
       checkwrite( test, fs, smallcube, 0, TOL, PIXTOL );
+      snprintf( test, sizeof( test ), "wide-image-%s", ctype );
+      checkwrite( test, slice( fs, 2, source, pixel ), smallcube, 0, TOL,
+                  PIXTOL );
    }
 
 /* The velocities in this cube differ by less than a millimetre per second, so
@@ -523,14 +961,41 @@ static void testspectra( void ) {
    astEnd;
 }
 
+/* An array with one pixel axis and two world axes, of which the first is
+   logarithmic. The inverse transformation finds the pixel position from both
+   world coordinates. If the second is held fixed, the position is a linear
+   function of the first, even though the first is not a linear function of
+   position. */
+static void testlog( void ) {
+   static const char *fwd[] = { "d=exp(0.01*x)", "p=0.5*x" };
+   static const char *inv[] = { "x=2*p*d/exp(0.02*p)" };
+   static const char *const want[] = { "CTYPE1  = 'DIST-LOG'",
+                                       "CTYPE2  = 'POS     '", NULL };
+   static const int dim = 100;
+   astBegin;
+   AstFrameSet *fs = frameset( (AstMapping *) astMathMap( 1, 2, 2, fwd, 1, inv,
+                                                          " " ),
+                               astFrame( 2, "Domain=DIST-POS,Symbol(1)=DIST,"
+                                         "Symbol(2)=POS" ) );
+   checkwrite( "log-axis", fs, &dim, 0, TOL, PIXTOL );
+   AstFitsChan *fc = writeheader( "log-axis", fs, &dim, 0 );
+   if( fc ) checkcards( "log-axis", fc, want );
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
 
    astWatch( status );
 
+   testslices();
+   testslits();
+   testexamples();
+   testkeywords();
    testsmall();
    testspectra();
+   testlog();
 
    if( !astOK ) fail( "testfitsaxes", "an AST error was reported" );
    if( failures ) {

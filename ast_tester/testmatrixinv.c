@@ -21,6 +21,9 @@
  *     - such a cube can be written out as a FITS-WCS header that describes
  *       the same transformation, with any order of the axes, and with more
  *       WCS axes than pixel axes;
+ *     - so can an integral-field image, whatever the spectral unit and the
+ *       direction in which the spectral axis varies across the image;
+ *     - so can the fixtures that have more WCS axes than pixel axes;
  *     - simplifying two MatrixMaps that both have an inverse does not lose
  *       the inverse;
  *     - simplifying a MatrixMap that is fed with a constant does not lose
@@ -42,6 +45,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The greatest acceptable error in a recovered pixel position. */
@@ -51,6 +55,10 @@
    that has been written and read back, as a fraction of the range of the
    axis. */
 #define WORLDTOL 1.0E-7
+
+/* The rounding error allowed in a world coordinate, as a fraction of its
+   value. */
+#define ROUNDTOL 1.0E-14
 
 /* The most axes in any header used here. */
 #define MXAX 4
@@ -103,7 +111,8 @@ static void checkinverse( const char *test, AstMapping *map ) {
 /* Write a FrameSet as FITS-WCS, read it back, and check that the result
    gives the original world coordinates. Pixel axes that the original does
    not have are given the value 1.0. The difference on each WCS axis is
-   compared with the range of values on that axis. */
+   compared with the range of values on that axis, or with the rounding error
+   in the values if the axis is degenerate. */
 static void checkwrite( const char *test, AstFrameSet *fs ) {
    AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
    AstFrameSet *fs2;
@@ -113,13 +122,17 @@ static void checkwrite( const char *test, AstFrameSet *fs ) {
    int nin = astGetI( fs, "Nin" );
    int nout = astGetI( fs, "Nout" );
 
+/* If either of these reports an error, clear it so that it does not affect
+   later tests. */
    if( astWrite( fc, fs ) != 1 ) {
+      astClearStatus;
       fail( test, "the FrameSet could not be written" );
       return;
    }
    astClear( fc, "Card" );
    fs2 = (AstFrameSet *) astRead( fc );
    if( !fs2 || astGetI( fs2, "Nin" ) != nout || astGetI( fs2, "Nout" ) != nout ) {
+      astClearStatus;
       fail( test, "the header written cannot be read back" );
       return;
    }
@@ -141,10 +154,11 @@ static void checkwrite( const char *test, AstFrameSet *fs ) {
 /* CRPIX is written to the nearest millionth of a pixel, which is less than
    1.0E-7 of the range of any axis used here. */
    for( int i = 0; i < nout; i++ ) {
-      if( !( worst[ i ] <= WORLDTOL*( hi[ i ] - lo[ i ] ) ) ) {
+      if( !( worst[ i ] <= WORLDTOL*( hi[ i ] - lo[ i ] ) +
+                           ROUNDTOL*fabs( hi[ i ] ) ) ) {
          snprintf( message, sizeof( message ), "the header written is wrong "
-                   "by %.2g of the range of axis %d",
-                   worst[ i ]/( hi[ i ] - lo[ i ] ), i + 1 );
+                   "by %.2g on axis %d, which has a range of %.2g",
+                   worst[ i ], i + 1, hi[ i ] - lo[ i ] );
          fail( test, message );
       }
    }
@@ -251,6 +265,98 @@ static void testextra( void ) {
    fs = readcards( four );
    checkinverse( "cube with four WCS axes", (AstMapping *) fs );
    checkwrite( "cube with four WCS axes", fs );
+   astEnd;
+}
+
+/* An integral-field image in which the spectral axis varies across the image
+   at an angle to the pixel axes, with and without a rotation on the sky. The
+   header written has a third pixel axis, and the matrix elements for that
+   must not be so large that the others on the same row are lost. */
+static void testtilted( void ) {
+   static const struct {
+      const char *ctype, *cunit;
+      double crval, cdelt;
+   } spec[] = { { "WAVE", "m", 6.563E-7, 2.5E-10 },
+                { "WAVE", "nm", 656.3, 0.25 },
+                { "FREQ", "Hz", 4.5679E+14, -1.74E+11 },
+                { "FREQ", "Hz", 1.4E+9, 1.0E+4 },
+                { "ENER", "J", 3.02675E-19, -1.153E-22 } };
+   static const double pixel[] = { 2.778E-4, 5.556E-5, 1.111E-6 };
+   static const double tilt[][ 2 ] = { { 1.0, 0.2 }, { 0.23, -0.028 },
+                                       { -0.6, 1.3 }, { 0.0, 1.0 } };
+   char card[ 81 ], test[ 100 ];
+
+#define PUT(...) \
+   ( snprintf( card, sizeof( card ), __VA_ARGS__ ), astPutFits( fc, card, 0 ) )
+   for( int i = 0; i < 5; i++ ) {
+      for( int j = 0; j < 3; j++ ) {
+         for( int k = 0; k < 8; k++ ) {
+            double c = ( k < 4 ) ? 1.0 : 0.8;
+            double s = ( k < 4 ) ? 0.0 : 0.6;
+            astBegin;
+            AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+            PUT( "NAXIS   = 2" );
+            PUT( "NAXIS1  = 40" );
+            PUT( "NAXIS2  = 20" );
+            PUT( "WCSAXES = 3" );
+            PUT( "CTYPE1  = 'RA---TAN'" );
+            PUT( "CTYPE2  = 'DEC--TAN'" );
+            PUT( "CTYPE3  = '%s'", spec[ i ].ctype );
+            PUT( "CUNIT3  = '%s'", spec[ i ].cunit );
+            PUT( "CRPIX1  = 20.5" );
+            PUT( "CRPIX2  = 10.5" );
+            PUT( "CRVAL1  = 150.125" );
+            PUT( "CRVAL2  = 2.2" );
+            PUT( "CRVAL3  = %.15G", spec[ i ].crval );
+            PUT( "CDELT1  = %.15G", -pixel[ j ] );
+            PUT( "CDELT2  = %.15G", pixel[ j ] );
+            PUT( "CDELT3  = %.15G", spec[ i ].cdelt );
+            PUT( "PC1_1   = %.15G", c );
+            PUT( "PC1_2   = %.15G", -s );
+            PUT( "PC2_1   = %.15G", s );
+            PUT( "PC2_2   = %.15G", c );
+            PUT( "PC3_1   = %.15G", tilt[ k%4 ][ 0 ] );
+            PUT( "PC3_2   = %.15G", tilt[ k%4 ][ 1 ] );
+            PUT( "RADESYS = 'ICRS'" );
+            PUT( "SPECSYS = 'BARYCENT'" );
+            astClear( fc, "Card" );
+            snprintf( test, sizeof( test ), "%s image in %s, pixel %g deg, "
+                      "tilt (%g,%g), rotation %d", spec[ i ].ctype,
+                      spec[ i ].cunit, pixel[ j ], tilt[ k%4 ][ 0 ],
+                      tilt[ k%4 ][ 1 ], k/4 );
+            checkwrite( test, (AstFrameSet *) astRead( fc ) );
+            astEnd;
+         }
+      }
+   }
+#undef PUT
+}
+
+/* The fixtures that have more WCS axes than pixel axes. */
+static void testfixtures( void ) {
+   const char *srcdir = getenv( "srcdir" ) ? getenv( "srcdir" ) : ".";
+   AstFitsChan *fc;
+   AstChannel *ch;
+   AstFrameSet *fs;
+
+   astBegin;
+   fc = astFitsChan( NULL, NULL, "SourceFile=%s/fixtures/ifu.head", srcdir );
+   astClear( fc, "Card" );
+   fs = (AstFrameSet *) astRead( fc );
+   if( !fs ) {
+      fail( "ifu.head", "the fixture cannot be read" );
+   } else {
+      checkwrite( "ifu.head", fs );
+   }
+
+   ch = astChannel( NULL, NULL,
+                    "SourceFile=%s/fixtures/wcsconv/inputs/degen1.ast", srcdir );
+   fs = (AstFrameSet *) astRead( ch );
+   if( !fs ) {
+      fail( "degen1.ast", "the fixture cannot be read" );
+   } else {
+      checkwrite( "degen1.ast", fs );
+   }
    astEnd;
 }
 
@@ -666,6 +772,8 @@ int main( void ) {
 
    testunits();
    testextra();
+   testtilted();
+   testfixtures();
    testsimplify();
    testconstant();
    testcolumns();

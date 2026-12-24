@@ -1756,6 +1756,27 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        a point at which the value becomes infinite.
 *        - ExtractGrismMap: return a copy of the GrismMap. Its Invert
 *        attribute is changed later, which affected the supplied Mapping.
+*     23-DEC-2026 (TIMJ):
+*        Write a correct header for an array that has fewer grid axes than
+*        WCS axes, or that has a grid axis with a single pixel.
+*        - Added AddColumns, which MakeIntWorld now uses to complete the CD
+*        matrix. Each column that it adds changes just one WCS axis, by an
+*        amount similar to the size of a pixel on that axis. It replaces
+*        OrthVector, OrthVectorSet and MakeInvertable, which combined values
+*        that have different units.
+*        - Added AxisError, which estimates the rounding error in an axis
+*        value. MakeIntWorld uses it to recognise a WCS axis that is
+*        constant, and SpectralAxes and OtherAxes use it to recognise one
+*        that is linear.
+*        - MakeIntWorld: round the CRPIX values, and set negligible CRVAL
+*        values to zero. This was done by AddVersion, which took account of
+*        the arbitrary size of a pixel on the axes that had been added, and
+*        so could lose a CRVAL value that is not negligible.
+*        - WorldAxes: if there are more WCS axes than grid axes, associate
+*        each grid axis with the WCS axis that contributes most to its value
+*        when a position is transformed from WCS to grid coordinates.
+*        - Added IsFwdLinear, which IsMapLinear uses if the inverse
+*        transformation cannot show that an axis is linear.
 *class--
 */
 
@@ -2439,11 +2460,11 @@ static const char *GetCardComm( AstFitsChan *, int * );
 static const char *GetCardName( AstFitsChan *, int * );
 static const char *GetFitsSor( const char *, int * );
 static const char *IsSpectral( const char *, char[5], char[5], int * );
-static double **OrthVectorSet( int, int, double **, int * );
+static double **AddColumns( int, int, double **, int, int, const int *, const double *, const double *, int * );
 static double *Cheb2Poly( double *, int, int, double, double, double, double, int * );
 static double *FitLine( AstMapping *, double *, double *, double *, double, double *, int * );
-static double *OrthVector( int, int, double **, int * );
 static double *ReadCrval( AstFitsChan *, AstFrame *, char, const char *, const char *, int * );
+static double AxisError( AstFrame *, int, const char *, double, double, int * );
 static double ChooseEpoch( AstFitsChan *, FitsStore *, char, const char *, const char *, int * );
 static double DateObs( const char *, int * );
 static double GetItem( double ****, int, int, char, char *, const char *method, const char *class, int * );
@@ -2505,7 +2526,8 @@ static int HasAIPSSpecAxis( AstFitsChan *, const char *, const char *, int * );
 static int HasCard( AstFitsChan *, const char *, const char *, const char *, int * );
 static int IRAFFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int IsAIPSSpectral( const char *, char **, char **, int * );
-static int IsMapLinear( AstMapping *, const double [], const double [], int, int *, int * );
+static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
+static int IsMapLinear( AstMapping *, const double [], const double [], int, double, int *, int * );
 static int IsSkyOff( AstFrameSet *, int, int * );
 static int KeyFields( AstFitsChan *, const char *, int, int *, int *, int * );
 static int LooksLikeClass( AstFitsChan *, const char *, const char *, int * );
@@ -2568,7 +2590,6 @@ static void InsCard( AstFitsChan *, int, const char *, int, void *, const char *
 static void MakeBanner( const char *, const char *, const char *, char [ AST__FITSCHAN_FITSCARDLEN - FITSNAMLEN + 1 ], int * );
 static void MakeIndentedComment( int, char, const char *, const char *, char [ AST__FITSCHAN_FITSCARDLEN - FITSNAMLEN + 1], int * );
 static void MakeIntoComment( AstFitsChan *, const char *, const char *, int * );
-static void MakeInvertable( double **, int, double *, int, int * );
 static void MarkAllCards( AstFitsChan *, const char *, const char *, const char *, int * );
 static void MarkCard( AstFitsChan *, int * );
 static void NewCard( AstFitsChan *, const char *, int, const void *, const char *, int, int * );
@@ -2815,6 +2836,360 @@ static void AdaptLut( AstMapping *map, int npos, double eps, double x0,
 /* Free resources. */
    xx = astFree( xx );
    vv= astFree( vv );
+}
+
+static double **AddColumns( int nout, int nin, double **in, int lonax,
+                            int latax, const int *wperm,
+                            const double *value, const double *rnderr,
+                            int *status ){
+/*
+*  Name:
+*     AddColumns
+
+*  Purpose:
+*     Add columns to a CD matrix so that it is square and invertable.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double **AddColumns( int nout, int nin, double **in, int lonax,
+*                          int latax, const int *wperm,
+*                          const double *value, const double *rnderr,
+*                          int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     Each column of a CD matrix holds the changes in the intermediate
+*     world coordinates caused by moving one pixel along a grid axis. This
+*     function is given the columns for the grid axes of an array, and
+*     invents a column for each grid axis that is missing. An array has
+*     missing grid axes if it has fewer grid axes than there are world axes.
+*     A grid axis that spans a single pixel, and that has no effect on the
+*     world coordinates, can also be treated as missing (see parameter
+*     "in"). Each new column changes only one world axis, so the values of
+*     all other world axes can be found by a reader that ignores the missing
+*     grid axis.
+*
+*     The world axes that are changed by the new columns are the ones that
+*     are associated with the missing grid axes by the "wperm" array, unless
+*     this would result in a matrix that is close to being singular, or one
+*     in which the position on a supplied grid axis has to be found from a
+*     world axis that hardly changes along it. This is decided by using
+*     Gaussian elimination with complete pivoting to choose the world axes
+*     (one for each supplied column) that are enough to determine the
+*     position on the supplied grid axes. The remaining world axes are
+*     changed by the new columns.
+*
+*     The elements of a column may have different units, so each world axis
+*     value is divided by the size of a pixel on the axis before it is
+*     compared with others. This is the largest change in the axis value
+*     caused by moving one pixel along any of the supplied grid axes. A new
+*     column also changes the world axis by this amount. If the world axis
+*     value is constant, the change is one degree for a celestial axis
+*     (minus one degree for longitude). For other axes it is 1.0, or the
+*     absolute world axis value if that is less than 1.0 but not zero. A
+*     larger change could cause the value to be lost to rounding errors
+*     when the header is used (consider the energy of a photon in joules).
+*     For the same reason, the change is always at least 100 times the
+*     rounding error in the world axis value (consider the frequency of an
+*     X-ray in hertz).
+*
+*     Celestial longitude and latitude can be compared directly, so the pair
+*     is described using axes that are parallel and perpendicular to the
+*     direction on the sky that corresponds to one of the supplied grid
+*     axes (the one along which a pixel is largest). So if only one of the two
+*     is changed by a new column (as is the case for the spectrum of a long
+*     slit), the missing grid axis is perpendicular to the supplied one on
+*     the sky, and has the same pixel size.
+
+*  Parameters:
+*     nout
+*        The number of world axes (i.e. the number of elements in each
+*        column).
+*     nin
+*        The number of grid axes in the array. This must not be more than
+*        "nout".
+*     in
+*        A pointer to an array with "nin" elements, each element being a
+*        pointer to an array with "nout" elements. Each of these "nout"
+*        element arrays holds one of the supplied columns. If a pointer is
+*        NULL, the grid axis is treated as missing.
+*     lonax
+*        The index of the celestial longitude axis within each column, or -1
+*        if there are no celestial axes.
+*     latax
+*        The index of the celestial latitude axis within each column, or -1
+*        if there are no celestial axes.
+*     wperm
+*        Pointer to an array of integers with one element for each world
+*        axis. Each element holds the zero-based index of the grid axis with
+*        which the world axis is associated. Values of "nin" or more refer to
+*        grid axes that are missing.
+*     value
+*        Pointer to an array with one element for each world axis. Each
+*        element holds the value on the world axis at some point in the grid.
+*        These are only used for non-celestial axes that have a constant
+*        value.
+*     rnderr
+*        Pointer to an array with one element for each world axis. Each
+*        element holds an estimate of the rounding error in the world axis
+*        values.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The pointer to some newly allocated memory holding the returned
+*     columns. The pointer locates an array of "nout" elements, each of which
+*     is a pointer to an array holding the "nout" elements of the column for
+*     a single grid axis. The memory (including the inner pointers) should be
+*     freed using astFree when no longer needed.
+
+*  Notes:
+*     -  NULL is returned if an error occurs.
+*     -  NULL is returned (without error) if one of the supplied columns
+*     has no effect on the world coordinates, or is a combination of the
+*     others, since the matrix is then singular whatever columns are added.
+*     Rounding errors may prevent this from being detected, so the caller
+*     should also check that the returned matrix can be inverted.
+*/
+
+/* Local Constants: */
+#define LOWWT 0.01       /* Weight for a world axis associated with a missing
+                            grid axis */
+
+/* Local Variables: */
+   double **ret;
+   double **work;
+   double *col;
+   double *pixsize;
+   double *weight;
+   double big;
+   double fac;
+   double pcos;
+   double psin;
+   double val;
+   double xx;
+   double yy;
+   int *found;
+   int i;
+   int ibig;
+   int j;
+   int jbig;
+   int k;
+   int lonsup;
+   int nosky;
+   int nsup;
+   int ok;
+
+/* Initialise */
+   ret = NULL;
+
+/* Check the inherited status. */
+   if( !astOK ) return ret;
+
+/* Allocate memory. */
+   ret = astCalloc( nout, sizeof( double * ) );
+   work = astCalloc( nin, sizeof( double * ) );
+   pixsize = astMalloc( sizeof( double )*(size_t) nout );
+   weight = astMalloc( sizeof( double )*(size_t) nout );
+   found = astMalloc( sizeof( int )*(size_t) nout );
+
+/* Copy the supplied columns, and count them. */
+   nsup = 0;
+   for( j = 0; j < nin && astOK; j++ ) {
+      if( in[ j ] ) {
+         ret[ j ] = astStore( NULL, in[ j ], sizeof( double )*(size_t) nout );
+         work[ nsup++ ] = astStore( NULL, in[ j ],
+                                    sizeof( double )*(size_t) nout );
+      }
+   }
+
+/* Check memory can be used safely, and that there is something to do. */
+   ok = 1;
+   if( astOK && nsup < nout ) {
+
+/* Find the size of a pixel on each world axis. This is zero if the world
+   axis value is constant. */
+      for( i = 0; i < nout; i++ ) {
+         pixsize[ i ] = 0.0;
+         for( j = 0; j < nsup; j++ ) {
+            val = fabs( work[ j ][ i ] );
+            if( val > pixsize[ i ] ) pixsize[ i ] = val;
+         }
+      }
+
+/* For celestial axes, use the largest distance on the sky, and note the sine
+   and cosine of the angle from the longitude axis to that direction. */
+      pcos = 1.0;
+      psin = 0.0;
+      if( lonax != -1 && latax != -1 ) {
+         big = 0.0;
+         for( j = 0; j < nsup; j++ ) {
+            xx = work[ j ][ lonax ];
+            yy = work[ j ][ latax ];
+            val = sqrt( xx*xx + yy*yy );
+            if( val > big ) {
+               big = val;
+               pcos = xx/val;
+               psin = yy/val;
+            }
+         }
+         pixsize[ lonax ] = big;
+         pixsize[ latax ] = big;
+      }
+
+/* Convert the work copies of the columns into units of pixels. Also, use
+   the longitude and latitude elements to hold the distances moved on the
+   sky parallel and perpendicular to the above direction. */
+      for( j = 0; j < nsup; j++ ) {
+         for( i = 0; i < nout; i++ ) {
+            if( pixsize[ i ] > 0.0 ) work[ j ][ i ] /= pixsize[ i ];
+         }
+         if( lonax != -1 && latax != -1 ) {
+            xx = work[ j ][ lonax ];
+            yy = work[ j ][ latax ];
+            work[ j ][ lonax ] = xx*pcos + yy*psin;
+            work[ j ][ latax ] = yy*pcos - xx*psin;
+         }
+      }
+
+/* World axes that are associated with a missing grid axis should not be
+   used to determine the position on the supplied grid axes unless the
+   others are inadequate, so give them a low weight. If only one of the
+   celestial axes is associated with a supplied grid axis, the parallel
+   direction should be used in preference to the perpendicular direction. */
+      for( i = 0; i < nout; i++ ) {
+         weight[ i ] = ret[ wperm[ i ] ] ? 1.0 : LOWWT;
+         found[ i ] = 0;
+      }
+      if( lonax != -1 && latax != -1 ) {
+         val = weight[ lonax ];
+         weight[ lonax ] = astMAX( val, weight[ latax ] );
+         weight[ latax ] = astMIN( val, weight[ latax ] );
+      }
+
+/* Loop round to find a world axis that can be used to determine the
+   position on each of the supplied grid axes. At each step, find the
+   largest remaining (weighted) element. */
+      for( k = 0; k < nsup; k++ ) {
+         big = 0.0;
+         jbig = k;
+         ibig = 0;
+         for( j = k; j < nsup; j++ ) {
+            for( i = 0; i < nout; i++ ) {
+               val = weight[ i ]*fabs( work[ j ][ i ] );
+               if( !found[ i ] && val > big ) {
+                  big = val;
+                  jbig = j;
+                  ibig = i;
+               }
+            }
+         }
+
+/* If all the remaining elements are zero, the supplied columns are not
+   independent of each other. */
+         if( big == 0.0 ) {
+            ok = 0;
+            break;
+         }
+
+/* Put the column that contains this element next, and use it to remove the
+   dependence of the later columns on this world axis. */
+         found[ ibig ] = 1;
+         col = work[ jbig ];
+         work[ jbig ] = work[ k ];
+         work[ k ] = col;
+         for( j = k + 1; j < nsup; j++ ) {
+            fac = work[ j ][ ibig ]/col[ ibig ];
+            for( i = 0; i < nout; i++ ) work[ j ][ i ] -= fac*col[ i ];
+         }
+      }
+
+/* Note if the longitude axis is associated with a supplied grid axis, and if
+   neither direction on the sky can be found using the supplied grid axes. */
+      lonsup = 0;
+      nosky = 0;
+      if( lonax != -1 && latax != -1 ) {
+         lonsup = ( ret[ wperm[ lonax ] ] != NULL );
+         nosky = !found[ lonax ] && !found[ latax ];
+      }
+
+/* The remaining world axes are changed by the new columns. The first pass
+   uses each missing grid axis that is associated with one of these world
+   axes, and the second pass uses the missing grid axes that are left. */
+      for( k = 0; k < 2 && ok; k++ ) {
+         for( i = 0; i < nout && astOK; i++ ) {
+            if( found[ i ] ) continue;
+            j = wperm[ i ];
+            if( k == 1 ) for( j = 0; ret[ j ]; j++ );
+            if( ret[ j ] ) continue;
+            found[ i ] = 1;
+
+/* Get the size of the change to make. This is the size of a pixel, or a
+   default size if the world axis value is constant. It must be much larger
+   than the rounding error in the world axis value. */
+            val = pixsize[ i ];
+            if( val == 0.0 ) {
+               val = 1.0;
+               if( i != lonax && i != latax && value[ i ] != 0.0 ) {
+                  val = astMIN( 1.0, fabs( value[ i ] ) );
+               }
+            }
+            val = astMAX( val, 100.0*rnderr[ i ] );
+
+/* Create a column of zeros. If this is not a celestial axis, change just the
+   one world axis. */
+            col = astCalloc( nout, sizeof( double ) );
+            ret[ j ] = col;
+            if( !astOK ) break;
+            if( i != lonax && i != latax ) {
+               col[ i ] = val;
+
+/* If neither direction on the sky can be found using the supplied grid
+   axes, change longitude and latitude separately. Longitude increases to
+   the left if latitude increases upwards. */
+            } else if( nosky ) {
+               col[ i ] = ( i == lonax ) ? -val : val;
+
+/* Otherwise, change the position on the sky by moving in the parallel or
+   perpendicular direction. For the latter, choose the sign so that the
+   change in the celestial axis associated with the missing grid axis has
+   the opposite sign to the change in the other celestial axis along the
+   supplied grid axis. */
+            } else if( i == lonax ) {
+               col[ lonax ] = val*pcos;
+               col[ latax ] = val*psin;
+            } else {
+               if( !lonsup ) val = -val;
+               col[ lonax ] = val*psin;
+               col[ latax ] = -val*pcos;
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   for( j = 0; work && j < nin; j++ ) work[ j ] = astFree( work[ j ] );
+   work = astFree( work );
+   pixsize = astFree( pixsize );
+   weight = astFree( weight );
+   found = astFree( found );
+
+/* Free the returned columns if they are of no use. */
+   if( !ok || !astOK ) {
+      for( j = 0; ret && j < nout; j++ ) ret[ j ] = astFree( ret[ j ] );
+      ret = astFree( ret );
+   }
+
+/* Return the answer. */
+   return ret;
+
+/* Undefine local constants: */
+#undef LOWWT
 }
 
 static int AddEncodingFrame( AstFitsChan *this, AstFrameSet *fs, int encoding,
@@ -3216,19 +3591,11 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
    AstMapping *tmap;        /* Temporary Mapping */
    const char *old_skyrefis;/* Old value of SkyRefIs attribute */
    double *crvals;          /* Pointer to array holding default CRVAL values */
-   double cdelt2;           /* Sum of squared PC values */
-   double cdelt;            /* CDELT value for axis */
-   double crpix;            /* CRPIX value for axis */
-   double crval;            /* CRVAL value for axis */
    double fitstol;          /* Max departure from linearity, in pixels */
-   double pc;               /* Element of the PC array */
    int *axis_done;          /* Flags indicating which axes have been done */
    int *wperm;              /* FITS axis for each Mapping output (Frame axis) */
-   int fits_i;              /* FITS WCS axis index */
-   int fits_j;              /* FITS pixel axis index */
    int iax;                 /* Frame axis index */
    int icurr;               /* Index of current Frame */
-   int npix;                /* No. of pixel axes */
    int nwcs;                /* No. of axes in WCS frame */
    int ret;                 /* Returned value */
    int sipok;               /* Should SIP headers be produced? */
@@ -3402,42 +3769,6 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
 /* Store the TAI-UTC correction, if set. */
       if( astTestDtai( wcsfrm ) && s == ' ' ) {
          SetItem( &(store->dtai), 0, 0, ' ', astGetDtai( wcsfrm ), status );
-      }
-
-/* Set CRVAL values which are very small compared to the pixel size to
-   zero. */
-      for( iax = 0; iax < nwcs; iax++ ) {
-         fits_i = wperm[ iax ];
-         crval = GetItem( &(store->crval), fits_i, 0, s, NULL, method, class,
-                          status );
-         if( crval != AST__BAD ) {
-            cdelt2 = 0.0;
-            for( fits_j = 0; fits_j < nwcs; fits_j++ ){
-               pc = GetItem( &(store->pc), fits_i, fits_j, s, NULL, method, class, status );
-               if( pc == AST__BAD ) pc = ( fits_i == fits_j ) ? 1.0 : 0.0;
-               cdelt2 += pc*pc;
-            }
-            cdelt = GetItem( &(store->cdelt), fits_i, 0, s, NULL, method, class, status );
-            if( cdelt == AST__BAD ) cdelt = 1.0;
-            cdelt2 *= ( cdelt*cdelt );
-            if( fabs( crval ) < sqrt( DBL_EPSILON*cdelt2 ) ) {
-               SetItem( &(store->crval), fits_i, 0, s, 0.0, status );
-            }
-         }
-      }
-
-/* Round CRPIX values to the nearest millionth of a pixel. Do not do this
-   for the axes that MakeIntWorld added if there are fewer pixel axes than
-   WCS axes. The size of a pixel on such an axis is arbitrary, and may be
-   many times the change in a WCS axis value from one real pixel to the
-   next, so that a millionth of it is significant. */
-      npix = astGetNin( fset );
-      for( iax = 0; iax < nwcs && iax < npix; iax++ ) {
-         crpix = GetItem( &(store->crpix), 0, iax, s, NULL, method, class, status );
-         if( crpix != AST__BAD ) {
-            SetItem( &(store->crpix), 0, iax, s,
-                     floor( crpix*1.0E6 + 0.5 )*1.0E-6, status );
-         }
       }
    }
 
@@ -5048,6 +5379,111 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    return ret;
 }
 
+static double AxisError( AstFrame *fr, int iax, const char *unit,
+                         double crval, double iwc, int *status ){
+/*
+*  Name:
+*     AxisError
+
+*  Purpose:
+*     Estimate the rounding error in an intermediate world coordinate value.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double AxisError( AstFrame *fr, int iax, const char *unit,
+*                       double crval, double iwc, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function estimates the largest rounding error that is likely to
+*     be present in an intermediate world coordinate (IWC) value. Changes in
+*     the IWC value that are smaller than this have no significance.
+*
+*     Celestial IWC axes are in degrees. The spherical trigonometry used to
+*     find them gives errors of about 1.0E-13 for most projections, and a
+*     few times 1.0E-12 for some others.
+*
+*     Other IWC values are the difference between the WCS value and the CRVAL
+*     value, so the error is a small multiple of the rounding error in these
+*     two values. The exception is a spectral axis that describes a velocity.
+*     This is found from the ratio of two frequencies or wavelengths, and is
+*     the difference between two terms that may each be as large as the speed
+*     of light. So the error does not become smaller if the velocity does.
+*     This also applies to redshift and beta factor, for which the speed of
+*     light is one.
+
+*  Parameters:
+*     fr
+*        Pointer to the WCS Frame.
+*     iax
+*        The zero-based index of the axis within "fr".
+*     unit
+*        Pointer to a string holding the units of the IWC axis. May be NULL.
+*     crval
+*        The CRVAL value for the axis.
+*     iwc
+*        The IWC value.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The estimated rounding error, in the units of the IWC axis.
+
+*  Notes:
+*     - A value of zero is returned if an error occurs.
+*/
+
+/* Local Variables: */
+   AstFrame *pfrm;       /* Primary Frame containing the axis */
+   AstMapping *umap;     /* Mapping from metres per second to "unit" */
+   AstSystemType sys;    /* The spectral system */
+   double clight;        /* Speed of light in units of "unit" */
+   double ret;           /* Returned value */
+   int paxis;            /* Index of axis in primary Frame */
+
+/* Check the inherited status. */
+   if( !astOK ) return 0.0;
+
+/* Get the primary Frame that contains the axis. */
+   astPrimaryFrame( fr, iax, &pfrm, &paxis );
+
+/* Celestial axes. */
+   if( astIsASkyFrame( pfrm ) ) {
+      ret = 1.0E-11;
+
+/* Other axes. Find the speed of light in the units of the axis if the axis
+   describes a velocity. */
+   } else {
+      clight = 0.0;
+      if( astIsASpecFrame( pfrm ) ) {
+         sys = astGetSystem( pfrm );
+         if( sys == AST__REDSHIFT || sys == AST__BETA ) {
+            clight = 1.0;
+         } else if( ( sys == AST__VRADIO || sys == AST__VOPTICAL ||
+                      sys == AST__VREL ) && unit ) {
+            umap = astUnitMapper( "m/s", unit, NULL, NULL );
+            if( umap ) {
+               clight = AST__C;
+               astTran1( umap, 1, &clight, 1, &clight );
+               umap = astAnnul( umap );
+            }
+         }
+      }
+      ret = 4.0*DBL_EPSILON*( fabs( crval ) + fabs( iwc ) + clight );
+   }
+
+/* Free resources. */
+   pfrm = astAnnul( pfrm );
+
+/* Return the result. */
+   return astOK ? ret : 0.0;
+}
+
 static char *CardComm( AstFitsChan *this, int *status ){
 
 /*
@@ -5887,9 +6323,7 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    just store the sky reference point coords (in degs) in keywords
    AXREFn, and use 1.0 for the CRVAL values, so that IWC becomes equal
    to (psi-1) i.e. (grid coords - 1). This means the reference point is
-   at grid coords (1.0,1.0). Note this choice of 1.0 for CRVAL is not
-   arbitrary since it is required by the trick used to create invertable CD
-   matrix in function MakeInvertable. */
+   at grid coords (1.0,1.0). */
                } else {
                   SetItem( &(store->axref), fits_ilon, 0, s,
                            AST__DR2D*skyfid[ 0 ], status );
@@ -20132,8 +20566,185 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
    return astOK ? ret : 0;
 }
 
+static int IsFwdLinear( AstMapping *map, const double lbnd_in[],
+                        const double ubnd_in[], int coord_out, double err,
+                        int *status ){
+/*
+*  Name:
+*     IsFwdLinear
+
+*  Purpose:
+*     See if an output of a Mapping is a linear function of its inputs, using
+*     only the forward transformation.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int IsFwdLinear( AstMapping *map, const double lbnd_in[],
+*                      const double ubnd_in[], int coord_out, double err,
+*                      int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     Returns a flag indicating if the specified output of the supplied
+*     Mapping is a linear function of the Mapping inputs. The output is
+*     evaluated at points spread evenly along a set of lines that pass
+*     through the centre of the supplied input box and extend to its edges.
+*     One line is parallel to each input axis, and the output values at the
+*     ends of these define the linear function. The other lines are the two
+*     diagonals of each pair of input axes, so that a dependence on the
+*     product of two inputs is detected. The difference between the output
+*     and the linear function must be less than some small fraction of the
+*     total range of the output at every point, or be so small that it can be
+*     caused by rounding errors. An output that has the same value at every
+*     point is not considered to be linear.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping.
+*     lbnd_in
+*        Pointer to an array of double, with one element for each
+*        Mapping input coordinate. This should contain the lower bound
+*        of the input box in each input dimension.
+*     ubnd_in
+*        Pointer to an array of double, with one element for each
+*        Mapping input coordinate. This should contain the upper bound
+*        of the input box in each input dimension.
+*     coord_out
+*        The zero-based index of the Mapping output which is to be checked.
+*     err
+*        The rounding error in the value of the Mapping output.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if the specified Mapping output is linear. Zero otherwise.
+*/
+
+/* Local Constants: */
+#define NP 21
+
+/* Local Variables: */
+   AstPointSet *pset1;
+   AstPointSet *pset2;
+   double **ptr1;
+   double **ptr2;
+   double *grad;
+   double *p;
+   double frac;
+   double hi;
+   double lo;
+   double tol;
+   double v0;
+   int i;
+   int iax;
+   int ip;
+   int j;
+   int k;
+   int nin;
+   int np;
+   int ret;
+   int step;
+
+/* Initialise */
+   ret = 0;
+
+/* Check inherited status, and that the forward transformation is defined. */
+   if( !astOK || !astGetTranForward( map ) ) return ret;
+
+/* Allocate resources. There are "nin" lines parallel to an axis, and two
+   diagonals for each of the nin*(nin-1)/2 pairs of axes. */
+   nin = astGetNin( map );
+   np = NP*nin*nin;
+   grad = astMalloc( sizeof( double )*(size_t) nin );
+   pset1 = astPointSet( np, nin, "", status );
+   ptr1 = astGetPoints( pset1 );
+   pset2 = astPointSet( np, astGetNout( map ), "", status );
+   ptr2 = astGetPoints( pset2 );
+   if( astOK ) {
+
+/* Line (i,i) is parallel to axis "i". On lines (i,j) and (j,i) both axes
+   vary, in the same direction on one line and in opposite directions on the
+   other. "frac" goes from -1 at one end of the line to +1 at the other. */
+      ip = 0;
+      for( i = 0; i < nin; i++ ) {
+         for( j = 0; j < nin; j++ ) {
+            for( k = 0; k < NP; k++, ip++ ) {
+               frac = 2.0*k/( NP - 1 ) - 1.0;
+               for( iax = 0; iax < nin; iax++ ) {
+                  step = ( iax == i ) ? 1 : ( ( iax != j ) ? 0 :
+                                              ( ( j > i ) ? 1 : -1 ) );
+                  ptr1[ iax ][ ip ] = 0.5*( ubnd_in[ iax ] + lbnd_in[ iax ] ) +
+                             0.5*step*frac*( ubnd_in[ iax ] - lbnd_in[ iax ] );
+               }
+            }
+         }
+      }
+
+/* Transform them, and find the range of the output values. A linear function
+   should never produce bad values. */
+      (void) astTransform( map, pset1, 1, pset2 );
+      if( astOK ) {
+         p = ptr2[ coord_out ];
+         ret = 1;
+         lo = p[ 0 ];
+         hi = p[ 0 ];
+         for( ip = 0; ip < np; ip++ ) {
+            if( p[ ip ] == AST__BAD || !astISFINITE( p[ ip ] ) ) {
+               ret = 0;
+               break;
+            }
+            if( p[ ip ] < lo ) lo = p[ ip ];
+            if( p[ ip ] > hi ) hi = p[ ip ];
+         }
+
+/* Find the value at the centre of the box, and half of the change in value
+   along the line that is parallel to each axis. */
+         if( ret ) {
+            v0 = p[ NP/2 ];
+            for( i = 0; i < nin; i++ ) {
+               k = i*( nin + 1 )*NP;
+               grad[ i ] = 0.5*( p[ k + NP - 1 ] - p[ k ] );
+            }
+
+/* Reject a constant output. Otherwise, compare each value with the linear
+   function. */
+            if( hi == lo ) ret = 0;
+            tol = 1.0E-7*( hi - lo );
+
+/* The difference depends on the output value at the point itself, at the
+   centre, and at the ends of up to two lines (with half weight). So it may be
+   up to four times the rounding error in a single value. */
+            if( tol < 4.0*err ) tol = 4.0*err;
+            for( ip = 0; ip < np && ret; ip++ ) {
+               k = ip % NP;
+               j = ( ip/NP ) % nin;
+               i = ip/( NP*nin );
+               frac = 2.0*k/( NP - 1 ) - 1.0;
+               step = ( j == i ) ? 0 : ( ( j > i ) ? 1 : -1 );
+               if( fabs( p[ ip ] - v0 - frac*( grad[ i ] + step*grad[ j ] ) )
+                   > tol ) ret = 0;
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   grad = astFree( grad );
+   pset1 = astAnnul( pset1 );
+   pset2 = astAnnul( pset2 );
+
+/* Return the answer. */
+   return astOK ? ret : 0;
+}
+#undef NP
+
 static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
-                        const double ubnd_in[], int coord_out,
+                        const double ubnd_in[], int coord_out, double err,
                         int *coord_in, int *status ) {
 /*
 *  Name:
@@ -20149,7 +20760,7 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
 *  Synopsis:
 *     #include "fitschan.h"
 *     int IsMapLinear( AstMapping *smap, const double lbnd_in[],
-*                      const double ubnd_in[], int coord_out,
+*                      const double ubnd_in[], int coord_out, double err,
 *                      int *coord_in, int *status )
 
 *  Class Membership:
@@ -20170,6 +20781,16 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
 *     The residual at every point in this fit must be less than some
 *     small fraction of the total range of the corresponding input
 *     coordinate for the Mapping to be considered linear.
+*
+*     This can only show that the output is linear if the above output
+*     positions are ones that the forward transformation can produce. This is
+*     not the case if the Mapping has more outputs than inputs, or has an
+*     input that has no effect on the outputs (such as a pixel axis that
+*     spans a single pixel). So if the above test is not passed, the output is
+*     still considered to be linear if the forward transformation shows that
+*     it is a linear function of all the inputs (see function IsFwdLinear).
+*     An output that does not depend on any of the inputs is not considered
+*     to be linear.
 
 *  Parameters:
 *     smap
@@ -20184,6 +20805,12 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
 *        of the input box in each input dimension.
 *     coord_out
 *        The zero-based index of the Mapping output which is to be checked.
+*     err
+*        The rounding error in the value of the Mapping output. The output is
+*        considered to be linear if it departs from a linear function by no
+*        more than can be explained by this error. If zero is supplied, an
+*        output that varies by less than about 1.0E-9 of its value may not
+*        appear to be linear.
 *     coord_in
 *        Returned holding the zero-based index of the Mapping input that
 *        feeds output "coord_out". Returned as -1 if the output does not
@@ -20278,8 +20905,13 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
       map = astClone( smap );
    }
 
-/* Check the Mapping is defined in both directions. */
-   if( astGetTranForward( map ) && astGetTranInverse( map ) ) {
+/* Check the Mapping is defined in both directions. If it has more outputs
+   than inputs, the forward transformation produces positions that are
+   confined to a surface in the output space. Varying one output while holding
+   the others fixed leaves that surface, so there is no point in using the
+   inverse transformation. */
+   if( astGetTranForward( map ) && astGetTranInverse( map ) &&
+       astGetNin( map ) >= astGetNout( map ) ) {
 
 /* Allocate resources. */
       nin = astGetNin( map );
@@ -20473,6 +21105,11 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
       pset2 = astAnnul( pset2 );
       xl = astFree( xl );
    }
+
+/* If this has not shown that the output is linear, it may be because the
+   inverse transformation could not be used (see above). So test the forward
+   transformation. */
+   if( !ret ) ret = IsFwdLinear( map, lbnd_in, ubnd_in, coord_out, err, status );
    map = astAnnul( map );
 
 /* Return the answer. */
@@ -21625,7 +22262,7 @@ static AstMapping *LogAxis( AstMapping *map, int iax, int nwcs, double *lbnd_p,
    tmap2 = astAnnul( tmap2 );
 
 /* See if this Mapping is linear. */
-   if( IsMapLinear( tmap0, lbnd_p, ubnd_p, iax, NULL, status ) ) {
+   if( IsMapLinear( tmap0, lbnd_p, ubnd_p, iax, 0.0, NULL, status ) ) {
 
 /* Create the Mapping which defines the IWC axis. This is the Mapping from
    WCS to IWCS - "W = Sr.log( S/Sr )". Other axes are left unchanged by the
@@ -22781,9 +23418,10 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
 *     Much of the complication in the algorithm arises from the need to
 *     support cases where the supplied Mapping has more outputs than
 *     inputs. In these case we add some "degenerate" axes to the grid
-*     coord system, choosing their unit vectors to be orthogonal to all
-*     the other grid axes. It is assumed that degenerate axes will never
-*     be used to find a position other than at the axis value of 1.0.
+*     coord system (see function AddColumns). It is assumed that degenerate
+*     axes will never be used to find a position other than at the axis
+*     value of 1.0. An existing grid axis is treated in the same way if it
+*     spans a single pixel and has no effect on the world coordinates.
 *
 *     NOTE, appropriate values for CRVAL keywords should have been stored
 *     in the FitsStore before calling this function (since this function may
@@ -22837,7 +23475,6 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
 
 /* Local Variables: */
    AstFrame *pfrm;
-   AstFrame *sfrm;
    AstMapping *map;
    AstMapping *sipmap;
    AstPointSet *psetg;
@@ -22856,39 +23493,33 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    double *m;
    double *mat;
    double *tol;
+   double *rnderr;
    double *w0;
+   double *wcsval;
    double *y;
    double cd;
    double cd_sip[4];
    double crp;
    double crpix_sip[2];
    double crv;
-   double cv;
    double err;
    double k;
-   double mxcv;
-   double skydiag0;
-   double skydiag1;
    double val;
    int *lin;
-   int *pperm;
-   int *skycol;
    int havesip;
    int i;
    int ii;
    int j;
    int jax;
-   int jj;
    int lonax;
    int latax;
    int nin;
+   int nused;
    int nout;
    int nwcs;
    int paxis;
    int ret;
    int sipax[2];
-   int skycol0;
-   int skycol1;
 
 /* Initialise */
    ret = 0;
@@ -22959,10 +23590,10 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    g0 = astMalloc( sizeof(double)*(size_t) nin );
    w0 = astMalloc( sizeof(double)*(size_t) nout );
    tol = astMalloc( sizeof(double)*(size_t) nout );
+   wcsval = astMalloc( sizeof(double)*(size_t) nout );
+   rnderr = astMalloc( sizeof(double)*(size_t) nout );
    partmat = astMalloc( sizeof(double *)*(size_t) nout );
    lin = astMalloc( sizeof(int)*(size_t) nout );
-   pperm = astMalloc( sizeof(int)*(size_t) nout );
-   skycol = astMalloc( sizeof(int)*(size_t) nout );
    cdmat = astMalloc( sizeof(double)*(size_t) (nout*nout) );
    cdelt = astMalloc( sizeof(double)*(size_t) nout );
 
@@ -22996,6 +23627,17 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
 /* Save the grid root position in "g0". */
       for( j = 0; j < nin; j++ ) g0[ j ] = ptrg[ j ][ 0 ];
 
+/* Count the grid axes that have an effect on the IWC position. */
+      nused = 0;
+      for( i = 0; i < nin; i++ ) {
+         for( j = 0; j < nout; j++ ) {
+            if( ptrw[ j ][ i + 1 ] != ptrw[ j ][ 0 ] ) {
+               nused++;
+               break;
+            }
+         }
+      }
+
 /* Save the transformed root position in "w0". This is the grid root
    position represented as a vector within the Intermediate World
    Coordinate system. */
@@ -23015,8 +23657,29 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
 /* If the tolerance is zero (e.g. as is produced for degenerate axes),
    then use a tolerance equal to a very small fraction of hte degenerate
    axis value. If the axis value is zero use a fixed small value. */
-         if( tol[ j ] == 0.0 ) tol[ j ] = w0[ j ]*DBL_EPSILON*1.0E5;
+         if( tol[ j ] == 0.0 ) tol[ j ] = fabs( w0[ j ] )*DBL_EPSILON*1.0E5;
          if( tol[ j ] == 0.0 ) tol[ j ] = sqrt( DBL_MIN );
+
+/* If there are fewer grid axes than WCS axes (not counting any grid axis
+   that has no effect on the IWC position), some WCS axes may have a value
+   that is constant except for rounding errors (for instance, the right
+   ascension along a slit that is aligned with north). Such an axis would
+   not appear to be linear if the tolerance were smaller than the rounding
+   errors. So get the value on the j'th WCS axis at the root position, and
+   estimate the rounding error in the IWC axis values. */
+         wcsval[ j ] = 0.0;
+         rnderr[ j ] = 0.0;
+         if( nused < nout ) {
+            crv = GetItem( &(store->crval), wperm[ j ], 0, s, NULL, method,
+                           class, status );
+            if( crv == AST__BAD ) crv = 0.0;
+            wcsval[ j ] = crv + w0[ j ];
+            rnderr[ j ] = AxisError( fr, j, GetItemC( &(store->cunit),
+                                                      wperm[ j ], 0, s, NULL,
+                                                      method, class, status ),
+                                     crv, w0[ j ], status );
+            if( tol[ j ] < rnderr[ j ] ) tol[ j ] = rnderr[ j ];
+         }
       }
 
 /* The next section finds the CD matrix.
@@ -23059,57 +23722,53 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
          partmat[ sipax[1] ][ latax ] = cd_sip[ 3 ];
       }
 
+/* If the change in the value of a WCS axis over the whole grid is no larger
+   than the rounding error found above, assume that the value is constant.
+   Assume that a grid axis of unknown length has 100 pixels. */
+      for( j = 0; j < nout && ret; j++ ) {
+         err = 0.0;
+         for( i = 0; i < nin; i++ ) {
+            k = ( dim[ i ] != AST__BAD ) ? dim[ i ] : 100.0;
+            err += k*fabs( partmat[ i ][ j ] );
+         }
+         if( err <= rnderr[ j ] ) {
+            for( i = 0; i < nin; i++ ) partmat[ i ][ j ] = 0.0;
+         }
+      }
+
+/* If a grid axis spans only a single pixel, and has no effect on the WCS
+   position, it is no different to an axis that is missing. So free the
+   column. */
+      for( i = 0; i < nin && ret; i++ ) {
+         if( dim[ i ] == 1.0 ) {
+            for( j = 0; j < nout; j++ ) {
+               if( partmat[ i ][ j ] != 0.0 ) break;
+            }
+            if( j == nout ) partmat[ i ] = astFree( partmat[ i ] );
+         }
+      }
+
 /* If the number of outputs for "map" is larger than the number of inputs,
    then we will still be missing some column vectors for the CDi_j matrix
-   (which has to be square). We invent these such that the they are
-   orthogonal to all the other column vectors. Only do this if the
-   Mapping is linear. */
+   (which has to be square). So invent some. Only do this if the Mapping is
+   linear. */
       if( ret ) {
-         fullmat = OrthVectorSet( nout, nin, partmat, status );
+         fullmat = AddColumns( nout, nin, partmat, lonax, latax, wperm,
+                               wcsval, rnderr, status );
          if( !fullmat ) ret = 0;
       }
 
 /* Check everything is OK. */
       if( ret ) {
 
-/* Check that the full matrix is invertable, and if not, see if there is
-   any way to make it invertable. */
-         MakeInvertable( fullmat, nout, dim, nin, status );
-
-/* Set up an array holding index of the Mapping output corresponding to
-   each IWC axis (the inverse of "wperm"). Also look for matching pairs of
-   celestial WCS axes. For the first such pair, note the corresponding
-   column indices and the diagonal element of the matrix which gives the
-   scaling for the axis (taking account of the permutation of WCS axes).
-   Also note if the Mapping from intermediate world coords to final world
+/* Note if the Mapping from intermediate world coords to final world
    coords is linear for each axis (this is assumed to be the case if the
    axis is part of a simple Frame). */
-         sfrm = NULL;
-         skydiag0 = AST__BAD;
-         skydiag1 = AST__BAD;
-         skycol0 = -1;
-         skycol1 = -1;
          for( i = 0; i < nout; i++ ) {
-            pperm[ wperm[ i ] ] = i;
             astPrimaryFrame( fr, i, &pfrm, &paxis );
-            if( IsASkyFrame( pfrm ) ) {
-               skycol[ wperm[ i ] ] = paxis + 1;
-               lin[ i ] = 0;
-               if( !sfrm ) {
-                  sfrm = astClone( pfrm );
-                  skycol0 = wperm[ i ];
-                  skydiag0 = fullmat[ skycol0 ][ i ];
-               } else if( sfrm == pfrm ) {
-                  skycol1 = wperm[ i ];
-                  skydiag1 = fullmat[ skycol1 ][ i ];
-               }
-            } else {
-               skycol[ wperm[ i ] ] = 0;
-               lin[ i ] = !strcmp( astGetClass( pfrm ), "Frame" );
-            }
+            lin[ i ] = !strcmp( astGetClass( pfrm ), "Frame" );
             pfrm = astAnnul( pfrm );
          }
-         if( sfrm ) sfrm = astAnnul( sfrm );
 
 /* We now have the complete CDi_j matrix. Now to find the CRPIX values.
    These are the grid coords of the reference point (which corresponds to
@@ -23150,7 +23809,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    First deal with axes for which there are Mapping inputs. If we are
    using SIP distortion, replace the crpix values for the celestial
    axes found above with the values found by SIPIntWorld. */
-            if( j < nin ) {
+            if( partmat[ j ] ) {
                crp = g0[ j ] - y[ j ];
                if( havesip ) {
                   if( j == sipax[0] ){
@@ -23160,107 +23819,25 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
                   }
                }
 
+/* Round the CRPIX value to the nearest millionth of a pixel. */
+               crp = floor( crp*1.0E6 + 0.5 )*1.0E-6;
+
 /* If this is a grid axis which has been created to represent a "missing"
    input to the mapping, we need to add on 1.0 to the crpix value found
    above. This is because the "w0" vector corresponds to a value of zero
    on any missing axes, but the FITS grid value for any missing axes is
-   1.0. */
+   1.0. The value is not rounded, since the size of a pixel on such an axis
+   is arbitrary, so a millionth of a pixel may be significant. */
             } else {
                crp = 1.0 - y[ j ];
             }
 
-/* Store the CD and CRPIX values for axes which correspond to inputs
-   of "map". The CD matrix elements are stored in an array and are
-   converted later to the corresponding PC and CDELT values. */
-            if( j < nin || crp == 0.0 ) {
-               for( i = 0; i < nout; i++ ) {
-                  cdmat[ wperm[ i ]*nout+j ] = colvec[ i ];
-               }
-               SetItem( &(store->crpix), 0, j, s, crp, status );
-
-/* The length of the unit vector along any "degenerate" axes was fixed
-   arbitrarily at 1.0 by the call to OrthVectorSet. We can probably
-   choose a more appropriate vector length. The choice shouldn't make any
-   difference to the transformation, but an appropriate value will look
-   more natural to human readers. */
-            } else {
-
-/* First, try to arrange for longitude/latitude axis pairs to have the same
-   scale. Do we have a matching pair of celestial axes? */
-               k = AST__BAD;
-               if( skydiag0 != AST__BAD && skydiag1 != AST__BAD ) {
-
-/* Is the current column the one which corresponds to the first celestial
-   axis, and does the other sky column correspond to a Mapping input? */
-                  if( skycol0 == j && skycol1 < nin ) {
-
-/* If so, scale this column so that its diagonal element is the negative
-   of the diagonal element of the other axis. This is on the assumption that
-   the scales on the two axes should be equal, and that longitude increases
-   east whilst latitude increases north, and that the CD matrix does not
-   introduce an axis permutation. */
-                     if( skydiag0 != 0.0 ) k = -skydiag1/skydiag0;
-
-/* Now see if the current column the one which corresponds to the second
-   celestial axis. Do the same as above. */
-                  } else if( skycol1 == j && skycol0 < nin ) {
-                     if( skydiag1 != 0.0 ) k = -skydiag0/skydiag1;
-
-/* If neither of the above conditions was met, assume a diagonal element
-   value of 1.0 degrees for latitude axes, and -1.0 degrees for longitude
-   axes. */
-                  }
-               }
-
-/* If this failed, the next choice is to arrange for diagonally opposite
-   elements to be equal and opposite in value. Look for the element of the
-   column which has the largest diagonally opposite element, and choose a
-   scaling factor which makes this column element equal to the negative value
-   of its diagonally opposite element. Be careful to take axis permutations
-   into account when finding the value of the diagonal element. */
-               if( k == AST__BAD ) {
-                  mxcv = 0.0;
-                  ii = pperm[ j ];
-                  for( i = 0; i < nout; i++ ) {
-                     jj = wperm[ i ];
-                     if( jj < nin ) {
-                        cv = fullmat[ jj ][ ii ];
-                        if( !astEQUAL( colvec[ i ], 0.0 ) && fabs( cv ) > mxcv ) {
-                           mxcv = fabs( cv );
-                           k = -cv/colvec[ i ];
-                        }
-                     }
-                  }
-               }
-
-/* If still no scaling factor is available, use a scaling factor which
-   produces a diagonal element of 1.0 degree if the corresponding row is a
-   sky latitude axis, -1.0 degree of sky longitude axes, and 1.0 for other
-   axes. */
-               if( k == AST__BAD && colvec[ pperm[ j ] ] != 0.0 ) {
-                  if( skycol[ j ] ) {
-                     k = AST__DD2R/colvec[ pperm[ j ] ];
-                     if( skycol[ j ] == 1 ) k = -k;
-                  } else {
-                     k = 1.0/colvec[ pperm[ j ] ];
-                  }
-               }
-
-/* If we still do not have a scaling, use 1.0 (no scaling). */
-               if( k == AST__BAD ) k = 1.0;
-
-/* Now scale and store the column elements. */
-               for( i = 0; i < nout; i++ ) {
-                  cdmat[ wperm[ i ]*nout+j ] = k*colvec[ i ];
-               }
-
-/* Find the corresponding modified CRPIX value and store it. */
-               crp = 1.0 + ( crp - 1.0 )/k;
-               SetItem( &(store->crpix), 0, j, s, crp, status );
+/* Store the CD and CRPIX values. The CD matrix elements are stored in an
+   array and are converted later to the corresponding PC and CDELT values. */
+            for( i = 0; i < nout; i++ ) {
+               cdmat[ wperm[ i ]*nout+j ] = colvec[ i ];
             }
-
-/* Free resources */
-            if( pfrm ) pfrm = astAnnul( pfrm );
+            SetItem( &(store->crpix), 0, j, s, crp, status );
          }
 
 /* Any "degenerate" axes added in the above process for which the
@@ -23274,7 +23851,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    and find which one it is. */
                jax = -1;
                for( j = 0; j < nout; j++ ) {
-                  if( !astEQUAL( fullmat[ j ][ i ], 0.0 ) ) {
+                  if( fullmat[ j ][ i ] != 0.0 ) {
                      if( jax == -1 ) {
                         jax = j;
                      } else {
@@ -23285,13 +23862,13 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
                }
 
 /* We only adjust values for "degenerate" axes. */
-               if( jax >= nin ) {
+               if( jax != -1 && !partmat[ jax ] ) {
 
 /* Check that this pixel axis only contributes to the single world axis
    currently being considered. */
                   for( ii = 0; ii < nout; ii++ ) {
                      if( ii != i ) {
-                        if( !astEQUAL( fullmat[ jax ][ ii ], 0.0 ) ) {
+                        if( fullmat[ jax ][ ii ] != 0.0 ) {
                            jax = -1;
                            break;
                         }
@@ -23313,6 +23890,23 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
                                  cd*( 1.0 - crp ) + crv, status );
                      }
                   }
+               }
+            }
+         }
+
+/* Set CRVAL values which are very small compared to the pixel size to
+   zero. Do not include the "degenerate" axes when finding the pixel size,
+   since the size of a pixel on such an axis is arbitrary. */
+         for( i = 0; i < nout; i++ ) {
+            crv = GetItem( &(store->crval), wperm[ i ], 0, s, NULL, method,
+                           class, status );
+            if( crv != AST__BAD ) {
+               cd = 0.0;
+               for( j = 0; j < nin; j++ ) {
+                  if( partmat[ j ] ) cd += partmat[ j ][ i ]*partmat[ j ][ i ];
+               }
+               if( fabs( crv ) < sqrt( DBL_EPSILON*cd ) ) {
+                  SetItem( &(store->crval), wperm[ i ], 0, s, 0.0, status );
                }
             }
          }
@@ -23362,9 +23956,9 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    g0 = astFree( g0 );
    w0 = astFree( w0 );
    tol = astFree( tol );
+   wcsval = astFree( wcsval );
+   rnderr = astFree( rnderr );
    lin = astFree( lin );
-   skycol = astFree( skycol );
-   pperm = astFree( pperm );
 
 /* If an error has occurred, return zero. */
    if( !astOK ) ret = 0;
@@ -23373,87 +23967,6 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    return ret;
 }
 
-static void MakeInvertable( double **fullmat, int n, double *dim, int ndim,
-                            int *status ){
-/*
-*  Name:
-*     MakeInvertable
-
-*  Purpose:
-*     Modify a supplied square CD matrix if possible to make it invertable.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     void MakeInvertable( double **fullmat, int n, double *dim, int ndim,
-*                          int *status )
-
-*  Class Membership:
-*     FitsChan
-
-*  Description:
-*     A search is made for matrix inputs that have no effect on any
-*     matrix outputs. if any such matrix inputs are associated with
-*     degenerate pixel axes (i.e. pixel axes that span only a single
-*     pixel), then the matrix input should always have the value zero and
-*     so the corresponding diagonal element of the matrix can be set to
-*     1.0 without changing and of the outputs.
-
-*  Parameters:
-*     fullmat
-*        A pointer to an array with "n" elements corresponding to the n
-*        inputs of the matrix, each element being a pointer to an array
-*        with "n" elements corresponding to the n outputs of the matrix.
-*     n
-*        The number of inputs and outputs for the square matrix.
-*     dim
-*        Pointer to an array of "ndim" input (i.e. pixel) axis dimensions.
-*        Individual elements will be AST__BAD if dimensions are not known.
-*     ndim
-*        The number of pixel axes. This may be smaller than "n", in which
-*        case the remaining matrix inputs correspond to no pixel axis.
-*     status
-*        Pointer to the inherited status variable.
-*/
-
-/* Local Variables: */
-   int i;          /* Input index */
-   int j;          /* Output index */
-   int unused;     /* Does the current input have no effect on any output? */
-
-/* Check inherited status */
-   if( !astOK ) return;
-
-/* Look for any inputs that have no effect on any of the outputs. If such
-   an input is associated with a degenerate grid axis (i.e. a grid axis
-   with a dimension of 1.0), then the input value will always be zero and
-   so the corresponding diagonal element of the matrix can eb set to 1.0
-   without affecting the output value (which will always be zero since
-   zero times anything is zero). Loop over all inputs. */
-   for( i = 0; i < n; i++ ) {
-
-/* Assume this input has no effect on any output. */
-      unused = 1;
-
-/* Loop over all outputs. */
-      for( j = 0; j < n; j++ ) {
-
-/* If the corresponding matrix term is non-zero, the the input will have
-   an effect on the output, so set the unused flag false and break out of
-   the output loop. */
-         if( fullmat[ i ][ j ] != 0.0 ) {
-            unused = 0;
-            break;
-         }
-      }
-
-/* If the input is unused, and it is associated with a degenerate pixel
-   axis, we can set the corresponding diagonal element of the matrix to
-   1.0. */
-      if( unused && i < ndim && dim[ i ] == 1.0 ) fullmat[ i ][ i ] = 1.0;
-   }
-}
 #if defined(THREAD_SAFE)
 
 static int ManageLock( AstObject *this_object, int mode, int extra,
@@ -24837,342 +25350,6 @@ static AstMapping *NonLinSpecWcs( AstFitsChan *this, char *algcode,
    return ret;
 }
 
-static double *OrthVector( int n, int m, double **in, int *status ){
-/*
-*  Name:
-*     OrthVector
-
-*  Purpose:
-*     Find a unit vector which is orthogonal to a set of supplied vectors.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "fitschan.h"
-*     double *OrthVector( int n, int m, double **in, int *status )
-
-*  Class Membership:
-*     FitsChan member function.
-
-*  Description:
-*     A set of M vectors is supplied, each vector being N-dimensional.
-*     It is assumed that M < N and that the supplied vectors span M
-*     axes within the N dimensional space. An N-dimensional unit vector is
-*     returned which is orthogonal to all the supplied vectors.
-*
-*     The required vector is orthogonal to all the supplied vectors.
-*     Therefore the dot product of the required vector with each of the
-*     supplied vectors must be zero. This gives us M equations of the
-
-*     form:
-*
-*     a1*r1 + a2*r2 + a3*r3 + .... + aN*rN = 0.0
-*     b1*r1 + b2*r2 + b3*r3 + .... + bN*rN = 0.0
-*     ...
-*
-*     where (a1,a2,..,aN), (b1,b2,..,bN), ... are the supplied vectors
-*     and (r1,r2,...,rN) is the required vector. Since M is less
-*     than N the system of linear simultaneous equations is under
-*     specified and we need to assign arbitrary values to some of the
-*     components of the required vector in order to allow the equations
-*     to be solved. We arbitrarily assume that 1 element of the required
-*     vector has value 1.0 and (N-M-1) have value zero. The selection of
-*     *which* elements to set constant is based on the magnitudes of the
-*     columns of coefficients (a1,b1...), (a2,b2,...), etc. The M components
-*     of the required vector which are *not* set constant are the ones which
-*     have coefficient columns with the *largest* magnitude. This choice is
-*     made in order to minimise the risk of the remaining matrix of
-*     coefficients being singular (for instance, if a component of the
-*     required vector has a coefficient of zero in every supplied vector
-*     then the column magnitude will be zero and that component will be
-*     set to 1.0). After choosing the M largest columns, the largest
-*     remaining column is assigned a value of 1.0 in the required vector,
-*     and all other columns are assigned the value zero in the required
-
-*     vector. This means that the above equations becomes:
-*
-*     a1*r1 + a2*r2 + a3*r3 + .... + aM*rM = -aM+1
-*     b1*r1 + b2*r2 + b3*r3 + .... + bM*rM = -bM+1
-*     ...
-*
-*     Where the indices are now not direct indices into the supplied and
-*     returned vectors, but indices into an array of indices which have
-*     been sorted into column magnitude order. This is now a set of MxM
-
-*     simultaneous linear equations which we can solve using astMtrSolve:
-*
-*     MAT.R = V
-*
-*     where MAT is the the matrix of columns (coefficients) on the left
-*     hand side of the above set of simultaneous equations, R is the
-*     required vector (just the components which have *not* been set
-*     constant), and V is a constant vector equal to the column of values
-*     on the right hand side in the above set of simultaneous equations.
-*     The astMtrSolve function solves this equation to obtain R.
-
-*  Parameters:
-*     n
-*        The number of dimensions
-*     m
-*        The number of supplied vectors.
-*     in
-*        A pointer to an array with "m" elements, each element being a
-*        pointer to an array with "n" elements. Each of these "n" element
-*        array holds one of the supplied vectors.
-*     status
-*        Pointer to the inherited status variable.
-
-*  Returned Value:
-*     The pointer to some newly allocated memory holding the returned N
-*     dimensional unit vector. The memory should be freed using astFree when
-*     no longer needed.
-
-*  Notes:
-*     -  NULL is returned if an error occurs.
-*     -  NULL is returned (without error) if the required vector cannot
-*     be found (.e.g becuase the supplied M vectors span less than M axes).
-*/
-
-/* Local Variables: */
-   double *colmag;
-   double *d;
-   double *e;
-   double *mat;
-   double *mel;
-   double *ret;
-   double *rhs;
-   double sl;
-   int *colperm;
-   int done;
-   int i;
-   int ih;
-   int ii;
-   int il;
-   int j;
-   int ok;
-
-/* Initialise */
-   ret = NULL;
-
-/* Check the inherited status. */
-   if( !astOK ) return ret;
-
-/* Return if any of the M supplied vectors are NULL. */
-   for( i = 0; i < m; i++ ) {
-      if( !in[ i ] ) return ret;
-   }
-
-/* Allocate rquired memory. */
-   ret = astMalloc( sizeof( double )*(size_t) n );
-   rhs = astMalloc( sizeof( double )*(size_t) m );
-   mat = astMalloc( sizeof( double )*(size_t) m*m );
-   colmag = astMalloc( sizeof( double )*(size_t) n );
-   colperm = astMalloc( sizeof( int )*(size_t) n );
-
-/* Check memory can be used safely. */
-   if( astOK ) {
-
-/* Find the magnitude of each column of coefficients in the full set of
-   simultaneous linear equations (before setting any components of the
-   required vector constant). Also initialise the column permutation array
-   to indicate that the columns are in their original order. The outer
-   loop loops through the columns and the inner loop loops through rows
-   (i.e. equations). */
-      for( i = 0; i < n; i++ ) {
-         colperm[ i ] = i;
-         colmag[ i ] = 0.0;
-         for( j = 0; j < m; j++ ) {
-            colmag[ i ] += in[ j ][ i ]*in[ j ][ i ];
-         }
-      }
-
-/* Now re-arrange the column indices within the permutation array so that
-   they are in order of decreasing ciolumn magnitude (i.e. colperm[0] will
-   be left holding the index of the column with the largest magnitude). A
-   simple bubble sort is used. */
-      ii = n;
-      done = 0;
-      while( !done ) {
-         done = 1;
-         for( i = 1; i < ii; i++ ) {
-            ih = colperm[ i ];
-            il = colperm[ i - 1 ];
-            if( colmag[ ih ] > colmag[ il ] ) {
-               colperm[ i ] = il;
-               colperm[ i - 1 ] = ih;
-               done = 0;
-            }
-         }
-         ii--;
-      }
-
-/* The first M elements in "colperm" now hold the indices of the
-   columns which are to be used within the MAT matrix, the next element
-   of "colperm" hold the index of the column which is to be included in the
-   V vector (other elements hold the indices of the columns which are
-   being ignored because they will be mutiplied by a value of zero - the
-   assumed value of the corresponding components of the returned vector). We
-   now copy the these values into arrays which can be passed to astMtrSolve.
-   First, initialise a pointer used to step through the mat array. */
-      mel = mat;
-
-/* Loop through all the supplied vectors. Get a pointer to the first
-   element of the vector. */
-      for( i = 0; i < m; i++ ) {
-         d = in[ i ];
-
-/* Copy the required M elements of this supplied vector into the work array
-   which will be passed to astMtrSolve. */
-         for( j = 0; j < m; j++ ) *(mel++) = d[ colperm[ j ] ];
-
-/* Put the next right-hand side value into the "rhs" array. */
-         rhs[ i ] = -d[ colperm[ m ] ];
-      }
-
-/* Use astMtrSolve to find the first M elements of the returned array. These
-   are stored in "rhs", over-writing the original right-hand side values. */
-      ok = astMtrSolve( m, mat, rhs, NULL );
-
-/* If the supplied vectors span fewer than M axes, the above call will fail.
-   In this case, annul the returned vector. */
-      if( !ok ) {
-         ret = astFree( ret );
-
-/* If succesful, copy the M elements of the solution vector into the
-   required M elements of the returned vector. Also find the squared length
-   of the vector. */
-      } else {
-         sl = 0.0;
-         e = rhs;
-         for( j = 0; j < m; j++ ) {
-            sl += (*e)*(*e);
-            ret[ colperm[ j ] ] = *(e++);
-         }
-
-/* Put 1.0 into the next element of the returned vector. */
-         sl += 1.0;
-         ret[ colperm[ m ] ] = 1.0;
-
-/* Fill up the rest of the returned vector with zeros. */
-         for( j = m + 1; j < n; j++ ) ret[ colperm[ j ] ] = 0.0;
-
-/* Normalise the returned vector so that it is a unit vector.Also ensure
-   that any zeros are "+0.0" insteasd of "-0.0". */
-         e = ret;
-         sl = sqrt( sl );
-         for( j = 0; j < n; e++,j++ ) {
-            *e /= sl;
-            if( *e == 0.0 ) *e = 0.0;
-         }
-      }
-   }
-
-/* Free workspace. */
-   rhs = astFree( rhs );
-   mat = astFree( mat );
-   colmag = astFree( colmag );
-   colperm = astFree( colperm );
-
-/* Free the returned vector if an error has occurred. */
-   if( !astOK ) ret = astFree( ret );
-
-/* Return the answer. */
-   return ret;
-}
-
-static double **OrthVectorSet( int n, int m, double **in, int *status ){
-/*
-*  Name:
-*     OrthVectorSet
-
-*  Purpose:
-*     Find a set of mutually orthogonal vectors.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "fitschan.h"
-*     double **OrthVectorSet( int n, int m, double **in, int *status )
-
-*  Class Membership:
-*     FitsChan member function.
-
-*  Description:
-*     A set of M vectors is supplied, each vector being N-dimensional.
-*     It is assumed that the supplied vectors span M axes within the
-*     N dimensional space. A pointer to a set of N vectors is returned.
-*     The first M returned vectors are copies of the M supplied vectors.
-*     The remaining returned vectors are unit vectors chosen to be
-*     orthogonal to all other vectors in the returned set.
-
-*  Parameters:
-*     n
-*        The number of dimensions
-*     m
-*        The number of supplied vectors.
-*     in
-*        A pointer to an array with "m" elements, each element being a
-*        pointer to an array with "n" elements. Each of these "n" element
-*        array holds one of the supplied vectors.
-*     status
-*        Pointer to the inherited status variable.
-
-*  Returned Value:
-*     The pointer to some newly allocated memory holding the returned N
-*     vectors. The pointer locates an array of N elements, each of which
-*     is a pointer to an array holding the N elements of a single vector.
-*     The memory (including the inner pointers) should be freed using
-*     astFree when no longer needed.
-
-*  Notes:
-*     -  NULL is returned if an error occurs.
-*     -  NULL is returned (without error) if the required vectors cannot
-*     be found (e.g. becuase the supplied M vectors span less than M axes).
-*/
-
-/* Local Variables: */
-   double **ret;
-   int i;
-   int bad;
-
-/* Initialise */
-   ret = NULL;
-
-/* Check the inherited status. */
-   if( !astOK ) return ret;
-
-/* Allocate required memory. */
-   ret = astMalloc( sizeof( double * )*(size_t) n );
-
-/* Check memory can be used safely. */
-   bad = 0;
-   if( astOK ) {
-
-/* Copy the supplied vectors into the returned array. */
-      for( i = 0; i < m; i++ ) {
-         ret[ i ] = astStore( NULL, in[ i ], sizeof( double )*n );
-      }
-
-/* For the remaining vectors, find a vector which is orthogonal to all
-   the vectors currently in the returned set. */
-      for( ; i < n; i++ ) {
-         ret[ i ] = OrthVector( n, i, ret, status );
-         if( !ret[ i ] ) bad = 1;
-      }
-   }
-
-/* Free the returned vectors if an error has occurred. */
-   if( bad || !astOK ) {
-      for( i = 0; ret && i < n; i++ ) ret[ i ] = astFree( ret[ i ] );
-      ret = astFree( ret );
-   }
-
-/* Return the answer. */
-   return ret;
-}
-
 static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
                               int *wperm, char s, FitsStore *store,
                               double *crvals, int *axis_done,
@@ -25282,6 +25459,7 @@ static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
    double *lbnd_p;         /* Pointer to array of lower pixel bounds */
    double *ubnd_p;         /* Pointer to array of upper pixel bounds */
    double crval;           /* The value for the FITS CRVAL keyword */
+   double err;             /* Rounding error in the axis value */
    int *inperm;            /* Pointer to permutation array for input axes */
    int *outperm;           /* Pointer to permutation array for output axes */
    int extver;             /* Table version number for -TAB headers */
@@ -25381,8 +25559,12 @@ static AstMapping *OtherAxes( AstFitsChan *this, AstFrameSet *fs, double *dim,
             force_tab = astGetForceTab( this );
 
 /* See if the axis is linear. If so, create a ShiftMap which subtracts off
-   the CRVAL value. */
-            if( !force_tab && IsMapLinear( map, lbnd_p, ubnd_p, iax, NULL, status ) ) {
+   the CRVAL value. If the axis varies by a very small fraction of its value,
+   rounding errors may stop it appearing to be linear, or make it appear to be
+   logarithmic. So allow for them in this test. */
+            err = AxisError( wcsfrm, iax, NULL, crval, 0.0, status );
+            if( !force_tab && IsMapLinear( map, lbnd_p, ubnd_p, iax, err, NULL,
+                                           status ) ) {
                crval = -crval;
                tmap0 = (AstMapping *) astShiftMap( 1, &crval, "", status );
                axmap = AddUnitMaps( tmap0, iax, nwcs, status );
@@ -31565,6 +31747,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    double crval;           /* The value for the FITS CRVAL keyword */
    double dgbyds;          /* Rate of change of grism parameter wrt "S" at ref. point */
    double dsbydx;          /* Rate of change of "S" wrt "X" at ref. point */
+   double err;             /* Rounding error in the axis value */
    double first;           /* Spectral value at the first pixel */
    double geolat;          /* Geodetic latitude of observer (radians) */
    double geolon;          /* Geodetic longitude of observer (radians) */
@@ -31581,6 +31764,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    double zsource;         /* Redshift of source */
    int *inperm;            /* Pointer to permutation array for input axes */
    int *pins;              /* Pixel axes feeding the spectral axis */
+   int constant;           /* Is the axis value the same at every pixel? */
    int *outperm;           /* Pointer to permutation array for output axes */
    int extver;             /* Table version number for -TAB headers */
    int fits_i;             /* FITS WCS axis index for current WCS axis */
@@ -31704,7 +31888,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
             crval = crvals ? crvals[ iax ] : AST__BAD;
             tmap1 = astGetMapping( tfs, AST__BASE, AST__CURRENT );
             tfs = astAnnul( tfs );
-            if( !IsMapLinear( tmap1, &lbnd_s, &ubnd_s, 0, NULL, status ) ) {
+            if( !IsMapLinear( tmap1, &lbnd_s, &ubnd_s, 0, 0.0, NULL, status ) ) {
                astClear( fs, unit_attr );
                (void) astAnnul( map );
                map = astGetMapping( fs, AST__BASE, AST__CURRENT );
@@ -31763,11 +31947,24 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    coords corresponds to one of the algorithms supported in FITS-WCS paper
    III. First check for the "linear" algorithm in which the linear spectral
    coordinate given by the SpecFrame is related linearly to the pixel
-   coords. If the ForceTab attribute is set, we jump on immediately to
-   using -TAB regardless of whether some other algorithm could be used. */
+   coords. If the axis varies by a very small fraction of its value, rounding
+   errors may stop it appearing to be linear, or make it appear to be related
+   to pixel coords by one of the other algorithms. So allow for them in this
+   test. An axis that has the same value at every pixel is also described in
+   this way, since no other algorithm gives a better description of it. If the
+   grid has only one pixel on any axis, the value may be the same just because
+   of that, so the axis is not taken to be constant. If the ForceTab attribute
+   is set, we jump on immediately to using -TAB regardless of whether some
+   other algorithm could be used. */
             ctype[ 0 ] = 0;
+            constant = ( lbnd_s == ubnd_s && crval != AST__BAD );
+            for( ipix = 0; ipix < npix; ipix++ ) {
+               if( ubnd_p[ ipix ] <= lbnd_p[ ipix ] ) constant = 0;
+            }
             if( !astGetForceTab( this ) ) {
-               if( IsMapLinear( map, lbnd_p, ubnd_p, iax, NULL, status ) ) {
+               err = AxisError( wcsfrm, iax, lin_unit, crval, 0.0, status );
+               if( constant || IsMapLinear( map, lbnd_p, ubnd_p, iax, err,
+                                            NULL, status ) ) {
 
 /* The CTYPE value is just the spectral system. */
                   strcpy( ctype, orig_system );
@@ -31849,12 +32046,12 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    Simplifying the Mapping removes both conversions. But the simplified Mapping
    cannot be used on its own, because simplification can introduce rounding
    errors that are large enough to affect the test. */
-                     linear = IsMapLinear( tmap3, lbnd_p, ubnd_p, iax, NULL,
-                                           status );
+                     linear = IsMapLinear( tmap3, lbnd_p, ubnd_p, iax, 0.0,
+                                           NULL, status );
                      if( !linear ) {
                         tmap2 = astSimplify( tmap3 );
-                        linear = IsMapLinear( tmap2, lbnd_p, ubnd_p, iax, NULL,
-                                              status );
+                        linear = IsMapLinear( tmap2, lbnd_p, ubnd_p, iax, 0.0,
+                                              NULL, status );
                         tmap2 = astAnnul( tmap2 );
                      }
                      if( linear ) {
@@ -31954,7 +32151,8 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                   if( gmap ) {
 
 /* The Mapping without the GrismMap must be linear on the spectral axis. */
-                     if( IsMapLinear( tmap2, lbnd_p, ubnd_p, iax, NULL, status ) ) {
+                     if( IsMapLinear( tmap2, lbnd_p, ubnd_p, iax, 0.0, NULL,
+                                      status ) ) {
 
 /* Get the reference wavelength (in "m") stored in the GrismMap. */
                         crval = astGetGrismWaveR( gmap );
@@ -41294,6 +41492,14 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
 *     system. This may not simply be a 1-to-1 association because the
 *     Mapping may include a PermMap. Each output axis is associated with
 *     the input axis which is most nearly aligned with it.
+*
+*     If the Mapping has more outputs than inputs, the array is a slice
+*     through the space spanned by the output axes, and it is usually not
+*     possible to vary one output on its own without leaving the slice. The
+*     direction of an output axis within the array is then not well defined.
+*     Each input axis is instead associated with the output axis from which
+*     most of the input value is found when transforming a position from
+*     output to input coordinates.
 
 *  Parameters:
 *     this
@@ -41325,12 +41531,14 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
    double **ptr1;
    double *dw;
    double *g0;
+   double *jac;
    double *nwt;
    double *ntn;
    double *tn;
    double *wt;
    double *w0;
    double dg;
+   double frac;
    double s;
    double sj;
    double tnmin;
@@ -41373,14 +41581,27 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
    if( astGetTranForward( map ) && astGetTranInverse( map ) ) {
 
 /* Use FindBasisVectors to find an input position which coresponds to a
-   good output position. Store it in a dynamic array pointed to by "g0". */
+   good output position. Store it in a dynamic array pointed to by "g0". Also
+   store the change in each output caused by moving one pixel along each input
+   axis, and count the inputs that have an effect on the outputs. */
       pset1 = astPointSet( nin+1, nin, "", status );
       pset2 = astPointSet( nin+1, nout, "", status );
       if( FindBasisVectors( map, nin, nout, dim, pset1, pset2, status ) ) {
          g0 = astMalloc( sizeof(double)*nin );
+         jac = astMalloc( sizeof(double)*nout*nin );
          ptr1 = astGetPoints( pset1 );
+         ptr2 = astGetPoints( pset2 );
+         nused = 0;
          if( astOK ) {
-            for( j = 0; j < nin; j++ ) g0[ j ] = ptr1[ j ][ 0 ];
+            for( j = 0; j < nin; j++ ) {
+               g0[ j ] = ptr1[ j ][ 0 ];
+               used = 0;
+               for( i = 0; i < nout; i++ ) {
+                  jac[ j + nin*i ] = ptr2[ i ][ j + 1 ] - ptr2[ i ][ 0 ];
+                  if( jac[ j + nin*i ] != 0.0 ) used = 1;
+               }
+               nused += used;
+            }
          }
          pset1 = astAnnul( pset1 );
          pset2 = astAnnul( pset2 );
@@ -41476,6 +41697,25 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
 /* Consider each pixel axis in turn as a candidate for being assigned to
    the current WCS axis. */
                for( j = 0; j < nin; j++ ) {
+
+/* First deal with arrays that have fewer (useful) pixel axes than WCS axes.
+   Multiply the rate at which the WCS value changes along the pixel axis by the
+   rate at which the pixel position changes along the WCS axis. The sum of
+   these products over all WCS axes is one, so each is the fraction of the
+   pixel position that is found from the WCS axis. If the WCS value is constant,
+   it is zero except for rounding errors. The pixel axis should be assigned to
+   the WCS axis with the largest fraction, so store the reciprocal in place of
+   the tan. */
+                  if( nused < nout ) {
+                     if( ptr1[ j ][ 0 ] != AST__BAD ) {
+                        frac = jac[ j + nin*i ]*( ptr1[ j ][ 0 ] - g0[ j ] )/dw[ i ];
+                        if( frac > 1.0E-6 ) {
+                           ntn[ j ] = 1.0/frac;
+                           nwt[ j ] = 1.0;
+                        }
+                     }
+                     continue;
+                  }
 
 /* Find the tan of the angle between the current ("i"th) WCS axis and the
    current ("j"th) pixel axis. This gets stored in tn[j+nin*i]. A
@@ -41604,6 +41844,7 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
       pset1 = astAnnul( pset1 );
       pset2 = astAnnul( pset2 );
       g0 = astFree( g0 );
+      jac = astFree( jac );
       w0 = astFree( w0 );
       tn = astFree( tn );
       wt = astFree( wt );

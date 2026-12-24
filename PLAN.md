@@ -248,6 +248,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testmatrixinv — whether a matrix can be inverted must not depend on the units of its axes.
   A rotated cube with sky axes in radians and wavelength in metres has a matrix with a determinant of about 1e-22, which used to be taken as singular, so the header had no inverse transformation or was written out with the wrong CRPIX values.
   It covers rotated cubes with a spectral axis in m, nm, Hz and J, on each axis and with several pixel sizes, and headers with more WCS axes than pixel axes: each must recover its pixel positions, and be written as a FITS-WCS header that gives the same world coordinates.
+  It covers integral-field images in which the spectral axis varies across the image at an angle to the pixel axes, and the fixtures `ifu.head` and `degen1.ast`, all of which must also be written correctly.
   It covers two invertible MatrixMaps that are merged by astSimplify, a matrix whose columns carry the units, and singular matrices at several scales, which must have no inverse.
   It covers a MatrixMap that is fed with a constant, whose contribution to the other axes must survive astSimplify.
   It covers a matrix whose inverse has an element that should be zero, which must not be changed by rounding errors.
@@ -259,10 +260,12 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
-- testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the units of the axes.
+- testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
   Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
+  It covers images, slits and spectra that are slices through a cube, with axes that are aligned with the pixel axes or tilted, that are constant, or that have a single pixel, two real slit spectrometers, and the fixtures `ifu.head`, `degen1.ast` and `degen-wcsaxes.head`.
+  For some of these it also checks the values of the keywords.
   It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
-  It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies, on their own and in a cube.
+  It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies.
   It covers a spectral axis that is not quite linear, and spectra in which the number of channels is not known when the header is written.
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
