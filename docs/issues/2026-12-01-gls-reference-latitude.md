@@ -148,8 +148,9 @@ headers had faults that the disabled code hid:
   reads it, so `SkySys` uses SFL.
 
 `AIPSFromStore` and `CLASSFromStore` are unchanged.  They write GLS only if both
-reference values are zero, where the two readings are the same.  FITS-WCS paper
-II (section 6.1.4) recommends that the AIPS version of GLS not be written.
+reference values are zero, where the two readings are the same: see
+`2026-12-24-aips-class-gls-reference-point.md`.  FITS-WCS paper II (section 6.1.4)
+recommends that the AIPS version of GLS not be written.
 
 `testgls` in `ast_tester/testfitschan.c` compares positions with the AIPS
 formula, which is also the one in the CLASS manual, and reads back what each
