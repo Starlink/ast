@@ -1802,6 +1802,8 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        of the reference point in FK5. The FrameSet was left with Mappings
 *        to FK5 and back again, which could stop the celestial axes being
 *        separated.
+*     23-DEC-2026 (TIMJ):
+*        AddVersion: always initialise "icurr", to avoid a compiler warning.
 *class--
 */
 
@@ -3656,6 +3658,7 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
       astClear( fs, "SkyRefIs" );
       astSetCurrent( fs, icurr );
    } else {
+      icurr = AST__NOFRAME;
       old_skyrefis = AST__BAD_REF;
    }
 
