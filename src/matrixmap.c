@@ -278,6 +278,11 @@ f     The MatrixMap class does not define any new routines beyond those
 *        such an element can be significant, because it connects two axes
 *        that should not affect each other, and the value on an axis may be
 *        many orders of magnitude larger than the size of a pixel.
+*     23-DEC-2026 (TIMJ):
+*        ScalingRowCol: compare the matrix elements with exactly zero. Any
+*        element below DBL_EPSILON was ignored, whatever the units of the
+*        axes, so a constant that is fed to a MatrixMap could lose its
+*        effect on the other axes when the Mapping was simplified.
 *class--
 */
 
@@ -6112,6 +6117,11 @@ static int ScalingRowCol( AstMatrixMap *map, int axis, int *status ){
 *     must be square. A value of one is returned if every element of the
 *     row and column corresponding to the given axis is zero, except for
 *     the diagonal term which must be non-zero.
+*
+*     The elements are compared with exactly zero, since they carry the
+*     units of the axes that they connect, and so a significant element may
+*     have any size. CompressMatrix has already replaced by zero any element
+*     that is negligible compared with the others in its row and column.
 
 *  Parameters:
 *     map
@@ -6151,33 +6161,23 @@ static int ScalingRowCol( AstMatrixMap *map, int axis, int *status ){
 /* Get the number of input axes for the MatrixMap. */
       ncol = astGetNin( map );
 
-/* Check that all elements of the "axis"th row are effectively zero, except
-   for the "axis"th element which must be non-zero. */
+/* Check that all elements of the "axis"th row are zero, except for the
+   "axis"th element which must be non-zero. */
       el = map->f_matrix + axis*ncol;
       for( i = 0; i < ncol; i++ ) {
-         if( i == axis ) {
-            if( fabs( *el ) <= DBL_EPSILON ) {
-               ret = 0;
-               break;
-            }
-         } else if( fabs( *el ) > DBL_EPSILON ) {
+         if( ( i == axis ) == ( *el == 0.0 ) ) {
             ret = 0;
             break;
          }
          el++;
       }
 
-/* Check that all elements of the "axis"th column are effectively zero, except
-   for the "axis"th element which must be non-zero. */
+/* Check that all elements of the "axis"th column are zero, except for the
+   "axis"th element which must be non-zero. */
       if( ret ) {
          el = map->f_matrix + axis;
          for( i = 0; i < ncol; i++ ) {
-            if( i == axis ) {
-               if( fabs( *el ) <= DBL_EPSILON ) {
-                  ret = 0;
-                  break;
-               }
-            } else if( fabs( *el ) > DBL_EPSILON ) {
+            if( ( i == axis ) == ( *el == 0.0 ) ) {
                ret = 0;
                break;
             }

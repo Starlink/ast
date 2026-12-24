@@ -23,6 +23,8 @@
  *       WCS axes than pixel axes;
  *     - simplifying two MatrixMaps that both have an inverse does not lose
  *       the inverse;
+ *     - simplifying a MatrixMap that is fed with a constant does not lose
+ *       the contribution of the constant to the other axes;
  *     - a matrix whose inputs, rather than outputs, have very different
  *       units has an inverse;
  *     - rounding errors do not cause the inverse of a matrix to connect axes
@@ -272,6 +274,49 @@ static void testsimplify( void ) {
    }
    checkinverse( "simplified rotation and scaling", simp );
    astEnd;
+}
+
+/* A MatrixMap in which one axis is fed with a constant, and in which that
+   axis contributes to another axis that has small units. Swapping the
+   PermMap that supplies the constant with the MatrixMap would lose that
+   contribution. The PermMap is used both before the MatrixMap and, when
+   inverted, after it. */
+static void testconstant( void ) {
+   static const double scales[] = { 1.0, 1.0E-9, 1.0E-17, 1.0E-23, 1.0E-30 };
+   static const int inperm[ 2 ] = { 1, 2 };
+   static const int outperm[ 3 ] = { 1, 2, -1 };
+   static const double constant = 4.7;
+   static const double in[ 2 ] = { 12.0, 3.0 };
+   char test[ 100 ];
+
+   for( int k = 0; k < 10; k++ ) {
+      double s = scales[ k%5 ];
+      double matrix[ 9 ] = { 1.0, 0.0, 0.0, 0.0, -3.9*s, 1.7*s, 0.0, 0.0, 0.6 };
+      double out[ 3 ], out2[ 3 ];
+      int inverse = k/5;
+      astBegin;
+      AstMapping *perm = (AstMapping *) astPermMap( 2, inperm, 3, outperm,
+                                                    &constant, " " );
+      AstMapping *mm = (AstMapping *) astMatrixMap( 3, 3, 0, matrix, " " );
+      AstMapping *map = (AstMapping *) astCmpMap( perm, mm, 1, " " );
+      if( inverse ) {
+         astInvert( perm );
+         astInvert( mm );
+         map = (AstMapping *) astCmpMap( mm, perm, 1, " " );
+         astInvert( map );
+      }
+      astTranN( map, 1, 2, 1, in, 1, 3, 1, out );
+      astTranN( astSimplify( map ), 1, 2, 1, in, 1, 3, 1, out2 );
+      snprintf( test, sizeof( test ), "constant fed to a matrix scaled by %g%s",
+                s, inverse ? ", inverted" : "" );
+      for( int i = 0; i < 3; i++ ) {
+         if( !( fabs( out2[ i ] - out[ i ] ) <= 1.0E-12*fabs( out[ i ] ) ) ) {
+            fail( test, "simplification changed the output values" );
+            break;
+         }
+      }
+      astEnd;
+   }
 }
 
 /* Matrices from world coordinates to pixels, in which the columns carry the
@@ -622,6 +667,7 @@ int main( void ) {
    testunits();
    testextra();
    testsimplify();
+   testconstant();
    testcolumns();
    testzeros();
    testsingular();
