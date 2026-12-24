@@ -249,6 +249,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   A rotated cube with sky axes in radians and wavelength in metres has a matrix with a determinant of about 1e-22, which used to be taken as singular, so the header had no inverse transformation or was written out with the wrong CRPIX values.
   It covers rotated cubes with a spectral axis in m, nm, Hz and J, on each axis and with several pixel sizes, and headers with more WCS axes than pixel axes: each must recover its pixel positions, and be written as a FITS-WCS header that gives the same world coordinates.
   It covers two invertible MatrixMaps that are merged by astSimplify, a matrix whose columns carry the units, and singular matrices at several scales, which must have no inverse.
+  It covers a matrix whose inverse has an element that should be zero, which must not be changed by rounding errors.
   It covers the other functions that solve a matrix: the iterative inverses of PolyMap, SplineMap and ChebyMap must not depend on the units of the outputs, a PolyMap whose outputs are not independent must have no inverse position in two, three or four dimensions, astResample and astRebinSeq must conserve flux between 3-D grids of very different pixel size, and astQuadApprox must fit a quadratic exactly over a region of any size and offset.
 - testfitswrite — an unusual FrameSet must be written to a FITS header without harm.
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.

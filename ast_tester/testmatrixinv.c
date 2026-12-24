@@ -25,6 +25,8 @@
  *       the inverse;
  *     - a matrix whose inputs, rather than outputs, have very different
  *       units has an inverse;
+ *     - rounding errors do not cause the inverse of a matrix to connect axes
+ *       that do not depend on each other;
  *     - a singular matrix has no inverse, however large or small its
  *       elements are;
  *     - the iterative inverse of a PolyMap, SplineMap or ChebyMap does not
@@ -307,6 +309,25 @@ static void testcolumns( void ) {
       }
       astEnd;
    }
+}
+
+/* A matrix in which the first world axis depends only on the first pixel axis,
+   so the position on that pixel axis must not depend on the second world axis.
+   The values on the second world axis are 1.0E+15 times larger than its pixels,
+   so a rounding error in the inverse matrix could be significant. */
+static void testzeros( void ) {
+   static const double matrix[ 4 ] = { 0.0011434105703382626, 0.0,
+                                       -5.7443339402812361E-15, 5.7443339402812361E-15 };
+   static const double world[ 2 ] = { 0.0, 4.4 };
+   double pixel[ 2 ];
+
+   astBegin;
+   AstMatrixMap *mm = astMatrixMap( 2, 2, 0, matrix, " " );
+   astTranN( mm, 1, 2, 1, world, 0, 2, 1, pixel );
+   if( pixel[ 0 ] != 0.0 ) {
+      fail( "matrix with a zero", "the inverse connects unrelated axes" );
+   }
+   astEnd;
 }
 
 /* Matrices that are singular, at several scales. */
@@ -602,6 +623,7 @@ int main( void ) {
    testextra();
    testsimplify();
    testcolumns();
+   testzeros();
    testsingular();
    testiterative();
    testdependent();
