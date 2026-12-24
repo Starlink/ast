@@ -21,6 +21,8 @@ The patch is kept here, not applied to `src/`, so that this branch still builds 
 | `observers` | sunpy, for an image from Solar Orbiter converted to one from the Earth |
 | `grid` | nothing: it draws a Carrington grid over an image, to be looked at |
 
+`checks/anchors.py` is separate: it uses only sunpy and SPICE, and writes the reference values in `checks/anchors.txt` that the permanent tests are to use.
+
 ## Running it
 
 Apply the patch to a scratch copy of the repository and build it:
