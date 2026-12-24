@@ -1023,6 +1023,67 @@ static void test_nested_convert( void ) {
    astEnd;
 }
 
+/* Two helioprojective Frames are aligned in HPC, so that an offset from the
+   centre of the Sun is kept, if they are held in CmpFrames, whether or not
+   the axes are in the same order. */
+static void test_nested_alignment( void ) {
+   static const char *pairs[ 2 ][ 2 ] = {
+      { EPOCH, "Epoch=MJD 59880.0" },        /* Only the Epochs differ */
+      { EPOCH "," CRAFT, EPOCH "," OTHER }   /* Only the observers differ */
+   };
+   AstFrame *cmp1;
+   AstFrame *cmp2;
+   AstFrame *spec;
+   AstFrameSet *fs;
+   AstSkyFrame *frm1;
+   AstSkyFrame *frm2;
+   double in[ 3 ];
+   double out[ 3 ];
+   int hpr;
+   int i;
+   int j;
+   int sky1;
+   int sky2;
+
+   astBegin;
+   spec = (AstFrame *) astSpecFrame( "System=WAVE,Unit=Angstrom" );
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 16; j++ ) {
+         hpr = ( j/8 )%2;
+         frm1 = astSkyFrame( "System=HPC" );
+         frm2 = astSkyFrame( hpr ? "System=HPR" : "System=HPC" );
+         set_all( (AstObject *) frm1, pairs[ i ][ 0 ] );
+         set_all( (AstObject *) frm2, pairs[ i ][ 1 ] );
+
+/* The indices of the first sky axis in each CmpFrame. */
+         sky1 = j%2;
+         sky2 = ( j/2 )%2;
+         cmp1 = (AstFrame *) ( sky1 ? astCmpFrame( spec, frm1, " " )
+                                    : astCmpFrame( frm1, spec, " " ) );
+         cmp2 = (AstFrame *) ( sky2 ? astCmpFrame( spec, frm2, " " )
+                                    : astCmpFrame( frm2, spec, " " ) );
+         fs = ( ( j/4 )%2 ) ? astFindFrame( cmp1, cmp2, " " )
+                            : astConvert( cmp1, cmp2, " " );
+
+         in[ sky1 ] = tx[ 0 ]*D2R;
+         in[ sky1 + 1 ] = ty[ 0 ]*D2R;
+         in[ sky1 ? 0 : 2 ] = 5000.0;
+         out[ 0 ] = AST__BAD;
+         out[ 1 ] = AST__BAD;
+         out[ 2 ] = AST__BAD;
+         if( fs ) astTranN( fs, 1, 3, 1, in, 1, 3, 1, out );
+         check( "CmpFrame alignment", out[ sky2 ? 0 : 2 ], 5000.0, 1.0E-9 );
+         out[ sky2 ] /= D2R;
+         out[ sky2 + 1 ] /= D2R;
+         check_sky( "CmpFrame alignment", out + sky2, hpr ? psi : tx[ 0 ],
+                    hpr ? delta : ty[ 0 ], SAMETOL );
+         check( "CmpFrame alignment", astTest( frm2, "AlignSystem" ), 0,
+                0.0 );
+      }
+   }
+   astEnd;
+}
+
 /* If the "to" Frame does not allow its axes to be permuted, but they are in
    a different order, astConvert uses the "from" Frame as the template. This
    must not change the result, apart from the order of the axes. */
@@ -1362,6 +1423,7 @@ int main( void ) {
    test_frameset();
    test_nested();
    test_nested_convert();
+   test_nested_alignment();
    test_permuted();
    test_find();
    test_find_skyref();
