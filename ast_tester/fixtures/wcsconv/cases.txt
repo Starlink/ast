@@ -160,8 +160,10 @@ fits-pc-unit_native | wcsconv/inputs/fits-pc-unit.head | wcsconv/expected/fits-p
 gls_native | wcsconv/inputs/gls.head | wcsconv/expected/gls.native | native |  |
 gls_fits-wcs | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-wcs | fits-wcs | FitsDigits=8 |
 gls_fits-aips++ | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-aips++ | fits-aips++ | FitsDigits=8 |
+gls_fits-aips | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-aips | fits-aips | FitsDigits=8 |
 gls-rotated_native | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.native | native | |
 gls-rotated_fits-wcs | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.fits-wcs | fits-wcs | FitsDigits=8 |
+gls-rotated_fits-aips | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.fits-aips | fits-aips | FitsDigits=8 |
 gls-alternate_native | wcsconv/inputs/gls-alternate.head | wcsconv/expected/gls-alternate.native | native | |
 gls-alternate_fits-wcs | wcsconv/inputs/gls-alternate.head | wcsconv/expected/gls-alternate.fits-wcs | fits-wcs | FitsDigits=8 |
 sfl-oblique_native | wcsconv/inputs/sfl-oblique.head | wcsconv/expected/sfl-oblique.native | native | |

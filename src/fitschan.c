@@ -1886,6 +1886,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        pole. Some headers were rotated through 180 degrees.
 *        - IsShifted: ignore the native longitude of a fiducial point that is
 *        at a native pole.
+*     24-DEC-2026 (TIMJ):
+*        AIPSFromStore, CLASSFromStore: write any SFL projection that has a
+*        graticule which is not rotated, since this is what AIPS and CLASS
+*        call GLS. It was only written if the reference point was at the
+*        origin, so few images could be written using the encoding from which
+*        they had been read. CLASSFromStore also accepts any other SFL
+*        projection if there is a single spatial pixel.
 *class--
 */
 
@@ -4024,11 +4031,12 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 *     is that SIN projections are acceptable if the associated projection
 *     parameter PV<axlat>_1 is zero and PV<axlat>_2 = cot( reference point
 *     latitude). This is encoded using the string "-NCP". The SFL projection
-*     is encoded using the string "-GLS". Note, the original AIPS WCS
+*     is encoded using the string "-GLS", and can only be written if it is
+*     the AIPS GLS projection (see IsGLS). Note, the original AIPS WCS
 *     system only recognised a small subset of the currently available
 *     projections, but some more recent AIPS-like software recognizes some
-*     of the new projections included in the FITS-WCS encoding. The AIT,
-*     GLS and MER can only be written if the CRVAL keywords are zero for
+*     of the new projections included in the FITS-WCS encoding. The AIT
+*     and MER can only be written if the CRVAL keywords are zero for
 *     both longitude and latitude axes.
 *
 *     2) The celestial axes must be RA/DEC, galactic or ecliptic.
@@ -4102,6 +4110,7 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
    int axrot1;         /* Index of first CROTA rotation axis */
    int axrot2;         /* Index of second CROTA rotation axis */
    int axspec;         /* Index of spectral FITS WCS axis */
+   int gls;            /* Is it the AIPS GLS projection? */
    int i;              /* Axis index */
    int j;              /* Axis index */
    int naxis;          /* No. of axes */
@@ -4114,6 +4123,7 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 /* Initialise */
    specunit = "";
    specfactor = 1.0;
+   gls = 0;
 
 /* First check that the values in the FitsStore conform to the
    requirements of the AIPS encoding. Assume they do to begin with. */
@@ -4154,29 +4164,31 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 /* Check the projection type is OK. */
       if( prj == AST__WCSBAD ){
          ok = 0;
+
+/* AIPS uses the older code GLS for the SFL projection, but the graticule is
+   never rotated. The FitsStore describes this using LONPOLE and projection
+   parameters for the longitude axis, which the GLS code implies. */
+      } else if( prj == AST__SFL &&
+                 IsGLS( store, axlon, axlat, s, method, class, status ) ) {
+         gls = 1;
+         (void) strcpy( lontype + 4, "-GLS" );
+         (void) strcpy( lattype + 4, "-GLS" );
+
       } else if( prj != AST__SIN ){
 
 /* There must be no projection parameters. */
          if( GetMaxJM( &(store->pv), ' ', status ) >= 0 ) {
             ok = 0;
 
-/* FITS-AIPS cannot handle the AST-specific TPN projection. */
-         } else if( prj == AST__TPN ) {
+/* FITS-AIPS cannot handle the AST-specific TPN projection, or an SFL
+   projection that has a rotated graticule. */
+         } else if( prj == AST__TPN || prj == AST__SFL ) {
             ok = 0;
 
-/* For AIT, MER and GLS, check that the reference point is the origin of
+/* For AIT and MER, check that the reference point is the origin of
    the celestial co-ordinate system. */
-         } else if( prj == AST__MER ||
-                    prj == AST__AIT ||
-                    prj == AST__SFL ) {
-            if( latval != 0.0 || lonval != 0.0 ){
-               ok = 0;
-
-/* Change the new SFL projection code to to the older equivalent GLS */
-            } else if( prj == AST__SFL ){
-               (void) strcpy( lontype + 4, "-GLS" );
-               (void) strcpy( lattype + 4, "-GLS" );
-            }
+         } else if( prj == AST__MER || prj == AST__AIT ) {
+            if( latval != 0.0 || lonval != 0.0 ) ok = 0;
          }
 
 /* SIN projections are only acceptable if the associated projection
@@ -4215,11 +4227,12 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
                strncmp( lontype, "ELON", 4 ) ) ok = 0;
 
 /* If the physical Frame requires a LONPOLE or LATPOLE keyword, it cannot
-   be encoded using FITS-IRAF. */
-      if( GetItem( &(store->latpole), 0, 0, s, NULL, method, class, status )
-          != AST__BAD ||
-          GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status )
-          != AST__BAD ) ok = 0;
+   be encoded using FITS-AIPS, unless the GLS code implies the value. */
+      if( !gls &&
+          ( GetItem( &(store->latpole), 0, 0, s, NULL, method, class, status )
+            != AST__BAD ||
+            GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status )
+            != AST__BAD ) ) ok = 0;
    }
 
 /* If a spectral axis is present ...*/
@@ -7431,6 +7444,7 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
    int axlat;          /* Index of latitude FITS WCS axis */
    int axlon;          /* Index of longitude FITS WCS axis */
    int axspec;         /* Index of spectral FITS WCS axis */
+   int gls;            /* Is it the AIPS GLS projection? */
    int i;              /* Axis index */
    int j;              /* Axis index */
    int naxis2;         /* Length of pixel axis 2 */
@@ -7451,6 +7465,7 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
 
 /* Initialise */
    specfactor = 1.0;
+   gls = 0;
    single = 0;
 
 /* First check that the values in the FitsStore conform to the
@@ -7474,7 +7489,8 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
 
 /* If the spatial pixel axes are degenerate (i.e. span only a single
    pixel), modify the CRPIX and CRVAL values in the FitsStore to put
-   the reference point at the centre of the one and only spatial pixel. */
+   the reference point at the centre of the one and only spatial pixel. The
+   position of the pixel then does not depend on the projection. */
       if( store->naxis >= 3 && dim[ axlon ] == 1.0 && dim[ axlat ] == 1.0 ){
 
 /* Transform the centre of the first pixel, using as many coordinates as
@@ -7544,8 +7560,19 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
       if( prj == AST__WCSBAD ){
          ok = 0;
 
-/* CLASS has no projection parameters, so cannot describe a projection in which
-   they shift the fiducial point. */
+/* CLASS also uses the older code GLS for the SFL projection, and like AIPS has a
+   graticule that is never rotated. */
+      } else if( prj == AST__SFL ) {
+         gls = IsGLS( store, axlon, axlat, s, method, class, status );
+         if( gls || single ) {
+            (void) strcpy( lontype + 4, "-GLS" );
+            (void) strcpy( lattype + 4, "-GLS" );
+         } else {
+            ok = 0;
+         }
+
+/* CLASS has no projection parameters, so cannot describe any other projection
+   in which they shift the fiducial point. */
       } else if( !single &&
                  IsShifted( store, axlon, axlat, s, method, class, status ) ) {
          ok = 0;
@@ -7557,24 +7584,17 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
          if( prj == AST__TAN ||
              prj == AST__ARC ||
              prj == AST__STG ||
-             prj == AST__AIT ||
-             prj == AST__SFL ) {
+             prj == AST__AIT ) {
             ok = 1;
 
-/* For AIT, and SFL, check that the reference point is the origin of
-   the celestial co-ordinate system. */
-            if( prj == AST__AIT ||
-                prj == AST__SFL ) {
+/* For AIT, check that the reference point is the origin of the celestial
+   co-ordinate system. */
+            if( prj == AST__AIT ) {
                if( latval != 0.0 || lonval != 0.0 ){
                   ok = 0;
 
-/* Change the new SFL projection code to to the older equivalent GLS */
-               } else if( prj == AST__SFL ){
-                  (void) strcpy( lontype + 4, "-GLS" );
-                  (void) strcpy( lattype + 4, "-GLS" );
-
 /* Change the new AIT projection code to to the older equivalent ATF */
-               } else if( prj == AST__AIT ){
+               } else {
                   (void) strcpy( lontype + 4, "-ATF" );
                   (void) strcpy( lattype + 4, "-ATF" );
                }
@@ -7720,10 +7740,11 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
    if( rf == AST__BAD ) ok = 0;
 
 /* If the spatial Frame covers more than a single Frame and requires a LONPOLE
-   or LATPOLE keyword, it cannot be encoded using FITS-CLASS. However it can
-   tolerate lonpole values of +/- 180 degrees, which are the default for a
-   zenithal projection unless its reference point is the celestial north pole. */
-   if( ok && ( naxis2 != 1 || naxis3 != 1 ) ) {
+   or LATPOLE keyword, it cannot be encoded using FITS-CLASS, unless the GLS code
+   implies the value. However it can tolerate lonpole values of +/- 180 degrees,
+   which are the default for a zenithal projection unless its reference point is
+   the celestial north pole. */
+   if( ok && !gls && ( naxis2 != 1 || naxis3 != 1 ) ) {
       lonpole =  GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status );
       if( lonpole != AST__BAD &&
           ( fabs( lonpole ) != 180.0 || latval >= 90.0 ) ) ok = 0;
@@ -44679,8 +44700,13 @@ f     no data will be written to the FitsChan and AST_WRITE will
 *     must be LSRK, LSRD, barycentric or geocentric.
 *     - Sky projections can be represented only if any associated
 *     projection parameters are set to their default values.
-*     - The AIT, SFL and MER projections can only be written if the CRVAL
+*     - The AIT and MER projections can only be written if the CRVAL
 *     keywords are zero for both longitude and latitude axes.
+*     - The SFL projection is written using the older code GLS. AIPS defines
+*     this so that the lines of constant longitude and latitude are never
+*     rotated, so it can only be used for an image that was read from a
+*     header with the AIPS GLS projection, or that has a reference latitude
+*     of zero.
 *     - Secondary axis descriptions are not supported, so when writing
 *     a FrameSet to a FitsChan, only information from the base and
 *     current Frames will be stored.
@@ -44724,9 +44750,11 @@ f     no data will be written to the FitsChan and AST_WRITE will
 *     - There must be a pair of celestial axes - either (RA,Dec) or
 *       (GLON,GLAT). RA and Dec must be either FK4/B1950 or FK5/J2000.
 *     - A limited range of projection codes (TAN, ARC, STG, AIT, SFL, SIN)
-*       can be used. For AIT and SFL, the reference point must be at the
-*       origin of longitude and latitude. For SIN, the associated projection
-*       parameters must both be zero.
+*       can be used. For AIT, the reference point must be at the origin of
+*       longitude and latitude. SFL is written as GLS, with the same
+*       restriction as in the FITS-AIPS encoding unless the spatial axes are
+*       degenerate (i.e. cover only a single pixel). For SIN, the associated
+*       projection parameters must both be zero.
 *     - If a FITS-CLASS header gives no projection code for the celestial
 *       axes, it is assumed to use the GLS projection, which the CLASS
 *       software calls RADIO.

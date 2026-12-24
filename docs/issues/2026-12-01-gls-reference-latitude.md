@@ -147,18 +147,21 @@ headers had faults that the disabled code hid:
   A header with that code would now be read as an upright image, as wcslib
   reads it, so `SkySys` uses SFL.
 
-`AIPSFromStore` and `CLASSFromStore` are unchanged.  They write GLS only if both
-reference values are zero, where the two readings are the same: see
-`2026-12-24-aips-class-gls-reference-point.md`.  FITS-WCS paper II (section 6.1.4)
-recommends that the AIPS version of GLS not be written.
+`AIPSFromStore` and `CLASSFromStore` wrote GLS only if both reference values were
+zero, where the two readings are the same, so few images read from an AIPS or
+CLASS header could be written in the same form.  They now also use `IsGLS`.  A
+FITS-CLASS header for a single spatial pixel has its reference point at that
+pixel, so any SFL projection can then be written as GLS.  FITS-WCS paper II
+(section 6.1.4) recommends that the AIPS version of GLS not be written, but
+these two encodings follow older conventions, which have no other name for it.
 
 `testgls` in `ast_tester/testfitschan.c` compares positions with the AIPS
 formula, which is also the one in the CLASS manual, and reads back what each
-encoding writes.  `testglssfl` in the same file
-does this for the other meaning of GLS, and `testshifted` for other images with a
-shifted fiducial point.  The headers `gls-rotated`,
-`gls-alternate` and `sfl-oblique` were added to `wcsconv/inputs`, and all the GLS
-rows of `wcsdiff-expected.txt` are now `AGREE`.
+encoding writes.  `testglssfl` in the same file does this for the other meaning
+of GLS, `testshifted` for other images with a shifted fiducial point, and
+`testclass` for FITS-CLASS cubes and spectra.  The headers `gls-rotated`,
+`gls-alternate` and `sfl-oblique` were added to `wcsconv/inputs`, and all the
+GLS rows of `wcsdiff-expected.txt` are now `AGREE`.
 
 If the reference latitude is exactly 90 or -90 degrees the reference longitude
 is not defined by the position of the reference point, and the libraries
