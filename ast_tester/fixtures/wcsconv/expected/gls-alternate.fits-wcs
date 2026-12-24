@@ -1,0 +1,27 @@
+SIMPLE  =                    T / An alternate description with an AIPS GLS      
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    2                                                  
+NAXIS1  =                  100                                                  
+NAXIS2  =                   80                                                  
+CTYPE1  = 'RA---TAN'           / Type of co-ordinate on axis 1                  
+CRPIX1  =                 40.0 / Reference pixel on axis 1                      
+CDELT1  =                 -0.2 / Pixel size on axis 1                           
+CRVAL1  =                 80.0 / Value at ref. pixel on axis 1                  
+CTYPE2  = 'DEC--TAN'           / Type of co-ordinate on axis 2                  
+CRPIX2  =                 30.0 / Reference pixel on axis 2                      
+CDELT2  =                  0.2 / Pixel size on axis 2                           
+CRVAL2  =                 20.0 / Value at ref. pixel on axis 2                  
+CTYPE1A = 'RA---SFL'           / Type of co-ordinate on axis 1                  
+CRPIX1A =                 40.0 / Reference pixel on axis 1                      
+CDELT1A =                 -0.2 / Pixel size on axis 1                           
+CRVAL1A =                 80.0 / Value at ref. pixel on axis 1                  
+CTYPE2A = 'DEC--SFL'           / Type of co-ordinate on axis 2                  
+CRPIX2A =                 30.0 / Reference pixel on axis 2                      
+CDELT2A =                  0.2 / Pixel size on axis 2                           
+CRVAL2A =                 62.5 / Value at ref. pixel on axis 2                  
+RADESYS = 'ICRS    '           / Reference frame for RA/DEC values              
+RADESYSA= 'ICRS    '           / Reference frame for RA/DEC values              
+PV1_0A  =                  1.0 / Projection parameter                           
+PV1_1A  =                  0.0 / Projection parameter                           
+PV1_2A  =                 62.5 / Projection parameter                           
+END                                                                             

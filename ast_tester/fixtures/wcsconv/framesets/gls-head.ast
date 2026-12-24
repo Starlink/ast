@@ -72,7 +72,7 @@
              IsA Mapping 	# Mapping between coordinate systems
                 Sft1 = 0.031503192998497645 	# Shift for axis 1
                 Scl1 = -0.00017453292519943296 	# Scale factor for axis 1
-                Sft2 = -0.015795229730548681 	# Shift for axis 2
+                Sft2 = 0.071471232869167789 	# Shift for axis 2
                 Scl2 = 0.00017453292519943296 	# Scale factor for axis 2
              End WinMap
           MapB = 	# Second component Mapping
@@ -86,6 +86,9 @@
                       Invert = 1 	# Mapping inverted
                    IsA Mapping 	# Mapping between coordinate systems
                       Type = "SFL" 	# Sanson-Flamsteed projection
+                      PV1_0 = 1 	# Projection parameter 0 for axis 1
+                      PV1_1 = 0 	# Projection parameter 1 for axis 1
+                      PV1_2 = 5 	# Projection parameter 2 for axis 1
                    End WcsMap
                 MapB = 	# Second component Mapping
                    Begin CmpMap 	# Compound Mapping
@@ -110,24 +113,24 @@
                                Begin MatrixMap 	# Matrix transformation
                                   Nin = 3 	# Number of input coordinates
                                IsA Mapping 	# Mapping between coordinate systems
-                                  M0 = 0.98106026219040698 	# Forward matrix value
+                                  M0 = 0.98480775301220813 	# Forward matrix value
                                   M1 = -0.17364817766693014 	# Forward matrix value
-                                  M2 = -0.085831651177431204 	# Forward matrix value
-                                  M3 = 0.17298739392508927 	# Forward matrix value
+                                  M2 = 0 	# Forward matrix value
+                                  M3 = 0.17364817766693014 	# Forward matrix value
                                   M4 = 0.98480775301220813 	# Forward matrix value
-                                  M5 = -0.015134435901338585 	# Forward matrix value
-                                  M6 = 0.087155742747658069 	# Forward matrix value
+                                  M5 = 0 	# Forward matrix value
+                                  M6 = 0 	# Forward matrix value
                                   M7 = 0 	# Forward matrix value
-                                  M8 = 0.99619469809174555 	# Forward matrix value
-                                  IM0 = 0.98106026219040698 	# Inverse matrix value
-                                  IM1 = 0.17298739392508927 	# Inverse matrix value
-                                  IM2 = 0.087155742747658069 	# Inverse matrix value
+                                  M8 = 1 	# Forward matrix value
+                                  IM0 = 0.98480775301220813 	# Inverse matrix value
+                                  IM1 = 0.17364817766693014 	# Inverse matrix value
+                                  IM2 = 0 	# Inverse matrix value
                                   IM3 = -0.17364817766693014 	# Inverse matrix value
                                   IM4 = 0.98480775301220813 	# Inverse matrix value
                                   IM5 = 0 	# Inverse matrix value
-                                  IM6 = -0.085831651177431204 	# Inverse matrix value
-                                  IM7 = -0.015134435901338585 	# Inverse matrix value
-                                  IM8 = 0.99619469809174555 	# Inverse matrix value
+                                  IM6 = 0 	# Inverse matrix value
+                                  IM7 = 0 	# Inverse matrix value
+                                  IM8 = 1 	# Inverse matrix value
                                   Form = "Full" 	# Matrix storage form
                                End MatrixMap
                             MapB = 	# Second component Mapping

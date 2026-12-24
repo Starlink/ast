@@ -33,6 +33,9 @@ AST reads its own headers consistently, as both functions make the same
 assumption.  Only a header with a non-zero PVi_0 and a non-zero PVi_1 is
 affected.
 
+The other `fiducial-*` headers with a non-zero PVi_1 give LONPOLE or PVi_3, so
+they do not depend on the default.
+
 ## Fix
 
 Not fixed.  Adding phi_0 to the default in both functions would follow the
@@ -47,6 +50,3 @@ whenever they are set, not only when PVi_0 is non-zero.  That would make this
 default matter for more headers, so the two are best changed together.
 `2026-12-01-gls-reference-latitude.md` is not affected: the GLS translation
 sets PVi_1 to zero.
-
-The other `fiducial-*` headers with a non-zero PVi_1 give LONPOLE or PVi_3, so
-they do not depend on the default.

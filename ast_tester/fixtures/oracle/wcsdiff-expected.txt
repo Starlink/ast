@@ -31,7 +31,7 @@ plot/proj/csc-oblique.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | as plot/proj/csc
 plot/proj/csc.head | DIFF | 0.0108 | 0 | 5.96e-06 | 0 | quad-cube CSC: AST's vendored wcslib 2.9 keeps the direction cosines and the asin/atan2 in single precision around the COBE polynomial; current wcslib computes them in double (the polynomial is float in both); 0.011 arcsec apart; see docs/issues/2026-12-01-csc-single-precision.md
 plot/proj/cyp-oblique.head | AGREE | 3.11e-10 | 0 | 4.55e-13 | 0 |
 plot/proj/cyp.head | AGREE | 3.16e-10 | 0 | 1.14e-13 | 0 |
-plot/proj/gls-oblique.head | DIFF | 3.06e+05 | 0 | 200 | 13 | AIPS GLS with CRVAL2=45: same cause as wcsconv/inputs/gls.head, 84 degrees apart; see docs/issues/2026-12-01-gls-reference-latitude.md
+plot/proj/gls-oblique.head | AGREE | 2.94e-10 | 0 | 1.14e-13 | 0 |
 plot/proj/gls.head | AGREE | 3.15e-10 | 0 | 1.14e-13 | 0 |
 plot/proj/hpx-oblique.head | AGREE | 3.4e-10 | 0 | 2.27e-13 | 0 |
 plot/proj/hpx.head | AGREE | 3.16e-10 | 0 | 1.14e-13 | 0 |
@@ -149,7 +149,9 @@ wcsconv/inputs/freq-pixel3d.head | AGREE | 0 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/freq-wav.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | spectral code with a draft paper III suffix (-WAV, -FRQ, -VEL) that AST still reads; wcslib knows only the final codes
 wcsconv/inputs/galactic-tan.head | AGREE | 1.34e-10 | 0 | 3.89e-12 | 0 |
 wcsconv/inputs/gappt.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
-wcsconv/inputs/gls.head | DIFF | 8.87 | 0 | 0.246 | 0 | AIPS GLS with CRVAL2=5: AST reads an oblique SFL (the theta_0 shift in SpecTrans is compiled out, 'if( 0 && shifted )'); wcslib's celfix keeps the AIPS semantics; see docs/issues/2026-12-01-gls-reference-latitude.md
+wcsconv/inputs/gls-alternate.head | AGREE | 9.21e-11 | 0 | 1.28e-13 | 0 |
+wcsconv/inputs/gls-rotated.head | AGREE | 5.07e-11 | 0 | 6.39e-14 | 0 |
+wcsconv/inputs/gls.head | AGREE | 5.73e-11 | 0 | 1.45e-12 | 0 |
 wcsconv/inputs/grism.head | AGREE | 0 | 2.1e-16 | 1.17e-12 | 0 |
 wcsconv/inputs/helioecl.head | AGREE | 6.79e-11 | 0 | 0 | 0 |
 wcsconv/inputs/hpx-chipass.head | AGREE | 1.19e-10 | 0 | 4.55e-13 | 0 |
@@ -182,6 +184,7 @@ wcsconv/inputs/rfval.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
 wcsconv/inputs/sao-tan.head | DIFF | 3.16e+05 | 0 | 9.24e+06 | 0 | SAO CO1_n/CO2_n polynomial cards: AST reproduces wcstools' plate model to 1e-5 deg; wcslib ignores the cards; the fixture's CO1_2=1 is one degree per pixel, so the corners wrap the sky; see docs/issues/2026-12-01-sao-polynomial-scale.md
 wcsconv/inputs/scp.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SuperCOSMOS plate keywords (PLTSCALE, XPIXELSZ, OBJCTRA): wcslib takes them as a DSS distortion and fails for want of AMDX/AMDY coefficients ('Coefficient scale for DSS on axis 1 is zero'); AST reads the CD matrix
 wcsconv/inputs/serpens.head | AGREE | 2.51e-10 | 0 | 3.9e-11 | 0 |
+wcsconv/inputs/sfl-oblique.head | AGREE | 1.31e-10 | 0 | 4.41e-13 | 0 |
 wcsconv/inputs/sfl-origin.head | AGREE | 2.34e-10 | 0 | 5.68e-14 | 0 |
 wcsconv/inputs/sfl-pc.head | AGREE | 2.34e-10 | 0 | 1.42e-14 | 0 |
 wcsconv/inputs/sin-plain.head | AGREE | 7.73e-11 | 0 | 6.5e-12 | 0 |

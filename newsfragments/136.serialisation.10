@@ -1,0 +1,1 @@
+astWrite with the FITS-IRAF or FITS-PC encoding now uses the GLS code for an SFL projection only if its graticule is upright, which is what the code means. An SFL projection with a rotated graticule used to be given the same code. It now keeps the SFL code.

@@ -158,6 +158,18 @@ cname_fits-wcs | wcsconv/inputs/cname.head | wcsconv/expected/cname.fits-wcs | f
 skyref_native | wcsconv/inputs/skyref.head | wcsconv/expected/skyref.native | native |  | astequal
 fits-pc-unit_native | wcsconv/inputs/fits-pc-unit.head | wcsconv/expected/fits-pc-unit.native | native |  |
 gls_native | wcsconv/inputs/gls.head | wcsconv/expected/gls.native | native |  |
+gls_fits-wcs | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-wcs | fits-wcs | FitsDigits=8 |
+gls_fits-pc | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-pc | fits-pc | FitsDigits=8 |
+gls_fits-iraf | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-iraf | fits-iraf | FitsDigits=8 |
+gls_fits-aips++ | wcsconv/inputs/gls.head | wcsconv/expected/gls.fits-aips++ | fits-aips++ | FitsDigits=8 |
+gls-rotated_native | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.native | native | |
+gls-rotated_fits-wcs | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.fits-wcs | fits-wcs | FitsDigits=8 |
+gls-rotated_fits-iraf | wcsconv/inputs/gls-rotated.head | wcsconv/expected/gls-rotated.fits-iraf | fits-iraf | FitsDigits=8 |
+gls-alternate_native | wcsconv/inputs/gls-alternate.head | wcsconv/expected/gls-alternate.native | native | |
+gls-alternate_fits-wcs | wcsconv/inputs/gls-alternate.head | wcsconv/expected/gls-alternate.fits-wcs | fits-wcs | FitsDigits=8 |
+sfl-oblique_native | wcsconv/inputs/sfl-oblique.head | wcsconv/expected/sfl-oblique.native | native | |
+sfl-oblique_fits-pc | wcsconv/inputs/sfl-oblique.head | wcsconv/expected/sfl-oblique.fits-pc | fits-pc | FitsDigits=8 |
+sfl-oblique_fits-iraf | wcsconv/inputs/sfl-oblique.head | wcsconv/expected/sfl-oblique.fits-iraf | fits-iraf | FitsDigits=8 |
 iraf-longpole_native | wcsconv/inputs/iraf-longpole.head | wcsconv/expected/iraf-longpole.native | native |  |
 multi-wcs-spec_native | wcsconv/inputs/multi-wcs-spec.head | wcsconv/expected/multi-wcs-spec.native | native |  | astequal
 multi-wcs-dup_native | wcsconv/inputs/multi-wcs-dup.head | wcsconv/expected/multi-wcs-dup.native | native |  |

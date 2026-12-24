@@ -1,0 +1,25 @@
+SIMPLE  =                    T / AIPS GLS with rotated axes                     
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    2                                                  
+NAXIS1  =                  100                                                  
+NAXIS2  =                   80                                                  
+CTYPE1  = 'RA---SFL'           / Type of co-ordinate on axis 1                  
+CRPIX1  =                 40.0 / Reference pixel on axis 1                      
+CDELT1  =                 -0.2 / Pixel size on axis 1                           
+CRVAL1  =                 80.0 / Value at ref. pixel on axis 1                  
+CTYPE2  = 'DEC--SFL'           / Type of co-ordinate on axis 2                  
+CRPIX2  =                 30.0 / Reference pixel on axis 2                      
+CDELT2  =                  0.2 / Pixel size on axis 2                           
+CRVAL2  =                -33.7 / Value at ref. pixel on axis 2                  
+EQUINOX =               2000.0 / [yr] Epoch of reference equinox                
+PC1_1   =           0.90630779 / Transformation matrix element                  
+PC1_2   =           0.42261826 / Transformation matrix element                  
+PC2_1   =          -0.42261826 / Transformation matrix element                  
+PC2_2   =           0.90630779 / Transformation matrix element                  
+MJD-OBS =            51544.499 / Modified Julian Date of observation            
+DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       
+PV1_0   =                  1.0 / Projection parameter                           
+PV1_1   =                  0.0 / Projection parameter                           
+PV1_2   =                -33.7 / Projection parameter                           
+RADESYS = 'FK5     '           / Reference frame for RA/DEC values              
+END                                                                             
