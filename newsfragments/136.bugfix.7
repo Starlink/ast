@@ -1,0 +1,1 @@
+The PLplot graphics module now returns the current value of a graphics attribute, so a Plot can restore it after drawing something with a different value. The colour, width, style, font or size given to one part of a plot was also used for the parts drawn after it, which could make the labels invisible or cause an error when text containing escape sequences was drawn.

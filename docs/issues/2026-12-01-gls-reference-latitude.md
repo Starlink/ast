@@ -1,6 +1,7 @@
 # AIPS GLS with a non-zero reference point is read as an oblique SFL
 
-Found by `ast_tester/wcsdiff.py` on 2026-12-01.
+Found by `ast_tester/wcsdiff.py` on 2026-12-01.  Fixed on 2026-12-24: see
+[Resolution](#resolution).
 
 ## Symptom
 
@@ -73,8 +74,9 @@ with AST and comparing with wcslib at three pixels each:
 | gls.head (CRVAL2 = 5) | 8.9 arcsec | 0.003 arcsec | 0.003 arcsec |
 | gls-oblique.head (CRVAL2 = 45) | 84 degrees | 0.003 arcsec | 0.000 arcsec |
 
-The 3 milliarcsecond residual is a separate small difference between the
-two libraries' SFL deprojection and is not what the disabled block is about.
+The residual of a few milliarcseconds is not a difference between the two
+libraries.  With the block enabled in the library, rather than emulated by
+editing the headers, they agree to 3E-10 arcsec for both headers.
 
 ## Why it may have been disabled
 
@@ -104,3 +106,101 @@ concern, a FitsChan attribute in the manner of `CarLin` would let a reader
 choose, but the default should be the AIPS semantics, which is what the
 code's own comment, the 2004 code, wcslib and the only published definition
 all say.
+
+## Resolution
+
+Fixed on 2026-12-24 by enabling the block.  David Berry does not remember why
+it was disabled, but thought that a non-standard header may have been the
+reason.  A header whose writer misread the standard should not decide how
+every other one is read, so no attribute was added to choose between the two
+readings.
+
+Removing the `0 &&` was not enough, because the block and the code that writes
+headers had faults that the disabled code hid:
+
+- The block looked for `CRVAL` without the version letter, so an alternate GLS
+  description would have been given the reference latitude of the primary one.
+- If the latitude axis had no `CRVAL`, the longitude would have been used.
+- GLS has a second meaning, described [below](#the-other-meaning-of-gls).
+  `IRAFFromStore` and `PCFromStore` write any SFL projection as GLS, as they
+  should, and such a header would then have been read back as an upright image.
+  `SpecTrans` now reads GLS as SFL if the header follows one of those
+  conventions.
+- A projection read from an AIPS GLS header now has the parameters PV(lon)_0 to
+  PV(lon)_2, which `AIPSPPFromStore` ignored.  It now writes the projection as
+  GLS, which implies the parameters, if `IsGLS` finds that the native and
+  celestial latitudes of the fiducial point are equal, and that LONPOLE and
+  LATPOLE do not rotate the graticule.
+- If the image is then given another coordinate system it is no longer AIPS GLS,
+  but still has these parameters.  FITS-PC and FITS-AIPS++ have no projection
+  parameters for the longitude axis, and `PCFromStore` and `AIPSPPFromStore`
+  wrote a header for a different projection, as they did for any other image with
+  a shifted fiducial point.  They now write nothing if `IsShifted` finds that the
+  parameters have an effect.
+- If the reference latitude is 90 degrees the default LONPOLE of zero turns the
+  graticule through 180 degrees, so `SpecTrans` now sets LONPOLE to 180.
+- `ClassTrans` uses GLS for a FITS-CLASS header that has no projection code, but
+  `SpecTrans` had noted the codes before calling it, so this was not translated.
+  The projection was then a WcsMap of type AST__GLS, which is another name for
+  AST__SFL and so has a rotated graticule.  `SpecTrans` now reads the codes again.
+- `SkySys` used the code GLS for a WcsMap of type AST__GLS, in every encoding.
+  A header with that code would now be read as an upright image, as wcslib
+  reads it, so `SkySys` uses SFL.
+
+`AIPSFromStore` and `CLASSFromStore` wrote GLS only if both reference values were
+zero, where the two readings are the same, so few images read from an AIPS or
+CLASS header could be written in the same form.  They now also use `IsGLS`.  A
+FITS-CLASS header for a single spatial pixel has its reference point at that
+pixel, so any SFL projection can then be written as GLS.  FITS-WCS paper II
+(section 6.1.4) recommends that the AIPS version of GLS not be written, but
+these two encodings follow older conventions, which have no other name for it.
+
+`testgls` in `ast_tester/testfitschan.c` compares positions with the AIPS
+formula, which is also the one in the CLASS manual, and reads back what each
+encoding writes.  `testglssfl` in the same file does this for the other meaning
+of GLS, `testshifted` for other images with a shifted fiducial point, and
+`testclass` for FITS-CLASS cubes and spectra.  The headers `gls-rotated`,
+`gls-alternate` and `sfl-oblique` were added to `wcsconv/inputs`, and all the
+GLS rows of `wcsdiff-expected.txt` are now `AGREE`.
+
+If the reference latitude is exactly 90 or -90 degrees the reference longitude
+is not defined by the position of the reference point, and the libraries
+differ:
+
+| CRVAL2 | AST | wcslib 8.6 |
+| --- | --- | --- |
+| 90 | agrees with the AIPS formula | 180 degrees from it in longitude |
+| -90 | agrees with the AIPS formula | 180 degrees from it in longitude |
+
+Neither case is likely in a real header.  See
+`2026-12-24-fiducial-point-at-native-pole.md` for the reason at -90 degrees.
+
+### The other meaning of GLS
+
+Not all software takes GLS to be the AIPS projection.  To these it is what
+FITS-WCS paper II now calls SFL, in which the graticule is rotated if the
+reference latitude is not zero:
+
+- IRAF.  `sys/mwcs/wfgls.x` finds the native pole from the reference point, with a
+  LONGPOLE of 180 degrees if the reference declination is negative and otherwise
+  zero.  `sys/mwcs/wfinit.x` has `gls` in its list of projections, but not `sfl`.
+- The draft of paper II that the FITS-PC encoding is based on.  The versions of
+  wcslib that implement it, such as the one in SExtractor, have no special
+  treatment for GLS.  AST also used the name until paper II changed it.
+
+The two meanings can be distinguished because the AIPS convention has only
+`CDELTi` and `CROTAi` to describe the scale and rotation of an image.
+`SpecTrans` takes GLS to mean SFL if the header has any `CDi_j`, `CDiiijjj`,
+`PCiiijjj` or `CmVALi` keywords.  `PCFromStore` leaves out the elements of the PC
+matrix that have their default values, so it now writes one of them whatever its
+value if the reference latitude is not zero.  An upright GLS image with a non-zero
+reference latitude cannot be described by FITS-IRAF or FITS-PC, and is not
+written.
+
+A GLS image from AIPS that was later processed by IRAF also has `CDi_j` keywords.
+Nothing in its header shows where it came from, so it is read as IRAF would read
+it.
+
+AST and a transcription of the IRAF code agree to 2E-9 arcsec.  wcslib 8.6 does
+not make this distinction: `celfix` applies the AIPS definition to every GLS
+header, so it differs from AST and from IRAF for one that has `CDi_j` keywords.

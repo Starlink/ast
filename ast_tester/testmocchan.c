@@ -18,7 +18,13 @@ static char files[MXLINE][LINELEN];
 static int filelen;
 static int iline;
 
+/* The number of checks that have failed. AST watches the status that stopit
+   sets, and it is cleared after each error that a test expects, so it does not
+   always show that an earlier check failed. */
+static int nfail = 0;
+
 static void stopit( const char *text, int *status ) {
+   nfail++;
    if( *status != 0 ) return;
    *status = 1;
    printf( "%s\n", text );
@@ -299,10 +305,10 @@ int main( void ) {
 
    astEnd;
 
-   if( *status == 0 ) {
+   if( *status == 0 && nfail == 0 ) {
       printf( " All MocChan tests passed\n" );
    } else {
       printf( "MocChan tests failed\n" );
    }
-   return *status;
+   return ( *status != 0 || nfail != 0 ) ? 1 : 0;
 }

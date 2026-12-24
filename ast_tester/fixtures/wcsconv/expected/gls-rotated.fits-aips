@@ -1,0 +1,17 @@
+SIMPLE  =                    T / AIPS GLS with rotated axes                     
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    2                                                  
+NAXIS1  =                  100                                                  
+NAXIS2  =                   80                                                  
+CTYPE1  = 'RA---GLS'           / Type of co-ordinate on axis 1                  
+CRPIX1  =                 40.0 / Reference pixel on axis 1                      
+CDELT1  =                 -0.2 / Pixel size                                     
+CRVAL1  =                 80.0 / Value at ref. pixel on axis 1                  
+CTYPE2  = 'DEC--GLS'           / Type of co-ordinate on axis 2                  
+CRPIX2  =                 30.0 / Reference pixel on axis 2                      
+CDELT2  =                  0.2 / Pixel size                                     
+CRVAL2  =                -33.7 / Value at ref. pixel on axis 2                  
+CROTA2  =                 25.0 / Rotation of the latitude axis (deg)            
+EPOCH   =               2000.0 / Epoch of reference equinox                     
+DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       
+END                                                                             

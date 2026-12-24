@@ -55,8 +55,8 @@
    plain Channel could not read, and Objects compared through each channel.
    A change to the fixture tree changes these, and the change must be made
    here deliberately. */
-#define EXPECTED_FILES 1072
-#define EXPECTED_OBJECTS 1072
+#define EXPECTED_FILES 1089
+#define EXPECTED_OBJECTS 1089
 #define EXPECTED_UNREAD 0
 
 /* Round trips known to fail, of which there are none.  An entry names the

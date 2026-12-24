@@ -71,8 +71,10 @@ registrations `simplify.c` does, so those ten fixtures are covered.
 The accounting is enforced: each `transform_oracle_*` ctest runs
 `check_transform_oracle` with `--corpus` options naming the directories and
 suffixes its oracle was generated from (`simplify:.map` and `simplify:.simp`,
-`:.head`, `:.ast`), and fails with `NOSECTION <fixture>` for any fixture there
-that has a transform but no section.  Adding a fixture therefore means
+`:.head`, `:.ast`), and fails with `NOSECTION <fixture> dir=<direction>` for any
+transform that a fixture there defines and that has no section.  The two
+directions are checked separately, so a fixture that gains an inverse needs an
+inverse section.  Adding a fixture therefore means
 regenerating its oracle, or splicing in the new sections if a wholesale
 regeneration would churn values with another host's rounding.  The scan reads
 the source fixture tree (`--corpus-root`), not the build directory's copy,

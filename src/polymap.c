@@ -254,6 +254,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        coefficient. It created a PolyMap with no forward transformation,
 *        so the iterative inverse of a PolyMap whose outputs all ignore one
 *        input reported an error instead of returning bad positions.
+*     22-DEC-2026 (TIMJ):
+*        IterInverse: use astMtrSolveVec in place of palDmat, which took the
+*        Jacobian matrix to be singular, and so returned bad positions, if
+*        its determinant was below 1.0E-20. That depends on the units of the
+*        axes. Do not solve for a position that has a bad value.
 *class--
 */
 
@@ -283,7 +288,6 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include "unitmap.h"             /* Unit mappings */
 #include "shiftmap.h"            /* Shift of origin mappings */
 #include "cminpack/cminpack.h"   /* Levenberg - Marquardt minimization */
-#include "pal.h"                 /* SLALIB function definitions */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -2624,13 +2628,11 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    double **ptr_out;
    double **ptr_in;
    double *pa;
-   double det;
    double maxerr;
    double vlensq;
    double xlensq;
    double xx;
    int *flags;
-   int *iw;
    int fwd;
    int icol;
    int icoord;
@@ -2641,7 +2643,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    int nconv;
    int ncoord;
    int npoint;
-   int sing;
+   int ok;
 
 /* Check inherited status */
    if( !astOK ) return;
@@ -2711,9 +2713,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 /* Allocate memory to hold the offset vector. */
    vec = astMalloc( sizeof( double )*ncoord );
 
-/* Allocate memory to hold work space for palDmat. */
-   iw = astMalloc( sizeof( int )*ncoord );
-
 /* Check pointers can be used safely. */
    if( astOK ) {
 
@@ -2782,25 +2781,29 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
             if( !flags[ ipoint ] ) {
 
 /* Get the numerical values for the elements of the Jacobian matrix at
-   the current point. */
+   the current point. Note if any are bad. */
+               ok = 1;
                pa = mat;
                for( irow = 0; irow < ncoord; irow++ ) {
                   for( icol = 0; icol < ncoord; icol++ ) {
-                     *(pa++) = ptr_jac[ icol ][ irow ][ ipoint ];
+                     *pa = ptr_jac[ icol ][ irow ][ ipoint ];
+                     if( *(pa++) == AST__BAD ) ok = 0;
                   }
 
 /* Store the offset from the current output position to the required
    output position. */
                   vec[ irow ] = ptr_work[ irow ][ ipoint ];
+                  if( vec[ irow ] == AST__BAD ) ok = 0;
                }
 
 /* Find the corresponding offset from the current input position to the required
    input position. */
-               palDmat( ncoord, mat, vec, &det, &sing, iw );
+               if( ok ) ok = astMtrSolveVec( ncoord, mat, vec );
 
-/* If the matrix was singular, the input position cannot be evaluated so
-   store a bad value for it and indicate it has converged. */
-               if( sing ) {
+/* If the matrix was singular, or any value was bad, the input position
+   cannot be evaluated so store a bad value for it and indicate it has
+   converged. */
+               if( !ok ) {
                   for( icoord = 0; icoord < ncoord; icoord++ ) {
                      ptr_in[ icoord ][ ipoint ] = AST__BAD;
                   }
@@ -2832,7 +2835,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Free resources. */
    vec = astFree( vec );
-   iw = astFree( iw );
    mat = astFree( mat );
    flags = astFree( flags );
    work = astAnnul( work );

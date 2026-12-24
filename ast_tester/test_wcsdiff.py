@@ -1,5 +1,7 @@
 """Tests for wcsdiff.py, the AST-against-wcslib differential harness."""
 
+import contextlib
+import io
 import math
 import tempfile
 import unittest
@@ -152,7 +154,92 @@ class TestCompare(unittest.TestCase):
         self.assertIn("converge", note)
 
 
+class TestTables(unittest.TestCase):
+    """Headers whose axes are described by a look-up table."""
+
+    # Pixel 3 is half way between the last two entries of each table.
+    HEAD = """CTYPE1  = 'DEC--TAB'
+CTYPE2  = 'RA---TAB'
+CRPIX1  = 1.0
+CRPIX2  = 1.0
+CRVAL1  = 1.0
+CRVAL2  = 1.0
+CDELT1  = 1.0
+CDELT2  = 1.0
+PS1_0   = 'WCS-TAB'
+PS1_1   = 'COORDS1'
+PS1_2   = 'INDEX1'
+PS2_0   = 'WCS-TAB'
+PS2_1   = 'COORDS2'
+PS2_2   = 'INDEX2'
+"""
+    TABLE = """WCS-TAB
+COORDS1 1 3
+10 20 40
+INDEX1 3
+1 2 4
+COORDS2 1 3
+100 120 160
+INDEX2 3
+1 2 4
+"""
+
+    def _compare(self, dec, ra, table):
+        oracle = (
+            "[t.head  nin=2 nout=2 dir=forward]\n# axes: lat|rad lon|rad\n"
+            f"  3 3  {math.radians(dec)!r} {math.radians(ra)!r}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "t.head").write_text(self.HEAD)
+            if table:
+                (root / "t.tab").write_text(self.TABLE)
+            return wcsdiff.compare_fixture(wcsdiff.parse_oracle(oracle)["t.head"], root)
+
+    def test_table_is_used(self):
+        r = self._compare(30.0, 140.0, table=True)
+        self.assertEqual(r.cls, "AGREE", r.note)
+
+    def test_wrong_position_differs(self):
+        self.assertEqual(self._compare(30.0, 140.001, table=True).cls, "DIFF")
+
+    def test_missing_table_is_rejected(self):
+        self.assertEqual(self._compare(30.0, 140.0, table=False).cls, "WCSLIB_REJECT")
+
+
 class TestCli(unittest.TestCase):
+    def _main(self, value, *options):
+        """The exit status for a header that gives 5.0, compared with ``value``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "x.head").write_text(
+                "CTYPE1  = 'DIST'\nCRPIX1  = 1.0\nCRVAL1  = 4.0\nCDELT1  = 1.0\n"
+            )
+            (root / "x.oracle").write_text(
+                f"[x.head  nin=1 nout=1 dir=forward]\n# axes: other|-\n  2  {value!r}\n"
+            )
+            argv = ["--root", tmp, "--oracle", str(root / "x.oracle"), *options]
+            with contextlib.redirect_stdout(io.StringIO()):
+                return wcsdiff.main(argv)
+
+    def test_require_agreement(self):
+        self.assertEqual(self._main(5.0, "--require-agreement"), 0)
+        self.assertEqual(self._main(5.0 + 1e-6), 0)
+        self.assertEqual(self._main(5.0 + 1e-6, "--require-agreement"), 1)
+
+    def test_other_rel_changes_the_threshold(self):
+        value = 5.0 + 1e-6
+        self.assertEqual(self._main(value, "--require-agreement", "--other-rel", "1e-6"), 0)
+        self.assertEqual(self._main(value, "--require-agreement", "--other-rel", "1e-7"), 1)
+
+    def test_require_agreement_needs_a_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            oracle = Path(tmp) / "empty.oracle"
+            oracle.write_text("# transform oracle\n")
+            argv = ["--root", tmp, "--oracle", str(oracle), "--require-agreement"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(wcsdiff.main(argv), 1)
+
     def test_check_reports_class_change_and_row_mismatch(self):
         results = [wcsdiff.Result("a.head", cls="AGREE"), wcsdiff.Result("b.head", cls="DIFF")]
         expected = {"a.head": ("DIFF", "was different"), "c.head": ("AGREE", "")}

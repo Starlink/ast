@@ -91,7 +91,6 @@
        Begin CmpMap 	# Compound Mapping
           Nin = 3 	# Number of input coordinates
           IsSimp = 1 	# Mapping has been simplified
-          Inv = 0 	# Inverse transformation not defined
        IsA Mapping 	# Mapping between coordinate systems
           MapA = 	# First component Mapping
              Begin ShiftMap 	# Shift each coordinate axis
@@ -105,7 +104,6 @@
           MapB = 	# Second component Mapping
              Begin CmpMap 	# Compound Mapping
                 Nin = 3 	# Number of input coordinates
-                Inv = 0 	# Inverse transformation not defined
              IsA Mapping 	# Mapping between coordinate systems
                 MapA = 	# First component Mapping
                    Begin MatrixMap 	# Matrix transformation
@@ -120,6 +118,15 @@
                       M6 = 0 	# Forward matrix value
                       M7 = -1.2548905231852788e-06 	# Forward matrix value
                       M8 = 4.6833151904641511e-06 	# Forward matrix value
+                      IM0 = 10000000000 	# Inverse matrix value
+                      IM1 = 0 	# Inverse matrix value
+                      IM2 = 0 	# Inverse matrix value
+                      IM3 = 0 	# Inverse matrix value
+                      IM4 = -199220.56576332008 	# Inverse matrix value
+                      IM5 = -53380.989711952985 	# Inverse matrix value
+                      IM6 = 0 	# Inverse matrix value
+                      IM7 = -53380.989711952985 	# Inverse matrix value
+                      IM8 = 199220.5657633201 	# Inverse matrix value
                       Form = "Full" 	# Matrix storage form
                    End MatrixMap
                 MapB = 	# Second component Mapping

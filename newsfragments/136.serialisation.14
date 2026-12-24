@@ -1,0 +1,1 @@
+astWrite no longer gives an unnecessary LONPOLE keyword to an image with its reference point on the equator at a longitude of 180 degrees, as in many images of the whole sky. The value was correct, but it stopped the image from being written with the FITS-IRAF or FITS-AIPS encoding, which cannot hold it.

@@ -65,6 +65,12 @@
 *        integer value.
 *     -  astHPXrev: Take y within 1e-12 degrees of the pole's as the pole,
 *        not only y exactly at it.
+*     -  astXPHfwd: Put the largest native longitude below 180 degrees on the
+*        far edge of the last facet, not on the near edge. Use the same
+*        accurate expression for sigma near both poles.
+*     -  astXPHrev: Do not divide by zero close to the north pole, or at the
+*        south pole. Take a point within 1e-12 degrees of the south pole as the
+*        pole.
 *     -  The set-up functions for the AZP, SZP, ZPN, AIR, CYP, CEA, COP, COE,
 *        COD and COO projections now record that the set-up has been done
 *        only once the projection parameters have been found to be usable.
@@ -4464,9 +4470,11 @@ int astXPHfwd(double phi, double theta, struct AstPrjPrm *prj, double *x, double
     }
   }
 
-  /* phi is also recomputed from chi to avoid rounding problems. */
+  /* phi is also recomputed from chi to avoid rounding problems. The largest
+     value below 180 gives a sum that rounds to 360, which is the far edge of
+     the last facet. */
   chi += 180.0;
-  psi = fmod(chi, 90.0);
+  psi = (chi < 360.0) ? fmod(chi, 90.0) : 90.0;
 
   /* y is used to hold phi (rounded). */
   *x = psi;
@@ -4483,10 +4491,10 @@ int astXPHfwd(double phi, double theta, struct AstPrjPrm *prj, double *x, double
 
   } else {
     /* Polar regime. */
-    if (theta < prj->w[5]) {
+    if (fabs(theta) < prj->w[5]) {
       sigma = sqrt(3.0*(1.0 - abssin));
     } else {
-      sigma = (90.0 - theta)*prj->w[6];
+      sigma = (90.0 - fabs(theta))*prj->w[6];
     }
 
     xi  = 45.0 + (*x - 45.0)*sigma;
@@ -4556,7 +4564,7 @@ int astXPHrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
   eta = eta1 + 90.0;
   abseta = fabs(eta);
 
-  if (abseta <= 90.0) {
+  if (abseta <= 90.0+tol) {
     if (abseta <= 45.0) {
       /* Equatorial regime. */
       *phi  += xi;
@@ -4566,10 +4574,12 @@ int astXPHrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
       if (45.0+tol < fabs(xi1)) return 2;
 
     } else {
-      /* Polar regime. */
-      sigma = (90.0 - abseta) / 45.0;
+      /* Polar regime. In the north use eta1, because eta is rounded and so
+         gives a sigma of zero for points that are very close to the pole. */
+      sigma = ((eta > 0.0) ? -eta1 : 90.0 - abseta) / 45.0;
 
-      /* Ensure an exact result for points on the boundary. */
+      /* Ensure an exact result for points on the boundary. The south pole is
+         the tip of each facet, and is given the longitude of its centre. */
       if (xr == 0.0) {
         if (yr <= 0.0) {
           *phi = 0.0;
@@ -4582,6 +4592,9 @@ int astXPHrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
         } else {
           *phi =  90.0;
         }
+      } else if (eta < 0.0 && sigma*45.0 <= tol) {
+        *phi += 45.0;
+        sigma = 0.0;
       } else {
         *phi += 45.0 + xi1/sigma;
       }

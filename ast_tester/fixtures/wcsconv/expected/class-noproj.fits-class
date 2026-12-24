@@ -1,0 +1,30 @@
+SIMPLE  =                    T / Fits standard                                  
+BITPIX  =                  -32 / Bits per pixel                                 
+NAXIS   =                    3 / Number of dimensions                           
+NAXIS1  =                 1024 / Spectral axis                                  
+NAXIS2  =                    1 / Spatial axis                                   
+NAXIS3  =                    1 / Spatial axis                                   
+CTYPE1  = 'FREQ    '           / Frequency (spectral first, axspec=0)           
+CTYPE2  = 'RA---GLS'           / Type of co-ordinate on axis 2                  
+CTYPE3  = 'DEC--GLS'           / Type of co-ordinate on axis 3                  
+CRVAL1  =             19531.25 / Value at ref. pixel on axis 1                  
+CRVAL2  =             40.72701 / Value at ref. pixel on axis 2                  
+CRVAL3  =               62.938 / Value at ref. pixel on axis 3                  
+CRPIX1  =                513.0 / Reference pixel on axis 1                      
+CRPIX2  =                  1.0 / Reference pixel on axis 2                      
+CRPIX3  =                  1.0 / Reference pixel on axis 3                      
+CDELT1  =              39062.5 / Frequency resolution                           
+CDELT2  =                -0.01 / Pixel size (deg)                               
+CDELT3  =                 0.01 / Pixel size (deg)                               
+EQUINOX =               2000.0 / Equinox                                        
+DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       
+OBJECT  = '        '                                                            
+LINE    = '        '                                                            
+VELO-LSR=           -7206.5998 / [m/s] Reference velocity                       
+VLSR    =           -7206.5998 / [m/s] Reference velocity                       
+AZIMUTH =            23.748196 / [Deg] Telescope azimuth                        
+ELEVATIO=            -13.36626 / [Deg] Telescope elevation                      
+RESTFREQ=        1.1020135E+11 / [Hz] Rest frequency                            
+DELTAV  =           -106.26841 / [m/s] Velocity resolution                      
+IMAGFREQ=         9.728146E+10 / [Hz] Image frequency                           
+END                                                                             

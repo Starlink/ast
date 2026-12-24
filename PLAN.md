@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 139 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 142 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (139 default + 20 conditional PLplot + 1 optional)
+### Test inventory (142 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -221,6 +221,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   parentheses), and native coordinates a little past a limit, which wcslib's
   per-projection tolerance accepts. Wanted values are upstream's output for the
   same projection and parameters.
+  It also covers XPH at its poles and just below native longitude 180, where upstream 8.6 gives a NaN or uses the wrong facet.
 - testcorruptinput — corrupt or malicious input must be rejected without a crash, memory corruption, or a run time or memory use out of proportion to its size.
   Each case is a small dump or FITS header of the kind a fuzzer produces by changing one value of a valid input, and each made the library do one of those things.
   It covers integers too large for an int, and the AST__MXAXES limit on the inputs, outputs and axes of a Mapping or Frame, in constructors and loaders.
@@ -240,11 +241,25 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   Each case is a small compound Mapping for which the code that merges one class with its neighbours, or swaps it with them, used to give a Mapping that was not equivalent, report an error, or read or write memory it should not have.
   Every Mapping is simplified, and must keep its numbers of inputs and outputs and give the same results from its forward and inverse transformations.
   It covers a PermMap created without one of its permutation arrays, an inverted PermMap with more inputs than outputs, and a PermMap that supplies constants to two Mappings in parallel.
-  It covers WcsMaps that differ only in the number of projection parameters, an inverted PermMap beside a WcsMap, a PolyMap beside its own inverse, and a TimeMap conversion followed by its inverse.
+  It covers WcsMaps that differ only in the number of projection parameters, or only in parameters that have their default values or that the WcsMap does not use, an inverted PermMap beside a WcsMap, a PolyMap beside its own inverse, and a TimeMap conversion followed by its inverse.
   It covers a full MatrixMap that is really diagonal and is used inverted, a MatrixMap with no inverse that is used inverted, and diagonal MatrixMaps with different numbers of inputs and outputs beside a WinMap.
   It covers a WinMap beside a unit MatrixMap, beside two Mappings in parallel, with a scale of zero, and followed by a MatrixMap that discards an axis the WinMap shifts.
   It covers astEqual for MathMaps whose functions differ only in their last operation or are a single constant, since astEqual decides whether a Mapping cancels with the inverse of its neighbour, and a SwitchMap followed by the inverse of a SwitchMap with a different route.
   Run it with the sanitizers enabled, which is how the memory faults are detected.
+- testmatrixinv — whether a matrix can be inverted must not depend on the units of its axes.
+  A rotated cube with sky axes in radians and wavelength in metres has a matrix with a determinant of about 1e-22, which used to be taken as singular, so the header had no inverse transformation or was written out with the wrong CRPIX values.
+  It covers rotated cubes with a spectral axis in m, nm, Hz and J, on each axis and with several pixel sizes, and headers with more WCS axes than pixel axes: each must recover its pixel positions, and be written as a FITS-WCS header that gives the same world coordinates.
+  It covers integral-field images in which the spectral axis varies across the image at an angle to the pixel axes, and the fixtures `ifu.head` and `degen1.ast`, all of which must also be written correctly.
+  It covers two invertible MatrixMaps that are merged by astSimplify, a matrix whose columns carry the units, and singular matrices at several scales, which must have no inverse.
+  It covers matrices that must cancel with their inverses although their axes have very different units, and rotations by very small angles, which must not be lost.
+  It covers a MatrixMap that is fed with a constant, whose contribution to the other axes must survive astSimplify.
+  It covers a matrix whose inverse has an element that should be zero, which must not be changed by rounding errors.
+  It covers the other functions that solve a matrix: the iterative inverses of PolyMap, SplineMap and ChebyMap must not depend on the units of the outputs, a PolyMap whose outputs are not independent must have no inverse position in two, three or four dimensions, astResample and astRebinSeq must conserve flux between 3-D grids of very different pixel size, and astQuadApprox must fit a quadratic exactly over a region of any size and offset.
+- testgrfplplot (conditional on PLplot) — `astGAttr` in the PLplot module must return the value of each graphics attribute, so that a Plot can restore it.
+  It draws text, markers, curves, a border and a grid with a Plot that has its own settings, and checks that the attributes are then the same as before.
+- testalign — the Mapping that astConvert finds between the pixels of two images must be accurate.
+  It covers images whose reference points differ by between a microarcsecond and 10 milliarcseconds, with pixels of several sizes.
+  It must also be linear if the two images have the same projection and reference point: it covers headers of which only one has the LONPOLE and LATPOLE keywords or a projection parameter with its default value, or has values rounded to 14 digits.
 - testfitswrite — an unusual FrameSet must be written to a FITS header without harm.
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
@@ -252,6 +267,21 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
+- testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
+  Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
+  It covers images, slits and spectra that are slices through a cube, with axes that are aligned with the pixel axes or tilted, that are constant, or that have a single pixel, two real slit spectrometers, and the fixtures `ifu.head`, `degen1.ast` and `degen-wcsaxes.head`.
+  For some of these it also checks the values of the keywords.
+  It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
+  It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies.
+  It covers a spectral axis that is not quite linear, and spectra in which the number of channels is not known when the header is written.
+  It covers look-up tables for a spectral axis, a simple axis and a pair of celestial axes, for every order of the pixel and world axes.
+  It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
+  It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
+  It covers small and large images in every projection, with the reference point at several declinations, which must not be given LONPOLE and LATPOLE keywords that they do not need.
+  It covers images with the reference point at or very close to a celestial pole, in projections that are not symmetrical about it, where only LONPOLE can describe the orientation.
+  It covers images in which projection parameters shift the fiducial point.
+  It covers CAR images whose reference pixel must be moved by whole turns, and images of the whole sky in which it must not be, even if the header does not give their size.
+  With a directory as its argument it saves the headers, and the `wcsdiff_written` ctest then compares them with wcslib using `wcsdiff.py` (skipped if the Python found at configure time cannot import astropy and numpy).
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
   It covers two SpecFluxFrames with different Domains before any plain CmpFrame exists (so that case must stay first in the program), and a CmpFrame that holds a Region.
@@ -413,10 +443,11 @@ Key issues:
 - **testzoommap.c**: Simplified immutability error recovery (checks `!astOK`
   rather than specific `AST__IMMUT` code).
 
-- **testfitschan.c**: FITS card padding ignored during assertions to match Fortran string comparison rules. Fixed a `heap-use-after-free` bug in `astStore_` (memory.c) exposed by AddressSanitizer during `astConvert`.  Also carries C-only write cases with no Fortran counterpart.  The last of these use `fixtures/wcsconv/inputs/lsst2.ast`, whose pixel-to-sky Mapping contains a SplineMap, to pin two fitschan.c defects: `MakeIntWorld` applied the SIP CD values to `partmat` rows that the failed linearity test had left NULL, segfaulting whenever NAXIS1/NAXIS2 gave a box of about 1000 pixels or more and FitsTol was tight enough that the fit over it failed; and `SIPIntWorld` accepted a SIP description whose CRPIX values came back AST__BAD, so `astWrite` reported success while emitting SIP coefficients and no primary axis description.  A further case, built in the test rather than read from a fixture, pins a third defect: `SIPIntWorld` tested the Mapping following the SIP polynomial over a box centred on the reference point and with a tolerance in pixels, so a SIP description could be accepted, and its CRPIX and CD values fitted, over a region the image does not occupy.
+- **testfitschan.c**: FITS card padding ignored during assertions to match Fortran string comparison rules. Fixed a `heap-use-after-free` bug in `astStore_` (memory.c) exposed by AddressSanitizer during `astConvert`.  Also carries C-only write cases with no Fortran counterpart.  The last of these use `fixtures/wcsconv/inputs/lsst2.ast`, whose pixel-to-sky Mapping contains a SplineMap, to pin two fitschan.c defects: `MakeIntWorld` applied the SIP CD values to `partmat` rows that the failed linearity test had left NULL, segfaulting whenever NAXIS1/NAXIS2 gave a box of about 1000 pixels or more and FitsTol was tight enough that the fit over it failed; and `SIPIntWorld` accepted a SIP description whose CRPIX values came back AST__BAD, so `astWrite` reported success while emitting SIP coefficients and no primary axis description.  A further case, built in the test rather than read from a fixture, pins a third defect: `SIPIntWorld` tested the Mapping following the SIP polynomial over a box centred on the reference point and with a tolerance in pixels, so a SIP description could be accepted, and its CRPIX and CD values fitted, over a region the image does not occupy.  It also checks the positions given by headers with the AIPS GLS projection, and that a projection with a shifted fiducial point is written correctly, or not at all, in the older encodings.
 
 - **testregions.c**: Translated automatically and then fixed up to cast `astTranN` input arrays to `(const double *)`. Several automatic-translation defects were later corrected against `testregions.f`: the per-section "X tests failed" messages were printed unconditionally (the Fortran `if status != OK` guard had been dropped); `checkBox`/`checkCircle`/`checkEllipse` each used the wrong FITS header (a single unrelated block had been copied into all three); `checkdump` compared dump strings with `strcmp` instead of falling back to `astOverlap()==5` as the Fortran does; and four `frm1 = astFrame(...)` statements had been absorbed into `//` comments. The `astGetRegionDisc` check in `checkCmpRegion` uses tolerances relaxed to `1e-7` (from the Fortran's `1e-9`/`1e-8`) because that disc is fitted to a subsampled boundary mesh and so varies at the `~1e-8` level with build/optimisation settings; the Fortran test built against the autoconf AST passes the tight tolerance on the same machine.
 - **testrebinseq.c**: Translated to use `astRebinSeq[I|F|D]` depending on the types of the in/out pointers.
+  It also has a test that is not in the Fortran original: when one, two or three output pixels receive data, the others must be bad and `wlim` must be applied to the number of inputs that each receives.
 
 - **testrebin.c**: Collapses 27 Fortran subroutines (9 test groups × 3 type
   variants each) into 9 parameterized C functions using a DataType enum.
@@ -639,7 +670,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
   README lists them, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1072 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1089 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

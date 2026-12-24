@@ -256,6 +256,42 @@ f     The MatrixMap class does not define any new routines beyond those
 *        MtrGet: return NULL, without error, if the MatrixMap has no
 *        matrix for the requested direction. An array of uninitialised
 *        memory was returned.
+*     22-DEC-2026 (TIMJ):
+*        Added the protected function astMtrSolve, and use it in place of
+*        palDmat to invert a matrix. Whether a matrix is singular no longer
+*        depends on the units of its axes. A matrix was taken to be
+*        singular if its determinant was below 1.0E-20, as it is for a
+*        rotated cube with sky axes in radians and wavelength in metres.
+*        A singular matrix for which rounding left a larger determinant
+*        was given a meaningless inverse. Also added astMtrSolveVec, for use
+*        where the inverse is not needed.
+*     23-DEC-2026 (TIMJ):
+*        astMtrSolve: take a matrix to be singular only if subtracting
+*        nearly equal numbers has left nothing but rounding error. The test
+*        used the condition number of the scaled matrix, which still
+*        depended on the units of the axes if the matrix contained zeros.
+*     23-DEC-2026 (TIMJ):
+*        Added SolveMatrix, which now does the work of astMtrSolve and
+*        astMtrSolveVec. It corrects the inverse with one step of iterative
+*        refinement, and returns exactly zero for an element that would be
+*        zero if there were no rounding errors. Even a very small error in
+*        such an element can be significant, because it connects two axes
+*        that should not affect each other, and the value on an axis may be
+*        many orders of magnitude larger than the size of a pixel.
+*     23-DEC-2026 (TIMJ):
+*        ScalingRowCol: compare the matrix elements with exactly zero. Any
+*        element below DBL_EPSILON was ignored, whatever the units of the
+*        axes, so a constant that is fed to a MatrixMap could lose its
+*        effect on the other axes when the Mapping was simplified.
+*     24-DEC-2026 (TIMJ):
+*        CompressMatrix: reduce the relative size of an off-diagonal element
+*        that is set to zero from sqrt(DBL_EPSILON) to 1.0E3*DBL_EPSILON.
+*        In a rotation matrix the larger value is an angle of 3
+*        milliarcseconds, so the shift between two images could be lost.
+*        Multiply: set an element of the product to zero if it is no larger
+*        than the rounding errors in the terms that are added to form it. A
+*        matrix now cancels with its inverse whatever the units of its
+*        axes.
 *class--
 */
 
@@ -275,6 +311,32 @@ f     The MatrixMap class does not define any new routines beyond those
    cannot be used as it is used to indicate "determinant not yet found"). */
 #define NODET (AST__BAD/2)
 
+/* An element of a matrix is assumed to be zero, apart from rounding errors, if
+   it is no larger than this fraction of the terms that were added to form it,
+   or of the largest elements in both its row and its column. In a rotation
+   matrix it is an angle of 0.05 microarcseconds. It is large enough to include
+   the errors in elements that have been rounded to 14 significant digits, as
+   they often are in FITS headers. */
+#define MTRZERO (1.0E3*DBL_EPSILON)
+
+/* The largest number of rows for which astMtrSolve allocates no memory. */
+#define MTRSOLVE_NSMALL 10
+
+/* The number of doubles that astMtrSolve needs as work space for "n" rows:
+   four vectors and two matrices. */
+#define MTRSOLVE_NWORK(n) (2*(n)*((n) + 2))
+
+/* astMtrSolveVec takes a 2x2 or 3x3 matrix to be singular if its determinant
+   is less than this fraction of the sum of the absolute values of the terms
+   that are added to form it. It allows for errors of a few times DBL_EPSILON
+   in each element. */
+#define MTRSOLVE_DETTOL (16*DBL_EPSILON)
+
+/* The range of that sum for which astMtrSolveVec evaluates the terms
+   directly. The terms may underflow or overflow outside it. */
+#define MTRSOLVE_MINSUM 1.0E-200
+#define MTRSOLVE_MAXSUM 1.0E200
+
 /* Include files. */
 /* ============== */
 /* Interface definitions. */
@@ -287,7 +349,6 @@ f     The MatrixMap class does not define any new routines beyond those
 #include "pointset.h"            /* Sets of points/coordinates */
 #include "mapping.h"             /* Coordinate mappings (parent class) */
 #include "matrixmap.h"           /* Interface definition for this class */
-#include "pal.h"                 /* SLALIB function definitions */
 #include "permmap.h"
 #include "zoommap.h"
 #include "unitmap.h"
@@ -301,6 +362,7 @@ f     The MatrixMap class does not define any new routines beyond those
 /* C header files. */
 /* --------------- */
 #include <ctype.h>
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -382,6 +444,7 @@ static int MtrEuler( AstMatrixMap *, int, double[3], int * );
 static int FwdUsable( AstMatrixMap *, int, int * );
 static int PermOK( AstMapping *, int * );
 static int ScalingRowCol( AstMatrixMap *, int, int * );
+static int SolveMatrix( int, double *, double *, double *, int, int * );
 static int Ustrcmp( const char *, const char *, int * );
 static void CompressMatrix( AstMatrixMap *, int * );
 static void Copy( const AstObject *, AstObject *, int * );
@@ -748,8 +811,8 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
    } else {
       new_form = FULL;
 
-/* Find the maximum absolute value in each column. Scale by
-   sqrt(DBL_EPSILON) to be come a lower limit for non-zero values. */
+/* Find the maximum absolute value in each column. Scale by MTRZERO to become
+   a lower limit for non-zero values. */
       colmax = astMalloc( ncol*sizeof( double ) );
       if( colmax ) {
          for( j = 0; j < ncol; j++ ) {
@@ -763,12 +826,12 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                }
                i += ncol;
             }
-            colmax[ j ] *= sqrt( DBL_EPSILON );
+            colmax[ j ] *= MTRZERO;
          }
       }
 
-/* Find the maximum absolute value in each row. Scale by
-   sqrt(DBL_EPSILON) to be come a lower limit for non-zero values. */
+/* Find the maximum absolute value in each row. Scale by MTRZERO to become a
+   lower limit for non-zero values. */
       rowmax = astMalloc( nrow*sizeof( double ) );
       if( rowmax ) {
          for( k = 0; k < nrow; k++ ) {
@@ -782,7 +845,7 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                }
                i++;
             }
-            rowmax[ k ] *= sqrt( DBL_EPSILON );
+            rowmax[ k ] *= MTRZERO;
          }
       }
 
@@ -817,10 +880,10 @@ static void CompressMatrix( AstMatrixMap *this, int *status ){
                      if( *a != 1.0 && new_form == UNIT ) new_form = DIAGONAL;
 
 /* If this is not a diagonal element, and the element value is not zero,
-   then the matrix is not a diagonal matrix. Allow a tolerance of
-   SQRT(DBL_EPSILON) times the largest value in the same row or column as
-   the current matrix element. That is, an element must be insignificant
-   to both its row and its column to be considered as effectively zero.
+   then the matrix is not a diagonal matrix. Allow a tolerance of MTRZERO
+   times the largest value in the same row or column as the current matrix
+   element. That is, an element must be insignificant to both its row and
+   its column to be considered as effectively zero.
    Replace values less than this limit with zero. */
                   } else {
                      mval = fabs( *a );
@@ -1567,13 +1630,10 @@ static double *InvertMatrix( int form, int nrow, int ncol, double *matrix,
 /* Local Variables: */
    double mval;                   /* Matrix element value */
    double *out;                   /* Pointer to returned inverse matrix */
-   double *vector;                /* Pointer to vector used by palDmat */
    int i;                         /* Matrix element number */
-   int *iw;                       /* Pointer to workspace used by palDmat */
    int nel;                       /* No. of elements in square matrix */
    int ndiag;                     /* No. of diagonal elements */
    int ok;                        /* Zero if any bad matrix values found */
-   int sing;                      /* Zero if matrix is not singular */
 
 /* Initialise */
    *det = NODET;
@@ -1642,33 +1702,13 @@ static double *InvertMatrix( int form, int nrow, int ncol, double *matrix,
             out = (double *) astStore( NULL, (void *) matrix,
                                        astSizeOf( (void *) matrix ) );
 
-/* The SLALIB function which inverts the matrix also applies the inverse
-   matrix to a vector. We are not interested in the vector in this
-   instance, but we still have to provide one for SLALIB to use. Allocate
-   memory for the vector. */
-            vector = (double *) astMalloc( sizeof(double)*(size_t) nrow );
-
-/* If it was allocated succesfully, fill it with zeros. */
-            if( astOK ){
-               for ( i=0; i<nrow; i++ ) vector[i] = 0.0;
-
-/* Obtain work space and attempt to invert the matrix using SLALIB, then
-   free the work space. */
-               iw = (int *) astMalloc( sizeof(int)*(size_t) nrow );
-               if( astOK ) palDmat( nrow, out, vector, det, &sing, iw );
-               iw = (int *) astFree( (void *) iw );
-
-            }
-
-/* If the matrix could not be inverted, free the memory used to hold the
-   square matrix, and return the NULL pointer. */
-            if ( !astOK || sing != 0 ){
+/* Attempt to invert the matrix in place. If the matrix could not be
+   inverted, free the memory used to hold the square matrix, and return
+   the NULL pointer. */
+            if( !astMtrSolve( nrow, out, NULL, det ) ){
                out = (double *) astFree( (void *) out );
                *det = NODET;
             }
-
-/*  Free the memory used to hold the vector. */
-            vector = (double *) astFree( (void *) vector );
          }
       }
    }
@@ -3776,6 +3816,7 @@ static AstMatrixMap *Multiply( AstMatrixMap *this, AstMatrixMap *a,
    double *a_matrix;         /* Pointer to the forward "a" matrix */
    double *a_row;            /* Pointer to start of current row in "a" */
    double a_val;             /* Current element value from "a" */
+   double absum;             /* Sum of absolute values of dot product terms */
    double factor;            /* Diagonal matrix term */
    double *new_matrix;       /* Pointer to the new forward "this" matrix */
    double *new_val;          /* Pointer to current output element value */
@@ -3930,16 +3971,26 @@ static AstMatrixMap *Multiply( AstMatrixMap *this, AstMatrixMap *a,
 /* Form the dot product of the current row from "a", and the current
    column from "this", checking for bad values. */
                sum = 0.0;
+               absum = 0.0;
                for( i = 0; i < ncol_a; i++ ){
                   a_val = a_row[ i ];
                   this_val = this_col[ i*ncol_this ];
                   if( a_val != AST__BAD && this_val != AST__BAD ){
                      sum += a_val*this_val;
+                     absum += fabs( a_val*this_val );
                   } else {
                      sum = AST__BAD;
                      break;
                   }
                }
+
+/* If the terms cancel each other, only rounding errors are left. They are
+   compared with the terms because each of these may be far larger than any
+   element of the product. If the units of the axes are very different, that
+   is usually so for the product of a matrix and its inverse. A sum that has
+   overflowed is left as it is. */
+               if( sum != AST__BAD && absum <= DBL_MAX &&
+                   fabs( sum ) <= MTRZERO*absum ) sum = 0.0;
 
 /* Store the output matrix element value. */
                *(new_val++) = sum;
@@ -5269,6 +5320,328 @@ static void SMtrMult( int post, int m, int n, const double *mat1,
 
 }
 
+static int SolveMatrix( int n, double *a, double *y, double *det, int refine,
+                        int *status ){
+/*
+*  Name:
+*     SolveMatrix
+
+*  Purpose:
+*     Invert a square matrix and solve a set of simultaneous equations.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     int SolveMatrix( int n, double *a, double *y, double *det, int refine,
+*                      int *status )
+
+*  Class Membership:
+*     MatrixMap member function.
+
+*  Description:
+*     This function does the work of the protected functions astMtrSolve and
+*     astMtrSolveVec. See astMtrSolve for a description of the method.
+
+*  Parameters:
+*     n
+*        The number of rows and columns in the matrix.
+*     a
+*        Pointer to the "n*n" elements of the matrix, in row order. The
+*        matrix is replaced by its inverse on exit. The contents are
+*        undefined if the matrix is singular.
+*     y
+*        Pointer to the "n" elements of the vector Y, or NULL. They are
+*        replaced by the solution of A.X = Y on exit. The contents are
+*        undefined if the matrix is singular.
+*     det
+*        Pointer to a double in which to return the determinant of the
+*        supplied matrix, or NULL. Zero is returned if the matrix is
+*        singular.
+*     refine
+*        If non-zero, use iterative refinement to improve the returned
+*        inverse. This is not needed if only the solution of the equations
+*        is of interest, since that is always refined.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the matrix was inverted, and zero if it is singular. No error
+*     is reported if it is singular.
+*/
+
+/* Local Variables: */
+   double *alloc;             /* Work space allocated for a large matrix */
+   double *cfac;              /* Factor by which each column is scaled */
+   double *corr;              /* Correction to each element of a row */
+   double *err;               /* Uncertainty in each element of a row */
+   double *mag;               /* Sum of absolute terms in each element */
+   double *orig;              /* Copy of the scaled matrix */
+   double *res;               /* Error in product of matrix and inverse */
+   double *rfac;              /* Factor by which each row is scaled */
+   double *row;               /* Pointer to a row of the matrix */
+   double *rowk;              /* Pointer to the pivot row */
+   double big;                /* Largest absolute value */
+   double d;                  /* Determinant of the scaled matrix */
+   double small[ MTRSOLVE_NWORK( MTRSOLVE_NSMALL ) ]; /* Work space for a
+                                 small matrix */
+   double sum;                /* Sum of the absolute values of the terms */
+   double t;                  /* Temporary storage */
+   int *ialloc;               /* Work space allocated for a large matrix */
+   int *pivot;                /* Row swapped with each row */
+   int dexp;                  /* Power of two removed from determinant */
+   int e;                     /* Power of two removed from row or column */
+   int i;                     /* Row index */
+   int j;                     /* Column index */
+   int k;                     /* Index of pivot row and column */
+   int result;                /* Returned value */
+   int ismall[ MTRSOLVE_NSMALL ]; /* Work space for a small matrix */
+
+/* Initialise. */
+   result = 0;
+   if( det ) *det = 0.0;
+
+/* Check the global error status. */
+   if( !astOK ) return result;
+
+/* Get work space. None is allocated for a small matrix, since this function
+   may be called for every point that is transformed. */
+   alloc = NULL;
+   ialloc = NULL;
+   if( n > MTRSOLVE_NSMALL ) {
+      alloc = astMalloc( sizeof( double )*(size_t) MTRSOLVE_NWORK( n ) );
+      ialloc = astMalloc( sizeof( int )*(size_t) n );
+   }
+   if( astOK ) {
+      rfac = alloc ? alloc : small;
+      cfac = rfac + n;
+      corr = cfac + n;
+      err = corr + n;
+      orig = err + n;
+      mag = orig + n*n;
+      pivot = ialloc ? ialloc : ismall;
+      result = 1;
+      dexp = 0;
+
+/* Scale each row so that its largest element is in the range 0.5 to 1.0.
+   The matrix is singular if a row is entirely zero. The test on "t" is
+   written so that a NaN is found to be the largest element. The power of
+   two is limited so that the reciprocal of the smallest number does not
+   overflow. */
+      for( i = 0; i < n && result; i++ ) {
+         row = a + i*n;
+         big = 0.0;
+         for( j = 0; j < n; j++ ) {
+            t = fabs( row[ j ] );
+            if( !( t <= big ) ) big = t;
+         }
+         if( big == 0.0 || !isfinite( big ) ) {
+            result = 0;
+         } else {
+            (void) frexp( big, &e );
+            if( e < DBL_MIN_EXP ) e = DBL_MIN_EXP;
+            rfac[ i ] = ldexp( 1.0, -e );
+            for( j = 0; j < n; j++ ) row[ j ] *= rfac[ i ];
+            dexp += e;
+         }
+      }
+
+/* Do the same for each column. No element is now greater than one, so the
+   columns that have an element of 0.5 or more need no scaling. */
+      for( j = 0; j < n && result; j++ ) {
+         big = 0.0;
+         for( i = 0; i < n; i++ ) {
+            t = fabs( a[ i*n + j ] );
+            if( t > big ) big = t;
+         }
+         if( big == 0.0 ) {
+            result = 0;
+         } else if( big >= 0.5 ) {
+            cfac[ j ] = 1.0;
+         } else {
+            (void) frexp( big, &e );
+            if( e < DBL_MIN_EXP ) e = DBL_MIN_EXP;
+            cfac[ j ] = ldexp( 1.0, -e );
+            for( i = 0; i < n; i++ ) a[ i*n + j ] *= cfac[ j ];
+            dexp += e;
+         }
+      }
+
+/* Save a copy of the scaled matrix. Also initialise the array that holds,
+   for each element of the matrix, the sum of the absolute values of all the
+   terms that have been added together to form it. */
+      for( i = 0; i < n*n && result; i++ ) {
+         orig[ i ] = a[ i ];
+         mag[ i ] = fabs( a[ i ] );
+      }
+
+/* Invert the scaled matrix in place, one pivot at a time. */
+      d = 1.0;
+      for( k = 0; k < n && result; k++ ) {
+         rowk = a + k*n;
+
+/* Use the largest remaining element in this column as the pivot. */
+         pivot[ k ] = k;
+         big = fabs( rowk[ k ] );
+         for( i = k + 1; i < n; i++ ) {
+            t = fabs( a[ i*n + k ] );
+            if( t > big ) {
+               big = t;
+               pivot[ k ] = i;
+            }
+         }
+
+/* The matrix is singular if the pivot is no larger than the rounding error
+   in the terms from which it was formed. The test is written so that it
+   succeeds if the pivot is zero or a NaN. */
+         if( !( big > MTRSOLVE_DETTOL*mag[ pivot[ k ]*n + k ] ) ) {
+            result = 0;
+            break;
+         }
+
+/* Move it to the diagonal by swapping rows. */
+         if( pivot[ k ] != k ) {
+            row = a + pivot[ k ]*n;
+            for( j = 0; j < n; j++ ) {
+               t = rowk[ j ];
+               rowk[ j ] = row[ j ];
+               row[ j ] = t;
+               t = mag[ k*n + j ];
+               mag[ k*n + j ] = mag[ pivot[ k ]*n + j ];
+               mag[ pivot[ k ]*n + j ] = t;
+            }
+            d = -d;
+         }
+         d *= rowk[ k ];
+
+/* Divide the pivot row by the pivot, and then subtract a multiple of it
+   from every other row so as to clear the rest of the column. The column
+   is used to hold the corresponding column of the inverse. */
+         rowk[ k ] = 1.0/rowk[ k ];
+         for( j = 0; j < n; j++ ) if( j != k ) rowk[ j ] *= rowk[ k ];
+         for( i = 0; i < n; i++ ) {
+            if( i != k ) {
+               row = a + i*n;
+               for( j = 0; j < n; j++ ) {
+                  if( j != k ) {
+                     t = row[ k ]*rowk[ j ];
+                     row[ j ] -= t;
+                     mag[ i*n + j ] += fabs( t );
+                  }
+               }
+               row[ k ] *= -rowk[ k ];
+            }
+         }
+      }
+
+/* Swapping two rows of a matrix swaps the corresponding columns of its
+   inverse, so undo the swaps in reverse order. */
+      for( k = n - 1; k >= 0 && result; k-- ) {
+         if( pivot[ k ] != k ) {
+            for( i = 0; i < n; i++ ) {
+               row = a + i*n;
+               t = row[ k ];
+               row[ k ] = row[ pivot[ k ] ];
+               row[ pivot[ k ] ] = t;
+            }
+         }
+      }
+
+/* Each diagonal element of the product of the inverse and the matrix is a
+   sum of terms that should come to one. No digit of it is significant if
+   the sum of their absolute values is of order 1.0/DBL_EPSILON, and the
+   matrix is then singular. The test is written so that it fails if the
+   inverse contains a NaN. */
+      for( i = 0; i < n && result; i++ ) {
+         sum = 0.0;
+         for( j = 0; j < n; j++ ) sum += fabs( a[ i*n + j ]*orig[ j*n + i ] );
+         if( !( MTRSOLVE_DETTOL*sum < 1.0 ) ) result = 0;
+      }
+
+/* If X is the approximate inverse of the matrix A, and R is the difference
+   between the unit matrix and A.X, then the exact inverse is
+   X.( I + R + R.R + ... ). Find R. The array holding the sums of absolute
+   values is no longer needed, so use it to store R. */
+      if( result && refine ) {
+         res = mag;
+         for( i = 0; i < n; i++ ) {
+            for( j = 0; j < n; j++ ) {
+               t = ( i == j ) ? 1.0 : 0.0;
+               for( k = 0; k < n; k++ ) t -= orig[ i*n + k ]*a[ k*n + j ];
+               res[ i*n + j ] = t;
+            }
+         }
+
+/* Improve X by adding X.R on to it, one row at a time. The uncertainty in
+   each new element is the rounding error in the sum, plus an upper limit on
+   the size of the first term that has been left out, (X.R).R. */
+         for( i = 0; i < n; i++ ) {
+            row = a + i*n;
+            for( j = 0; j < n; j++ ) {
+               corr[ j ] = 0.0;
+               sum = fabs( row[ j ] );
+               for( k = 0; k < n; k++ ) {
+                  t = row[ k ]*res[ k*n + j ];
+                  corr[ j ] += t;
+                  sum += fabs( t );
+               }
+               err[ j ] = MTRSOLVE_DETTOL*sum;
+            }
+
+/* Leave an element unchanged if the correction is no larger than a few
+   rounding errors in its value. Otherwise correct it. If the new value is no
+   larger than its uncertainty it has no significant digits, and would be zero
+   if there were no rounding errors. */
+            for( j = 0; j < n; j++ ) {
+               if( fabs( corr[ j ] ) > MTRSOLVE_DETTOL*fabs( row[ j ] ) ) {
+                  for( k = 0; k < n; k++ ) {
+                     err[ j ] += fabs( corr[ k ]*res[ k*n + j ] );
+                  }
+                  row[ j ] += corr[ j ];
+                  if( fabs( row[ j ] ) <= err[ j ] ) row[ j ] = 0.0;
+               }
+            }
+         }
+      }
+
+/* If required, multiply the scaled Y vector by the inverse to get the
+   solution. Then find the amount by which the solution fails to satisfy the
+   equations, and use it to correct the solution in the same way. */
+      if( result && y ) {
+         for( i = 0; i < n; i++ ) y[ i ] *= rfac[ i ];
+         for( i = 0; i < n; i++ ) {
+            corr[ i ] = 0.0;
+            for( j = 0; j < n; j++ ) corr[ i ] += a[ i*n + j ]*y[ j ];
+         }
+         for( i = 0; i < n; i++ ) {
+            for( j = 0; j < n; j++ ) y[ i ] -= orig[ i*n + j ]*corr[ j ];
+         }
+         for( i = 0; i < n; i++ ) {
+            for( j = 0; j < n; j++ ) corr[ i ] += a[ i*n + j ]*y[ j ];
+         }
+         for( i = 0; i < n; i++ ) y[ i ] = corr[ i ]*cfac[ i ];
+      }
+
+/* Remove the scaling. The rows of the inverse correspond to the columns
+   of the supplied matrix, and its columns to the rows. */
+      for( i = 0; i < n && result; i++ ) {
+         for( j = 0; j < n; j++ ) {
+            a[ i*n + j ] *= cfac[ i ]*rfac[ j ];
+            if( !isfinite( a[ i*n + j ] ) ) result = 0;
+         }
+      }
+      if( det && result ) *det = ldexp( d, dexp );
+   }
+
+/* Free resources. */
+   alloc = astFree( alloc );
+   ialloc = astFree( ialloc );
+
+/* Return the result. */
+   return astOK ? result : 0;
+}
+
 static int FwdUsable( AstMatrixMap *this, int invert, int *status ) {
 /*
 *  Name:
@@ -5772,6 +6145,11 @@ static int ScalingRowCol( AstMatrixMap *map, int axis, int *status ){
 *     must be square. A value of one is returned if every element of the
 *     row and column corresponding to the given axis is zero, except for
 *     the diagonal term which must be non-zero.
+*
+*     The elements are compared with exactly zero, since they carry the
+*     units of the axes that they connect, and so a significant element may
+*     have any size. CompressMatrix has already replaced by zero any element
+*     that is negligible compared with the others in its row and column.
 
 *  Parameters:
 *     map
@@ -5811,33 +6189,23 @@ static int ScalingRowCol( AstMatrixMap *map, int axis, int *status ){
 /* Get the number of input axes for the MatrixMap. */
       ncol = astGetNin( map );
 
-/* Check that all elements of the "axis"th row are effectively zero, except
-   for the "axis"th element which must be non-zero. */
+/* Check that all elements of the "axis"th row are zero, except for the
+   "axis"th element which must be non-zero. */
       el = map->f_matrix + axis*ncol;
       for( i = 0; i < ncol; i++ ) {
-         if( i == axis ) {
-            if( fabs( *el ) <= DBL_EPSILON ) {
-               ret = 0;
-               break;
-            }
-         } else if( fabs( *el ) > DBL_EPSILON ) {
+         if( ( i == axis ) == ( *el == 0.0 ) ) {
             ret = 0;
             break;
          }
          el++;
       }
 
-/* Check that all elements of the "axis"th column are effectively zero, except
-   for the "axis"th element which must be non-zero. */
+/* Check that all elements of the "axis"th column are zero, except for the
+   "axis"th element which must be non-zero. */
       if( ret ) {
          el = map->f_matrix + axis;
          for( i = 0; i < ncol; i++ ) {
-            if( i == axis ) {
-               if( fabs( *el ) <= DBL_EPSILON ) {
-                  ret = 0;
-                  break;
-               }
-            } else if( fabs( *el ) > DBL_EPSILON ) {
+            if( ( i == axis ) == ( *el == 0.0 ) ) {
                ret = 0;
                break;
             }
@@ -7068,6 +7436,219 @@ AstMatrixMap *astMtrRot_( AstMatrixMap *this, double theta,
                                 const double axis[], int *status ){
    if( !astOK ) return NULL;
    return (**astMEMBER(this,MatrixMap,MtrRot))( this, theta, axis, status );
+}
+
+int astMtrSolve_( int n, double *a, double *y, double *det, int *status ){
+/*
+*+
+*  Name:
+*     astMtrSolve
+
+*  Purpose:
+*     Invert a square matrix and solve a set of simultaneous equations.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     int astMtrSolve( int n, double *a, double *y, double *det )
+
+*  Class Membership:
+*     MatrixMap function.
+
+*  Description:
+*     This function replaces a square matrix by its inverse, and
+*     optionally finds the vector X for which A.X = Y.
+*
+*     The elements of a matrix that connects two sets of axes carry the
+*     units of those axes, so the size of an element, or of the
+*     determinant, says nothing about whether the matrix is singular. The
+*     matrix for a cube with sky axes in radians and wavelength in metres
+*     may have a determinant of 1.0E-22 or less. So the matrix is taken to
+*     be singular only if subtracting nearly equal numbers has left nothing
+*     but rounding error, either in one of the pivots or in the product of
+*     the inverse with the matrix. Each test compares a sum with the sum of
+*     the absolute values of its terms. Multiplying a row or column of the
+*     matrix by a constant changes both by the same factor, and so does not
+*     affect the result.
+*
+*     Each row, and then each column, is first scaled so that its largest
+*     element is of order unity. This gives a better choice of pivots, and
+*     prevents overflow. The scale factors are powers of two, so that
+*     applying and removing them introduces no rounding error.
+*
+*     The inverse is then corrected so that the error in each element is
+*     small compared to the terms from which that element is formed, and
+*     not just compared to the largest element. In particular, an element
+*     that would be zero if there were no rounding errors is returned as
+*     exactly zero. An axis value may be many orders of magnitude larger
+*     than the size of a pixel on that axis, so even a very small error in
+*     such an element could cause a significant change on an unrelated axis.
+
+*  Parameters:
+*     n
+*        The number of rows and columns in the matrix.
+*     a
+*        Pointer to the "n*n" elements of the matrix, in row order. None
+*        of them should be AST__BAD. The matrix is replaced by its inverse
+*        on exit. The contents are undefined if the matrix is singular.
+*     y
+*        Pointer to the "n" elements of the vector Y. They are replaced by
+*        those of X on exit. The contents are undefined if the matrix is
+*        singular. A NULL pointer may be supplied if only the inverse is
+*        needed.
+*     det
+*        Pointer to a double in which to return the determinant of the
+*        supplied matrix. Zero is returned if the matrix is singular. A NULL
+*        pointer may be supplied if the determinant is not needed.
+
+*  Returned Value:
+*     One if the matrix was inverted, and zero if it is singular. No error
+*     is reported if it is singular.
+
+*  Notes:
+*     - The determinant of a matrix that is not singular may be too small
+*     to be represented, in which case it is returned as zero. Use the
+*     function value to determine if the matrix is singular.
+*     - The inversion uses Gauss-Jordan elimination with partial pivoting,
+*     followed by one step of iterative refinement.
+*     - Zero is returned if this function is invoked with the global error
+*     status set, or if it should fail for any reason.
+*-
+*/
+
+/* Use the private function that does the work. */
+   return SolveMatrix( n, a, y, det, 1, status );
+}
+
+int astMtrSolveVec_( int n, double *a, double *y, int *status ){
+/*
+*+
+*  Name:
+*     astMtrSolveVec
+
+*  Purpose:
+*     Solve a set of simultaneous equations without inverting the matrix.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "matrixmap.h"
+*     int astMtrSolveVec( int n, double *a, double *y )
+
+*  Class Membership:
+*     MatrixMap function.
+
+*  Description:
+*     This function finds the vector X for which A.X = Y. It is faster than
+*     astMtrSolve if there are two or three equations, and is intended for
+*     iterative algorithms that solve a different set of equations for every
+*     point that is transformed.
+*
+*     Like astMtrSolve, it does not let the units of the equations decide
+*     whether the matrix is singular. The determinant of the matrix is a sum
+*     of products that each contain one element from every row and column.
+*     So multiplying a row or column by a constant multiplies every product
+*     by the same constant, and does not change the ratio of the determinant
+*     to the sum of the absolute values of the products. The matrix is
+*     singular if that ratio is no greater than could be caused by rounding
+*     errors.
+
+*  Parameters:
+*     n
+*        The number of equations.
+*     a
+*        Pointer to the "n*n" elements of the matrix, in row order. None
+*        of them should be AST__BAD. The contents are undefined on exit.
+*     y
+*        Pointer to the "n" elements of the vector Y. They are replaced by
+*        those of X on exit. The contents are undefined if the matrix is
+*        singular.
+
+*  Returned Value:
+*     One if the equations were solved, and zero if the matrix is singular.
+*     No error is reported if it is singular.
+
+*  Notes:
+*     - Zero is returned if this function is invoked with the global error
+*     status set, or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   double c0;                 /* Cofactor of first element in row */
+   double c1;                 /* Cofactor of second element in row */
+   double c2;                 /* Cofactor of third element in row */
+   double det;                /* Determinant */
+   double p0;                 /* A product of elements */
+   double p1;                 /* A product of elements */
+   double p2;                 /* A product of elements */
+   double p3;                 /* A product of elements */
+   double p4;                 /* A product of elements */
+   double p5;                 /* A product of elements */
+   double sum;                /* Sum of the absolute values of the terms */
+   double x0;                 /* First element of solution */
+   double x1;                 /* Second element of solution */
+   double x2;                 /* Third element of solution */
+
+/* Check the global error status. */
+   if( !astOK ) return 0;
+
+/* Two equations. The test on "sum" fails if it is a NaN. */
+   if( n == 2 ) {
+      p0 = a[ 0 ]*a[ 3 ];
+      p1 = a[ 1 ]*a[ 2 ];
+      sum = fabs( p0 ) + fabs( p1 );
+      if( sum > MTRSOLVE_MINSUM && sum < MTRSOLVE_MAXSUM ) {
+         det = p0 - p1;
+         if( fabs( det ) <= MTRSOLVE_DETTOL*sum ) return 0;
+         x0 = ( a[ 3 ]*y[ 0 ] - a[ 1 ]*y[ 1 ] )/det;
+         x1 = ( a[ 0 ]*y[ 1 ] - a[ 2 ]*y[ 0 ] )/det;
+         y[ 0 ] = x0;
+         y[ 1 ] = x1;
+         return 1;
+      }
+
+/* Three equations. Find the cofactors of the first row, and so the
+   determinant. */
+   } else if( n == 3 ) {
+      p0 = a[ 4 ]*a[ 8 ];
+      p1 = a[ 5 ]*a[ 7 ];
+      p2 = a[ 5 ]*a[ 6 ];
+      p3 = a[ 3 ]*a[ 8 ];
+      p4 = a[ 3 ]*a[ 7 ];
+      p5 = a[ 4 ]*a[ 6 ];
+      sum = fabs( a[ 0 ] )*( fabs( p0 ) + fabs( p1 ) ) +
+            fabs( a[ 1 ] )*( fabs( p2 ) + fabs( p3 ) ) +
+            fabs( a[ 2 ] )*( fabs( p4 ) + fabs( p5 ) );
+      if( sum > MTRSOLVE_MINSUM && sum < MTRSOLVE_MAXSUM ) {
+         c0 = p0 - p1;
+         c1 = p2 - p3;
+         c2 = p4 - p5;
+         det = a[ 0 ]*c0 + a[ 1 ]*c1 + a[ 2 ]*c2;
+         if( fabs( det ) <= MTRSOLVE_DETTOL*sum ) return 0;
+
+/* Each element of the solution is the product of Y with the cofactors of
+   one column, divided by the determinant. */
+         x0 = c0*y[ 0 ] + ( a[ 2 ]*a[ 7 ] - a[ 1 ]*a[ 8 ] )*y[ 1 ] +
+                          ( a[ 1 ]*a[ 5 ] - a[ 2 ]*a[ 4 ] )*y[ 2 ];
+         x1 = c1*y[ 0 ] + ( a[ 0 ]*a[ 8 ] - a[ 2 ]*a[ 6 ] )*y[ 1 ] +
+                          ( a[ 2 ]*a[ 3 ] - a[ 0 ]*a[ 5 ] )*y[ 2 ];
+         x2 = c2*y[ 0 ] + ( a[ 1 ]*a[ 6 ] - a[ 0 ]*a[ 7 ] )*y[ 1 ] +
+                          ( a[ 0 ]*a[ 4 ] - a[ 1 ]*a[ 3 ] )*y[ 2 ];
+         y[ 0 ] = x0/det;
+         y[ 1 ] = x1/det;
+         y[ 2 ] = x2/det;
+         return 1;
+      }
+   }
+
+/* Use the general method for more equations, or if the terms could not be
+   evaluated safely. The accuracy of the solution does not depend on whether
+   the inverse matrix is refined. */
+   return SolveMatrix( n, a, y, NULL, 0, status );
 }
 
 AstPointSet *astMtrTranShift_( AstMatrixMap *this, AstPointSet *in,

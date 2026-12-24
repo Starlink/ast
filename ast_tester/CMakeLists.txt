@@ -401,6 +401,38 @@ else()
     ast_add_skipped_test(wcsdiff_unit)
 endif()
 
+# --- FITS-WCS headers written for every arrangement of axes ---
+# testfitsaxes writes nearly two thousand FrameSets as FITS-WCS headers and checks
+# that AST reads the original coordinates back.  When the Python found above
+# has astropy the test also saves the headers, and wcsdiff_written then checks
+# that wcslib finds the same coordinates.  Spectral values are allowed to
+# differ by more than in the fixtures, for two reasons.  The two libraries use
+# different formulae for the refractive index of air.  AST finds some of the
+# CDELT values by numerical differentiation, which is accurate to about two parts
+# in 1e8, and one of the spectra has a reference pixel far outside the array.
+set(_fitsaxes_dir "")
+if(_wcsdiff_python)
+    set(_fitsaxes_dir "${CMAKE_CURRENT_BINARY_DIR}/fitsaxes")
+    file(MAKE_DIRECTORY "${_fitsaxes_dir}")
+endif()
+ast_add_test(testfitsaxes SOURCES testfitsaxes.c transform_oracle_util.c
+             TEST_ARGS ${_fitsaxes_dir})
+if(_wcsdiff_python)
+    add_test(NAME wcsdiff_written
+             COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/wcsdiff.py"
+                     --root "${_fitsaxes_dir}"
+                     --oracle "${_fitsaxes_dir}/headers.oracle"
+                     --other-rel 5e-7 --require-agreement)
+    set_tests_properties(testfitsaxes PROPERTIES FIXTURES_SETUP fitsaxes)
+    set_tests_properties(wcsdiff_written PROPERTIES FIXTURES_REQUIRED fitsaxes)
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(wcsdiff_written PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(wcsdiff_written)
+endif()
+
 # --- Tests using internal headers (#define astCLASS) ---
 ast_add_test(testresimp INTERNAL_HEADERS)
 ast_add_test(testunit INTERNAL_HEADERS)
@@ -419,6 +451,8 @@ ast_add_test(testregionhardening)
 ast_add_test(testregionlogic)
 ast_add_test(testfields)
 ast_add_test(testmapmerge)
+ast_add_test(testmatrixinv)
+ast_add_test(testalign)
 ast_add_test(testfitswrite)
 ast_add_test(testcast)
 ast_add_test(testplotclip)
@@ -1602,6 +1636,14 @@ if(PLPLOT_FOUND)
     )
     target_include_directories(testplotter SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplotter PRIVATE ${PLPLOT_LIBRARY_DIRS})
+
+    ast_add_test(testgrfplplot
+        SOURCES testgrfplplot.c plplotutil.c
+        NO_DEFAULT_GRF_LIBS
+        EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot> $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot> ${PLPLOT_LIBRARIES}
+    )
+    target_include_directories(testgrfplplot SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_link_directories(testgrfplplot PRIVATE ${PLPLOT_LIBRARY_DIRS})
 
     ast_add_test(testplot3d_c
         SOURCES testplot3d.c plplotutil.c

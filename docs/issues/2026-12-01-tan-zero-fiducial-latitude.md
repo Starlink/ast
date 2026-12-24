@@ -87,7 +87,7 @@ that have latitude PV terms or longitude terms above m = 4; the gate in
 of ignoring a genuine paper II fiducial point whose writer did not set
 PVi_0a.  The two headers here are the second case, and so is any header that
 followed section 2.6's recommendation to write the PV cards with explicit
-values.  It is also why the disabled GLS block (see
+values.  It is also why the GLS translation (see
 `2026-12-01-gls-reference-latitude.md`) sets PV(lon)_0 = 1.
 
 ## Suggested resolution

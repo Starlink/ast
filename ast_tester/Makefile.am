@@ -100,7 +100,10 @@ C_TESTS = \
     testregionlogic \
     testfields \
     testmapmerge \
+    testmatrixinv \
+    testalign \
     testfitswrite \
+    testfitsaxes \
     testcast \
     testchanroundtrip \
     testplotclip \
@@ -186,8 +189,14 @@ testfields_SOURCES  = testfields.c
 testfields_LDADD    = $(CTEST_LDADD)
 testmapmerge_SOURCES  = testmapmerge.c
 testmapmerge_LDADD    = $(CTEST_LDADD)
+testmatrixinv_SOURCES = testmatrixinv.c
+testmatrixinv_LDADD   = $(CTEST_LDADD)
+testalign_SOURCES     = testalign.c
+testalign_LDADD       = $(CTEST_LDADD)
 testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
+testfitsaxes_SOURCES   = testfitsaxes.c transform_oracle_util.c transform_oracle.h
+testfitsaxes_LDADD     = $(CTEST_LDADD)
 testcast_SOURCES  = testcast.c
 testcast_LDADD    = $(CTEST_LDADD)
 # Reads every Native fixture below fixtures/, so it exits with 77, a skip,
@@ -534,10 +543,11 @@ EXTRA_DIST = testhuge.sh test_keymap_mapsz.sh dist-fixtures.sh \
     test_wcsconverter.tap test_simplify.tap test_grid.tap test_roundtrip.tap \
     test_gridgeom.tap
 
-# The CMake build's cross-validation of the header oracle against wcslib: a
-# Python script and its unit tests, run by the wcsdiff and wcsdiff_unit ctests
-# when astropy is available.  Named here because the dist-hook below sweeps up
-# only C, Fortran, header and awk sources.
+# The CMake build's cross-validation of the header oracle, and of the headers
+# that testfitsaxes writes, against wcslib: a Python script and its unit tests,
+# run by the wcsdiff, wcsdiff_written and wcsdiff_unit ctests when astropy is
+# available.  Named here because the dist-hook below sweeps up only C, Fortran,
+# header and awk sources.
 EXTRA_DIST += wcsdiff.py test_wcsdiff.py
 
 # The CMake suite runs tests this one does not, and it is meant to.  Automake

@@ -15193,8 +15193,8 @@ about the data model used by each encoding and will attempt to
 simplify the FrameSet you provide so as to fit into that model, thus
 relieving you of the need to understand the details and limitations of
 each encoding yourself.\footnote{Storing values in the FitsChan for
-FITS headers NAXIS1, NAXIS2, \emph{etc.} (the grid dimensions in pixels),
-before invoking
+FITS headers NAXIS (the number of grid axes) and NAXIS1, NAXIS2,
+\emph{etc.} (the grid dimensions in pixels), before invoking
 c+
 astWrite
 c-
@@ -18217,7 +18217,9 @@ are used as the CRPIX keywords.
 \item If the above step could not be performed for any reason, the
 central pixel is used as the reference point. This requires the image
 dimensions to be present in the FitsChan in the form of a set of
-NAXIS\emph{j} keyword values.
+NAXIS\emph{j} keyword values. An axis that has no such keyword because its
+index is larger than the value of the NAXIS keyword is taken to have a
+single pixel.
 \item If both the above two steps failed for any axis, then the pixel
 reference position is set to a value of 1.0 on the pixel axis.
 \end{itemize}
@@ -18359,7 +18361,9 @@ the choice of LONPOLE and LATPOLE values is determined as follows:
 \begin{enumerate}
 
 \item If the projection represented by the WcsMap is
-azimuthal, then any values set for attributes ``PV\emph{i}\_3''
+azimuthal, and its fiducial point is at the native pole (as it is unless the
+user has defined a different one, as described below), then any values set for
+attributes ``PV\emph{i}\_3''
 and ``PV\emph{i}\_4'' (where ``\emph{i}'' is the index of the longitude axis)
 within the WcsMap are used as the LONPOLE and LATPOLE values. Reading a
 FrameSet from a FITS-WCS header
@@ -18372,7 +18376,8 @@ modified before being written out again). Any extra rotation of the sky
 is absorbed into the CD\emph{i\_j} or PC\emph{i\_j} matrix (this is
 possible only if the projection is azimuthal).
 
-\item If the projection represented by the WcsMap is azimuthal but no
+\item If the projection represented by the WcsMap is azimuthal, and its
+fiducial point is at the native pole, but no
 values have been set for the ``PV\emph{i}\_3'' and ``PV\emph{i}\_4''
 attributes within the WcsMap, then the default LONPOLE and LATPOLE values
 are used. This results in no LONPOLE or LATPOLE keywords being stored in
@@ -18380,13 +18385,23 @@ the header since default values are never stored. Any extra rotation of
 the sky is absorbed into the CD\emph{i\_j} or PC\emph{i\_j} matrix (this
 is possible only if the projection is azimuthal).
 
-\item If the projection represented by the WcsMap is not azimuthal,
+\item If the projection represented by the WcsMap is not azimuthal, or if its
+fiducial point is not at the native pole,
 then the values of LONPOLE and LATPOLE are found by transforming the
 coordinates of the celestial north pole (\emph{i.e} longitude zero,
 latitude $+\pi/2$) into native spherical coordinates using the inverse of
-the Mapping which follows the WcsMap.
+the Mapping which follows the WcsMap. If this puts it at a native pole, its
+native longitude is not defined. LONPOLE then has its default value or, if the
+fiducial point is also at a native pole, the value that gives the image the
+right orientation.
 
 \end{enumerate}
+
+In the third case, default values are not stored in the header, with one
+exception. If the user has defined a fiducial point with a native longitude
+other than zero, LONPOLE is always stored, because its default value then
+depends on whether the header is read according to paper II or according to
+version 4.0 of the FITS Standard.
 
 \subsubsection{User Defined Fiducial Points}
 When reading a FrameSet from a FitsChan, projection parameters
@@ -18444,6 +18459,17 @@ added to the FitsChan containing a warning message (but only if the
 Warnings attribute of the FitsChan is set appropriately). Currently,
 TNX projections that use half cross-terms, in either simple or Chebyshev
 representation, are supported.
+
+\item The AIPS ``GLS'' projection, which is also assumed for a FITS-CLASS header
+that gives no projection code, is represented by a WcsMap with type of
+AST\_\_SFL. If the reference latitude is not zero, the PV\emph{i}\_0,
+PV\emph{i}\_1 and PV\emph{i}\_2 attributes of the WcsMap (where ``\emph{i}''
+is the index of the longitude axis) are set so that the graticule is not
+rotated, as required by the AIPS definition of the projection. However, if
+the header contains any CD\emph{i\_j}, CD\emph{iiijjj}, PC\emph{iiijjj} or
+C\emph{m}VAL\emph{i} keywords, none of which are used by AIPS, ``GLS'' is
+taken to be another name for ``SFL'', as it is in IRAF and in the FITS-PC
+encoding.
 
 \item ``QV'' parameters for TAN projections (as produced by
 \xref{AUTOASTROM}{sun242}{}
