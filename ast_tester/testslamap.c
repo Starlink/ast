@@ -17,6 +17,10 @@
  * mean ecliptic of date with PAL's IAU 2006 obliquity.  These include no frame bias, so PREC is the identity
  * when its epochs are equal, and an epoch of exactly 2000.0 is not a
  * special case.
+ *
+ * HPCEQ is checked against sunpy's conversion of a helioprojective
+ * position seen by an observer away from the Earth, which depends on the
+ * direction of the solar rotation axis.
  */
 #include "ast.h"
 #include <math.h>
@@ -144,6 +148,19 @@ int main( void ) {
       args[ 0 ] = 58849.0;
       check_cvt( "EQECL", 1, args, 1.0, 0.5, 1.0758075590444474,
                  0.14668872937582086, 1.0E-14 );
+      if( failed ) *status = 1;
+   }
+
+/* Helioprojective-Cartesian to J2000 equatorial, for an observer 21.8
+   degrees from the Earth, in J2000 ecliptic coordinates.  A solar pole
+   that moves with the date, or one wrong by enough to shift this position
+   by 0.01 arcseconds (5E-8 radians) in RA or Dec, would fail this. */
+   if( *status == 0 ) {
+      double hpc[ 4 ] = { 59876.825488222414, 92071721542.688446,
+                          15389976737.684130, -5121190016.634470 };
+      check_cvt( "HPCEQ", 4, hpc, 0.0833332746*AST__DD2R,
+                 -0.1249996695*AST__DD2R, 189.823416*AST__DD2R,
+                 -0.948012*AST__DD2R, 5.0E-8 );
       if( failed ) *status = 1;
    }
 
