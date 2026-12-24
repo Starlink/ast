@@ -1910,6 +1910,8 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        the indices of the celestial axes. The rest frequency was not added to
 *        its reference value if it was the only axis, and some other headers
 *        could not be read.
+*        - SpectralAxes: write SSYSSRC and ZSOURCE for a spectrum in the rest
+*        frame of the source if SourceVRF is set but SourceVel is not.
 *class--
 */
 
@@ -33048,7 +33050,13 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                }
                cval = GetFitsSor( astGetC( specfrm, "StdOfRest" ), status );
                if( cval ) SetItemC( &(store->specsys), 0, 0, s, cval, status );
-               if( astTestSourceVel( specfrm ) ) {
+
+/* Store the source velocity if it is set. If the spectrum is in the rest
+   frame of the source, the default velocity of zero is also needed if there
+   is a value for the standard of rest to which it refers. */
+               if( astTestSourceVel( specfrm ) ||
+                   ( astGetStdOfRest( specfrm ) == AST__SCSOR &&
+                     astTestSourceVRF( specfrm ) ) ) {
                   vsource = astGetSourceVel( specfrm );
                   if( vsource != AST__BAD && fabs( vsource ) < AST__C ) {
                      zsource = sqrt( (AST__C + vsource)/

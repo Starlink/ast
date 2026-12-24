@@ -2596,6 +2596,24 @@ static void testclassref( int errbase, int *status ) {
                  fs ? astGetD( fs, "SourceVel(1)" ) : AST__BAD );
          stopit( errbase + 6, "source velocity found from a meaningless header",
                  status );
+
+      /* The source is then taken to be at rest in the standard of rest that
+      the keyword name gives. A FITS-WCS header needs to say that too. */
+      } else if( k == 0 ) {
+         fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+         fs2 = NULL;
+         if( astWrite( fc, fs ) == 1 ) {
+            astClear( fc, "Card" );
+            fs2 = astRead( fc );
+         }
+         if( !fs2 || astGetD( fs2, "SourceVel(1)" ) != 0.0 ||
+             strcmp( astGetC( fs2, "SourceVRF(1)" ), "LSRK" ) ) {
+            if( fs2 ) printf( "SourceVel %g SourceVRF %s\n",
+                              astGetD( fs2, "SourceVel(1)" ),
+                              astGetC( fs2, "SourceVRF(1)" ) );
+            stopit( errbase + 7, "rest frame of the source lost in a FITS-WCS "
+                    "header", status );
+         }
       }
       astEnd;
    }

@@ -1,0 +1,1 @@
+astWrite now records the standard of rest of the source, with a source velocity of zero, in a FITS-WCS header for a spectrum in the rest frame of a source if the SourceVRF attribute is set but SourceVel is not. The header previously said only that the spectrum was in the source's rest frame, so astRead took the source to be at rest in the heliocentric frame.
