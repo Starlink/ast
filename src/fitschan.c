@@ -1777,6 +1777,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        when a position is transformed from WCS to grid coordinates.
 *        - Added IsFwdLinear, which IsMapLinear uses if the inverse
 *        transformation cannot show that an axis is linear.
+*     23-DEC-2026 (TIMJ):
+*        Added ShiftCAR, which SpecTrans uses to bring an image with a CAR
+*        projection into the valid range of longitude. It takes account of
+*        every element of the PCi_j matrix. SpecTrans used only the pixel
+*        axis with the same index as the longitude axis, so the image was
+*        given the wrong longitudes if it was rotated or if its axes were in
+*        a different order.
 *class--
 */
 
@@ -2621,6 +2628,7 @@ static void SetItem( double ****, int, int, char, double, int * );
 static void SetItemC( char *****, int, int, char, const char *, int * );
 static void SetSourceFile( AstChannel *, const char *, int * );
 static void SetValue( AstFitsChan *, const char *, void *, int, const char *, int * );
+static void ShiftCAR( AstFitsChan *, AstFitsChan *, int, const char *, const char *, int * );
 static void ShowFits( AstFitsChan *, int * );
 static void Shpc1( double, double, int, double *, double *, int * );
 static void SinkWrap( void (*)( const char * ), const char *, int * );
@@ -32497,6 +32505,191 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    return ret;
 }
 
+static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
+                      const char *method, const char *class, int *status ){
+/*
+*  Name:
+*     ShiftCAR
+
+*  Purpose:
+*     Bring an image with a CAR projection into the valid range of longitude.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
+*                    const char *method, const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The CAR projection is only defined for native longitudes in the range
+*     -180 to +180 degrees, where zero is the native longitude of the
+*     reference pixel. If the centre of the image is outside this range,
+*     this function stores new CRPIX values that change the native
+*     longitude of every pixel by the same number of complete turns, and
+*     leave the values on all the other world axes unchanged.
+*
+*     Any pixel axis may contribute to the native longitude, for instance
+*     if the image is rotated or if the world axes are in a different order
+*     to the pixel axes. So the number of turns, and the change in CRPIX,
+*     are both found using the whole of the PCi_j matrix.
+*
+*     Only the primary axis description is changed.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan containing the original header cards.
+*     ret
+*        Pointer to a FitsChan containing the cards that take precedence
+*        over those in "this". Any matrix that is not supplied in the form
+*        of CDELTi and PCi_j values must already have been converted to that
+*        form. The new CRPIX values are stored here.
+*     axlon
+*        Zero based index of the longitude axis.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     - The header is left unchanged if there is no set of CRPIX values that
+*     has the required effect. This can only happen if the matrix is
+*     singular.
+*/
+
+/* Local Variables: */
+   double *crpix;      /* Reference pixel on each pixel axis */
+   double *mat;        /* Matrix giving degrees (etc) per pixel */
+   double *shift;      /* Change in each CRPIX value */
+   double cdelt;       /* CDELT value for the current world axis */
+   double turns;       /* Number of complete turns to remove */
+   double x;           /* Native longitude at the centre of the image */
+   int dim;            /* Number of pixels along the current pixel axis */
+   int i;              /* World axis index */
+   int j;              /* Pixel axis index */
+   int jlon;           /* Pixel axis that only affects longitude */
+   int k;              /* Loop count */
+   int lbnd[ 2 ];      /* Lowest index in each field of the keyword */
+   int naxis;          /* Number of axes */
+   int ok;             /* Has a set of shifts been found? */
+   int ubnd[ 2 ];      /* Highest index in each field of the keyword */
+
+/* Check the global status. */
+   if( !astOK ) return;
+
+/* Find the highest axis index used by any of the relevant keywords. */
+   naxis = axlon + 1;
+   for( k = 0; k < 2; k++ ) {
+      if( astKeyFields( k ? ret : this, "CTYPE%d", 1, ubnd, lbnd ) ) {
+         naxis = astMAX( naxis, ubnd[ 0 ] );
+      }
+      if( astKeyFields( k ? ret : this, "CRPIX%d", 1, ubnd, lbnd ) ) {
+         naxis = astMAX( naxis, ubnd[ 0 ] );
+      }
+      if( astKeyFields( k ? ret : this, "PC%d_%d", 2, ubnd, lbnd ) ) {
+         naxis = astMAX( naxis, astMAX( ubnd[ 0 ], ubnd[ 1 ] ) );
+      }
+   }
+
+/* Allocate work space. */
+   crpix = astMalloc( sizeof( *crpix )*naxis );
+   shift = astMalloc( sizeof( *shift )*naxis );
+   mat = astMalloc( sizeof( *mat )*naxis*naxis );
+   if( astOK ) {
+
+/* Get the matrix that converts an offset in pixels into an offset on each
+   world axis. An axis with no CDELT value has the default of 1.0, except
+   that a value must be supplied for the longitude axis. */
+      for( i = 0; i < naxis; i++ ) {
+         cdelt = 1.0;
+         GetValue2( ret, this, FormatKey( "CDELT", i + 1, -1, ' ', status ),
+                    AST__FLOAT, (void *) &cdelt, ( i == axlon ), method, class,
+                    status );
+         for( j = 0; j < naxis; j++ ) {
+            mat[ i*naxis + j ] = ( i == j ) ? 1.0 : 0.0;
+            GetValue2( ret, this, FormatKey( "PC", i + 1, j + 1, ' ', status ),
+                       AST__FLOAT, (void *) ( mat + i*naxis + j ), 0, method,
+                       class, status );
+            mat[ i*naxis + j ] *= cdelt;
+         }
+      }
+
+/* Find the native longitude at the centre of the image. Use the bottom left
+   corner as a fallback on any pixel axis for which the image size is
+   unknown. */
+      x = 0.0;
+      for( j = 0; j < naxis; j++ ) {
+         crpix[ j ] = 0.0;
+         GetValue2( ret, this, FormatKey( "CRPIX", j + 1, -1, ' ', status ),
+                    AST__FLOAT, (void *) ( crpix + j ), 0, method, class,
+                    status );
+         if( !GetValue( this, FormatKey( "NAXIS", j + 1, -1, ' ', status ),
+                        AST__INT, &dim, 0, 0, method, class, status ) ) {
+            dim = 0;
+         }
+         x += mat[ axlon*naxis + j ]*( 0.5*( (double) dim + 1.0 ) - crpix[ j ] );
+      }
+
+/* Find the number of complete turns between this and the equivalent value in
+   the range -180 to +180. Do nothing if it is zero. */
+      turns = 0.0;
+      if( astOK && astISFINITE( x ) ) {
+         turns = floor( ( x - AST__DR2D*palDrange( AST__DD2R*x ) )/360.0 + 0.5 );
+      }
+      if( turns != 0.0 ) {
+
+/* If there is a pixel axis that affects the longitude and no other world
+   axis, all that is needed is to change the reference pixel on that axis.
+   This is done separately because it can be used even if some unrelated part
+   of the matrix is singular. If possible, use the pixel axis with the same
+   index as the longitude axis. */
+         jlon = -1;
+         for( k = 0; k < naxis && jlon == -1; k++ ) {
+            j = ( axlon + k ) % naxis;
+            if( mat[ axlon*naxis + j ] != 0.0 ) {
+               jlon = j;
+               for( i = 0; i < naxis; i++ ) {
+                  if( i != axlon && mat[ i*naxis + j ] != 0.0 ) jlon = -1;
+               }
+            }
+         }
+
+         for( j = 0; j < naxis; j++ ) shift[ j ] = 0.0;
+         if( jlon != -1 ) {
+            shift[ jlon ] = 360.0*turns/mat[ axlon*naxis + jlon ];
+            ok = 1;
+
+/* Otherwise, find the change in pixel position that is equivalent to a change
+   of the required number of turns in longitude and no change on any of the
+   other world axes. */
+         } else {
+            shift[ axlon ] = 360.0*turns;
+            ok = astMtrSolveVec( naxis, mat, shift );
+         }
+
+/* Store the new reference pixel. */
+         for( j = 0; j < naxis && ok; j++ ) {
+            if( shift[ j ] != 0.0 ) {
+               crpix[ j ] += shift[ j ];
+               SetValue( ret, FormatKey( "CRPIX", j + 1, -1, ' ', status ),
+                         (void *) ( crpix + j ), AST__FLOAT, NULL, status );
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   crpix = astFree( crpix );
+   shift = astFree( shift );
+   mat = astFree( mat );
+}
+
 static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                                const char *method, const char *class, int *status ){
 /*
@@ -32675,7 +32868,6 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    int axlat;                     /* Index of latitude axis */
    int axlon;                     /* Index of longitude axis */
    int diag;                      /* Sign of diagonal CDi_j element */
-   int dim;                       /* Length of pixel axis */
    int gotpcij;                   /* Does FitsChan contain any PCi_j keywords? */
    int i,j;                       /* Indices */
    int iaxis;                     /* Axis index */
@@ -33644,28 +33836,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    longitudes in the range [-180,+180]. The reference pixel (CRPIX) is at
    native longitude zero.  We need to check that the reference point is not
    so far outside the image that the entire image lies outside the range
-   [-180,+180]. If it is, we modify the CRPIX value by the number of
-   pixels corresponding to 360 degres of longitude in order to bring the
+   [-180,+180]. If it is, we modify the CRPIX values by the number of
+   pixels corresponding to 360 degrees of longitude in order to bring the
    array into the valid domain ([-180,+180]) of the projection. */
-         if( GetValue2( ret, this, FormatKey( "CDELT", axlon + 1, -1, s, status ),
-                        AST__FLOAT, (void *) &cdelti, 1, method, class, status ) &&
-             GetValue2( ret, this, FormatKey( "CRPIX", axlon + 1, -1, s, status ),
-                        AST__FLOAT, (void *) &dval, 0, method, class, status ) ) {
-
-/* We check if the mid point of the array is in the valiud longitude range. Use the
-   bottom left corner as a fallback if the image size is unknown. */
-            if( !GetValue( this, FormatKey( "NAXIS", axlon + 1, -1, ' ', status ),
-                           AST__INT, &dim, 0, 0, method, class, status ) ) {
-               dim = 0;
-            }
-
-            if( cdelti != 0.0 ) {
-               double offset = 0.5*( (double) dim + 1.0 );
-               dval = offset + AST__DR2D*palDrange( AST__DD2R*( dval - offset )*cdelti )/cdelti;
-               SetValue( ret, FormatKey( "CRPIX", axlon + 1, -1, s, status ),
-                         (void *) &dval, AST__FLOAT, CardComm( this, status ), status );
-            }
-         }
+         ShiftCAR( this, ret, axlon, method, class, status );
       }
 
 /* Replace RESTFREQ by RESTFRQ.

@@ -29,6 +29,10 @@
 *         units used, a spectral axis that is not quite linear, and spectra
 *         in which the number of channels is not known.
 *       - A logarithmic axis.
+*
+*     Finally, it checks the positions given by the header of an image with a
+*     CAR projection that has a distant reference pixel, and so has to be
+*     moved into the valid range of longitude.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -61,6 +65,8 @@
    other value, as a fraction of the value. */
 #define SKYERR 1.0E-12
 #define ROUNDERR 1.0E-14
+
+#define PI 3.1415926535897932
 
 static int failures = 0;
 
@@ -983,6 +989,87 @@ static void testlog( void ) {
    astEnd;
 }
 
+/* Images with a CAR projection and a distant reference pixel, so that the
+   native longitude (the longitude relative to that of the reference pixel) is
+   outside the range -180 to +180 degrees for which AST can use the projection.
+   The reference pixel has to be moved by a number of complete turns. The
+   native longitude may depend on any pixel axis, and any world axis may depend
+   on the same pixel axes. The reference point is on the equator, so the
+   longitude and latitude are the CRVAL values plus the change caused by the
+   matrix. */
+static void testcar( void ) {
+   static const struct {
+      const char *name;
+      double crpix[ 3 ], pc[ 3 ][ 3 ];
+   } image[] = {
+      { "car", { -500.0, 3.0, 5.0 },
+        { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } },
+      { "car-tilted", { -500.0, 3.0, 5.0 },
+        { { 0.984807753012208, -0.17364817766693, 0.0 },
+          { 0.17364817766693, 0.984807753012208, 0.0 }, { 0.0, 0.0, 1.0 } } },
+      { "car-transposed", { 3.0, -500.0, 5.0 },
+        { { 0.0, -1.0, 0.0 }, { 1.0, 0.0, 0.0 }, { 0.0, 0.0, 1.0 } } },
+      { "car-axis3", { 5.0, 3.0, -500.0 },
+        { { 0.0, 0.0, 1.0 }, { 0.0, 1.0, 0.0 }, { 1.0, 0.0, 0.0 } } },
+      { "car-coupled", { -500.0, 3.0, 5.0 },
+        { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.5, 0.0, 1.0 } } } };
+   static const char *const ctype[] = { "RA---CAR", "DEC--CAR", "FREQ" };
+   static const double crval[] = { 200.0, 0.0, 1.4E9 };
+   static const double cdelt[] = { -0.5, 0.5, 1.0E4 };
+   static const double pixel[][ 3 ] = { { 1.0, 1.0, 1.0 }, { 20.0, 1.0, 7.0 },
+                                        { 4.0, 20.0, 20.0 } };
+
+   for( int i = 0; i < 10; i++ ) {
+      const char *test = image[ i/2 ].name;
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      for( int j = 0; j < 3; j++ ) {
+         put( fc, "NAXIS%d  = 20", j + 1 );
+         put( fc, "CTYPE%d  = '%s'", j + 1, ctype[ j ] );
+         put( fc, "CRPIX%d  = %.15G", j + 1, image[ i/2 ].crpix[ j ] );
+         put( fc, "CRVAL%d  = %.15G", j + 1, crval[ j ] );
+         if( i%2 == 0 ) put( fc, "CDELT%d  = %.15G", j + 1, cdelt[ j ] );
+         for( int k = 0; k < 3; k++ ) {
+            double pc = image[ i/2 ].pc[ j ][ k ];
+            if( i%2 == 0 ) {
+               put( fc, "PC%d_%d   = %.15G", j + 1, k + 1, pc );
+            } else {
+               put( fc, "CD%d_%d   = %.15G", j + 1, k + 1, pc*cdelt[ j ] );
+            }
+         }
+      }
+      put( fc, "CUNIT3  = 'Hz'" );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+         astEnd;
+         continue;
+      }
+      for( int m = 0; m < 3; m++ ) {
+         double want[ 3 ], got[ 3 ];
+         for( int j = 0; j < 3; j++ ) {
+            want[ j ] = crval[ j ];
+            for( int k = 0; k < 3; k++ ) {
+               want[ j ] += cdelt[ j ]*image[ i/2 ].pc[ j ][ k ]*
+                            ( pixel[ m ][ k ] - image[ i/2 ].crpix[ k ] );
+            }
+         }
+         astTranN( fs, 1, 3, 1, pixel[ m ], 1, 3, 1, got );
+         double dlon = remainder( got[ 0 ]*180.0/PI - want[ 0 ], 360.0 );
+         double dlat = got[ 1 ]*180.0/PI - want[ 1 ];
+         if( !( fabs( dlon ) < 1.0E-9 && fabs( dlat ) < 1.0E-9 ) ) {
+            fail( test, "the position is wrong by (%.3g,%.3g) degrees", dlon,
+                  dlat );
+         }
+         if( !( fabs( got[ 2 ] - want[ 2 ] ) < 1.0E-3 ) ) {
+            fail( test, "the frequency is wrong by %.3g Hz", got[ 2 ] - want[ 2 ] );
+         }
+      }
+      astEnd;
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -996,6 +1083,7 @@ int main( void ) {
    testsmall();
    testspectra();
    testlog();
+   testcar();
 
    if( !astOK ) fail( "testfitsaxes", "an AST error was reported" );
    if( failures ) {
