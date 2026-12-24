@@ -1858,6 +1858,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        coordinate system had been changed. Always store LONPOLE if the native
 *        longitude of the fiducial point is not zero, as its default value is
 *        then not clear.
+*     24-DEC-2026 (TIMJ):
+*        SkyPole: use the default LONPOLE if the celestial poles are at the
+*        native poles, where it has no effect. An image with its reference
+*        point on the equator at a longitude of 180 degrees was given a
+*        LONPOLE of 180 degrees, and so could not be written with the
+*        FITS-IRAF or FITS-AIPS encoding.
 *class--
 */
 
@@ -31575,6 +31581,21 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
          if( alpha0 == AST__BAD ) alpha0 = 0.0;
          alpha0 *= AST__DD2R;
 
+/* The default LONPOLE value is zero if the celestial latitude at the
+   fiducial point is greater than or equal to the native latitude at the
+   fiducial point. Otherwise, the default is (+ or -) 180 degrees. */
+         deflonpole = ( delta0 >= theta0 ) ? 0.0 : AST__DPI;
+
+/* If the celestial pole is at a native pole, its native longitude found above
+   is arbitrary, and (unless the fiducial point is also at a native pole, see
+   below) LONPOLE has no effect. So use the default value, relative to the
+   native longitude of the fiducial point. Any value that differs from that
+   longitude by 90 degrees should be avoided, since LATPOLE may then be needed.
+   The test for a pole is the one that a SphMap uses. */
+         if( fabs( cos( ptr1[ axlat ][ 0 ] ) ) < 1000.0*DBL_EPSILON ) {
+            ptr1[ axlon ][ 0 ] = phi0 + deflonpole;
+         }
+
 /* The default value of the LATPOLE is defined by equation 8 of FITS-WCS
    paper II (taking the +ve signs). Find this value. */
          if( WcsNatPole( NULL, map2, alpha0, delta0, 999.0, ptr1[ axlon ],
@@ -31613,20 +31634,12 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
          }
          lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
 
-/* The default LONPOLE value is zero if the celestial latitude at the
-   fiducial point is greater than or equal to the native latitude at the
-   fiducial point. Otherwise, the default is (+ or -) 180 degrees. If LONPOLE
-   takes the default value, replace it with AST__BAD to prevent an explicit
-   keyword being stored in the FitsChan. A rounding error may give a value just
-   below 360 degrees where the default is zero, so compare them as angles. The
-   FITS Standard adds the native longitude of the fiducial point to these
-   defaults, but FITS-WCS paper II does not, so always store a value if it is
-   not zero. */
-         if( delta0 >= theta0 ){
-            deflonpole = 0.0;
-         } else {
-            deflonpole = AST__DPI;
-         }
+/* If LONPOLE takes the default value, replace it with AST__BAD to prevent an
+   explicit keyword being stored in the FitsChan. A rounding error may give a
+   value just below 360 degrees where the default is zero, so compare them as
+   angles. The FITS Standard adds the native longitude of the fiducial point to
+   the default values used above, but FITS-WCS paper II does not, so always
+   store a value if it is not zero. */
          if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) {
             lonpole = ZEROANG( phi0 ) ? AST__BAD : deflonpole;
          }

@@ -1988,6 +1988,29 @@ static void checkglsencs( int errbase, double lon, double lat, int *status ) {
    }
 }
 
+/* Report an error unless two FrameSets give the same positions. */
+static void checksame( int errnum, const char *text, AstFrameSet *fs1,
+                       AstFrameSet *fs2, int *status ) {
+   double a1, a2, b1, b2, x, y;
+
+   if( !astOK ) return;
+   for( x = 1.0; x < 101.0; x += 33.0 ) {
+      for( y = 1.0; y < 81.0; y += 26.0 ) {
+         a1 = b1 = a2 = b2 = AST__BAD;
+         if( fs1 ) astTran2( fs1, 1, &x, &y, 1, &a1, &b1 );
+         if( fs2 ) astTran2( fs2, 1, &x, &y, 1, &a2, &b2 );
+         if( a1 == AST__BAD || a2 == AST__BAD ||
+             fabs( sin( 0.5*( a2 - a1 ) )*cos( b1 ) ) > 1.0E-11 ||
+             fabs( b2 - b1 ) > 1.0E-11 ) {
+            printf( "%s: pixel (%g,%g) is at (%.10g,%.10g), not (%.10g,%.10g)\n",
+                    text, x, y, a2, b2, a1, b1 );
+            stopit( errnum, "wrong position", status );
+            return;
+         }
+      }
+   }
+}
+
 /* A header with the AIPS GLS projection has a graticule that is not rotated,
    whatever its reference latitude (FITS-WCS paper II section 6.1.4). Check
    that it is read so, and that a FrameSet with an SFL projection is written
@@ -2180,6 +2203,50 @@ static void testshifted( int errbase, int *status ) {
    }
 }
 
+/* If the reference point of a cylindrical projection is on the celestial
+   equator, the celestial poles are at the native poles, and LONPOLE has no
+   effect. Check that such an image can be written in the encodings that have no
+   LONPOLE keyword, whatever its reference longitude, and that the others do not
+   include it. */
+static void testequator( int errbase, int *status ) {
+   static const double lons[] = { 0.0, 80.0, 180.0, 266.4 };
+   static const char *const encs[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                       "FITS-AIPS", "FITS-AIPS++" };
+   AstFitsChan *out;
+   AstFrameSet *fs, *fs2;
+   char text[ 80 ];
+   double lonpole;
+   int i, j;
+
+   for( i = 0; astOK && i < 4; i++ ) {
+      astBegin;
+      fs = astRead( glsheader( "CAR", lons[ i ], 0.0, ' ', status ) );
+      for( j = 0; j < 5; j++ ) {
+         snprintf( text, sizeof( text ), "CAR in %s, longitude %g", encs[ j ],
+                   lons[ i ] );
+         out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ] );
+         astPutFits( out, "NAXIS   = 2", 0 );
+         astPutFits( out, "NAXIS1  = 100", 0 );
+         astPutFits( out, "NAXIS2  = 80", 0 );
+         if( !fs || !astWrite( out, fs ) ) {
+            printf( "%s\n", text );
+            stopit( errbase, "header not written", status );
+         } else {
+            astClear( out, "Card" );
+            if( astGetFitsF( out, "LONPOLE", &lonpole ) ||
+                astGetFitsF( out, "LONGPOLE", &lonpole ) ) {
+               printf( "%s\n", text );
+               stopit( errbase + 1, "unnecessary LONPOLE", status );
+            }
+            astClear( out, "Card" );
+            fs2 = astRead( out );
+            checksame( errbase + 2, text, fs, fs2, status );
+         }
+      }
+      astEnd;
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -2233,6 +2300,10 @@ int main( void ) {
 
    /* Images with a shifted fiducial point. */
    testshifted( 12460, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* A reference point on the celestial equator. */
+   testequator( 12470, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable
