@@ -1637,6 +1637,14 @@ if(PLPLOT_FOUND)
     target_include_directories(testplotter SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplotter PRIVATE ${PLPLOT_LIBRARY_DIRS})
 
+    ast_add_test(testgrfplplot
+        SOURCES testgrfplplot.c plplotutil.c
+        NO_DEFAULT_GRF_LIBS
+        EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot> $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot> ${PLPLOT_LIBRARIES}
+    )
+    target_include_directories(testgrfplplot SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_link_directories(testgrfplplot PRIVATE ${PLPLOT_LIBRARY_DIRS})
+
     ast_add_test(testplot3d_c
         SOURCES testplot3d.c plplotutil.c
         NO_DEFAULT_GRF_LIBS

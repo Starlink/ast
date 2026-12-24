@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 142 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 142 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (142 default + 20 conditional PLplot + 1 optional)
+### Test inventory (142 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -255,6 +255,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers a MatrixMap that is fed with a constant, whose contribution to the other axes must survive astSimplify.
   It covers a matrix whose inverse has an element that should be zero, which must not be changed by rounding errors.
   It covers the other functions that solve a matrix: the iterative inverses of PolyMap, SplineMap and ChebyMap must not depend on the units of the outputs, a PolyMap whose outputs are not independent must have no inverse position in two, three or four dimensions, astResample and astRebinSeq must conserve flux between 3-D grids of very different pixel size, and astQuadApprox must fit a quadratic exactly over a region of any size and offset.
+- testgrfplplot (conditional on PLplot) — `astGAttr` in the PLplot module must return the value of each graphics attribute, so that a Plot can restore it.
+  It draws text, markers, curves, a border and a grid with a Plot that has its own settings, and checks that the attributes are then the same as before.
 - testalign — the Mapping that astConvert finds between the pixels of two images must be accurate.
   It covers images whose reference points differ by between a microarcsecond and 10 milliarcseconds, with pixels of several sizes.
   It must also be linear if the two images have the same projection and reference point: it covers headers of which only one has the LONPOLE and LATPOLE keywords or a projection parameter with its default value, or has values rounded to 14 digits.
