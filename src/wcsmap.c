@@ -285,6 +285,13 @@ f     The WcsMap class does not define any new routines beyond those
 *     16-NOV-2026 (TIMJ):
 *        Dump: use snprintf to format the comment that names the
 *        projection.
+*     24-DEC-2026 (TIMJ):
+*        CanMerge: ignore the projection parameters for the longitude axis
+*        (except in a TPN projection), since they have no effect on the
+*        WcsMap, and use the default value for any other parameter that has
+*        not been set. A WcsMap was not cancelled by the inverse of an
+*        equivalent one if only one of them had been given explicit values,
+*        such as that of the LONPOLE keyword.
 *class--
 */
 
@@ -915,6 +922,8 @@ static int CanMerge( AstMapping *map1, int inv1, AstMapping *map2, int inv2, int
    AstWcsMap *wcs1;               /* Pointer to first WcsMap */
    AstWcsMap *wcs2;               /* Pointer to second WcsMap */
    int m;                         /* Projection parameter index */
+   int np;                        /* Number of parameters to compare */
+   int np2;                       /* Number of parameters in second WcsMap */
    int ret;                       /* Can the Mappings be merged? */
    int i;                         /* Axis index */
 
@@ -945,30 +954,33 @@ static int CanMerge( AstMapping *map1, int inv1, AstMapping *map2, int inv2, int
             if( astGetWcsAxis( wcs1, 0 ) == astGetWcsAxis( wcs2, 0 ) &&
                 astGetWcsAxis( wcs1, 1 ) == astGetWcsAxis( wcs2, 1 ) ){
 
-/* We nopw check the projection parameters are equal. Assume they are for
+/* We now check the projection parameters are equal. Assume they are for
    the moment. */
                ret = 1;
 
-/* Check the parameters for each axis in turn. */
-               for( i = 0; i < astGetNin( wcs1 ); i++ ){
+/* Check the parameters for each axis in turn. Those for the longitude axis
+   have no effect on the WcsMap, except in a TPN projection. They describe
+   how the native spherical coordinates are related to the sky (for instance,
+   parameter 3 is the value of LONPOLE), which is not part of the
+   projection. */
+               for( i = 0; i < astGetNin( wcs1 ) && ret; i++ ){
+                  if( i != astGetWcsAxis( wcs1, 0 ) ||
+                      astGetWcsType( wcs1 ) == AST__TPN ) {
 
-/* If the two WcsMaps have a different number of parameters for this axes,
-   they cannot merge. */
-                  if( GetNP( wcs1, i, status ) != GetNP( wcs2, i, status ) ){
-                     ret = 0;
-                     break;
-
-/* Otherwise, check each parameter value in turn. If any are found which
-   are not equal, the WcsMaps cannot merge. */
-                  } else {
-                     for( m = 0; m < GetNP( wcs1, i, status ); m++ ){
+/* Check each parameter value in turn. If any are found which are not equal,
+   the WcsMaps cannot merge. One WcsMap may have values for more parameters
+   than the other. The default value is used for a parameter that has not been
+   set, and this is AST__BAD if it has no default. */
+                     np = GetNP( wcs1, i, status );
+                     np2 = GetNP( wcs2, i, status );
+                     if( np2 > np ) np = np2;
+                     for( m = 0; m < np; m++ ){
                         if( !EQUAL( astGetPV( wcs1, i, m ),
                                     astGetPV( wcs2, i, m ) ) ){
                            ret = 0;
                            break;
                         }
                      }
-                     if( !ret ) break;
                   }
                }
             }

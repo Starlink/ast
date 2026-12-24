@@ -24,7 +24,9 @@
 *         supplies constants to both of them, or its inverse copies one of
 *         its outputs to an input that is otherwise unused.
 *       - WcsMaps: two projections that differ only in the number of
-*         projection parameters, and an inverted PermMap beside a WcsMap.
+*         projection parameters, two that differ only in parameters that
+*         have their default values or that the WcsMap does not use, and an
+*         inverted PermMap beside a WcsMap.
 *       - A PolyMap beside its own inverse, which must be left with the
 *         Invert value its owner gave it.
 *       - A TimeMap in which a conversion is followed by its inverse.
@@ -169,6 +171,32 @@ static int check( const char *what, void *map, const double *fwd,
    return nfail;
 }
 
+/* Check that a WcsMap with the attributes "attrs1", followed by the inverse of
+   one with the attributes "attrs2", simplifies to a UnitMap if "cancel" is
+   non-zero, and that it does not if "cancel" is zero. The forward
+   transformation of a WcsMap goes from the sky to the projection plane, so the
+   two are used in the order that goes from one projection plane to the other.
+   Returns the number of failures. */
+static int check_cancel( const char *what, int type, const char *attrs1,
+                         const char *attrs2, int cancel ) {
+   AstMapping *simp;
+   AstMapping *wcs1 = (AstMapping *) astWcsMap( 2, type, 1, 2, "%s", attrs1 );
+   AstMapping *wcs2 = (AstMapping *) astWcsMap( 2, type, 1, 2, "%s", attrs2 );
+   int nfail;
+
+   astInvert( wcs1 );
+   nfail = check( what, astCmpMap( wcs1, wcs2, 1, " " ), NULL, NULL, &simp );
+   if ( simp ) {
+      if ( !astIsAUnitMap( simp ) == !!cancel ) {
+         fprintf( stderr, "testmapmerge: %s: the projections %s\n", what,
+                  cancel ? "did not cancel" : "cancelled" );
+         nfail++;
+      }
+      simp = astAnnul( simp );
+   }
+   return nfail;
+}
+
 /* Return a Mapping with one input that no neighbour can absorb, and that
    has an inverse. */
 static AstMapping *nonlinear( void ) {
@@ -295,21 +323,21 @@ static int test_wcsmap( void ) {
    AstMapping *wcs1;
    AstMapping *wcs2;
    double con[] = { 5.0 };
-   double plane[ 2*NPOINT ] = { 0.1, 0.2, 0.3, 1.2, 1.1, 1.0 };
    int in2[] = { 1, 2 };
+   double sky[ 2*NPOINT ] = { 0.1, 0.2, 0.3, 1.2, 1.1, 1.0 };
    int nfail = 0;
    int out3[] = { 1, 2, -1 };
 
 /* Two zenithal perspective projections, the second of which has a
    projection parameter that the first does not, do not cancel.  The
-   forward transformation of a WcsMap goes from the projection plane to
-   the sky, so this goes from one projection plane to the other. */
+   forward transformation of a WcsMap goes from the sky to the projection
+   plane, so this goes from one position on the sky to another. */
    wcs1 = (AstMapping *) astWcsMap( 2, AST__AZP, 1, 2, " " );
    wcs2 = (AstMapping *) astWcsMap( 2, AST__AZP, 1, 2, "PV2_1=0.5" );
    astInvert( wcs2 );
    map = (AstMapping *) astCmpMap( wcs1, wcs2, 1, " " );
    nfail += check( "AZP projection, then the inverse of a different AZP "
-                   "projection", map, plane, NULL, &simp );
+                   "projection", map, sky, NULL, &simp );
    if ( simp ) {
       if ( astIsAUnitMap( simp ) ) {
          fprintf( stderr, "testmapmerge: two different AZP projections "
@@ -334,6 +362,31 @@ static int test_wcsmap( void ) {
       }
       simp = astAnnul( simp );
    }
+
+/* A parameter that is set to its default value makes no difference. */
+   nfail += check_cancel( "SIN projection with default parameters", AST__SIN,
+                          " ", "PV2_1=0,PV2_2=0", 1 );
+   nfail += check_cancel( "SIN projection with a different parameter", AST__SIN,
+                          "PV2_1=0", "PV2_1=0,PV2_2=0.1", 0 );
+
+/* Parameters 1 to 4 of the longitude axis describe how the native spherical
+   coordinates are related to the sky, which is not part of the projection.
+   The TPN projection is the exception, since they are the coefficients of a
+   polynomial there. */
+   nfail += check_cancel( "TAN projection with LONPOLE", AST__TAN, " ",
+                          "PV1_3=180", 1 );
+   nfail += check_cancel( "TAN projection with LONPOLE and LATPOLE", AST__TAN,
+                          "PV1_3=180,PV1_4=45", "PV1_3=30", 1 );
+   nfail += check_cancel( "CAR projection with a fiducial point", AST__CAR, " ",
+                          "PV1_0=1,PV1_1=20,PV1_2=30", 1 );
+   nfail += check_cancel( "TPN projection with one more coefficient", AST__TPN,
+                          "PV1_1=1,PV2_1=1", "PV1_1=1,PV1_4=0.1,PV2_1=1", 0 );
+   nfail += check_cancel( "TPN projection with a different coefficient",
+                          AST__TPN, "PV1_1=1,PV1_4=0.2,PV2_1=1",
+                          "PV1_1=1,PV1_4=0.1,PV2_1=1", 0 );
+   nfail += check_cancel( "TPN projection with the same coefficients", AST__TPN,
+                          "PV1_1=1,PV1_4=0.1,PV2_1=1",
+                          "PV1_1=1,PV1_4=0.1,PV2_1=1", 1 );
 
 /* A PermMap that adds an axis, then a WcsMap, both used in the inverse
    direction.  The PermMap came out of the swap the wrong way round. */

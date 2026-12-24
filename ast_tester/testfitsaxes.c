@@ -37,6 +37,9 @@
 *       - Maps of the whole sky in which the coordinate system has been
 *         changed. The celestial coordinates at one edge of the map are also
 *         those at another edge.
+*       - Images in every projection, with the reference point at a pole or
+*         elsewhere, that cover 20 degrees or the whole sky. The LONPOLE and
+*         LATPOLE keywords must be written only if they are needed.
 *       - Arrays with a pixel axis that has no effect on the world
 *         coordinates. These must not be written, since the matrix in the
 *         header would be singular, unless the header shows that the axis has
@@ -87,6 +90,11 @@
    coordinates, in pixels. The second value is for look-up tables. */
 #define PIXTOL 1.0E-4
 #define TABPIXTOL 1.0
+
+/* The same two limits for the CSC projection. It is defined by one polynomial
+   for each direction, and they are not exactly the inverse of each other. */
+#define CSCTOL 1.0E-3
+#define CSCPIXTOL 0.1
 
 /* The rounding error allowed in a celestial position, in radians, and in any
    other value, as a fraction of the value. */
@@ -1350,6 +1358,105 @@ static void testwholesky( void ) {
    }
 }
 
+/* Images in every projection, with and without the LONPOLE keyword. */
+static void testprojections( void ) {
+
+/* The projections and their parameters, with the native latitude of the
+   reference point. */
+   static const struct {
+      const char *name;
+      double theta0, pv[ 3 ];
+   } proj[] = {
+      { "AZP", 90.0, { 2.0, 0.0, 0.0 } }, { "TAN", 90.0, { 0.0, 0.0, 0.0 } },
+      { "STG", 90.0, { 0.0, 0.0, 0.0 } }, { "SIN", 90.0, { 0.0, 0.0, 0.0 } },
+      { "ARC", 90.0, { 0.0, 0.0, 0.0 } }, { "ZPN", 90.0, { 1.0, 0.0, 0.1 } },
+      { "ZEA", 90.0, { 0.0, 0.0, 0.0 } }, { "AIR", 90.0, { 45.0, 0.0, 0.0 } },
+      { "CYP", 0.0, { 1.0, 0.7, 0.0 } }, { "CEA", 0.0, { 0.5, 0.0, 0.0 } },
+      { "CAR", 0.0, { 0.0, 0.0, 0.0 } }, { "MER", 0.0, { 0.0, 0.0, 0.0 } },
+      { "SFL", 0.0, { 0.0, 0.0, 0.0 } }, { "PAR", 0.0, { 0.0, 0.0, 0.0 } },
+      { "MOL", 0.0, { 0.0, 0.0, 0.0 } }, { "AIT", 0.0, { 0.0, 0.0, 0.0 } },
+      { "COP", 45.0, { 45.0, 25.0, 0.0 } }, { "COE", 45.0, { 45.0, 25.0, 0.0 } },
+      { "COD", 45.0, { 45.0, 25.0, 0.0 } }, { "COO", 45.0, { 45.0, 25.0, 0.0 } },
+      { "BON", 0.0, { 45.0, 0.0, 0.0 } }, { "PCO", 0.0, { 0.0, 0.0, 0.0 } },
+      { "TSC", 0.0, { 0.0, 0.0, 0.0 } }, { "CSC", 0.0, { 0.0, 0.0, 0.0 } },
+      { "QSC", 0.0, { 0.0, 0.0, 0.0 } }, { "HPX", 0.0, { 4.0, 3.0, 0.0 } } };
+
+/* The latitude of the reference point. */
+   static const double dec[] = { -90.0, -30.0, 60.0, 90.0 };
+
+/* The size of a pixel in degrees, and whether LONPOLE is included with its
+   default value (1) or another value (2). In the last form the coordinate
+   system is changed after the header has been read, which changes the value of
+   LONPOLE. */
+   static const struct {
+      const char *name;
+      double pixel;
+      int lonpole;
+   } form[] = {
+      { "small", 0.2, 0 }, { "wide", 3.6, 0 }, { "wide-default", 3.6, 1 },
+      { "small-lonpole", 0.2, 2 }, { "wide-lonpole", 3.6, 2 },
+      { "small-ecliptic", 0.2, 0 } };
+   static const int dim[] = { 100, 100 };
+   int nproj = sizeof( proj )/sizeof( *proj );
+   char test[ 60 ];
+
+   for( int i = 0; i < nproj*4*6; i++ ) {
+      int iproj = i/24, idec = ( i/6 ) % 4, iform = i % 6;
+      const char *name = proj[ iproj ].name;
+      int cube = !strcmp( name + 1, "SC" ), csc = !strcmp( name, "CSC" );
+      double lonpole = ( dec[ idec ] >= proj[ iproj ].theta0 ) ? 0.0 : 180.0;
+
+/* If the reference point is at a celestial pole, but not at a native one, the
+   default is the only possible value of LONPOLE. */
+      if( form[ iform ].lonpole == 2 ) {
+         if( fabs( dec[ idec ] ) == 90.0 && proj[ iproj ].theta0 != 90.0 ) {
+            continue;
+         }
+         lonpole += 30.0;
+      }
+
+      astBegin;
+      snprintf( test, sizeof( test ), "proj%d-%s-dec%g-%s", iproj + 1, name,
+                dec[ idec ], form[ iform ].name );
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      put( fc, "CTYPE1  = 'RA---%s'", name );
+      put( fc, "CTYPE2  = 'DEC--%s'", name );
+      put( fc, "RADESYS = 'ICRS'" );
+      put( fc, "CRVAL1  = 120.0" );
+      put( fc, "CRVAL2  = %.1f", dec[ idec ] );
+
+/* The faces of a cube cover native longitudes from -45 to 315 degrees. */
+      put( fc, "CRPIX1  = %.1f",
+           ( cube && form[ iform ].pixel > 1.0 ) ? 88.0 : 40.5 );
+      put( fc, "CRPIX2  = 45.5" );
+      put( fc, "CDELT1  = %.1f", -form[ iform ].pixel );
+      put( fc, "CDELT2  = %.1f", form[ iform ].pixel );
+      for( int m = 0; m < 3; m++ ) {
+         double pv = proj[ iproj ].pv[ m ];
+         if( pv != 0.0 ) put( fc, "PV2_%d   = %.1f", m + 1, pv );
+      }
+      if( form[ iform ].lonpole ) put( fc, "LONPOLE = %.1f", lonpole );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+      } else {
+         if( iform == 5 ) astSetC( fs, "System", "ECLIPTIC" );
+         checkwrite( test, fs, dim, 0, csc ? CSCTOL : TOL,
+                     csc ? CSCPIXTOL : PIXTOL );
+
+/* The original header did not need LONPOLE and LATPOLE in the first two forms,
+   so the new one does not need them either. */
+         fc = writeheader( test, fs, dim, 0 );
+         if( fc && iform < 2 && ( astTestFits( fc, "LONPOLE", NULL ) ||
+                                  astTestFits( fc, "LATPOLE", NULL ) ) ) {
+            fail( test, "the header has a LONPOLE or LATPOLE keyword" );
+         }
+      }
+      astEnd;
+   }
+}
+
 /* Images of a cube with an extra pixel axis that has no effect on the world
    coordinates. It has several pixels, or its length is not known. */
 static void testunused( void ) {
@@ -1531,6 +1638,7 @@ int main( int argc, char **argv ) {
    testlog();
    testcross();
    testwholesky();
+   testprojections();
    testunused();
    testnaxis();
    testcar();

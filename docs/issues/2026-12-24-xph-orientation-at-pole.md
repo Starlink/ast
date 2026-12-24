@@ -79,6 +79,4 @@ The images in the table that are written correctly in spite of the fault are tho
 
 If the reference point is at both a native and a celestial pole, transform a different point, such as the one on the celestial equator with the same celestial longitude as `CRVAL1`.
 If `phi` is its native longitude, then `LONPOLE` is `phi - 180` degrees at the north celestial pole and `phi` at the south celestial pole.
-The change to `CanMerge` described in `2026-12-24-explicit-lonpole-stops-cancelling.md` is needed as well.
-Without it, an image at the south celestial pole that has a `LONPOLE` card of 0 or 180 is refused.
-With both changes every image in the table is written correctly, and all of the existing tests still pass.
+With that change every image in the table is written correctly, and all of the existing tests still pass.

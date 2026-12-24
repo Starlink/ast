@@ -241,7 +241,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   Each case is a small compound Mapping for which the code that merges one class with its neighbours, or swaps it with them, used to give a Mapping that was not equivalent, report an error, or read or write memory it should not have.
   Every Mapping is simplified, and must keep its numbers of inputs and outputs and give the same results from its forward and inverse transformations.
   It covers a PermMap created without one of its permutation arrays, an inverted PermMap with more inputs than outputs, and a PermMap that supplies constants to two Mappings in parallel.
-  It covers WcsMaps that differ only in the number of projection parameters, an inverted PermMap beside a WcsMap, a PolyMap beside its own inverse, and a TimeMap conversion followed by its inverse.
+  It covers WcsMaps that differ only in the number of projection parameters, or only in parameters that have their default values or that the WcsMap does not use, an inverted PermMap beside a WcsMap, a PolyMap beside its own inverse, and a TimeMap conversion followed by its inverse.
   It covers a full MatrixMap that is really diagonal and is used inverted, a MatrixMap with no inverse that is used inverted, and diagonal MatrixMaps with different numbers of inputs and outputs beside a WinMap.
   It covers a WinMap beside a unit MatrixMap, beside two Mappings in parallel, with a scale of zero, and followed by a MatrixMap that discards an axis the WinMap shifts.
   It covers astEqual for MathMaps whose functions differ only in their last operation or are a single constant, since astEqual decides whether a Mapping cancels with the inverse of its neighbour, and a SwitchMap followed by the inverse of a SwitchMap with a different route.
@@ -257,6 +257,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers the other functions that solve a matrix: the iterative inverses of PolyMap, SplineMap and ChebyMap must not depend on the units of the outputs, a PolyMap whose outputs are not independent must have no inverse position in two, three or four dimensions, astResample and astRebinSeq must conserve flux between 3-D grids of very different pixel size, and astQuadApprox must fit a quadratic exactly over a region of any size and offset.
 - testalign — the Mapping that astConvert finds between the pixels of two images must be accurate.
   It covers images whose reference points differ by between a microarcsecond and 10 milliarcseconds, with pixels of several sizes.
+  It must also be linear if the two images have the same projection and reference point: it covers headers of which only one has the LONPOLE and LATPOLE keywords or a projection parameter with its default value, or has values rounded to 14 digits.
 - testfitswrite — an unusual FrameSet must be written to a FITS header without harm.
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
@@ -274,6 +275,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers look-up tables for a spectral axis, a simple axis and a pair of celestial axes, for every order of the pixel and world axes.
   It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
+  It covers small and large images in every projection, with the reference point at several declinations, which must not be given LONPOLE and LATPOLE keywords that they do not need.
   It covers CAR images whose reference pixel must be moved by whole turns.
   With a directory as its argument it saves the headers, and the `wcsdiff_written` ctest then compares them with wcslib using `wcsdiff.py` (skipped if the Python found at configure time cannot import astropy and numpy).
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.

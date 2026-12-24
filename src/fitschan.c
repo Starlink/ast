@@ -1811,6 +1811,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     24-DEC-2026 (TIMJ):
 *        ScalePolyInputs: work out the size of each array of coefficients
 *        with size_t arithmetic, so that the product cannot overflow an int.
+*     24-DEC-2026 (TIMJ):
+*        SkyPole: compare LONPOLE with its default value as an angle. A
+*        rounding error could give a value just below 360 degrees when the
+*        default is zero, and an unnecessary LONPOLE keyword was then written.
 *class--
 */
 
@@ -31294,7 +31298,8 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    fiducial point is greater than or equal to the native latitude at the
    fiducial point. Otherwise, the default is (+ or -) 180 degrees. If LONPOLE
    takes the default value, replace it with AST__BAD to prevent an explicit
-   keyword being stored in the FitsChan. */
+   keyword being stored in the FitsChan. A rounding error may give a value just
+   below 360 degrees where the default is zero, so compare them as angles. */
          GetFiducialNSC( map2, &phi0, &theta0, status );
          lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
          if( delta0 >= theta0 ){
@@ -31302,7 +31307,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
          } else {
             deflonpole = AST__DPI;
          }
-         if( EQUALANG( lonpole, deflonpole ) ) lonpole = AST__BAD;
+         if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) lonpole = AST__BAD;
       }
 
 /* Convert from radians to degrees. */

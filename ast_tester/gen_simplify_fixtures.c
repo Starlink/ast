@@ -2350,11 +2350,13 @@ static void gen_negative_fixtures_4(const char *dir) {
         cm = astAnnul(cm); unm = astAnnul(unm); sm = astAnnul(sm);
     }
 
-    /* wcsmap-10: two WcsMaps with different projection parameters */
+    /* wcsmap-10: two WcsMaps with different projection parameters. TPN is the
+       only projection in which a parameter of the longitude axis has any effect
+       on a WcsMap. */
     {
         if (!astOK) astClearStatus;
-        AstWcsMap *w1 = astWcsMap(2, AST__TAN, 1, 2, "PV1_1=0.5");
-        AstWcsMap *w2 = astWcsMap(2, AST__TAN, 1, 2, "PV1_1=1.0");
+        AstWcsMap *w1 = astWcsMap(2, AST__TPN, 1, 2, "PV1_1=0.5");
+        AstWcsMap *w2 = astWcsMap(2, AST__TPN, 1, 2, "PV1_1=1.0");
         astInvert(w2);
         AstCmpMap *cm = astCmpMap(w1, w2, 1, " ");
         write_negative_fixture(dir, "neg_wcs_different_params", (AstMapping*)cm);
