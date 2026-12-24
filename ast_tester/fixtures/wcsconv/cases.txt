@@ -80,6 +80,39 @@ zpx_native | wcsconv/inputs/zpx.head | wcsconv/expected/zpx.native | native |  |
 freq-log_native | wcsconv/inputs/freq-log.head | wcsconv/expected/freq-log.native | native |  |
 freq-f2w_native | wcsconv/inputs/freq-f2w.head | wcsconv/expected/freq-f2w.native | native |  |
 tan-pv0_native | wcsconv/inputs/tan-pv0.head | wcsconv/expected/tan-pv0.native | native |  |
+# In the fiducial-* headers a non-zero PVi_0 on the longitude axis moves the
+# fiducial point, which has the CRPIX and CRVAL values, away from the
+# reference point of the projection.  fiducial-lonpole and fiducial-latpole
+# also give a PVi_3 or PVi_4 that differs from the LONPOLE or LATPOLE keyword,
+# and fiducial-defpole relies on the default LONPOLE.
+fiducial-ait_native | wcsconv/inputs/fiducial-ait.head | wcsconv/expected/fiducial-ait.native | native |  |
+fiducial-ait_fits-wcs | wcsconv/inputs/fiducial-ait.head | wcsconv/expected/fiducial-ait.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-bon_native | wcsconv/inputs/fiducial-bon.head | wcsconv/expected/fiducial-bon.native | native |  |
+fiducial-bon_fits-wcs | wcsconv/inputs/fiducial-bon.head | wcsconv/expected/fiducial-bon.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-car_native | wcsconv/inputs/fiducial-car.head | wcsconv/expected/fiducial-car.native | native |  |
+fiducial-car_fits-wcs | wcsconv/inputs/fiducial-car.head | wcsconv/expected/fiducial-car.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-cea_native | wcsconv/inputs/fiducial-cea.head | wcsconv/expected/fiducial-cea.native | native |  |
+fiducial-cea_fits-wcs | wcsconv/inputs/fiducial-cea.head | wcsconv/expected/fiducial-cea.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-coe_native | wcsconv/inputs/fiducial-coe.head | wcsconv/expected/fiducial-coe.native | native |  |
+fiducial-coe_fits-wcs | wcsconv/inputs/fiducial-coe.head | wcsconv/expected/fiducial-coe.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-cube_native | wcsconv/inputs/fiducial-cube.head | wcsconv/expected/fiducial-cube.native | native |  |
+fiducial-cube_fits-wcs | wcsconv/inputs/fiducial-cube.head | wcsconv/expected/fiducial-cube.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-defpole_native | wcsconv/inputs/fiducial-defpole.head | wcsconv/expected/fiducial-defpole.native | native |  |
+fiducial-defpole_fits-wcs | wcsconv/inputs/fiducial-defpole.head | wcsconv/expected/fiducial-defpole.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-hpx_native | wcsconv/inputs/fiducial-hpx.head | wcsconv/expected/fiducial-hpx.native | native |  |
+fiducial-hpx_fits-wcs | wcsconv/inputs/fiducial-hpx.head | wcsconv/expected/fiducial-hpx.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-latpole_native | wcsconv/inputs/fiducial-latpole.head | wcsconv/expected/fiducial-latpole.native | native |  |
+fiducial-latpole_fits-wcs | wcsconv/inputs/fiducial-latpole.head | wcsconv/expected/fiducial-latpole.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-lonpole_native | wcsconv/inputs/fiducial-lonpole.head | wcsconv/expected/fiducial-lonpole.native | native |  |
+fiducial-lonpole_fits-wcs | wcsconv/inputs/fiducial-lonpole.head | wcsconv/expected/fiducial-lonpole.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-sfl_native | wcsconv/inputs/fiducial-sfl.head | wcsconv/expected/fiducial-sfl.native | native |  |
+fiducial-sfl_fits-wcs | wcsconv/inputs/fiducial-sfl.head | wcsconv/expected/fiducial-sfl.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-szp_native | wcsconv/inputs/fiducial-szp.head | wcsconv/expected/fiducial-szp.native | native |  |
+fiducial-szp_fits-wcs | wcsconv/inputs/fiducial-szp.head | wcsconv/expected/fiducial-szp.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-tan_native | wcsconv/inputs/fiducial-tan.head | wcsconv/expected/fiducial-tan.native | native |  |
+fiducial-tan_fits-wcs | wcsconv/inputs/fiducial-tan.head | wcsconv/expected/fiducial-tan.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-tsc_native | wcsconv/inputs/fiducial-tsc.head | wcsconv/expected/fiducial-tsc.native | native |  |
+fiducial-tsc_fits-wcs | wcsconv/inputs/fiducial-tsc.head | wcsconv/expected/fiducial-tsc.fits-wcs | fits-wcs | FitsDigits=8 |
 tnx-cheb_native | wcsconv/inputs/tnx-cheb.head | wcsconv/expected/tnx-cheb.native | native |  | astequal
 grism_native | wcsconv/inputs/grism.head | wcsconv/expected/grism.native | native |  |
 grism_fits-wcs | wcsconv/inputs/grism.head | wcsconv/expected/grism.fits-wcs | fits-wcs | FitsDigits=8 |

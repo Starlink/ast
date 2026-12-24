@@ -1,0 +1,20 @@
+SIMPLE  =                    T / Fiducial point away from the reference point   
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    2                                                  
+NAXIS1  =                  100                                                  
+NAXIS2  =                   80                                                  
+CTYPE1  = 'RA---AIT'           / Type of co-ordinate on axis 1                  
+CRPIX1  =                 40.0 / Reference pixel on axis 1                      
+CDELT1  =                 -0.2 / Pixel size on axis 1                           
+CRVAL1  =                 10.0 / Value at ref. pixel on axis 1                  
+CTYPE2  = 'DEC--AIT'           / Type of co-ordinate on axis 2                  
+CRPIX2  =                 30.0 / Reference pixel on axis 2                      
+CDELT2  =                  0.2 / Pixel size on axis 2                           
+CRVAL2  =                 50.0 / Value at ref. pixel on axis 2                  
+RADESYS = 'ICRS    '           / Reference frame for RA/DEC values              
+PV1_0   =                  1.0 / Put the fiducial point at the origin           
+PV1_1   =                 20.0 / Native longitude of the fiducial point         
+PV1_2   =                 35.0 / Native latitude of the fiducial point          
+LONPOLE =                 20.0 / Native longitude of the celestial pole         
+PV1_3   =                 20.0 / Projection parameter                           
+END                                                                             
