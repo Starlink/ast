@@ -1319,6 +1319,7 @@ if(HAVE_PTHREADS)
                 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
         endif()
     endif()
+    ast_add_test(testlockcontention EXTRA_LIBS Threads::Threads)
 endif()
 
 # --- Grid smoke tests (no PLplot dependency) ---

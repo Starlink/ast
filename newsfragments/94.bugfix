@@ -1,0 +1,1 @@
+astLock no longer deadlocks when several threads are competing for the same Object and are willing to wait for it. Calling astUnlock on an Object that is locked by another thread now always reports an error, where it could previously crash.

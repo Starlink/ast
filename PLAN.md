@@ -358,6 +358,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testthreadunload (conditional on pthreads and dladdr) — a thread that has used
   AST can exit after the module that brought AST into the process has been
   unloaded with dlclose.
+- testlockcontention (conditional on pthreads) — several threads can compete for
+  the lock on one Object, with and without waiting for it, without deadlocking,
+  and unlocking an Object that is locked by another thread reports an error.
 
 **Optional manual stress test:**
 - testhuge_c
