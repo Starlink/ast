@@ -21,6 +21,12 @@
  * HPCEQ is checked against sunpy's conversion of a helioprojective
  * position seen by an observer away from the Earth, which depends on the
  * direction of the solar rotation axis.
+ *
+ * Conversions between HPC and HPR are checked against the relationship
+ * between the two systems given by Thompson (2006, A&A 449, 791): HPR
+ * longitude is the position angle about the centre of the solar disc, from
+ * solar north through east, and HPR latitude is the angular distance from
+ * the centre of the disc, less 90 degrees.
  */
 #include "ast.h"
 #include <math.h>
@@ -79,6 +85,33 @@ static void check_cvt( const char *cvt, int nargs, const double *args,
       failed = 1;
    }
    astEnd;
+}
+
+/* Transform one position (degrees) through the supplied SlaMap in the
+   given direction and compare the result with the wanted values (degrees).
+   The tolerance is in radians.  Bad values are not converted. */
+static void check_map( const char *what, AstSlaMap *sm, int forward,
+                       double lon, double lat, double lon_want,
+                       double lat_want, double tol ) {
+   double lonout, latout;
+
+   if( lon != AST__BAD ) lon *= AST__DD2R;
+   if( lat != AST__BAD ) lat *= AST__DD2R;
+   if( lon_want != AST__BAD ) lon_want *= AST__DD2R;
+   if( lat_want != AST__BAD ) lat_want *= AST__DD2R;
+
+   astTran2( sm, 1, &lon, &lat, forward, &lonout, &latout );
+   if( !astOK ) {
+      astClearStatus;
+      printf( "Error: %s raised an AST error\n", what );
+      failed = 1;
+   } else if( !( fabs( lonout - lon_want ) <= tol &&
+                 fabs( latout - lat_want ) <= tol ) ) {
+      printf( "Error: %s gives (%.10f,%.10f) deg, expected "
+              "(%.10f,%.10f)\n", what, lonout*AST__DR2D, latout*AST__DR2D,
+              lon_want*AST__DR2D, lat_want*AST__DR2D );
+      failed = 1;
+   }
 }
 
 static void check_prec( double ep0, double ep1, double ra_want,
@@ -161,6 +194,35 @@ int main( void ) {
       check_cvt( "HPCEQ", 4, hpc, 0.0833332746*AST__DD2R,
                  -0.1249996695*AST__DD2R, 189.823416*AST__DD2R,
                  -0.948012*AST__DD2R, 5.0E-8 );
+
+/* The same position in Helioprojective-Radial coordinates, by each of the
+   two conversions in each direction.  The centre of the disc is at a
+   latitude of -90 degrees. */
+      astBegin;
+      sm = astSlaMap( 0, " " );
+      astSlaAdd( sm, "HPCEQ", 4, hpc );
+      astSlaAdd( sm, "EQHPR", 4, hpc );
+      check_map( "HPC to HPR", sm, 1, 0.0833332746, -0.1249996695,
+                 213.69006753, -89.84976904, 1.0E-10 );
+      check_map( "Inverse of HPC to HPR", sm, 0, 213.69006753, -89.84976904,
+                 0.0833332746, -0.1249996695, 1.0E-10 );
+
+      sm = astSlaMap( 0, " " );
+      astSlaAdd( sm, "HPREQ", 4, hpc );
+      astSlaAdd( sm, "EQHPC", 4, hpc );
+      check_map( "HPR to HPC", sm, 1, 213.69006753, -89.84976904,
+                 0.0833332746, -0.1249996695, 1.0E-10 );
+      check_map( "Inverse of HPR to HPC", sm, 0, 0.0833332746, -0.1249996695,
+                 213.69006753, -89.84976904, 1.0E-10 );
+
+/* A bad latitude stays bad. */
+      sm = astSlaMap( 0, " " );
+      astSlaAdd( sm, "HPREQ", 4, hpc );
+      check_map( "HPR to J2000 (bad)", sm, 1, 213.69006753, AST__BAD,
+                 AST__BAD, AST__BAD, 0.0 );
+      check_map( "J2000 to HPR (bad)", sm, 0, 189.823416, AST__BAD,
+                 AST__BAD, AST__BAD, 0.0 );
+      astEnd;
       if( failed ) *status = 1;
    }
 

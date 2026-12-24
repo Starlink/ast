@@ -124,6 +124,8 @@
 *        Added protected astInitSlaMapVtab method.
 *     22-FEB-2006 (DSB):
 *        Added cvtextra to the AstSlaMap structure.
+*     24-DEC-2026 (TIMJ):
+*        Note that the library does not use AST__SOLRAD.
 *-
 */
 
@@ -167,7 +169,9 @@
 #define AST__AU 1.49597870E11
 
 /* One solar radius (top of photosphere?), in metres (from "The Explanatory
-   Supplement to the Astronomical Almanac"). */
+   Supplement to the Astronomical Almanac"). Nothing in this library uses
+   this value: it uses AST__SUNRAD, the IAU 2015 nominal radius, which is
+   defined in bodypos.h. */
 #define AST__SOLRAD 6.96E8
 
 /* Define a dummy __attribute__ macro for use on non-GNU compilers. */

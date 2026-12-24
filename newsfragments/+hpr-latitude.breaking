@@ -1,0 +1,1 @@
+The HPREQ and EQHPR conversions of astSlaAdd now use the FITS convention for Helioprojective-Radial latitude, which puts the centre of the solar disc at -90 degrees. They used to put it at +90 degrees, so latitudes given to or returned by an SlaMap that uses either conversion, including one read from an existing dump, change sign.

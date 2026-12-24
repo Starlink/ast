@@ -8,6 +8,7 @@ ACLOCAL_AMFLAGS = -I m4
 GRP_C_ROUTINES = \
     src/yamlchan.c \
     src/axis.c \
+    src/bodypos.c \
     src/box.c \
     src/channel.c \
     src/chebymap.c \
@@ -166,6 +167,7 @@ AST_H_FILES_HEAD = \
     src/memory.h \
     src/error.h \
     src/globals.h \
+    src/bodypos.h \
     src/unit.h
 
 # ast_err.h belongs here (between src/unit.h and src/version.h) in the ast.h
