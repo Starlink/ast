@@ -76,7 +76,9 @@ The reproducer prints `one pixel is 1.00 arcsec`, and AST gives the WCSLIB value
 - `SpecTrans` needs some of the values before that, to translate `CROTAi` and the NCP and GLS projections, and uses the new function `CardFactor` to convert them.
 - A unit that is not an angle does not cause an error, since such a header could be read before.
   The values are taken to be in degrees, and the new "BadUnit" warning is issued, which is included in the default value of the `Warnings` attribute.
-- `astWrite` still writes these values in degrees with no `CUNITi` card, but changes any `CUNITi` card that the FitsChan already has for the axis to `deg`.
+- `astWrite` still writes these values in degrees.
+  It always writes a `CUNITi` card, with the value `deg`, for helioprojective coordinates.
+  For any other celestial axis it only does so in place of a `CUNITi` card that the FitsChan already has.
 
 The part that is not fixed is the `-TAB` algorithm.
 The coordinates in the table are still taken to be in degrees whatever `CUNITi` says, with no warning.

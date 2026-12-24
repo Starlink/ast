@@ -366,6 +366,11 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It checks the cell that holds each of 20 sky positions at six orders from 0 to 27, many of them on a cell boundary, on a meridian where the HEALPix projections used by the Moc class are cut, or at a pole.
   It checks the cells of the Mocs of 65 Circles, including Circles centred on such positions, Circles that cover more than half the sky and Mocs with a MaxOrder of zero, and of the Mocs of 12 Polygons.
   It checks that string and JSON MOCs written by cds-moc are read correctly, and that AST writes a string MOC with spaces between its cells.
+- testsolar — the solar coordinate systems of the SkyFrame, "HPC" and "HPR", against reference positions computed with sunpy and SPICE.
+  It checks the attributes that give the solar observer; conversions to and from the other celestial systems for observers on the Earth, at its centre and in space; alignment in "HPC"; and Frames held in a CmpFrame, a Region or a FrameSet, or with permuted axes.
+  It reads the solar keywords from FITS headers, including incomplete, implausible and valueless ones, and writes them for every pair of observers in a primary and an alternate description, in each projection and axis order that AST can read, and to a FitsChan that already holds a header for another observer.
+  Every round trip is compared through ICRS positions and the values of the attributes, because astEqual ignores the observer and the Epoch.
+  It checks what the other FITS encodings and the other Channels do with these systems, and runs the C examples in the section of SUN/210 on solar coordinates.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,
   which includes its copy of every class vtab, is released when the thread
   exits, while Objects it created stay usable after being unlocked and handed

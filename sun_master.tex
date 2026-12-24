@@ -9253,6 +9253,335 @@ values are stored, but are not used unless the System and/or TimeScale
 value is later set so that they become relevant.
 
 \cleardoublepage
+\section{\xlabel{ss_solarsystem}\label{ss:solarsystem}Solar and Planetary Coordinate Systems}
+
+Images of the Sun use their own coordinate systems, which depend on where the observer was.
+This section describes these systems, and how to convert between them and the other celestial coordinate systems supported by the SkyFrame (\secref{ss:skyframes}).
+
+\subsection{\label{ss:directionsandpositions}Directions and Positions}
+
+A SkyFrame describes a direction.
+Its two axis values give the longitude and latitude of the line of sight from an observer to a source, but not the distance to the source.
+Most sources are so far away that they are seen in almost the same direction from anywhere in the solar system, so for most celestial coordinate systems it does not matter where the observer is.
+
+The Sun is different.
+Two observers in different parts of the solar system see it against different stars, and each of them sees a different side of it.
+For this reason, solar images usually give directions relative to the centre of the Sun, as seen by the observer who took the image.
+Coordinates of this kind are called \emph{helioprojective} coordinates.
+A SkyFrame supports two such systems, which are selected using its System attribute:
+
+\begin{quote}
+\begin{description}
+
+\item[HPC]\mbox{}\\
+Helioprojective-Cartesian coordinates.
+The longitude and latitude are the angles to the west and to the north of the centre of the Sun, where north is the direction of the north pole of the Sun.
+They are normally less than a degree, and are formatted in arc-seconds by default.
+As for any other SkyFrame, the axis values themselves are in radians.
+
+\item[HPR]\mbox{}\\
+Helioprojective-Radial coordinates.
+These give the same directions in polar form.
+The longitude is the position angle around the centre of the Sun, measured from north through east, and the latitude is the angular distance from the centre of the Sun, less 90 degrees.
+
+\end{description}
+\end{quote}
+
+Converting helioprojective coordinates to a system such as ICRS adds back the direction of the centre of the Sun, and the orientation of its north pole, as they were seen by the observer.
+AST can only calculate these if it knows the date of the observation and the position of the observer.
+So a helioprojective SkyFrame should always have a value for its Epoch attribute, and for the attributes that describe the observer (\secref{ss:solarobserver}).
+
+Because it holds a direction, a SkyFrame does not say which point on the Sun is seen.
+The same spot on the surface of the Sun has different helioprojective coordinates for each observer.
+
+\subsection{\label{ss:solarimages}Solar Images}
+
+The FITS header of a solar image normally describes helioprojective coordinates using CTYPE values that begin with ``HPLN'' and ``HPLT''.
+Here is an example, for an image from a spacecraft:
+
+\small
+\begin{terminalv}
+NAXIS   = 2
+NAXIS1  = 1024
+NAXIS2  = 1024
+CTYPE1  = 'HPLN-TAN'
+CTYPE2  = 'HPLT-TAN'
+CUNIT1  = 'arcsec'
+CUNIT2  = 'arcsec'
+CRPIX1  = 512.5
+CRPIX2  = 512.5
+CRVAL1  = 0.0
+CRVAL2  = 0.0
+CDELT1  = 1.0
+CDELT2  = 1.0
+DATE-AVG= '2022-10-24T19:47:33'
+DSUN_OBS= 9.3489464E10
+HGLN_OBS= -21.8
+HGLT_OBS= 3.5
+\end{terminalv}
+\normalsize
+
+The last three keywords give the position of the spacecraft (see \secref{ss:solarobserver}).
+If you read this header as described in \secref{ss:howtoreadwcs}, you obtain a FrameSet whose current Frame is a SkyFrame with a System value of ``HPC'', in which the date and the observer have already been set.
+You can then use it in the same way as any other calibration.
+For instance, this finds the helioprojective coordinates of a pixel, and then its right ascension and declination:
+
+c+
+\small
+\begin{terminalv}
+const char *xtext, *ytext;
+double x, y, xw, yw;
+
+...
+
+/* Find the helioprojective coordinates of the pixel. */
+x = 812.5;
+y = 62.5;
+astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( wcsinfo, 1, xw );
+ytext = astFormat( wcsinfo, 2, yw );
+
+...
+
+/* Change the calibration to ICRS, and transform the pixel again. */
+astSet( wcsinfo, "System=ICRS" );
+astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( wcsinfo, 1, xw );
+ytext = astFormat( wcsinfo, 2, yw );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CHARACTER * ( 20 ) XTEXT, YTEXT
+      DOUBLE PRECISION X( 1 ), Y( 1 ), XW( 1 ), YW( 1 )
+
+      ...
+
+*  Find the helioprojective coordinates of the pixel.
+      X( 1 ) = 812.5D0
+      Y( 1 ) = 62.5D0
+      CALL AST_TRAN2( WCSINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( WCSINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( WCSINFO, 2, YW( 1 ), STATUS )
+
+      ...
+
+*  Change the calibration to ICRS, and transform the pixel again.
+      CALL AST_SET( WCSINFO, 'System=ICRS', STATUS )
+      CALL AST_TRAN2( WCSINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( WCSINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( WCSINFO, 2, YW( 1 ), STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The first pair of strings is ``300.00'' and ``-450.00'', since the pixel is 300 arc-seconds to the west and 450 arc-seconds to the south of the centre of the Sun.
+The second is ``12:39:17.6'' and ``-0:56:53'', which is the direction in which the spacecraft saw it.
+
+Two solar images are aligned in the way described in \secref{ss:registeringimages}.
+If the calibrations of the images are
+c+
+``wcsinfo1'' and ``wcsinfo2'',
+c-
+f+
+WCSINFO1 and WCSINFO2,
+f-
+the following finds the pixel in the second image that corresponds to a given pixel in the first:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Make the pixel coordinates of each image current. */
+astInvert( wcsinfo1 );
+astInvert( wcsinfo2 );
+
+/* Align the images on the sky, and transform a position. */
+cvt = astConvert( wcsinfo1, wcsinfo2, "SKY" );
+if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Make the pixel coordinates of each image current.
+      CALL AST_INVERT( WCSINFO1, STATUS )
+      CALL AST_INVERT( WCSINFO2, STATUS )
+
+*  Align the images on the sky, and transform a position.
+      CVT = AST_CONVERT( WCSINFO1, WCSINFO2, 'SKY', STATUS )
+      IF( CVT .NE. AST__NULL ) THEN
+         CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+If the images are cubes that also have a spectral axis, the Domain of their calibrations is ``SKY-SPECTRUM'', so give that name in the list instead of ``SKY''.
+c+
+Positions then have three values, so transform them with astTranN.
+c-
+f+
+Positions then have three values, so transform them with AST\_TRANN.
+f-
+
+When both calibrations are helioprojective, the images are aligned so that positions with the same offset from the centre of the Sun match, whatever the dates of the images and the positions of the observers.
+This is usually what is needed for two images taken at the same time from the Earth, or from close to it.
+The offsets seen from the centre of the Earth differ by less than 0.3 arc-seconds from those seen by an observer as far out as geosynchronous orbit, and by about 10 arc-seconds from those seen at the L1 point between the Earth and the Sun.
+No allowance is made for the rotation of the Sun between the two dates.
+
+To align two images by their direction on the sky instead, set the AlignSystem attribute of both calibrations before inverting them:
+
+c+
+\small
+\begin{terminalv}
+astSet( wcsinfo1, "AlignSystem=ICRS" );
+astSet( wcsinfo2, "AlignSystem=ICRS" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( WCSINFO1, 'AlignSystem=ICRS', STATUS )
+      CALL AST_SET( WCSINFO2, 'AlignSystem=ICRS', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The images of the Sun then only overlap if the Sun was in the same direction for both observers.
+It moves by about a degree each day as seen from the Earth.
+
+\subsection{\label{ss:solarobserver}The Position of the Observer}
+
+AST takes the position of the observer from the first of the following that applies:
+
+\begin{enumerate}
+
+\item If any of the SunObsLon, SunObsLat and SunObsDist attributes has been set, the position is given by these three attributes.
+They describe the position relative to the Sun, so they can be used for a spacecraft anywhere in the solar system.
+Any that has not been set takes its default value, which is zero for SunObsLon and SunObsLat, and one astronomical unit for SunObsDist.
+
+\item If both ObsLon and ObsLat have been set, the observer is at the position on the Earth given by ObsLon, ObsLat and ObsAlt.
+
+\item Otherwise, the observer is at the centre of the Earth.
+
+\end{enumerate}
+
+SunObsLon and SunObsLat are \emph{Stonyhurst heliographic} coordinates, in degrees.
+These are a longitude and latitude on the Sun.
+Latitude is measured from the solar equator, and longitude from the meridian that faces the Earth, increasing towards the west limb as seen from the Earth.
+So the Earth itself is always at a longitude of zero.
+SunObsDist is the distance from the centre of the Sun to the observer, in metres.
+It does not affect conversions between celestial coordinate systems, so it can be left unset if it is not known.
+
+When a FITS header is read, these attributes are set from the keywords listed in \secref{ss:fitswcssolar}, and ObsLon, ObsLat and ObsAlt from the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
+If the header does not say where the observer was, but you know, set the attributes in the FrameSet before converting it to another system:
+
+c+
+\small
+\begin{terminalv}
+astSet( wcsinfo, "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+astSet( wcsinfo, "System=ICRS" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( WCSINFO, 'SunObsLon=-21.8, SunObsLat=3.5, '//
+     :              'SunObsDist=9.3489464E10', STATUS )
+      CALL AST_SET( WCSINFO, 'System=ICRS', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The attributes can also be given when a SkyFrame is created.
+This finds the conversion from the helioprojective coordinates seen by the same spacecraft to ICRS, without using a header:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+AstSkyFrame *hpc, *icrs;
+
+...
+
+hpc = astSkyFrame( "System=HPC, Epoch=MJD 59876.825488,"
+                   "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+icrs = astSkyFrame( "System=ICRS" );
+cvt = astConvert( hpc, icrs, "" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT, HPC, ICRS
+
+      ...
+
+      HPC = AST_SKYFRAME( 'System=HPC, Epoch=MJD 59876.825488, '//
+     :                    'SunObsLon=-21.8, SunObsLat=3.5, '//
+     :                    'SunObsDist=9.3489464E10', STATUS )
+      ICRS = AST_SKYFRAME( 'System=ICRS', STATUS )
+      CVT = AST_CONVERT( HPC, ICRS, ' ', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+Note that the Epoch attribute is in the TDB time scale, whereas the dates in FITS headers are normally in UTC.
+The conversion is done for you when a header is read.
+
+\subsection{\label{ss:solarpitfalls}Points to Watch}
+
+\begin{itemize}
+
+\item \textbf{Observers who are far apart.}
+Each observer sees a different point on the Sun at a given offset from its centre.
+So if the observers of two images are far apart, aligning the images as described in \secref{ss:solarimages} has no meaning on the disc of the Sun.
+
+\item \textbf{Changing the observer or the date.}
+If the current Frame of a FrameSet is already helioprojective, setting its Epoch or its observer does not change the helioprojective coordinates of any pixel.
+It therefore changes the directions on the sky that they represent.
+When changing a FrameSet from another system to a helioprojective one, set the Epoch and the observer first, or in the same call to
+c+
+astSet.
+c-
+f+
+AST\_SET.
+f-
+
+\item \textbf{Headers with an unusable observer.}
+Some headers give an observer that is incomplete or not plausible, for instance with a distance in kilometres instead of metres.
+AST ignores such values, and issues a ``BadSunObs'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}).
+If the direction of the observer from the Sun cannot be found, the observer is taken to be on the Earth.
+c+
+Use astWarnings to check for warnings after reading a header.
+c-
+f+
+Use AST\_WARNINGS to check for warnings after reading a header.
+f-
+
+\item \textbf{Writing more than one description.}
+A FITS header has room for only one date and one observer.
+When a FrameSet is written to a FITS header, any helioprojective Frame, other than the current Frame, whose date or observer would be changed by this is left out (see \secref{ss:fitswcssolar}).
+
+\end{itemize}
+
+\cleardoublepage
 \section{\label{ss:cmpframes}Compound Frames (CmpFrames)}
 
 We now turn to a rather special form of Mapping, the CmpFrame. The
@@ -18293,7 +18622,9 @@ WcsMap within the FrameSet.}
 celestial axes to degrees, unless the axis uses the ``-TAB'' algorithm.
 Assumed to be 'degrees' if absent, or, with a ``BadUnit'' warning, if not
 a unit of angle.}{Not written for celestial axes, whose values are always
-in degrees, except that a card already present is changed to ``deg''.}
+in degrees, except that a card already present is changed to ``deg'', and
+that it is always written for solar axes (see
+\secref{ss:fitswcssolar}).}
 
 \fitskey{PV\emph{i\_ma}}{Used to create the pixel to WCS Mapping (values
 are stored as attributes of a WcsMap within this Mapping).}{Values are
@@ -18336,6 +18667,53 @@ DATE-OBS is also written).}
 \caption{Use of FITS-WCS Paper II keywords}
 \label{tab:fitspaper2}
 \end{table}
+
+\subsubsection{\label{ss:fitswcssolar}Solar Coordinates}
+In addition to the coordinate systems listed in paper II, the CTYPE values ``HPLN'' and ``HPLT'' are used for SkyFrames with a System value of ``HPC'', and ``HRLN'' and ``HRLT'' for those with a System value of ``HPR'' (see \secref{ss:solarsystem}).
+RADESYS and EQUINOX are not written for these systems.
+CUNIT is always written for their axes, although the value is ``deg'', which is the default, because some solar software needs it.
+Table \ref{tab:fitssolar} describes the use made by AST of the keywords that give the position of the observer and the radius of the Sun.
+They apply to all axis descriptions in the header, whatever the system.
+
+\begin{table}[htbp]
+\begin{tabular}{|l|p{2.0in}|p{2.0in}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Read}}
+& \multicolumn{1}{c|}{\textbf{Write}} \\ \hline
+
+\fitskey{HGLN\_OBS, HGLT\_OBS}{Used to set the SunObsLon and SunObsLat
+attributes of the SkyFrame, if both are present.}{Written if both
+SunObsLon and SunObsLat have been set.}
+
+\fitskey{CRLN\_OBS, CRLT\_OBS}{Used to set SunObsLon and SunObsLat if either
+HGLN\_OBS or HGLT\_OBS is missing. They are Carrington coordinates, which
+rotate with the Sun, so they are converted using the date and DSUN\_OBS, and
+are ignored without DSUN\_OBS. HGLT\_OBS is used if CRLT\_OBS is
+missing.}{Never written. Cards already present are left unchanged.}
+
+\fitskey{DSUN\_OBS}{Used to set the SunObsDist attribute if there is also a
+usable longitude and latitude. A value less than the radius of the Sun is
+ignored.}{Written if SunObsLon, SunObsLat and SunObsDist have all been set.}
+
+\fitskey{RSUN\_REF}{Used to set the SunRadius attribute. Ignored if it
+differs from the default value of SunRadius by more than 5 per
+cent.}{Written if SunRadius has been set.}
+
+\hline
+\end{tabular}
+\vspace{3.mm}
+\caption{Use of keywords for solar observations}
+\label{tab:fitssolar}
+\end{table}
+
+If a value is ignored because it is not plausible, or because the position of the observer is incomplete, a ``BadSunObs'' warning is issued.
+
+These keywords have no alternate form, and only the primary axis description supplies the date of observation and the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
+So when writing a FrameSet, an alternate description of helioprojective coordinates is left out if the header would give it another date or another observer.
+A difference in SunRadius alone does not cause this, and the first value is written.
+
+If the FitsChan already has cards for another observer, they are changed to describe the observer of the helioprojective description that is written, or removed if that observer is on the Earth.
+OBSGEO-X, OBSGEO-Y and OBSGEO-Z cards are removed as well if it is the centre of the Earth.
 
 \subsubsection{Requirements for a Successful Write Operation}
 When writing a FrameSet in which the WCS
