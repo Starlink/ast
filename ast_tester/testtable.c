@@ -39,7 +39,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/* The number of checks that have failed. AST watches the status that stopit
+   sets, and it is cleared after each error that a test expects, so it does not
+   always show that an earlier check failed. */
+static int nfail = 0;
+
 static void stopit( int *status, const char *text ) {
+   nfail++;
    if( *status != 0 ) return;
    *status = 1;
    printf( "%s\n", text );
@@ -504,10 +510,10 @@ int main( void ) {
    astEnd;
    astFlushMemory( 1 );
 
-   if( *status == 0 ) {
+   if( *status == 0 && nfail == 0 ) {
       printf( " All Table tests passed\n" );
    } else {
       printf( "Table tests failed\n" );
    }
-   return *status;
+   return ( *status != 0 || nfail != 0 ) ? 1 : 0;
 }

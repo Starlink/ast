@@ -226,10 +226,16 @@ done:
    return ok;
 }
 
+/* The number of checks that have failed. AST watches the status that stopit
+   sets, and it is cleared after each error that a test expects, so it does not
+   always show that an earlier check failed. */
+static int nfail = 0;
+
 /* -----------------------------------------------------------------------
  * stopit: record first error
  * -----------------------------------------------------------------------*/
 static void stopit( int errnum, const char *text, int *status ) {
+   nfail++;
    if( *status != 0 ) return;
    *status = 1;
    if( text && text[0] && text[0] != ' ' )
@@ -6783,11 +6789,11 @@ int main( void ) {
 cleanup:
    astEnd;
 
-   if( *status == 0 ) {
+   if( *status == 0 && nfail == 0 ) {
       printf( " All FitsChan tests passed\n" );
    } else {
       printf( "FitsChan tests failed\n" );
    }
 
-   return *status;
+   return ( *status != 0 || nfail != 0 ) ? 1 : 0;
 }
