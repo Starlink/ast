@@ -2952,6 +2952,231 @@ static void testunknownsystems( int *status ) {
    astEnd;
 }
 
+/* Get the index, counting from one, of the longitude (or, if "lat" is set,
+   the latitude) axis of the current Frame of a FrameSet. */
+static int skyaxis( AstFrameSet *fs, int lat ) {
+   return astGetI( fs, lat ? "LatAxis" : "LonAxis" );
+}
+
+/* Get the value in radians of SkyRef or SkyRefP on the longitude or latitude
+   axis. */
+static double refvalue( AstFrameSet *fs, const char *attr, int lat ) {
+   char name[ 20 ];
+
+   snprintf( name, sizeof name, "%s(%d)", attr, skyaxis( fs, lat ) );
+   return astGetD( fs, name );
+}
+
+/* Get the largest difference between the directions, as unit vectors, that
+   two FrameSets give to three pixels. The axes of the two current Frames may
+   be in different orders. */
+static double maxsep( AstFrameSet *fs1, AstFrameSet *fs2 ) {
+   const double xin[ 3 ] = { 1, 60, 100 };
+   const double yin[ 3 ] = { 1, 57, 20 };
+   double out[ 2 ][ 3 ];
+   double ret = 0.0;
+   double vec[ 2 ][ 3 ][ 3 ];
+   int i;
+   int j;
+
+   for( i = 0; i < 2; i++ ) {
+      AstFrameSet *fs = i ? fs2 : fs1;
+      double *lat = out[ skyaxis( fs, 1 ) - 1 ];
+      double *lon = out[ skyaxis( fs, 0 ) - 1 ];
+      astTran2( fs, 3, xin, yin, 1, out[ 0 ], out[ 1 ] );
+      for( j = 0; j < 3; j++ ) {
+         if( lon[ j ] == AST__BAD || lat[ j ] == AST__BAD ) return AST__BAD;
+         vec[ i ][ j ][ 0 ] = cos( lat[ j ] )*cos( lon[ j ] );
+         vec[ i ][ j ][ 1 ] = cos( lat[ j ] )*sin( lon[ j ] );
+         vec[ i ][ j ][ 2 ] = sin( lat[ j ] );
+      }
+   }
+   for( i = 0; i < 3; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         ret = fmax( ret, fabs( vec[ 0 ][ i ][ j ] - vec[ 1 ][ i ][ j ] ) );
+      }
+   }
+   return ret;
+}
+
+/* Read a header for an image with a given rotation and latitude, in degrees,
+   at its reference point. */
+static AstFrameSet *readrotated( const char *lontype, const char *lattype,
+                                 int rot, double dec ) {
+   AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+   const double c = 0.001*cos( rot*AST__DD2R );
+   const double s = 0.001*sin( rot*AST__DD2R );
+
+   astSetFitsS( fc, "CTYPE1", lontype, " ", 0 );
+   astSetFitsS( fc, "CTYPE2", lattype, " ", 0 );
+   astSetFitsS( fc, "RADESYS", "ICRS", " ", 0 );
+   astSetFitsF( fc, "CRPIX1", 50.0, " ", 0 );
+   astSetFitsF( fc, "CRPIX2", 50.0, " ", 0 );
+   astSetFitsF( fc, "CRVAL1", 30.0, " ", 0 );
+   astSetFitsF( fc, "CRVAL2", dec, " ", 0 );
+   astSetFitsF( fc, "CD1_1", -c, " ", 0 );
+   astSetFitsF( fc, "CD1_2", s, " ", 0 );
+   astSetFitsF( fc, "CD2_1", s, " ", 0 );
+   astSetFitsF( fc, "CD2_2", c, " ", 0 );
+   astClear( fc, "Card" );
+   return astRead( fc );
+}
+
+/* Is every comment on a CTYPE card, and every CNAME value, on the axis that
+   it describes? The arguments "lontext" and "lattext" give the text for each
+   axis. Text which is neither of these is ignored. */
+static int labelled( AstFitsChan *fc, const char *lontext,
+                     const char *lattext ) {
+   static const char *names[ 4 ][ 2 ] = { { "CTYPE1", "CNAME1" },
+                                          { "CTYPE2", "CNAME2" },
+                                          { "CTYPE1A", "CNAME1A" },
+                                          { "CTYPE2A", "CNAME2A" } };
+   char card[ 81 ];
+   const char *wrong;
+   int i;
+   int j;
+
+   for( i = 0; i < 4; i++ ) {
+      wrong = "";
+      for( j = 0; j < 2; j++ ) {
+         astClear( fc, "Card" );
+         if( !astFindFits( fc, names[ i ][ j ], card, 0 ) ) continue;
+         if( j == 0 ) {
+            wrong = ( strstr( card, "'OFLN" ) || strstr( card, "'RA--" ) ||
+                      strstr( card, "'GLON" ) ) ? lattext : lontext;
+         }
+         if( strstr( card, wrong ) ) return 0;
+      }
+   }
+   return 1;
+}
+
+/* Write an offset SkyFrame to a header, letting AST choose the order of the
+   axes, and read it back. Return a description of the first thing found to
+   be wrong, or NULL. The arguments are the FrameSet, which must have its
+   longitude axis first, whether SkyRefP is set, and settings for the axis
+   Labels, "First" for the longitude axis and "Second" for the latitude. */
+static const char *offsetfault( AstFrameSet *fs, int refp,
+                                const char *labels ) {
+   AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   AstFrameSet *back;
+   char lontext[ 40 ];
+   char lattext[ 40 ];
+   int lat;
+
+/* The comments for CTYPE give the symbol, without its leading "D", of each
+   axis that has no Label. */
+   snprintf( lontext, sizeof lontext, "/ %s offset from",
+             astGetC( fs, "Symbol(1)" ) + 1 );
+   snprintf( lattext, sizeof lattext, "/ %s offset from",
+             astGetC( fs, "Symbol(2)" ) + 1 );
+   if( labels[ 0 ] ) astSet( fs, "%s", labels );
+
+   if( astWrite( fc, fs ) != 1 ) return "it could not be written";
+   if( !labelled( fc, lontext, lattext ) ) {
+      return "a CTYPE comment is on the wrong axis";
+   }
+   if( !labelled( fc, "First", "Second" ) ) {
+      return "a label is on the wrong axis";
+   }
+
+   astClear( fc, "Card" );
+   back = astRead( fc );
+   if( !back ) return "it could not be read back";
+   if( strcmp( astGetC( back, "SkyRefIs" ), astGetC( fs, "SkyRefIs" ) ) ) {
+      return "SkyRefIs changed";
+   }
+   if( astTest( back, "SkyRefP(1)" ) != refp ||
+       astTest( back, "SkyRefP(2)" ) != refp ) {
+      return "the state of SkyRefP changed";
+   }
+   for( lat = 0; lat < 2; lat++ ) {
+      if( fabs( refvalue( back, "SkyRef", lat ) -
+                refvalue( fs, "SkyRef", lat ) ) > 1.0E-13 ) {
+         return "SkyRef changed";
+      }
+      if( fabs( refvalue( back, "SkyRefP", lat ) -
+                refvalue( fs, "SkyRefP", lat ) ) > 1.0E-13 ) {
+         return "SkyRefP changed";
+      }
+   }
+   if( !( maxsep( back, fs ) <= 1.0E-10 ) ) return "the offsets changed";
+
+   astSet( back, "SkyRefIs=Ignored" );
+   astSet( fs, "SkyRefIs=Ignored" );
+   if( !( maxsep( back, fs ) <= 1.0E-10 ) ) {
+      return "the absolute positions changed";
+   }
+   return NULL;
+}
+
+/* Check that an offset SkyFrame is unchanged after being written to a header
+   and read back, whatever order AST chooses for the axes. The order depends
+   on the rotation of the image and on its latitude. */
+static void testskyreforder( int *status ) {
+
+/* The rotation and latitude of each image, in degrees. Between them, AST
+   swaps the axes of neither, one or both of the offset description and the
+   absolute one, for each value of SkyRefIs. */
+   static const struct {
+      int rot;
+      double dec;
+   } images[ 8 ] = { { 0, -40.0 }, { 45, -40.0 }, { 225, -40.0 },
+                     { 315, -40.0 }, { 30, 90.0 }, { 90, -89.99999 },
+                     { 150, 89.9 }, { 60, -90.0 } };
+   static const char *types[ 2 ][ 2 ] = { { "RA---TAN", "DEC--TAN" },
+                                          { "GLON-TAN", "GLAT-TAN" } };
+   static const char *skyrefis[ 2 ] = { "Origin", "Pole" };
+   static const char *labels[ 4 ] = { "", "Label(1)=First",
+                                      "Label(2)=Second",
+                                      "Label(1)=First,Label(2)=Second" };
+   AstFrameSet *fs;
+   char first[ 200 ];
+   char msg[ 300 ];
+   const char *fault;
+   const char *label;
+   double dec;
+   int icase;
+   int iref;
+   int isys;
+   int nbad;
+   int refp;
+   int rot;
+
+   if( *status != 0 ) return;
+
+   nbad = 0;
+   first[ 0 ] = 0;
+   for( icase = 0; icase < 8*8*4 && astOK; icase++ ) {
+      isys = icase % 2;
+      iref = ( icase/2 ) % 2;
+      refp = ( icase/4 ) % 2;
+      label = labels[ ( icase/8 ) % 4 ];
+      rot = images[ icase/32 ].rot;
+      dec = images[ icase/32 ].dec;
+
+      astBegin;
+      fs = readrotated( types[ isys ][ 0 ], types[ isys ][ 1 ], rot, dec );
+      astSet( fs, "SkyRef(1)=%.17g,SkyRef(2)=%.17g", 30.0*AST__DD2R,
+              dec*AST__DD2R );
+      if( refp ) astSet( fs, "SkyRefP(1)=1.7,SkyRefP(2)=0.35" );
+      astSetC( fs, "SkyRefIs", skyrefis[ iref ] );
+      fault = offsetfault( fs, refp, label );
+      if( fault && !nbad++ ) {
+         snprintf( first, sizeof first, "%s, SkyRefIs=%s, SkyRefP %s, '%s', "
+                   "rotation %d, latitude %.5f: %s", types[ isys ][ 0 ],
+                   skyrefis[ iref ], refp ? "set" : "unset", label, rot,
+                   dec, fault );
+      }
+      astEnd;
+   }
+   if( nbad ) {
+      snprintf( msg, sizeof msg, "%d of %d offset SkyFrames changed in a "
+                "header. The first is %s", nbad, icase, first );
+      stopit( 1169, msg, status );
+   }
+}
+
 /* A Channel that writes to and reads from this list of lines. */
 static char dump_lines[ 100 ][ 200 ];
 static int dump_nline, dump_iline;
@@ -3910,6 +4135,7 @@ int main( void ) {
    testtabunits( status );
    testunitsoverwritten( status );
    testunknownsystems( status );
+   testskyreforder( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );

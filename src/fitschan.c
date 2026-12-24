@@ -1969,6 +1969,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     24-DEC-2026 (TIMJ):
 *        Decide in one place (function CompleteVersion) whether a FitsStore
 *        holds enough to write a FITS-WCS axis description.
+*     24-DEC-2026 (TIMJ):
+*        CelestialAxes: when the longitude and latitude axes of an offset
+*        SkyFrame are swapped, also swap the values of SkyRef and SkyRefP
+*        and the comments for CTYPE. They were left on the wrong axes.
 *class--
 */
 
@@ -2872,6 +2876,7 @@ static int SunSystem( const double[ SUN_NKEY ] );
 static void SunFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static void SunObserver( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
 static void SunToStore( AstFrame *, char, FitsStore *, int * );
+static void SwapItemC( char *****, int, int, char, const char *, const char *, int * );
 static void TableSource( AstFitsChan *, void (*)( AstFitsChan *, const char *, int, int, int * ), int * );
 static void TidyOffsets( AstFrameSet *, int * );
 static void Warn( AstFitsChan *, const char *, const char *, const char *, const char *, int * );
@@ -6642,9 +6647,14 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
                      temp = astFree( temp );
                   }
 
-/* Swap the stored CNAME value for the longitude and latitude axis. */
+/* Swap the stored CNAME value for the longitude and latitude axis. For an
+   offset SkyFrame, do so even if only one axis has a value, since the CTYPE
+   comments are swapped below. */
                   cval = GetItemC( &(store->cname), fits_ilat, 0, s, NULL, method, class, status );
-                  if( cval ) {
+                  if( isoff ) {
+                     SwapItemC( &(store->cname), fits_ilon, fits_ilat, s,
+                                method, class, status );
+                  } else if( cval ) {
                      temp = astStore( NULL, (void *) cval, strlen( cval ) + 1 );
                      cval = GetItemC( &(store->cname), fits_ilon, 0, s, NULL, method, class, status );
                      if( cval ) {
@@ -6663,6 +6673,28 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
                               GetItem( &(store->pv), fits_ilon, m, s, NULL,
                               method, class, status ), status );
                      SetItem( &(store->pv), fits_ilon, m, s, val, status );
+                  }
+
+/* For an offset SkyFrame, swap the comments for CTYPE, which describe the
+   offsets, and the SkyRef and SkyRefP values. The only comments stored for
+   any other SkyFrame are its axis Labels. These are not swapped, so each
+   Label becomes the comment on the CTYPE card of the wrong axis. If both
+   axes have a Label, there are also CNAME cards, which are correct. */
+                  if( isoff ) {
+                     SwapItemC( &(store->ctype_com), fits_ilon, fits_ilat, s,
+                                method, class, status );
+
+                     val = GetItem( &(store->skyref), fits_ilat, 0, s, NULL, method, class, status );
+                     SetItem( &(store->skyref), fits_ilat, 0, s,
+                              GetItem( &(store->skyref), fits_ilon, 0, s, NULL,
+                              method, class, status ), status );
+                     SetItem( &(store->skyref), fits_ilon, 0, s, val, status );
+
+                     val = GetItem( &(store->skyrefp), fits_ilat, 0, s, NULL, method, class, status );
+                     SetItem( &(store->skyrefp), fits_ilat, 0, s,
+                              GetItem( &(store->skyrefp), fits_ilon, 0, s, NULL,
+                              method, class, status ), status );
+                     SetItem( &(store->skyrefp), fits_ilon, 0, s, val, status );
                   }
                }
 
@@ -37363,6 +37395,89 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
    }
 
    skyfrm = astAnnul( skyfrm );
+}
+
+static void SwapItemC( char *****item, int i1, int i2, char s,
+                       const char *method, const char *class, int *status ){
+/*
+*  Name:
+*     SwapItemC
+
+*  Purpose:
+*     Swap the string values of a keyword for two axes in a FitsStore.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void SwapItemC( char *****item, int i1, int i2, char s,
+*                     const char *method, const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function swaps the strings stored for two axes in a component of
+*     a FitsStore that holds one string for each axis (e.g. CNAME). If only
+*     one of the axes has a string, it is moved to the other axis.
+
+*  Parameters:
+*     item
+*        The address of a pointer within the FitsStore which locates the
+*        arrays of values for the required keyword (see SetItemC).
+*     i1
+*        The zero based index of the first axis, in the range 0 to 98.
+*     i2
+*        The zero based index of the second axis, in the range 0 to 98.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char **p1;            /* Pointer to the element for the first axis */
+   char **p2;            /* Pointer to the element for the second axis */
+   char *temp;           /* Pointer to the string for the first axis */
+   int has1;             /* Does the first axis have a string? */
+   int has2;             /* Does the second axis have a string? */
+   int si;               /* Integer co-ordinate version index */
+
+/* Check the inherited status. */
+   if( !astOK ) return;
+
+/* See which of the axes have a string. There is nothing to do if neither
+   has. */
+   has1 = ( GetItemC( item, i1, 0, s, NULL, method, class, status ) != NULL );
+   has2 = ( GetItemC( item, i2, 0, s, NULL, method, class, status ) != NULL );
+   if( has1 || has2 ) {
+
+/* Ensure the arrays have an element for each axis. */
+      if( !has1 ) SetItemC( item, i1, 0, s, " ", status );
+      if( !has2 ) SetItemC( item, i2, 0, s, " ", status );
+      if( astOK ) {
+
+/* Get pointers to the two elements. */
+         si = ( s == ' ' ) ? 0 : (int) ( s - 'A' ) + 1;
+         p1 = (*item)[ si ][ i1 ];
+         p2 = (*item)[ si ][ i2 ];
+
+/* Remove any string stored only to create an element, and then swap the
+   elements. */
+         if( !has1 ) *p1 = astFree( *p1 );
+         if( !has2 ) *p2 = astFree( *p2 );
+         temp = *p1;
+         *p1 = *p2;
+         *p2 = temp;
+      }
+   }
 }
 
 static void TableSource( AstFitsChan *this,
