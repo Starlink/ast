@@ -1,7 +1,8 @@
 /*
  *  Test the SkyFrame class.
  *  Converted from the Fortran test testskyframe.f.
- *  The Fortran original has no equivalent of test_template or test_order.
+ *  The Fortran original has no equivalent of test_template, test_order or
+ *  test_site.
  */
 #include "ast.h"
 #include <stdio.h>
@@ -128,6 +129,189 @@ static void test_order( int *status ) {
    astEnd;
 }
 
+/* Find the position in the second of two SkyFrames, given by their attribute
+   settings, that corresponds to a fixed position in the first. Returns one if
+   the conversion is a UnitMap, zero if it is another Mapping, and minus one
+   if there is no conversion. The position is in radians. */
+static int convert( const char *from, const char *to, double out[ 2 ] ) {
+   const double in[ 2 ] = { 60.0*AST__DD2R, 70.0*AST__DD2R };
+   AstFrameSet *fs = astConvert( astSkyFrame( "%s", from ),
+                                 astSkyFrame( "%s", to ), " " );
+
+   out[ 0 ] = AST__BAD;
+   out[ 1 ] = AST__BAD;
+   if( !fs ) return -1;
+   astTranN( fs, 1, 2, 1, in, 1, 2, 1, out );
+   return astIsAUnitMap( astGetMapping( fs, AST__BASE, AST__CURRENT ) );
+}
+
+/* Is the distance on the sky between two positions less than a limit in
+   radians? */
+static int close_to( const double a[ 2 ], const double b[ 2 ], double tol ) {
+   return a[ 0 ] != AST__BAD && b[ 0 ] != AST__BAD &&
+          astDistance( astSkyFrame( " " ), a, b ) < tol;
+}
+
+/* The azimuth and elevation of a position depend on the site of the observer,
+   so conversion between two sites changes them even if the Epochs are the
+   same. No other system depends on the site. */
+static void test_site( int *status ) {
+#define DATE "Epoch=J2022.8"
+#define MAUNAKEA "ObsLon=-155.4681,ObsLat=19.8208"
+#define PACHON "ObsLon=-70.7366,ObsLat=-30.2407"
+
+/* Pairs of SkyFrames for which conversion is a UnitMap. */
+   static const char *unit[][ 2 ] = {
+
+/* The same site. */
+      { "System=AZEL," DATE "," MAUNAKEA, "System=AZEL," DATE "," MAUNAKEA },
+
+/* A SkyFrame with no site is taken to be at the site of the other. */
+      { "System=AZEL," DATE "," MAUNAKEA, "System=AZEL," DATE },
+      { "System=AZEL," DATE, "System=AZEL," DATE "," MAUNAKEA },
+      { "System=AZEL," DATE, "System=AZEL," DATE },
+
+/* A difference in height changes the direction by much less than SkyTol. */
+      { "System=AZEL," DATE "," MAUNAKEA,
+        "System=AZEL," DATE "," MAUNAKEA ",ObsAlt=4200" },
+
+/* Alignment in AZEL matches equal azimuth and elevation. */
+      { "System=AZEL,AlignSystem=AZEL," DATE "," MAUNAKEA,
+        "System=AZEL,AlignSystem=AZEL," DATE "," PACHON },
+
+/* Systems that do not depend on the site. */
+      { "System=ICRS," DATE "," MAUNAKEA, "System=ICRS," DATE "," PACHON },
+      { "System=GAPPT," DATE "," MAUNAKEA, "System=GAPPT," DATE "," PACHON },
+      { "System=GALACTIC," DATE "," MAUNAKEA,
+        "System=GALACTIC," DATE "," PACHON }
+   };
+
+/* The azimuth and elevation at the second site, in radians, found using
+   astropy. The second pair is for a site with the latitude of the first. */
+   const double expected[ 2 ] = { 307.0763*AST__DD2R, 4.5218*AST__DD2R };
+   const double partial[ 2 ] = { 292.2954*AST__DD2R, 30.4645*AST__DD2R };
+   const double in[ 2 ] = { 60.0*AST__DD2R, 70.0*AST__DD2R };
+   AstFrameSet *fs;
+   AstMapping *route;
+   AstSkyFrame *azel1;
+   AstSkyFrame *azel2;
+   AstSkyFrame *icrs;
+   char text[ 40 ];
+   double back[ 2 ];
+   double out[ 2 ];
+   double want[ 2 ];
+   int i;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   azel1 = astSkyFrame( "System=AZEL," DATE "," MAUNAKEA );
+   azel2 = astSkyFrame( "System=AZEL," DATE "," PACHON );
+   icrs = astSkyFrame( "System=ICRS," DATE );
+
+/* Conversion between the sites gives the expected position, in agreement
+   with conversion by way of ICRS, and can be inverted. */
+   route = (AstMapping *) astCmpMap( astConvert( azel1, icrs, " " ),
+                                     astConvert( icrs, azel2, " " ), 1, " " );
+   astTranN( route, 1, 2, 1, in, 1, 2, 1, want );
+   fs = astConvert( azel1, azel2, " " );
+   astTranN( fs, 1, 2, 1, in, 1, 2, 1, out );
+   astTranN( fs, 1, 2, 1, out, 0, 2, 1, back );
+   if( !close_to( out, expected, 2.0E-6 ) ) {
+      stopit( status, "Error S0" );
+   } else if( !close_to( out, want, 1.0E-10 ) ) {
+      stopit( status, "Error S1" );
+   } else if( !close_to( back, in, 1.0E-10 ) ) {
+      stopit( status, "Error S2" );
+   } else if( astEqual( azel1, azel2 ) ) {
+      stopit( status, "Error S3" );
+   }
+
+/* It makes no difference if AlignSystem is set to its default, or to any
+   other system than AZEL. */
+   if( *status == 0 ) {
+      if( convert( "System=AZEL,AlignSystem=ICRS," DATE "," MAUNAKEA,
+                   "System=AZEL,AlignSystem=ICRS," DATE "," PACHON, out ) ||
+          !close_to( out, want, 1.0E-10 ) ) {
+         stopit( status, "Error S4" );
+      } else if( convert( "System=AZEL,AlignSystem=GALACTIC," DATE "," MAUNAKEA,
+                          "System=AZEL,AlignSystem=GALACTIC," DATE "," PACHON,
+                          out ) || !close_to( out, want, 1.0E-10 ) ) {
+         stopit( status, "Error S5" );
+      }
+   }
+
+   for( i = 0; i < (int)( sizeof( unit )/sizeof( *unit ) ) && *status == 0;
+        i++ ) {
+      if( convert( unit[ i ][ 0 ], unit[ i ][ 1 ], out ) != 1 ) {
+         snprintf( text, sizeof( text ), "Error S6 (pair %d)", i );
+         stopit( status, text );
+      }
+   }
+
+/* With a small enough SkyTol the height matters, but only just. */
+   if( *status == 0 ) {
+      if( convert( "System=AZEL,SkyTol=1E-6," DATE "," MAUNAKEA,
+                   "System=AZEL,SkyTol=1E-6," DATE "," MAUNAKEA ",ObsAlt=4200",
+                   out ) || !close_to( out, in, 2.0E-9 ) ) {
+         stopit( status, "Error S7" );
+      }
+   }
+
+/* A destination that has a longitude but no latitude takes the latitude from
+   the source, and the sites are then compared. */
+   if( *status == 0 ) {
+      if( convert( "System=AZEL,Epoch=2020.5,ObsLon=W155:28:37,"
+                   "ObsLat=N19:49:32",
+                   "System=AZEL,Epoch=2020.5,ObsLon=W70:24:15", out ) ||
+          !close_to( out, partial, 2.0E-6 ) ) {
+         stopit( status, "Error S12" );
+      }
+   }
+
+/* Aligning two other systems in AZEL matches positions that have the same
+   azimuth and elevation, each at its own site. */
+   if( *status == 0 ) {
+      route = (AstMapping *) astCmpMap(
+                 astConvert( astSkyFrame( "System=GALACTIC," DATE ), azel1, " " ),
+                 astConvert( azel2, icrs, " " ), 1, " " );
+      astTranN( route, 1, 2, 1, in, 1, 2, 1, want );
+      if( convert( "System=GALACTIC,AlignSystem=AZEL," DATE "," MAUNAKEA,
+                   "System=ICRS,AlignSystem=AZEL," DATE "," PACHON, out ) ||
+          !close_to( out, want, 1.0E-10 ) ) {
+         stopit( status, "Error S8" );
+      }
+   }
+
+/* If they are aligned in ICRS, the sites make no difference at all. */
+   if( *status == 0 ) {
+      convert( "System=GALACTIC," DATE, "System=ICRS," DATE, want );
+      if( convert( "System=GALACTIC," DATE "," MAUNAKEA,
+                   "System=ICRS," DATE "," PACHON, out ) ||
+          out[ 0 ] != want[ 0 ] || out[ 1 ] != want[ 1 ] ) {
+         stopit( status, "Error S9" );
+      }
+   }
+
+/* Changing the site through a FrameSet leaves each pixel at the same position
+   on the sky. Supplying a site where there was none leaves it at the same
+   azimuth and elevation. */
+   for( i = 0; i < 2 && *status == 0; i++ ) {
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, astUnitMap( 2, " " ),
+                   i ? astSkyFrame( "System=AZEL," DATE ) : azel1 );
+      astSet( fs, PACHON );
+      astTranN( fs, 1, 2, 1, in, 1, 2, 1, out );
+      if( !close_to( out, i ? in : expected, 2.0E-6 ) ) {
+         stopit( status, i ? "Error S11" : "Error S10" );
+      }
+   }
+   astEnd;
+#undef DATE
+#undef MAUNAKEA
+#undef PACHON
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -190,6 +374,7 @@ int main( void ) {
 
    test_template( status );
    test_order( status );
+   test_site( status );
 
    if( *status == 0 ) {
       printf( " All SkyFrame tests passed\n" );

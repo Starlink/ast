@@ -1,5 +1,14 @@
 # Converting between AZEL SkyFrames at two sites does nothing
 
+**Status: fixed on 2026-12-24 on the `u/timj/solar-planetary-implementation` branch, by the change suggested below.**
+
+The decision on SkyFrames with no site has been made: the sites are compared only when `ObsLon` and `ObsLat` are set in both SkyFrames.
+A SkyFrame with no site is taken to be at the same site as the other, so the azimuth and elevation are unchanged, as before.
+A destination that sets only one of the two attributes takes the other from the source, as before, so in that case the sites are compared as well.
+`Dut1` is not compared.
+
+The rest of this report describes AST before the fix.
+
 Found on 2026-12-24 while adding helioprojective coordinates to `SkyFrame`.
 All results are from unmodified AST 9.6.0 unless stated otherwise.
 
