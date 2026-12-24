@@ -414,6 +414,9 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     22-DEC-2026 (EMB):
 *         Added astFreeSkyFrameGlobals to annul the cached TDB and LAST
 *         TimeFrames when a thread exits.
+*     24-DEC-2026 (TIMJ):
+*        SubFrame: do not align two unknown systems whose longitude axis
+*        Symbols hold different FITS codes.
 *class--
 */
 
@@ -1067,6 +1070,7 @@ static double GetTop( AstFrame *, int, int * );
 static double Offset2( AstFrame *, const double[2], double, double, double[2], int * );
 static double GetDiurab( AstSkyFrame *, int * );
 static double GetLAST( AstSkyFrame *, int * );
+static int DifferentCodes( AstSkyFrame *, AstSkyFrame *, int * );
 static int GetActiveUnit( AstFrame *, int * );
 static int GetAsTime( AstSkyFrame *, int, int * );
 static int GetDirection( AstFrame *, int, int * );
@@ -1986,6 +1990,95 @@ static void ClearSystem( AstFrame *this_frame, int *status ) {
 /* Free resources. */
       sfrm = astAnnul( sfrm );
    }
+}
+
+static int DifferentCodes( AstSkyFrame *a, AstSkyFrame *b, int *status ) {
+/*
+*  Name:
+*     DifferentCodes
+
+*  Purpose:
+*     Do two SkyFrames use different FITS codes for their longitude axes?
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int DifferentCodes( AstSkyFrame *a, AstSkyFrame *b, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     The Symbol of a longitude axis holds a FITS code if it has the form
+*     "xxLN" or "xLON", as it does when a FITS header with a celestial
+*     coordinate system unknown to AST is read. This function compares the
+*     letters which precede "LN" or "LON" in two such codes. The Symbol
+*     "UNLN" is not taken to be a code, since AST writes it to a FITS header
+*     for a SkyFrame whose system it does not know.
+
+*  Parameters:
+*     a
+*        Pointer to the first SkyFrame.
+*     b
+*        Pointer to the second SkyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the longitude axis Symbols of both SkyFrames are set and hold
+*     FITS codes with different letters. Zero otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstSkyFrame *frame[ 2 ];      /* The supplied SkyFrames */
+   const char *symbol;           /* Longitude axis Symbol */
+   int axis;                     /* Index of longitude axis */
+   int i;                        /* SkyFrame index */
+   size_t len;                   /* Length of the Symbol */
+   size_t nletter[ 2 ];          /* Number of letters before "LN" or "LON" */
+   char letters[ 2 ][ 3 ];       /* The letters before "LN" or "LON" */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   frame[ 0 ] = a;
+   frame[ 1 ] = b;
+   for( i = 0; i < 2; i++ ) {
+      axis = astGetLonAxis( frame[ i ] );
+      if( !astTestSymbol( frame[ i ], axis ) ) return 0;
+
+      symbol = astGetSymbol( frame[ i ], axis );
+      if( !astOK ) return 0;
+
+      len = strlen( symbol );
+      if( len != 4 ) return 0;
+
+/* "UNLN/UNLT" is what the FitsChan class writes for an unknown system with no
+   code, so it means that the system is not known. Were it a code, writing
+   such a SkyFrame to FITS would change which Frames it can be aligned with. */
+      if( !strcmp( symbol, "UNLN" ) ) return 0;
+
+      if( !strcmp( symbol + 2, "LN" ) ) {
+         nletter[ i ] = 2;
+      } else if( !strcmp( symbol + 1, "LON" ) ) {
+         nletter[ i ] = 1;
+      } else {
+         return 0;
+      }
+
+/* Copy the letters, since the Symbol string may be held in a buffer which
+   the next call to astGetSymbol re-uses. */
+      memcpy( letters[ i ], symbol, nletter[ i ] );
+   }
+
+   return astOK && ( nletter[ 0 ] != nletter[ 1 ] ||
+                     memcmp( letters[ 0 ], letters[ 1 ], nletter[ 0 ] ) );
 }
 
 static double Distance( AstFrame *this_frame,
@@ -10312,10 +10405,18 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
 /* Otherwise, generate a Mapping that takes account of changes in the sky
    coordinate system (equinox, epoch, etc.) between the target SkyFrame and
    the result SkyFrame. If this Mapping can be generated, set "match" to
-   indicate that coordinate conversion is possible. */
+   indicate that coordinate conversion is possible. Two unknown systems
+   which the axis Symbols show to be different have no such Mapping. The
+   exception is when a FrameSet's integrity is being restored, since that
+   compares a Frame with its own earlier state and must always succeed. */
       if( ! *map ) {
-         match = ( MakeSkyMapping( target, (AstSkyFrame *) *result,
-                                   align_sys, map, status ) != 0 );
+         if( ( astGetFrameFlags( target_frame ) & AST__INTFLAG ) ||
+             astGetSystem( target ) != AST__UNKNOWN ||
+             astGetSystem( (AstSkyFrame *) *result ) != AST__UNKNOWN ||
+             !DifferentCodes( target, (AstSkyFrame *) *result, status ) ) {
+            match = ( MakeSkyMapping( target, (AstSkyFrame *) *result,
+                                      align_sys, map, status ) != 0 );
+         }
       }
 
 /* If required, re-instate the original zero value of UseDefs. */

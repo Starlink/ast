@@ -375,6 +375,9 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        Make the SkyFrame used for formatting and unformatting ObsLat and
 *        ObsLon values belong to the calling thread, rather than a global
 *        variable locked to one thread.
+*     24-DEC-2026 (TIMJ):
+*        System: say when two unknown celestial coordinate systems are taken
+*        to be the same.
 *class--
 */
 
@@ -14025,8 +14028,19 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        - "SUPERGALACTIC": De Vaucouleurs Supergalactic coordinates.
 *
 *        - "UNKNOWN": Any other general spherical coordinate system. No
-*        Mapping can be created between a pair of SkyFrames if either of the
-*        SkyFrames has System set to "Unknown".
+*        Mapping can be created between a SkyFrame with System set to
+*        "Unknown" and a SkyFrame with any other System value. Two SkyFrames
+*        which both have System set to "Unknown" are taken to use the same
+*        system, and so are related by a unit Mapping, unless the Symbol
+*        attributes of both longitude axes have been set to FITS codes of
+*        the form "xxLN" or "xLON" in which the letters before "LN" or "LON"
+*        differ, as happens when FITS headers with different unknown CTYPE
+*        codes are read. No Mapping can be created between two such
+*        SkyFrames, unless both have a non-zero AlignOffset value and a
+*        SkyRefIs value other than "Ignored", in which case they are aligned
+*        in offset coordinates. The Symbol "UNLN", which is used in FITS
+*        headers written for an unknown system with no code of its own, is
+*        not taken to be a code.
 *
 *        Currently, the default System value is "ICRS". However, this
 *        default may change in future as new astrometric standards

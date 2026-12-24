@@ -317,6 +317,10 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        The direction of the first Mapping on the path was used, so a
 *        path that went up the tree and then down returned a FrameSet
 *        whose links on the way down were inverted.
+*     24-DEC-2026 (TIMJ):
+*        Over-ride astSetFrameFlags so that the flags of a FrameSet reach its
+*        current Frame. A FrameSet restoring its integrity can then be
+*        recognised by a FrameSet held within its current Frame.
 *class--
 */
 
@@ -848,6 +852,7 @@ static int class_check;
 static size_t (* parent_getobjsize)( AstObject *, int * );
 static void (* parent_clear)( AstObject *, const char *, int * );
 static int (* parent_getusedefs)( AstObject *, int * );
+static void (* parent_setframeflags)( AstFrame *, int, int * );
 static void (* parent_vset)( AstObject *, const char *, char **, va_list, int * );
 
 #if defined(THREAD_SAFE)
@@ -1046,6 +1051,7 @@ static void SetDigits( AstFrame *, int, int * );
 static void SetDirection( AstFrame *, int, int, int * );
 static void SetDomain( AstFrame *, const char *, int * );
 static void SetFormat( AstFrame *, int, const char *, int * );
+static void SetFrameFlags( AstFrame *, int, int * );
 static void SetLabel( AstFrame *, int, const char *, int * );
 static void SetMatchEnd( AstFrame *, int, int * );
 static void SetMaxAxes( AstFrame *, int, int * );
@@ -6427,6 +6433,9 @@ void astInitFrameSetVtab_(  AstFrameSetVtab *vtab, const char *name, int *status
    frame->ValidateAxisSelection = ValidateAxisSelection;
    frame->ValidateSystem = ValidateSystem;
 
+   parent_setframeflags = frame->SetFrameFlags;
+   frame->SetFrameFlags = SetFrameFlags;
+
    frame->GetActiveUnit = GetActiveUnit;
    frame->SetActiveUnit = SetActiveUnit;
    frame->TestActiveUnit = TestActiveUnit;
@@ -10551,6 +10560,55 @@ static int Span( AstFrameSet *this, AstFrame **frames, int inode1, int inode2,
    should only occur when invoked recursively to explore an
    unsuccessful sub-path). */
    return result;
+}
+
+static void SetFrameFlags( AstFrame *this_frame, int value, int *status ) {
+/*
+*  Name:
+*     SetFrameFlags
+
+*  Purpose:
+*     Set flags that control current Frame behaviour.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "frameset.h"
+*     void SetFrameFlags( AstFrame *this, int value, int *status )
+
+*  Class Membership:
+*     FrameSet member function (over-rides the astSetFrameFlags method
+*     inherited from the Frame class).
+
+*  Description:
+*     This function sets values for the bit mask of flags that control
+*     how the FrameSet behaves. It ensures that the current Frame uses the
+*     same bit mask as the FrameSet, since it is the current Frame which is
+*     used to find Mappings to and from the FrameSet.
+
+*  Parameters:
+*     this
+*        Pointer to the FrameSet.
+*     value
+*        The new value to use.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstFrame *fr;                 /* Pointer to the current Frame */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Invoke the parent method to set the FrameFlags for the FrameSet, then set
+   the same value for the current Frame. */
+   (*parent_setframeflags)( this_frame, value, status );
+
+   fr = astGetFrame( (AstFrameSet *) this_frame, AST__CURRENT );
+   astSetFrameFlags( fr, value );
+   fr = astAnnul( fr );
 }
 
 static int SubFrame( AstFrame *this_frame, AstFrame *template,

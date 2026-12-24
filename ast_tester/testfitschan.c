@@ -2709,6 +2709,249 @@ static void testunitsoverwritten( int *status ) {
    astEnd;
 }
 
+/* Check the Mapping from pixel to sky coordinates of a FrameSet against
+   positions found earlier. */
+static void samepixels( AstFrameSet *fs, const double *xwant,
+                        const double *ywant, const char *what, int *status ) {
+   const double xin[ 2 ] = { 1, 100 };
+   const double yin[ 2 ] = { 1, 20 };
+   char msg[ 160 ];
+   double xout[ 2 ];
+   double yout[ 2 ];
+   int i;
+
+   astTran2( fs, 2, xin, yin, 1, xout, yout );
+   for( i = 0; i < 2 && *status == 0; i++ ) {
+      if( fabs( xout[ i ] - xwant[ i ] ) > 1.0E-10 ||
+          fabs( yout[ i ] - ywant[ i ] ) > 1.0E-10 ) {
+         snprintf( msg, sizeof msg, "%s changed the Mapping", what );
+         stopit( 1150, msg, status );
+      }
+   }
+}
+
+/* Put "frm", whose first two axes are XXLN and XXLT, into a FrameSet, with
+   "map" giving its coordinates from pixel coordinates, and check that the
+   codes can be changed through the FrameSet without changing that Mapping. */
+static void changecodes( void *frm, AstMapping *map, const char *what,
+                         int *status ) {
+   const double in[ 3 ][ 2 ] = { { 1, 100 }, { 1, 20 }, { 1, 2 } };
+   AstFrameSet *fs;
+   char msg[ 160 ];
+   double out[ 3 ][ 2 ];
+   double want[ 3 ][ 2 ];
+   int i;
+   int naxes;
+
+   if( *status != 0 ) return;
+
+   naxes = astGetI( frm, "Naxes" );
+   fs = astFrameSet( astFrame( naxes, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, map, frm );
+   astTranN( fs, 2, naxes, 2, in[ 0 ], 1, naxes, 2, want[ 0 ] );
+
+   astSet( fs, "Symbol(1)=YYLN,Symbol(2)=YYLT" );
+   if( !astOK ) {
+      astClearStatus;
+      snprintf( msg, sizeof msg, "the codes of %s could not be changed", what );
+      stopit( 1162, msg, status );
+      return;
+   }
+
+   astTranN( fs, 2, naxes, 2, in[ 0 ], 1, naxes, 2, out[ 0 ] );
+   for( i = 0; i < 2*naxes && *status == 0; i++ ) {
+      if( want[ i/2 ][ i%2 ] == AST__BAD ||
+          fabs( out[ i/2 ][ i%2 ] - want[ i/2 ][ i%2 ] ) > 1.0E-10 ) {
+         snprintf( msg, sizeof msg, "changing the codes of %s changed the "
+                   "Mapping", what );
+         stopit( 1163, msg, status );
+      }
+   }
+}
+
+/* Check that SkyFrames of two different unknown systems are not aligned, and
+   that a FrameSet holding one can still be changed. */
+static void testunknownsystems( int *status ) {
+#define IMAGE "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100", \
+              "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10", \
+              "CRVAL2  = 20", "CDELT1  = -0.001", "CDELT2  = 0.001"
+   static const char *xx[] = { IMAGE, "CTYPE1  = 'XXLN-CAR'",
+                               "CTYPE2  = 'XXLT-CAR'", NULL };
+   static const char *yy[] = { IMAGE, "CTYPE1  = 'YYLN-CAR'",
+                               "CTYPE2  = 'YYLT-CAR'", NULL };
+#undef IMAGE
+   const double xin[ 2 ] = { 1, 100 };
+   const double yin[ 2 ] = { 1, 20 };
+   const int swap[ 2 ] = { 2, 1 };
+   AstFitsChan *fcxx;
+   AstFitsChan *fcyy;
+   AstFitsChan *out;
+   AstFrameSet *back;
+   AstFrameSet *cvt;
+   AstFrameSet *pix;
+   AstFrameSet *plain;
+   AstBox *box;
+   AstCmpFrame *inner;
+   AstCircle *circle;
+   AstCircle *other;
+   AstInterval *interval;
+   AstMapping *map3;
+   const double mid = 50.0;
+   const double radius = 0.01;
+   const double zlo = 0.0;
+   const double zhi = 3.0;
+   double centre[ 2 ];
+   double lower[ 3 ];
+   double upper[ 3 ];
+   const char *codes = "System=Unknown,Symbol(1)=XXLN,Symbol(2)=XXLT";
+   AstFrameSet *fsxx;
+   AstFrameSet *fsxx2;
+   AstFrameSet *fsyy;
+   AstMapping *map;
+   AstSkyFrame *unknown;
+   double xwant[ 2 ];
+   double ywant[ 2 ];
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   fsxx = readcards( xx, &fcxx );
+   fsxx2 = readcards( xx, &fcxx );
+   fsyy = readcards( yy, &fcyy );
+   if( !fsxx || !fsxx2 || !fsyy ) {
+      stopit( 1151, "unknown system header could not be read", status );
+      astEnd;
+      return;
+   }
+
+   if( astConvert( fsxx, fsyy, "SKY" ) ) {
+      stopit( 1152, "XXLN was aligned with YYLN", status );
+   }
+
+   cvt = astConvert( fsxx, fsxx2, "SKY" );
+   if( !cvt ) {
+      stopit( 1153, "XXLN could not be aligned with XXLN", status );
+   } else {
+      map = astSimplify( astGetMapping( cvt, AST__BASE, AST__CURRENT ) );
+      if( !astIsAUnitMap( map ) ) {
+         stopit( 1154, "XXLN to XXLN did not give a UnitMap", status );
+      }
+   }
+
+/* A SkyFrame which names no system can be aligned with either. */
+   unknown = astSkyFrame( "System=Unknown" );
+   if( !astConvert( fsxx, unknown, "SKY" ) ) {
+      stopit( 1155, "XXLN could not be aligned with System=Unknown", status );
+   }
+
+/* FITS holds such a SkyFrame as UNLN/UNLT, which names no system either.
+   The header is read again because astConvert changes the Base Frame. */
+   pix = readcards( xx, &fcxx );
+   plain = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+   astAddFrame( plain, AST__BASE,
+                astGetMapping( pix, AST__BASE, AST__CURRENT ), unknown );
+   out = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   if( astWrite( out, plain ) != 1 ) {
+      stopit( 1159, "System=Unknown could not be written", status );
+   }
+   astClear( out, "Card" );
+   back = astRead( out );
+   if( !back ) {
+      stopit( 1160, "System=Unknown could not be read back", status );
+   } else if( !astConvert( back, fsxx, "SKY" ) ||
+              !astConvert( fsxx, back, "SKY" ) ) {
+      stopit( 1161, "XXLN could not be aligned with UNLN", status );
+   }
+
+/* The order of the axes makes no difference. */
+   astPermAxes( fsyy, swap );
+   if( astConvert( fsxx, fsyy, "SKY" ) ) {
+      stopit( 1156, "XXLN was aligned with permuted YYLN", status );
+   }
+   astPermAxes( fsxx2, swap );
+   if( !astConvert( fsxx, fsxx2, "SKY" ) ) {
+      stopit( 1157, "XXLN could not be aligned with permuted XXLN", status );
+   }
+
+/* Changing a FrameSet leaves its Mapping alone. */
+   astTran2( fsxx, 2, xin, yin, 1, xwant, ywant );
+   astSet( fsxx, "Title=Test" );
+   samepixels( fsxx, xwant, ywant, "setting Title", status );
+   astSet( fsxx, "Symbol(1)=YYLN,Symbol(2)=YYLT" );
+   if( !astOK ) {
+      stopit( 1158, "the axis symbols could not be changed", status );
+   }
+   samepixels( fsxx, xwant, ywant, "setting the symbols", status );
+
+/* The same is true where the SkyFrame is inside a CmpFrame or a Region. */
+   pix = readcards( xx, &fcxx );
+   map = astGetMapping( pix, AST__BASE, AST__CURRENT );
+   map3 = (AstMapping *) astCmpMap( map, astUnitMap( 1, " " ), 0, " " );
+
+/* Each Region is large enough, and placed, to hold every position which
+   changecodes transforms. Positions outside a Region would be AST__BAD. */
+   astTran2( map, 1, &mid, &mid, 1, &centre[ 0 ], &centre[ 1 ] );
+   lower[ 0 ] = centre[ 0 ] - radius;
+   lower[ 1 ] = centre[ 1 ] - radius;
+   lower[ 2 ] = zlo;
+   upper[ 0 ] = centre[ 0 ] + radius;
+   upper[ 1 ] = centre[ 1 ] + radius;
+   upper[ 2 ] = zhi;
+   circle = astCircle( astSkyFrame( "%s", codes ), 1, centre, &radius, NULL, " " );
+   interval = astInterval( astFrame( 1, " " ), &zlo, &zhi, NULL, " " );
+   box = astBox( astCmpFrame( astSkyFrame( "%s", codes ), astFrame( 1, " " ), " " ),
+                 1, lower, upper, NULL, " " );
+   changecodes( astCmpFrame( astSkyFrame( "%s", codes ), astFrame( 1, " " ), " " ),
+                map3, "a CmpFrame", status );
+   changecodes( circle, map, "a Circle", status );
+   changecodes( astCmpFrame( circle, astFrame( 1, " " ), " " ), map3,
+                "a CmpFrame holding a Circle", status );
+   changecodes( box, map3, "a Box in a CmpFrame", status );
+   changecodes( astCmpRegion( circle, circle, AST__OR, " " ), map,
+                "a CmpRegion", status );
+   changecodes( astPrism( circle, interval, " " ), map3, "a Prism", status );
+
+/* A FrameSet is a Frame too, and can be a component of a CmpFrame. */
+   inner = astCmpFrame( astFrameSet( astSkyFrame( "%s", codes ), " " ),
+                        astFrame( 1, " " ), " " );
+   changecodes( inner, map3, "a CmpFrame holding a FrameSet", status );
+   changecodes( astBox( inner, 1, lower, upper, NULL, " " ), map3,
+                "a Box holding a FrameSet", status );
+
+/* Regions of two different unknown systems are not aligned either. */
+   other = astCircle( astSkyFrame( "System=Unknown,Symbol(1)=YYLN" ), 1, centre,
+                      &radius, NULL, " " );
+   if( astConvert( circle, other, "SKY" ) ) {
+      stopit( 1164, "a Circle in XXLN was aligned with one in YYLN", status );
+   }
+
+/* astFindFrame does not find one unknown system in another. */
+   if( astFindFrame( astSkyFrame( "%s", codes ),
+                     astSkyFrame( "System=Unknown,Symbol(1)=YYLN" ), " " ) ) {
+      stopit( 1165, "astFindFrame matched XXLN with YYLN", status );
+   }
+
+/* Codes of the form xLON are codes too. */
+   if( astConvert( astSkyFrame( "System=Unknown,Symbol(1)=XLON" ),
+                   astSkyFrame( "System=Unknown,Symbol(1)=YLON" ), "SKY" ) ) {
+      stopit( 1166, "XLON was aligned with YLON", status );
+   }
+   if( astConvert( astSkyFrame( "System=Unknown,Symbol(1)=XLON" ),
+                   astSkyFrame( "%s", codes ), "SKY" ) ) {
+      stopit( 1167, "XLON was aligned with XXLN", status );
+   }
+
+/* Symbols which are not codes do not distinguish one system from another. */
+   if( !astConvert( astSkyFrame( "System=Unknown,Symbol(1)=Lambda" ),
+                    astSkyFrame( "System=Unknown,Symbol(1)=Phi" ), "SKY" ) ||
+       !astConvert( astSkyFrame( "System=Unknown,Symbol(1)=Lambda" ),
+                    astSkyFrame( "%s", codes ), "SKY" ) ) {
+      stopit( 1168, "Symbols which are not codes prevented alignment", status );
+   }
+
+   astEnd;
+}
+
 /* A Channel that writes to and reads from this list of lines. */
 static char dump_lines[ 100 ][ 200 ];
 static int dump_nline, dump_iline;
@@ -3666,6 +3909,7 @@ int main( void ) {
    testcelestialunits( status );
    testtabunits( status );
    testunitsoverwritten( status );
+   testunknownsystems( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );
