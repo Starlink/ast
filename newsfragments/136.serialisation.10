@@ -1,0 +1,1 @@
+astWrite now uses the projection code SFL in a FITS-WCS or FITS-AIPS++ header if the WcsMap has the type AST__GLS, which is another name for AST__SFL. It used GLS, which is not a FITS-WCS code and which other software takes to be the AIPS projection of that name, so positions were wrong if the reference latitude was not zero.

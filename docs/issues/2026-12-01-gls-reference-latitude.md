@@ -139,13 +139,21 @@ headers had faults that the disabled code hid:
   parameters have an effect.
 - If the reference latitude is 90 degrees the default LONPOLE of zero turns the
   graticule through 180 degrees, so `SpecTrans` now sets LONPOLE to 180.
+- `ClassTrans` uses GLS for a FITS-CLASS header that has no projection code, but
+  `SpecTrans` had noted the codes before calling it, so this was not translated.
+  The projection was then a WcsMap of type AST__GLS, which is another name for
+  AST__SFL and so has a rotated graticule.  `SpecTrans` now reads the codes again.
+- `SkySys` used the code GLS for a WcsMap of type AST__GLS, in every encoding.
+  A header with that code would now be read as an upright image, as wcslib
+  reads it, so `SkySys` uses SFL.
 
 `AIPSFromStore` and `CLASSFromStore` are unchanged.  They write GLS only if both
 reference values are zero, where the two readings are the same.  FITS-WCS paper
 II (section 6.1.4) recommends that the AIPS version of GLS not be written.
 
 `testgls` in `ast_tester/testfitschan.c` compares positions with the AIPS
-formula, and reads back what each encoding writes.  `testglssfl` in the same file
+formula, which is also the one in the CLASS manual, and reads back what each
+encoding writes.  `testglssfl` in the same file
 does this for the other meaning of GLS, and `testshifted` for other images with a
 shifted fiducial point.  The headers `gls-rotated`,
 `gls-alternate` and `sfl-oblique` were added to `wcsconv/inputs`, and all the GLS
@@ -184,6 +192,10 @@ matrix that have their default values, so it now writes one of them whatever its
 value if the reference latitude is not zero.  An upright GLS image with a non-zero
 reference latitude cannot be described by FITS-IRAF or FITS-PC, and is not
 written.
+
+A GLS image from AIPS that was later processed by IRAF also has `CDi_j` keywords.
+Nothing in its header shows where it came from, so it is read as IRAF would read
+it.
 
 AST and a transcription of the IRAF code agree to 2E-9 arcsec.  wcslib 8.6 does
 not make this distinction: `celfix` applies the AIPS definition to every GLS

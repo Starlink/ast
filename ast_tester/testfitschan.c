@@ -1969,12 +1969,13 @@ static const char *const glsencs[] = { "FITS-WCS", "FITS-AIPS++", "FITS-PC",
    last two encodings can only describe it if the reference latitude is zero, so
    nothing must be written otherwise. The encoding of each header is found from
    its contents when it is read. */
-static void checkglsencs( int errbase, double lon, double lat, int *status ) {
+static void checkglsencs( int errbase, AstFitsChan *fc, double lon, double lat,
+                          int *status ) {
    AstFitsChan *out;
    AstFrameSet *fs;
    int j, written;
 
-   fs = astRead( glsheader( "GLS", lon, lat, ' ', status ) );
+   fs = astRead( fc );
    checkgls( errbase, "GLS", fs, lon, lat, status );
    for( j = 0; fs && j < 4; j++ ) {
       out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
@@ -2024,7 +2025,8 @@ static void checksame( int errnum, const char *text, AstFrameSet *fs1,
    so (in the file wfgls.x), as did the draft of FITS-WCS paper II which the
    FITS-PC encoding follows. The AIPS convention has no such keywords. Check
    that these headers are read as SFL, and that an SFL projection is written
-   with the code which each encoding uses. */
+   with the code which each encoding uses. A WcsMap can also have the type
+   AST__GLS, which is another name for AST__SFL. */
 static void testglssfl( int errbase, int *status ) {
    static const double lats[] = { 0.0, 45.0, -33.7 };
    static const char *const cards[][ 2 ] = {
@@ -2034,10 +2036,10 @@ static void testglssfl( int errbase, int *status ) {
       { "C1VAL1  = 10.0", "C1VAL2  = 20.0" }
    };
    AstFitsChan *fc, *out;
-   AstFrameSet *fs, *fs2;
-   char *cval;
+   AstFrameSet *fs, *fs2, *fss[ 2 ];
+   char *cval, *dump, *type;
    char text[ 80 ];
-   int gal, i, j;
+   int gal, i, j, k;
 
    for( i = 0; astOK && i < 6; i++ ) {
       astBegin;
@@ -2070,10 +2072,27 @@ static void testglssfl( int errbase, int *status ) {
          checksame( errbase, text, fs, astRead( fc ), status );
       }
 
+/* Make a copy in which the WcsMap has the type AST__GLS. */
+      fss[ 0 ] = fs;
+      fss[ 1 ] = NULL;
+      dump = fs ? astToString( fs ) : NULL;
+      type = dump ? strstr( dump, "Type = \"SFL\"" ) : NULL;
+      if( type ) {
+         memcpy( type + 8, "GLS", 3 );
+         fss[ 1 ] = astFromString( dump );
+      }
+      dump = astFree( dump );
+      if( !fss[ 1 ] ) {
+         stopit( errbase + 4, "no FrameSet with a GLS WcsMap", status );
+      }
+
 /* Write the SFL projection in each encoding, and read it back. */
-      for( j = 0; fs && j < 4; j++ ) {
-         snprintf( text, sizeof( text ), "SFL in %s, latitude %g%s",
-                   glsencs[ j ], lats[ i/2 ], gal ? ", Galactic" : "" );
+      for( k = 0; astOK && k < 8; k++ ) {
+         j = k % 4;
+         fs = fss[ k/4 ];
+         snprintf( text, sizeof( text ), "%s in %s, latitude %g%s",
+                   ( k < 4 ) ? "SFL" : "AST__GLS", glsencs[ j ],
+                   lats[ i/2 ], gal ? ", Galactic" : "" );
          out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
          astPutFits( out, "NAXIS   = 2", 0 );
          astPutFits( out, "NAXIS1  = 100", 0 );
@@ -2107,18 +2126,50 @@ static void testgls( int errbase, int *status ) {
    AstFitsChan *fc;
    AstFrameSet *fs;
    AstFrame *frm;
+   double lat, lon;
    int i, n;
 
    if( !astOK ) return;
    astBegin;
 
    for( i = 0; i < 2*(int) ( sizeof( lats )/sizeof( lats[ 0 ] ) ); i++ ) {
-      checkglsencs( errbase, lons[ i % 2 ], lats[ i/2 ], status );
+      lon = lons[ i % 2 ];
+      lat = lats[ i/2 ];
+      checkglsencs( errbase, glsheader( "GLS", lon, lat, ' ', status ), lon,
+                    lat, status );
+
+/* CLASS uses the same projection if its header does not name one, for either
+   or both of the axes. */
+      fc = glsheader( "GLS", lon, lat, ' ', status );
+      if( i % 2 ) astSetFitsS( fc, "CTYPE1", "RA--    ", " ", 1 );
+      astSetFitsS( fc, "CTYPE2", "DEC-    ", " ", 1 );
+      astSetFitsF( fc, "RESTFREQ", 1.1E11, " ", 0 );
+      astSet( fc, "Encoding=FITS-CLASS" );
+      astClear( fc, "Card" );
+      checkglsencs( errbase + 5, fc, lon, lat, status );
+   }
+
+/* It must not do so if the header names another projection for one axis. */
+   fc = glsheader( "TAN", 80.0, 45.0, ' ', status );
+   astSetFitsS( fc, "CTYPE2", "DEC-    ", " ", 1 );
+   astSetFitsF( fc, "RESTFREQ", 1.1E11, " ", 0 );
+   astSet( fc, "Encoding=FITS-CLASS" );
+   astClear( fc, "Card" );
+   if( astOK ) {
+      fs = astRead( fc );
+      if( astStatus == AST__BDFTS ) {
+         astClearStatus;
+      } else {
+         stopit( errbase + 8, "different projections on two axes not refused",
+                 status );
+      }
    }
 
 /* The reference point can be at a pole. */
-   checkglsencs( errbase, 80.0, 90.0, status );
-   checkglsencs( errbase, 80.0, -90.0, status );
+   checkglsencs( errbase, glsheader( "GLS", 80.0, 90.0, ' ', status ), 80.0,
+                 90.0, status );
+   checkglsencs( errbase, glsheader( "GLS", 80.0, -90.0, ' ', status ), 80.0,
+                 -90.0, status );
 
 /* The reference latitude is that of the description that has the GLS
    projection. */

@@ -67,7 +67,7 @@
                    Begin SkyAxis 	# Celestial coordinate axis
                    End SkyAxis
              IsA Frame 	# Coordinate system description
-                Proj = "sinusoidal" 	# Description of sky projection
+                Proj = "Sanson-Flamsteed" 	# Description of sky projection
                 Eqnox = 2000 	# Julian epoch of mean equinox
                 SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
                 SRef1 = 0.71101223067745001 	# Ref. pos. RA 2:42:57.1
@@ -108,7 +108,7 @@
                 Scl1 = 39062.5 	# Scale factor for axis 1
                 Sft2 = 8.7266462599716482e-05 	# Shift for axis 2
                 Scl2 = -0.00017453292519943296 	# Scale factor for axis 2
-                Sft3 = -8.7266462599716482e-05 	# Shift for axis 3
+                Sft3 = 1.0983007916949916 	# Shift for axis 3
                 Scl3 = 0.00017453292519943296 	# Scale factor for axis 3
              End WinMap
           MapB = 	# Second component Mapping
@@ -121,7 +121,10 @@
                       Nin = 3 	# Number of input coordinates
                       Invert = 1 	# Mapping inverted
                    IsA Mapping 	# Mapping between coordinate systems
-                      Type = "GLS" 	# Sinusoidal projection
+                      Type = "SFL" 	# Sanson-Flamsteed projection
+                      PV2_0 = 1 	# Projection parameter 0 for axis 2
+                      PV2_1 = 0 	# Projection parameter 1 for axis 2
+                      PV2_2 = 62.933 	# Projection parameter 2 for axis 2
                       WcsAx1 = 2 	# Index of celestial longitude axis
                       WcsAx2 = 3 	# Index of celestial latitude axis
                    End WcsMap
@@ -162,24 +165,24 @@
                                      Begin MatrixMap 	# Matrix transformation
                                         Nin = 3 	# Number of input coordinates
                                      IsA Mapping 	# Mapping between coordinate systems
-                                        M0 = 0.34477859178121695 	# Forward matrix value
+                                        M0 = 0.75770168145065064 	# Forward matrix value
                                         M1 = -0.65260107410795509 	# Forward matrix value
-                                        M2 = -0.67471442901608691 	# Forward matrix value
-                                        M3 = 0.29695444108698982 	# Forward matrix value
+                                        M2 = 0 	# Forward matrix value
+                                        M3 = 0.65260107410795509 	# Forward matrix value
                                         M4 = 0.75770168145065064 	# Forward matrix value
-                                        M5 = -0.58112496233217359 	# Forward matrix value
-                                        M6 = 0.89047503197342626 	# Forward matrix value
+                                        M5 = 0 	# Forward matrix value
+                                        M6 = 0 	# Forward matrix value
                                         M7 = 0 	# Forward matrix value
-                                        M8 = 0.45503210593531257 	# Forward matrix value
-                                        IM0 = 0.34477859178121695 	# Inverse matrix value
-                                        IM1 = 0.29695444108698982 	# Inverse matrix value
-                                        IM2 = 0.89047503197342626 	# Inverse matrix value
+                                        M8 = 1 	# Forward matrix value
+                                        IM0 = 0.75770168145065064 	# Inverse matrix value
+                                        IM1 = 0.65260107410795509 	# Inverse matrix value
+                                        IM2 = 0 	# Inverse matrix value
                                         IM3 = -0.65260107410795509 	# Inverse matrix value
                                         IM4 = 0.75770168145065064 	# Inverse matrix value
                                         IM5 = 0 	# Inverse matrix value
-                                        IM6 = -0.67471442901608691 	# Inverse matrix value
-                                        IM7 = -0.58112496233217359 	# Inverse matrix value
-                                        IM8 = 0.45503210593531257 	# Inverse matrix value
+                                        IM6 = 0 	# Inverse matrix value
+                                        IM7 = 0 	# Inverse matrix value
+                                        IM8 = 1 	# Inverse matrix value
                                         Form = "Full" 	# Matrix storage form
                                      End MatrixMap
                                   MapB = 	# Second component Mapping

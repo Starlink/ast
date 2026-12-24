@@ -1869,6 +1869,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        point on the equator at a longitude of 180 degrees was given a
 *        LONPOLE of 180 degrees, and so could not be written with the
 *        FITS-IRAF or FITS-AIPS encoding.
+*     24-DEC-2026 (TIMJ):
+*        - SpecTrans: translate the GLS projection that ClassTrans uses for a
+*        FITS-CLASS header with no projection code. Such a header was read as
+*        an SFL projection with a rotated graticule.
+*        - SkySys: use the SFL code for a WcsMap that has type AST__GLS. GLS
+*        is not a FITS-WCS code, and is read as the AIPS projection.
 *class--
 */
 
@@ -31960,7 +31966,11 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
          }
       }
 
-/* Store the projection strings. */
+/* Store the projection strings. AST__GLS is another name for AST__SFL, but GLS
+   is not one of the FITS-WCS projection codes. Software that knows it, including
+   SpecTrans, can take it to be the AIPS projection of that name, which differs
+   from SFL if the reference latitude is not zero. */
+      if( wcsproj == AST__GLS ) wcsproj = AST__SFL;
       prj_name = ( wcstype == 0 ) ? "-TAB" : astWcsPrjName( wcsproj );
       if( astOK ) {
          strcpy( lontype + 4, prj_name );
@@ -34067,8 +34077,23 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 
 /* Things specific to the CLASS encoding
    ------------------------------------- */
-      if( s == ' ' && encoding == FITSCLASS_ENCODING ) ClassTrans( this, ret, axlat,
-                                                       axlon, method, class, status );
+      if( s == ' ' && encoding == FITSCLASS_ENCODING ) {
+         ClassTrans( this, ret, axlat, axlon, method, class, status );
+
+/* ClassTrans uses the GLS projection for an axis that has no projection code.
+   If both axes now have the same code, note it so that it is translated below. */
+         if( prj[ 0 ] &&
+             GetValue2( ret, this, FormatKey( "CTYPE", axlon + 1, -1, s, status ),
+                        AST__STRING, (void *) &cval, 0, method, class, status ) ){
+            strncpy( lontype, cval, 10 );
+            if( GetValue2( ret, this, FormatKey( "CTYPE", axlat + 1, -1, s, status ),
+                           AST__STRING, (void *) &cval, 0, method, class, status ) &&
+                !strncmp( lontype + 4, cval + 4, 4 ) ) {
+               strncpy( lattype, cval, 10 );
+               strncpy( prj, cval + 4, 4 );
+            }
+         }
+      }
 
 /* Convert SAO distorted TAN headers to TPN distorted TAN headers.
    -------------------------------------------------------------- */
@@ -34161,7 +34186,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    image (CDi_j, CDiiijjj or PCiiijjj) and for secondary axis descriptions
    (CmVALi), so look for any of them. */
          if( s != ' ' ) {
-            sprintf( template, "CD%%d_%%d%c", s );
+            snprintf( template, sizeof( template ), "CD%%d_%%d%c", s );
          } else {
             strcpy( template, "CD%d_%d" );
          }
@@ -44666,6 +44691,9 @@ f     no data will be written to the FitsChan and AST_WRITE will
 *       can be used. For AIT and SFL, the reference point must be at the
 *       origin of longitude and latitude. For SIN, the associated projection
 *       parameters must both be zero.
+*     - If a FITS-CLASS header gives no projection code for the celestial
+*       axes, it is assumed to use the GLS projection, which the CLASS
+*       software calls RADIO.
 *     - No rotation of the celestial axes is allowed, unless the spatial
 *       axes are degenerate (i.e. cover only a single pixel).
 *     - The frequency axis in the created header will always describe

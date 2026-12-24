@@ -18460,7 +18460,8 @@ Warnings attribute of the FitsChan is set appropriately). Currently,
 TNX projections that use half cross-terms, in either simple or Chebyshev
 representation, are supported.
 
-\item The AIPS ``GLS'' projection is represented by a WcsMap with type of
+\item The AIPS ``GLS'' projection, which is also assumed for a FITS-CLASS header
+that gives no projection code, is represented by a WcsMap with type of
 AST\_\_SFL. If the reference latitude is not zero, the PV\emph{i}\_0,
 PV\emph{i}\_1 and PV\emph{i}\_2 attributes of the WcsMap (where ``\emph{i}''
 is the index of the longitude axis) are set so that the graticule is not
