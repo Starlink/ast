@@ -15193,8 +15193,8 @@ about the data model used by each encoding and will attempt to
 simplify the FrameSet you provide so as to fit into that model, thus
 relieving you of the need to understand the details and limitations of
 each encoding yourself.\footnote{Storing values in the FitsChan for
-FITS headers NAXIS1, NAXIS2, \emph{etc.} (the grid dimensions in pixels),
-before invoking
+FITS headers NAXIS (the number of grid axes) and NAXIS1, NAXIS2,
+\emph{etc.} (the grid dimensions in pixels), before invoking
 c+
 astWrite
 c-
@@ -18217,7 +18217,9 @@ are used as the CRPIX keywords.
 \item If the above step could not be performed for any reason, the
 central pixel is used as the reference point. This requires the image
 dimensions to be present in the FitsChan in the form of a set of
-NAXIS\emph{j} keyword values.
+NAXIS\emph{j} keyword values. An axis that has no such keyword because its
+index is larger than the value of the NAXIS keyword is taken to have a
+single pixel.
 \item If both the above two steps failed for any axis, then the pixel
 reference position is set to a value of 1.0 on the pixel axis.
 \end{itemize}

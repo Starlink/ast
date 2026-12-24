@@ -1804,6 +1804,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        separated.
 *     23-DEC-2026 (TIMJ):
 *        AddVersion: always initialise "icurr", to avoid a compiler warning.
+*     23-DEC-2026 (TIMJ):
+*        Write: when writing a FITS-WCS header, take a grid axis to have a
+*        single pixel if its index is larger than the value of NAXIS and
+*        there is no NAXISi keyword for it.
 *class--
 */
 
@@ -42336,6 +42340,7 @@ static int Write( AstChannel *this_channel, AstObject *object, int *status ) {
    astDECLARE_GLOBALS            /* Declare the thread specific global data */
    AstFitsChan *this;            /* Pointer to the FitsChan structure */
    FitsStore *store;             /* Intermediate storage for WCS information */
+   char *xtension;               /* Pointer to XTENSION value */
    char banner[ AST__FITSCHAN_FITSCARDLEN - FITSNAMLEN + 1 ]; /* Buffer for begin/end banner */
    const char *class;            /* Pointer to string holding object class */
    const char *method;           /* Pointer to string holding calling method */
@@ -42345,6 +42350,7 @@ static int Write( AstChannel *this_channel, AstObject *object, int *status ) {
    int encoding;                 /* FITS encoding scheme to use */
    int i;                        /* Axis index */
    int naxis;                    /* No. of pixel axes */
+   int ndim;                     /* No. of axes with an NAXISi keyword */
    int old_report;               /* Original error reporting flag */
    int old_status;               /* Error status before clean-up */
    int ret;                      /* Number of objects read */
@@ -42454,10 +42460,24 @@ static int Write( AstChannel *this_channel, AstObject *object, int *status ) {
          dim = (double *) astMalloc( sizeof(double)*naxis );
          if( dim ){
 
+/* A FITS-WCS header may describe axes that the image does not have. The FITS
+   standard does not allow an NAXISi keyword for an axis with an index larger
+   than the value of NAXIS, and FITS-WCS paper I (section 2.2) says that such
+   an axis has a single pixel. Get the number of axes that should have an
+   NAXISi keyword. This is not known if NAXIS does not describe the image. It
+   is zero if there is no data array, and is the number of axes in the table if
+   the image is in a binary table (as a compressed image is). */
+            if( encoding != FITSWCS_ENCODING ||
+                !astGetFitsI( this, "NAXIS", &ndim ) || ndim < 1 ||
+                ( astGetFitsS( this, "XTENSION", &xtension ) &&
+                  strncmp( xtension, "IMAGE", 5 ) ) ) ndim = naxis;
+
 /* Note the image dimensions, if known. If not, store AST__BAD values. */
             for( i = 0; i < naxis; i++ ){
                if( !astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
-                                 dim + i ) ) dim[ i ] = AST__BAD;
+                                 dim + i ) ) {
+                  dim[ i ] = ( i < ndim ) ? AST__BAD : 1.0;
+               }
             }
 
 /* Extract the required information from the FrameSet into a standard

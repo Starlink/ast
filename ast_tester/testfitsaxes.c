@@ -38,8 +38,9 @@
 *         changed. The celestial coordinates at one edge of the map are also
 *         those at another edge.
 *       - Arrays with a pixel axis that has no effect on the world
-*         coordinates, and is not known to have a single pixel. These must
-*         not be written, since the matrix in the header would be singular.
+*         coordinates. These must not be written, since the matrix in the
+*         header would be singular, unless the header shows that the axis has
+*         a single pixel.
 *
 *     Finally, it checks the positions given by the header of an image with a
 *     CAR projection that has a distant reference pixel, and so has to be
@@ -197,14 +198,19 @@ static double rounding( AstFrame *frame, int axis, double value ) {
 
 /* Write a FrameSet that describes an array with the given dimensions to a
    FITS-WCS header. A negative dimension is not included in the header, so that
-   the length of the axis is not known. Return NULL if the FrameSet is not
-   written. */
+   the length of the axis is not known. If a dimension is zero, the array has
+   only the axes before that one: the header gives the number of them as the
+   value of NAXIS, and has no NAXISi keywords for the others. Return NULL if
+   the FrameSet is not written. */
 static AstFitsChan *writeheader( const char *test, AstFrameSet *fs,
                                  const int dim[], int table ) {
    AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,TabOK=%d",
                                   table );
    int nin = astGetI( fs, "Nin" );
-   for( int i = 0; i < nin; i++ ) {
+   int naxis = 0;
+   while( naxis < nin && dim[ naxis ] ) naxis++;
+   if( naxis < nin ) put( fc, "NAXIS   = %d", naxis );
+   for( int i = 0; i < naxis; i++ ) {
       if( dim[ i ] > 0 ) put( fc, "NAXIS%d  = %d", i + 1, dim[ i ] );
    }
    int nwrite = astWrite( fc, fs );
@@ -353,7 +359,7 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
    into the coordinate system and axis order that the header describes. */
    for( int i = 0; i < nout; i++ ) {
       lo[ i ] = 1.0;
-      hi[ i ] = ( i < nin ) ? abs( dim[ i ] ) : 1.0;
+      hi[ i ] = ( i < nin && dim[ i ] ) ? abs( dim[ i ] ) : 1.0;
       ptr[ i ] = in[ i ];
    }
    oracle_sample_points( nout, lo, hi, NPOS, ptr );
@@ -1245,12 +1251,21 @@ static AstFrameSet *crossterm( double k, int nout ) {
    but are not linear as a whole. */
 static void testcross( void ) {
    static const int dim[] = { 1000, 1000 };
+   static const int onerow[] = { 1000, 1 };
+   static const int missing[] = { 1000, 0 };
 
 /* The effect of one axis depends on the position on another. This changes the
    first world coordinate by up to 25 pixels. */
    astBegin;
    checkrefused( "cross-term", crossterm( 1.0E-4, 2 ), dim );
    checkrefused( "cross-term-3axes", crossterm( 1.0E-4, 3 ), dim );
+
+/* It does not matter if the array has a single pixel on the other axis. This is
+   so for an axis with an index larger than the value of NAXIS. */
+   checkwrite( "cross-term-one-row", crossterm( 1.0E-4, 2 ), onerow, 0, TOL,
+               PIXTOL );
+   checkwrite( "cross-term-beyond-naxis", crossterm( 1.0E-4, 2 ), missing, 0,
+               TOL, PIXTOL );
 
 /* If the change is no more than 0.025 of a pixel, it can be ignored. */
    checkwrite( "small-cross-term", crossterm( 1.0E-7, 2 ), dim, 0, 1.0E-4,
@@ -1341,13 +1356,74 @@ static void testunused( void ) {
    static const double pixel[] = { 7.123, 12.456, 1.0 };
    static const int several[] = { 40, 30, 50 };
    static const int unknown[] = { 40, 30, -1 };
+   static const int missing[] = { 40, 30, 0 };
 
    astBegin;
    AstFrameSet *fs = slice( cube( 3, 0, "FREQ", "Hz", 1.42E9, 1.0E4 ), 3,
                             source, pixel );
    checkrefused( "unused-axis", fs, several );
    checkrefused( "unused-axis-length-unknown", fs, unknown );
+   checkwrite( "unused-axis-beyond-naxis", fs, missing, 0, TOL, PIXTOL );
    astEnd;
+}
+
+/* Which headers show that a pixel axis with no NAXISi keyword has a single
+   pixel. An axis with an index larger than the value of NAXIS does, but only if
+   NAXIS gives the number of axes in the image. The header of a table does not
+   say how many axes an image that is stored in it has. A FITS-CLASS header
+   always describes three axes, whatever the value of NAXIS. The FrameSet
+   written is that of an image which has a third pixel axis that has no effect,
+   or that of a CLASS cube. */
+static void testnaxis( void ) {
+   static const struct {
+      const char *name, *encoding, *card[ 5 ];
+      int written;
+   } header[] = {
+      { "naxis-two", "FITS-WCS",
+        { "NAXIS   = 2", "NAXIS1  = 40", "NAXIS2  = 30" }, 1 },
+      { "naxis-two-extension", "FITS-WCS",
+        { "XTENSION= 'IMAGE   '", "NAXIS   = 2", "NAXIS1  = 40",
+          "NAXIS2  = 30" }, 1 },
+      { "naxis-absent", "FITS-WCS", { "NAXIS1  = 40", "NAXIS2  = 30" }, 0 },
+      { "naxis-zero", "FITS-WCS", { "NAXIS   = 0" }, 0 },
+      { "naxis-three", "FITS-WCS",
+        { "NAXIS   = 3", "NAXIS1  = 40", "NAXIS2  = 30" }, 0 },
+      { "naxis-table", "FITS-WCS",
+        { "XTENSION= 'BINTABLE'", "NAXIS   = 2", "NAXIS1  = 40",
+          "NAXIS2  = 30" }, 0 },
+      { "naxis-class", "FITS-CLASS", { "NAXIS   = 1", "NAXIS1  = 1024" }, 1 }
+   };
+   static const int source[] = { 1, 2, 0 };
+   static const double pixel[] = { 7.123, 12.456, 1.0 };
+   const char *srcdir = getenv( "srcdir" ) ? getenv( "srcdir" ) : ".";
+
+   for( size_t i = 0; i < sizeof( header )/sizeof( *header ); i++ ) {
+      const char *test = header[ i ].name;
+      AstFrameSet *fs;
+      astBegin;
+      if( !strcmp( header[ i ].encoding, "FITS-CLASS" ) ) {
+         AstFitsChan *in = astFitsChan( NULL, NULL, "SourceFile=%s/fixtures/"
+                                        "wcsconv/inputs/class-sfl.head",
+                                        srcdir );
+         astClear( in, "Card" );
+         fs = (AstFrameSet *) astRead( in );
+      } else {
+         fs = slice( cube( 3, 0, "FREQ", "Hz", 1.42E9, 1.0E4 ), 3, source,
+                     pixel );
+      }
+      AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=%s",
+                                     header[ i ].encoding );
+      for( int j = 0; header[ i ].card[ j ]; j++ ) {
+         put( fc, "%s", header[ i ].card[ j ] );
+      }
+      int written = fs ? astWrite( fc, fs ) : -1;
+      if( !astOK || written != header[ i ].written ) {
+         astClearStatus;
+         fail( test, "the FrameSet should%s be written",
+               header[ i ].written ? "" : " not" );
+      }
+      astEnd;
+   }
 }
 
 /* Images with a CAR projection and a distant reference pixel, so that the
@@ -1455,6 +1531,7 @@ int main( int argc, char **argv ) {
    testcross();
    testwholesky();
    testunused();
+   testnaxis();
    testcar();
 
    if( oracle ) fclose( oracle );
