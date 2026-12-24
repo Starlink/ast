@@ -1996,14 +1996,15 @@ static void checkglsencs( int errbase, AstFitsChan *fc, double lon, double lat,
    }
 }
 
-/* Report an error unless two FrameSets give the same positions. */
+/* Report an error unless two FrameSets give the same positions for the pixels of
+   an image with the given dimensions. */
 static void checksame( int errnum, const char *text, AstFrameSet *fs1,
-                       AstFrameSet *fs2, int *status ) {
+                       AstFrameSet *fs2, int nx, int ny, int *status ) {
    double a1, a2, b1, b2, x, y;
 
    if( !astOK ) return;
-   for( x = 1.0; x < 101.0; x += 33.0 ) {
-      for( y = 1.0; y < 81.0; y += 26.0 ) {
+   for( x = 1.0; x <= nx; x += 33.0 ) {
+      for( y = 1.0; y <= ny; y += 26.0 ) {
          a1 = b1 = a2 = b2 = AST__BAD;
          if( fs1 ) astTran2( fs1, 1, &x, &y, 1, &a1, &b1 );
          if( fs2 ) astTran2( fs2, 1, &x, &y, 1, &a2, &b2 );
@@ -2069,7 +2070,7 @@ static void testglssfl( int errbase, int *status ) {
          astClear( fc, "Card" );
          snprintf( text, sizeof( text ), "GLS with %.8s, latitude %g%s",
                    cards[ j ][ 0 ], lats[ i/2 ], gal ? ", Galactic" : "" );
-         checksame( errbase, text, fs, astRead( fc ), status );
+         checksame( errbase, text, fs, astRead( fc ), 100, 80, status );
       }
 
 /* Make a copy in which the WcsMap has the type AST__GLS. */
@@ -2110,7 +2111,7 @@ static void testglssfl( int errbase, int *status ) {
             astClear( out, "Card" );
             astClear( out, "Encoding" );
             fs2 = astRead( out );
-            checksame( errbase + 3, text, fs, fs2, status );
+            checksame( errbase + 3, text, fs, fs2, 100, 80, status );
          }
       }
       astEnd;
@@ -2197,25 +2198,34 @@ static void testgls( int errbase, int *status ) {
    has a code for the AIPS GLS projection. The other encodings must not write a
    header that describes a different image. */
 static void testshifted( int errbase, int *status ) {
+   enum { PC = 1, AIPSPP = 2, IRAF = 4, AIPS = 8, DSS = 16 };
    static const struct {
       const char *prj;            /* Projection code */
       const char *param;          /* Any other parameter that is needed */
       double crval2;              /* Celestial latitude of fiducial point */
       double phi0, theta0;        /* Its native coordinates */
       const char *card;           /* Any other card */
-      int written;                /* 1: FITS-PC can describe it. 2: FITS-AIPS++
-                                     can. 3: both can. */
+      int written;                /* Encodings that must describe it, as well as
+                                     FITS-WCS. */
    } cases[] = {
 
 /* These are the usual positions, so the parameters have no effect. */
-      { "CAR", NULL, 35.0, 0.0, 0.0, NULL, 3 },
-      { "TAN", NULL, 35.0, 0.0, 90.0, NULL, 3 },
-      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, 3 },
+      { "CAR", NULL, 35.0, 0.0, 0.0, NULL, PC | AIPSPP },
+      { "TAN", NULL, 35.0, 0.0, 90.0, NULL, PC | AIPSPP | DSS },
+      { "SIN", NULL, 35.0, 0.0, 90.0, NULL, PC | AIPSPP | IRAF | AIPS },
+      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, PC | AIPSPP },
+
+/* So are these, since a native pole has no definite longitude. */
+      { "TAN", NULL, 35.0, 10.0, 90.0, NULL, PC | AIPSPP | DSS },
+      { "SIN", NULL, 35.0, 10.0, 90.0, NULL, PC | AIPSPP | IRAF | AIPS },
 
 /* Shifted fiducial points. */
       { "CAR", NULL, 35.0, 0.0, 20.0, NULL, 0 },
       { "CAR", NULL, 35.0, 10.0, 0.0, NULL, 0 },
+      { "TAN", NULL, 35.0, 0.0, 70.0, NULL, 0 },
       { "TAN", NULL, 35.0, 10.0, 70.0, NULL, 0 },
+      { "SIN", NULL, 35.0, 0.0, 70.0, NULL, 0 },
+      { "SIN", NULL, 35.0, 10.0, 70.0, NULL, 0 },
       { "COE", "PV2_1   = 40.0", 35.0, 0.0, 30.0, NULL, 0 },
       { "SFL", NULL, 35.0, 0.0, 20.0, NULL, 0 },
       { "SFL", NULL, 35.0, 10.0, 35.0, NULL, 0 },
@@ -2225,25 +2235,34 @@ static void testshifted( int errbase, int *status ) {
       { "CAR", NULL, 90.0, 0.0, 89.9999999, NULL, 0 },
       { "CAR", NULL, 90.0, 0.0, 89.9999999, "LONPOLE = 50.0", 0 },
 
-/* An SFL projection that is the same as AIPS GLS. */
-      { "SFL", NULL, 35.0, 0.0, 35.0, NULL, 2 },
-      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", 2 },
-      { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", 2 },
-      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, 2 },
+/* An SFL projection that is the same as AIPS GLS. LONPOLE has no effect on it
+   unless the fiducial point is at a pole. */
+      { "SFL", NULL, 35.0, 0.0, 35.0, NULL, AIPSPP },
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", AIPSPP },
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 30.0", AIPSPP },
+      { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", AIPSPP },
+      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, AIPSPP },
 
 /* SFL projections that have the fiducial point of an AIPS GLS projection, but a
    graticule that is rotated by LONPOLE or LATPOLE. */
-      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 30.0", 0 },
       { "SFL", NULL, 35.0, 0.0, 35.0, "LATPOLE = -20.0", 0 },
       { "SFL", NULL, 90.0, 0.0, 90.0, NULL, 0 },
       { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", 0 },
 
 /* AIPS GLS, but in an image with shear. FITS-AIPS++ needs CDi_j keywords for
    this, and GLS does not mean the AIPS projection in a header that has them. */
-      { "SFL", NULL, 35.0, 0.0, 35.0, "PC1_2   = 0.1", 0 }
+      { "SFL", NULL, 35.0, 0.0, 35.0, "PC1_2   = 0.1", 0 },
+
+/* If the usual position is at the celestial north pole, the default LONPOLE is
+   zero. The formulae for a DSS image are those for a value of 180 degrees. */
+      { "TAN", NULL, 90.0, 0.0, 90.0, NULL, PC | AIPSPP },
+      { "TAN", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", PC | AIPSPP | DSS }
    };
-   static const char *encs[] = { "FITS-WCS", "FITS-PC", "FITS-AIPS++",
-                                 "FITS-IRAF" };
+   static const struct {
+      const char *name;           /* Encoding */
+      int flag;                   /* The value that represents it above */
+   } encs[] = { { "FITS-WCS", 0 }, { "FITS-PC", PC }, { "FITS-AIPS++", AIPSPP },
+                { "FITS-IRAF", IRAF }, { "FITS-AIPS", AIPS }, { "DSS", DSS } };
    AstFitsChan *fc, *out;
    AstFrameSet *fs, *fs2;
    char buf[ 81 ];
@@ -2271,11 +2290,11 @@ static void testshifted( int errbase, int *status ) {
          stopit( errbase, "header not read", status );
       }
 
-      for( j = 0; fs && j < 4; j++ ) {
+      for( j = 0; fs && j < 6; j++ ) {
 
 /* FITS-AIPS++ headers are read without their projection parameters. */
-         if( cases[ i ].param && !strcmp( encs[ j ], "FITS-AIPS++" ) ) continue;
-         out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ] );
+         if( cases[ i ].param && encs[ j ].flag == AIPSPP ) continue;
+         out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ].name );
          astPutFits( out, "NAXIS   = 2", 0 );
          astPutFits( out, "NAXIS1  = 100", 0 );
          astPutFits( out, "NAXIS2  = 80", 0 );
@@ -2291,16 +2310,166 @@ static void testshifted( int errbase, int *status ) {
                       ( a != AST__BAD &&
                         ( fabs( sin( 0.5*( a2 - a ) )*cos( b ) ) > 1.0E-10 ||
                           fabs( b2 - b ) > 1.0E-10 ) ) ) {
-                     printf( "%s in %s, pixel (%g,%g)\n", buf, encs[ j ], x, y );
+                     printf( "%s in %s, pixel (%g,%g)\n", buf, encs[ j ].name,
+                             x, y );
                      stopit( errbase + 1, "wrong position", status );
                      x = y = 1.0E3;
                   }
                }
             }
-         } else if( j == 0 || ( j < 3 && ( cases[ i ].written & j ) ) ) {
-            printf( "%s in %s\n", buf, encs[ j ] );
+         } else if( j == 0 || ( cases[ i ].written & encs[ j ].flag ) ) {
+            printf( "%s in %s\n", buf, encs[ j ].name );
             stopit( errbase + 2, "header not written", status );
          }
+      }
+      astEnd;
+   }
+}
+
+/* Return a FrameSet that maps the spatial pixel axes of a cube, which are the
+   second and third, to celestial longitude and latitude. */
+static AstFrameSet *skyplane( AstFrameSet *fs, int *status ) {
+   static const int allspec[] = { -1, 1, 2 };
+   static const int spatial[] = { 2, 3 };
+   const double specpix = 512.0;
+   AstFrameSet *result;
+   AstMapping *map;
+   char attr[ 20 ];
+   int i, inperm[ 3 ], outperm[ 2 ];
+
+   if( !astOK || !fs ) return NULL;
+
+/* Find the celestial axes. */
+   outperm[ 0 ] = outperm[ 1 ] = 0;
+   for( i = 0; i < 3; i++ ) {
+      inperm[ i ] = 0;
+      snprintf( attr, sizeof( attr ), "IsLonAxis(%d)", i + 1 );
+      if( astHasAttribute( fs, attr ) ) {
+         inperm[ i ] = astGetI( fs, attr ) ? 1 : 2;
+         outperm[ inperm[ i ] - 1 ] = i + 1;
+      }
+   }
+   if( !outperm[ 0 ] || !outperm[ 1 ] ) return NULL;
+
+/* Select these axes, and one plane of the cube. */
+   map = (AstMapping *) astCmpMap( astPermMap( 2, spatial, 3, allspec, &specpix,
+                                               " " ),
+                                   astGetMapping( fs, AST__BASE, AST__CURRENT ),
+                                   1, " " );
+   map = (AstMapping *) astCmpMap( map, astPermMap( 3, inperm, 2, outperm, NULL,
+                                                    " " ), 1, " " );
+   result = astFrameSet( astFrame( 2, " " ), " " );
+   astAddFrame( result, AST__BASE, map, astSkyFrame( " " ) );
+   return result;
+}
+
+/* Check the projections that are used in FITS-CLASS headers. CLASS has no
+   projection parameters or LONPOLE, and AIT and SFL projections can only be
+   written if their reference point is at the origin. An image that it cannot
+   describe must not be written, unless there is a single spatial pixel. That
+   pixel is then the reference pixel, so the parameters have no effect. */
+static void testclass( int errbase, int *status ) {
+   enum { CUBE = 1, SINGLE = 2 };
+   static const struct {
+      const char *prj;            /* Projection code */
+      double crval1, crval2;      /* Celestial coordinates of fiducial point */
+      double theta0;              /* Its native latitude, if not the usual one */
+      const char *card;           /* Any other card */
+      int written;                /* What must be written? */
+   } cases[] = {
+      { "TAN", 80.0, 35.0, AST__BAD, NULL, CUBE | SINGLE },
+      { "SIN", 80.0, 35.0, AST__BAD, NULL, CUBE | SINGLE },
+      { "ARC", 80.0, 35.0, AST__BAD, NULL, CUBE | SINGLE },
+      { "STG", 80.0, 35.0, AST__BAD, NULL, CUBE | SINGLE },
+      { "AIT", 0.0, 0.0, AST__BAD, NULL, CUBE },
+      { "AIT", 80.0, 35.0, AST__BAD, NULL, 0 },
+      { "SFL", 0.0, 0.0, AST__BAD, NULL, CUBE },
+      { "SFL", 80.0, 35.0, AST__BAD, NULL, 0 },
+
+/* Shifted fiducial points. */
+      { "TAN", 80.0, 35.0, 70.0, NULL, SINGLE },
+      { "SIN", 80.0, 35.0, 70.0, NULL, SINGLE },
+      { "ARC", 80.0, 35.0, 70.0, NULL, SINGLE },
+      { "STG", 80.0, 35.0, 70.0, NULL, SINGLE },
+      { "AIT", 0.0, 0.0, 20.0, NULL, 0 },
+      { "SFL", 0.0, 0.0, 20.0, NULL, 0 },
+
+/* The default LONPOLE is 180 degrees, except at the celestial north pole. */
+      { "TAN", 80.0, 35.0, AST__BAD, "LONPOLE = 180.0", CUBE | SINGLE },
+      { "TAN", 80.0, 35.0, AST__BAD, "LONPOLE = -180.0", CUBE | SINGLE },
+      { "TAN", 80.0, 35.0, AST__BAD, "LONPOLE = 90.0", SINGLE },
+      { "TAN", 80.0, 90.0, AST__BAD, NULL, CUBE | SINGLE },
+      { "TAN", 80.0, 90.0, AST__BAD, "LONPOLE = 180.0", SINGLE }
+   };
+   static const char *const cards[] = { "NAXIS   = 3", "NAXIS1  = 1024",
+      "CTYPE1  = 'FREQ'", "CRPIX1  = 512.0", "CRVAL1  = 1.102E11",
+      "CDELT1  = 39062.5", "CUNIT1  = 'Hz'", "SPECSYS = 'SOURCE'",
+      "RESTFRQ = 1.10201354E11", "CRPIX2  = 50.0", "CDELT2  = -0.25",
+      "CDELT3  = 0.25", "EQUINOX = 2000.0", NULL };
+   AstFitsChan *fc, *out;
+   AstFrameSet *fs, *sky, *sky2;
+   char text[ 81 ];
+   int i, j, nx, ny, single, south, written;
+
+   for( i = 0; astOK && i < 2*(int) ( sizeof( cases )/sizeof( cases[ 0 ] ) ); i++ ) {
+      single = i % 2;
+      j = i/2;
+      nx = single ? 1 : 100;
+      ny = single ? 1 : 80;
+      astBegin;
+      fc = astFitsChan( NULL, NULL, " " );
+      for( written = 0; cards[ written ]; written++ ) {
+         astPutFits( fc, cards[ written ], 0 );
+      }
+      astSetFitsI( fc, "NAXIS2", nx, " ", 0 );
+      astSetFitsI( fc, "NAXIS3", ny, " ", 0 );
+      snprintf( text, sizeof( text ), "RA---%s", cases[ j ].prj );
+      astSetFitsS( fc, "CTYPE2", text, " ", 0 );
+      snprintf( text, sizeof( text ), "DEC--%s", cases[ j ].prj );
+      astSetFitsS( fc, "CTYPE3", text, " ", 0 );
+      astSetFitsF( fc, "CRVAL2", cases[ j ].crval1, " ", 0 );
+      astSetFitsF( fc, "CRVAL3", cases[ j ].crval2, " ", 0 );
+
+/* A single pixel must not be beyond the pole. */
+      south = ( cases[ j ].crval2 < 0.0 );
+      astSetFitsF( fc, "CRPIX3", ( single && south ) ? -40.0 : 40.0, " ", 0 );
+      if( cases[ j ].theta0 != AST__BAD ) {
+         astSetFitsF( fc, "PV2_0", 1.0, " ", 0 );
+         astSetFitsF( fc, "PV2_1", 0.0, " ", 0 );
+         astSetFitsF( fc, "PV2_2", cases[ j ].theta0, " ", 0 );
+      }
+      if( cases[ j ].card ) astPutFits( fc, cases[ j ].card, 0 );
+      astClear( fc, "Card" );
+      snprintf( text, sizeof( text ), "%s %s (%g,%g) theta0 %g %s",
+                single ? "single" : "cube", cases[ j ].prj, cases[ j ].crval1,
+                cases[ j ].crval2,
+                ( cases[ j ].theta0 == AST__BAD ) ? 0.0 : cases[ j ].theta0,
+                cases[ j ].card ? cases[ j ].card : "" );
+      fs = astRead( fc );
+      sky = skyplane( fs, status );
+      if( !sky ) {
+         printf( "%s\n", text );
+         stopit( errbase, "cube header not read", status );
+         break;
+      }
+
+/* See if it is written as FITS-CLASS. */
+      out = astFitsChan( NULL, NULL, "Encoding=FITS-CLASS" );
+      astPutFits( out, "NAXIS   = 3", 0 );
+      astPutFits( out, "NAXIS1  = 1024", 0 );
+      astSetFitsI( out, "NAXIS2", nx, " ", 0 );
+      astSetFitsI( out, "NAXIS3", ny, " ", 0 );
+      written = astWrite( out, fs );
+      if( written != !!( cases[ j ].written & ( single ? SINGLE : CUBE ) ) ) {
+         printf( "%s\n", text );
+         stopit( errbase + 1, written ? "written as a different projection"
+                                      : "not written", status );
+
+/* If so, check that each pixel still has the same position. */
+      } else if( written ) {
+         astClear( out, "Card" );
+         sky2 = skyplane( astRead( out ), status );
+         checksame( errbase + 2, text, sky, sky2, nx, ny, status );
       }
       astEnd;
    }
@@ -2343,7 +2512,7 @@ static void testequator( int errbase, int *status ) {
             }
             astClear( out, "Card" );
             fs2 = astRead( out );
-            checksame( errbase + 2, text, fs, fs2, status );
+            checksame( errbase + 2, text, fs, fs2, 100, 80, status );
          }
       }
       astEnd;
@@ -2411,6 +2580,10 @@ int main( void ) {
 
    /* A reference point on the celestial equator. */
    testequator( 12470, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* The projections in a FITS-CLASS header. */
+   testclass( 12480, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable

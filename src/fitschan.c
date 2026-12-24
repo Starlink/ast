@@ -1875,6 +1875,17 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        an SFL projection with a rotated graticule.
 *        - SkySys: use the SFL code for a WcsMap that has type AST__GLS. GLS
 *        is not a FITS-WCS code, and is read as the AIPS projection.
+*     24-DEC-2026 (TIMJ):
+*        - AIPSFromStore, IRAFFromStore, CLASSFromStore, DSSFromStore: do not
+*        write a header if projection parameters shift the fiducial point.
+*        These encodings cannot describe this, but the parameters were ignored
+*        for a SIN projection in the first two, for a TAN projection in a DSS
+*        header and for every projection in a FITS-CLASS header.
+*        - CLASSFromStore, DSSFromStore: allow for the default LONPOLE being
+*        zero, not 180 degrees, if the fiducial point is the celestial north
+*        pole. Some headers were rotated through 180 degrees.
+*        - IsShifted: ignore the native longitude of a fiducial point that is
+*        at a native pole.
 *class--
 */
 
@@ -4171,14 +4182,16 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 /* SIN projections are only acceptable if the associated projection
    parameters are both zero, or if the first is zero and the second
    = cot( reference point latitude )  (the latter case is equivalent to
-   the old NCP projection). */
+   the old NCP projection). Those for the longitude axis must not shift the
+   fiducial point. */
       } else {
          p1 = GetItem( &( store->pv ), axlat, 1, s, NULL, method, class, status );
          p2 = GetItem( &( store->pv ), axlat, 2, s, NULL, method, class, status );
          if( p1 == AST__BAD ) p1 = 0.0;
          if( p2 == AST__BAD ) p2 = 0.0;
          ok = 0;
-         if( p1 == 0.0 ) {
+         if( p1 == 0.0 && !IsShifted( store, axlon, axlat, s, method, class,
+                                      status ) ) {
             if( p2 == 0.0 ) {
                ok = 1;
             } else if( fabs( p2 ) >= 1.0E14 && latval == 0.0 ){
@@ -7427,6 +7440,7 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
    int nout;           /* No. of WCS axes in the FrameSet */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
    int prj;            /* Projection type */
+   int single;         /* Is the reference pixel the only spatial pixel? */
 
 /* Other initialisation to avoid compiler warnings. */
    lonval = 0.0;
@@ -7437,6 +7451,7 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
 
 /* Initialise */
    specfactor = 1.0;
+   single = 0;
 
 /* First check that the values in the FitsStore conform to the
    requirements of the CLASS encoding. Assume they do not to begin with. */
@@ -7495,6 +7510,7 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
                SetItem( &(store->crval), axlat, 0, ' ', latval*AST__DR2D, status );
                SetItem( &(store->crpix), 0, axlon, ' ', 1.0, status );
                SetItem( &(store->crpix), 0, axlat, ' ', 1.0, status );
+               single = 1;
             }
          }
          xin = astFree( xin );
@@ -7527,6 +7543,13 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
 /* Check the projection type is OK. */
       if( prj == AST__WCSBAD ){
          ok = 0;
+
+/* CLASS has no projection parameters, so cannot describe a projection in which
+   they shift the fiducial point. */
+      } else if( !single &&
+                 IsShifted( store, axlon, axlat, s, method, class, status ) ) {
+         ok = 0;
+
       } else if( prj != AST__SIN ){
 
 /* Check the projection code is OK. */
@@ -7697,12 +7720,13 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
    if( rf == AST__BAD ) ok = 0;
 
 /* If the spatial Frame covers more than a single Frame and requires a LONPOLE
-   or LATPOLE keyword, it cannot be encoded using FITS-CLASS. However since
-   FITS-CLASS imposes a no rotation restriction, it can tolerate lonpole
-   values of +/- 180 degrees. */
+   or LATPOLE keyword, it cannot be encoded using FITS-CLASS. However it can
+   tolerate lonpole values of +/- 180 degrees, which are the default for a
+   zenithal projection unless its reference point is the celestial north pole. */
    if( ok && ( naxis2 != 1 || naxis3 != 1 ) ) {
       lonpole =  GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status );
-      if( lonpole != AST__BAD && lonpole != -180.0 && lonpole != 180.0 ) ok = 0;
+      if( lonpole != AST__BAD &&
+          ( fabs( lonpole ) != 180.0 || latval >= 90.0 ) ) ok = 0;
       if( GetItem( &(store->latpole), 0, 0, s, NULL, method, class, status )
           != AST__BAD ) ok = 0;
    }
@@ -10510,9 +10534,18 @@ static int DSSFromStore( AstFitsChan *this, FitsStore *store,
       if( strcmp( "DEC--TAN", cval ) ) return ret;
    }
 
-/* Check that LONPOLE is undefined or is 180 degrees. */
+/* Check that the projection parameters of a TAN projection do not shift its
+   fiducial point. */
+   if( IsShifted( store, 0, 1, ' ', method, class, status ) ) return ret;
+
+/* Check that LONPOLE is 180 degrees. This is the default value, unless the
+   fiducial point is the celestial north pole. */
    val = GetItem( &(store->lonpole), 0, 0, ' ', NULL, method, class, status );
-   if( val != AST__BAD && val != 180.0 ) return ret;
+   if( val == AST__BAD ) {
+      val = GetItem( &(store->crval), 1, 0, ' ', NULL, method, class, status );
+      val = ( val != AST__BAD && val >= 90.0 ) ? 0.0 : 180.0;
+   }
+   if( val != 180.0 ) return ret;
 
 /* Check that the RA/DEC system is FK5. */
    cval = GetItemC( &(store->radesys), 0, 0, ' ', NULL, method, class, status );
@@ -20714,14 +20747,16 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
 /* SIN projections are only acceptable if the associated projection
    parameters are both zero, or if the first is zero and the second
    = cot( reference point latitude )  (the latter case is equivalent to
-   the old NCP projection). */
+   the old NCP projection). Those for the longitude axis must not shift the
+   fiducial point. */
       } else {
          p1 = GetItem( &( store->pv ), axlat, 1, s, NULL, method, class, status );
          p2 = GetItem( &( store->pv ), axlat, 2, s, NULL, method, class, status );
          if( p1 == AST__BAD ) p1 = 0.0;
          if( p2 == AST__BAD ) p2 = 0.0;
          val = GetItem( &( store->crval ), axlat, 0, s, NULL, method, class, status );
-         if( val != AST__BAD ) {
+         if( val != AST__BAD &&
+             !IsShifted( store, axlon, axlat, s, method, class, status ) ) {
             if( p1 == 0.0 ) {
                if( p2 == 0.0 ) {
                   ok = 1;
@@ -22408,10 +22443,11 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
    val = GetItem( &(store->pv), axlat, 1, s, NULL, method, class, status );
    if( val != AST__BAD ) astSetPV( map, 1, 1, val );
 
-/* Compare it with the fiducial point. */
+/* Compare it with the fiducial point. That of a zenithal projection is a native
+   pole, which has no definite longitude. */
    phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
    theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
-   result = ( phi0 != AST__BAD &&
+   result = ( phi0 != AST__BAD && !astIsZenithal( map ) &&
               !EQUALANG( phi0*AST__DD2R, astGetNatLon( map ) ) ) ||
             ( theta0 != AST__BAD &&
               !EQUALANG( theta0*AST__DD2R, astGetNatLat( map ) ) );
