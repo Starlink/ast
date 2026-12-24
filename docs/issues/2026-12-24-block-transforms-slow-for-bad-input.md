@@ -1,9 +1,8 @@
 # Block transformations are slower than the original code for bad input
 
-**Status:** open, in pull requests 121 and 128 only
+**Status:** open
 **Date:** 24 December 2026
-**Affects:** `src/polymap.c`, `src/matrixmap.c` and `src/chebymap.c` as changed by those pull requests.
-The code on `master` is not affected.
+**Affects:** `src/polymap.c` and `src/matrixmap.c`, and `src/chebymap.c` as changed by pull request 128.
 
 ## Summary
 
@@ -13,9 +12,9 @@ The original code stops as soon as it finds a bad input, so it is faster when mo
 
 ## Evidence
 
-Millions of points per second, as the median of three runs on an Apple M4 Max.
+Millions of points per second, as the median of three runs on an Apple M4 Max, before and after each pull request.
 
-| Class | Input | `master` | 121 | 128 |
+| Class | Input | Before | 121 | 128 |
 | --- | --- | --- | --- | --- |
 | PolyMap | all good | 20 | 84 | 75 |
 | PolyMap | 10% bad | 19 | 65 | 59 |
