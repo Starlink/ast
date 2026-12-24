@@ -7263,6 +7263,11 @@ coordinate systems. Because these are represented in AST by SkyFrames
 Domain value for a SkyFrame is SKY. Since there is only one sky, you
 probably won't need to change this very often.
 
+\item[BODY]\mbox{}\\
+Identifies the domain used to describe positions on the surface of a body in the solar system, such as the Sun.
+The AST BodyFrame class describes positions within this domain.
+The default Domain value for a BodyFrame is BODY, and not SKY, because these positions are not directions on the sky.
+
 \item[SPECTRUM]\mbox{}\\
 Identifies the domain used to describe positions within an
 electro-magnetic spectrum. The AST SpecFrame (\secref{ss:specframes})
@@ -18247,6 +18252,7 @@ Object             - Base class for all AST Objects
                StcCatalogEntryLocation - Represents an an IVOA STC-X CatalogEntryLocation
                StcObsDataLocation - Represents an an IVOA STC-X ObsDataLocation
          SkyFrame  - Celestial coordinate system description
+            BodyFrame - Description of positions on the surface of the Sun
          SpecFrame - Spectral coordinate system description
             DSBSpecFrame - Dual sideband spectral coordinate system description
          TimeFrame - Time coordinate system description

@@ -809,6 +809,7 @@ set(AST_H_FILES
     src/plot.h
     src/plot3d.h
     src/skyframe.h
+    src/bodyframe.h
     src/specframe.h
     src/dsbspecframe.h
     src/region.h
@@ -986,6 +987,7 @@ endif()
 set(AST_SOURCES
     src/yamlchan.c
     src/axis.c
+    src/bodyframe.c
     src/bodypos.c
     src/box.c
     src/channel.c
@@ -1073,6 +1075,7 @@ set(AST_SOURCES
 if(AST_BUILD_FORTRAN)
     set(AST_FORTRAN_SOURCES
         src/c2f77.c
+        src/fbodyframe.c
         src/fbox.c
         src/fchannel.c
         src/fchebymap.c
