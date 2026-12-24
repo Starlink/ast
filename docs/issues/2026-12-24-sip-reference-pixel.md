@@ -1,0 +1,38 @@
+# The reference pixel of a SIP header moves when it is written
+
+**Status:** open
+**Date:** 24 December 2026
+**Affects:** `src/fitschan.c` (`SIPIntWorld`).
+
+## Summary
+
+When a FrameSet with a SIP distortion is written, `CRPIXi` is found with the inverse of the distortion, which is only an approximation.
+The reference pixel in the new header is therefore not the original one, and every position in the image moves with it.
+
+## Evidence
+
+`sip.head` and `sip2.head` in `ast_tester/fixtures/wcsconv/inputs` both have `CRPIX1 = 128` and `CRPIX2 = 128`.
+
+| | Axis 1 | Axis 2 |
+| --- | --- | --- |
+| `CRPIXi` written | 127.993456 | 127.991675 |
+| Shift of `CRPIXi` | -0.006544 | -0.008325 |
+| `AP_0_0` and `BP_0_0` written | -0.0065437 | -0.0083252 |
+
+The shift is equal to the constant term of the inverse polynomial.
+Sky positions given by the new header differ from the original ones by up to 0.0107 of a pixel over the 256 by 256 pixels of the image.
+`sip-3d.head` and `sip-3d-swap.head` behave in the same way.
+
+## Cause
+
+`SIPIntWorld` transforms the origin of intermediate world coordinates to pixel coordinates with the inverse of the whole Mapping, which includes the inverse polynomial.
+That polynomial has been fitted to the forward one, and does not take the origin exactly to the origin.
+The forward polynomial has no error at that point.
+
+`2026-12-01-sip-replacement-inverse.md` describes why the fitted inverse is less accurate than intended.
+A better fit would reduce this error but not remove it.
+
+## Possible fix
+
+Use the position given by the inverse only as a first estimate, and correct it with the forward transformation until it maps to the origin.
+The forward transformation is exact, so a few steps of Newton's method are enough.
