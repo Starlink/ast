@@ -18361,7 +18361,9 @@ the choice of LONPOLE and LATPOLE values is determined as follows:
 \begin{enumerate}
 
 \item If the projection represented by the WcsMap is
-azimuthal, then any values set for attributes ``PV\emph{i}\_3''
+azimuthal, and its fiducial point is at the native pole (as it is unless the
+user has defined a different one, as described below), then any values set for
+attributes ``PV\emph{i}\_3''
 and ``PV\emph{i}\_4'' (where ``\emph{i}'' is the index of the longitude axis)
 within the WcsMap are used as the LONPOLE and LATPOLE values. Reading a
 FrameSet from a FITS-WCS header
@@ -18374,7 +18376,8 @@ modified before being written out again). Any extra rotation of the sky
 is absorbed into the CD\emph{i\_j} or PC\emph{i\_j} matrix (this is
 possible only if the projection is azimuthal).
 
-\item If the projection represented by the WcsMap is azimuthal but no
+\item If the projection represented by the WcsMap is azimuthal, and its
+fiducial point is at the native pole, but no
 values have been set for the ``PV\emph{i}\_3'' and ``PV\emph{i}\_4''
 attributes within the WcsMap, then the default LONPOLE and LATPOLE values
 are used. This results in no LONPOLE or LATPOLE keywords being stored in
@@ -18382,13 +18385,23 @@ the header since default values are never stored. Any extra rotation of
 the sky is absorbed into the CD\emph{i\_j} or PC\emph{i\_j} matrix (this
 is possible only if the projection is azimuthal).
 
-\item If the projection represented by the WcsMap is not azimuthal,
+\item If the projection represented by the WcsMap is not azimuthal, or if its
+fiducial point is not at the native pole,
 then the values of LONPOLE and LATPOLE are found by transforming the
 coordinates of the celestial north pole (\emph{i.e} longitude zero,
 latitude $+\pi/2$) into native spherical coordinates using the inverse of
-the Mapping which follows the WcsMap.
+the Mapping which follows the WcsMap. If this puts it at a native pole, its
+native longitude is not defined. LONPOLE then has its default value or, if the
+fiducial point is also at a native pole, the value that gives the image the
+right orientation.
 
 \end{enumerate}
+
+In the third case, default values are not stored in the header, with one
+exception. If the user has defined a fiducial point with a native longitude
+other than zero, LONPOLE is always stored, because its default value then
+depends on whether the header is read according to paper II or according to
+version 4.0 of the FITS Standard.
 
 \subsubsection{User Defined Fiducial Points}
 When reading a FrameSet from a FitsChan, projection parameters
