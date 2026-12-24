@@ -138,6 +138,7 @@ C_TESTS = \
     testmaskboundary_c \
     testresimp \
     testskyframe_c \
+    testsolar \
     testspecflux_c \
     testspecframe_c \
     testsplinemap_c \
@@ -363,6 +364,10 @@ testmaskboundary_c_LDADD   = $(CTEST_LDADD)
 testskyframe_c_SOURCES = testskyframe.c
 testskyframe_c_CFLAGS  = $(AM_CFLAGS)
 testskyframe_c_LDADD   = $(CTEST_LDADD)
+
+testsolar_SOURCES = testsolar.c
+testsolar_CFLAGS  = $(AM_CFLAGS)
+testsolar_LDADD   = $(CTEST_LDADD)
 
 testspecflux_c_SOURCES = testspecflux.c
 testspecflux_c_CFLAGS  = $(AM_CFLAGS)

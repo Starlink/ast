@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 148 default tests + 21 conditional (PLplot) + 1 optional huge stress test
+## Current status: 149 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (148 default + 21 conditional PLplot + 1 optional)
+### Test inventory (149 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check

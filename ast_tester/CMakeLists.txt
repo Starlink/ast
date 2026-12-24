@@ -477,6 +477,7 @@ ast_add_test(testmocboundary)
 ast_add_test(testunitnorm)
 ast_add_test(testmathmap)
 ast_add_test(testobjectkeymap)
+ast_add_test(testsolar)
 
 # --- Tests needing data files ---
 ast_add_test(testsplinemap_c)

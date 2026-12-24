@@ -57,6 +57,10 @@ f     display by using AST_FORMAT.
 *     - SkyRefIs: Selects the nature of the offset coordinate system
 *     - SkyRefP: Position defining orientation of the offset coordinate system
 *     - SkyTol: Smallest significant shift in sky coordinates
+*     - SunObsDist: Distance from the Sun to the observer
+*     - SunObsLat: Stonyhurst heliographic latitude of the observer
+*     - SunObsLon: Stonyhurst heliographic longitude of the observer
+*     - SunRadius: Radius of the Sun
 
 *  Functions:
 *     In addition to those
@@ -417,6 +421,9 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     24-DEC-2026 (TIMJ):
 *        SubFrame: do not align two unknown systems whose longitude axis
 *        Symbols hold different FITS codes.
+*     24-DEC-2026 (TIMJ):
+*        Added the SunObsDist, SunObsLat, SunObsLon and SunRadius attributes,
+*        and the astSunObserver method.
 *class--
 */
 
@@ -833,6 +840,7 @@ int astTest##attr##_( AstSkyFrame *this, int axis, int *status ) { \
 #include "slamap.h"              /* SLALIB sky coordinate Mappings */
 #include "timemap.h"             /* Time conversions */
 #include "skyaxis.h"             /* Sky axes */
+#include "bodypos.h"             /* Positions of solar observers */
 #include "frame.h"               /* Parent Frame class */
 #include "region.h"              /* Regions within Frames */
 #include "matrixmap.h"           /* Matrix multiplication */
@@ -840,6 +848,7 @@ int astTest##attr##_( AstSkyFrame *this, int axis, int *status ) { \
 #include "skyframe.h"            /* Interface definition for this class */
 #include "pal.h"                 /* SLALIB library interface */
 #include "wcsmap.h"              /* Factors of PI */
+#include "erfam.h"               /* The astronomical unit */
 #include "timeframe.h"           /* Time system transformations */
 
 /* Error code definitions. */
@@ -1158,6 +1167,33 @@ static int TestSkyTol( AstSkyFrame *, int * );
 static void SetSkyTol( AstSkyFrame *, double, int * );
 static void ClearSkyTol( AstSkyFrame *, int * );
 
+static double GetSunObsDist( AstSkyFrame *, int * );
+static int TestSunObsDist( AstSkyFrame *, int * );
+static void SetSunObsDist( AstSkyFrame *, double, int * );
+static void ClearSunObsDist( AstSkyFrame *, int * );
+
+static double GetSunObsLat( AstSkyFrame *, int * );
+static int TestSunObsLat( AstSkyFrame *, int * );
+static void SetSunObsLat( AstSkyFrame *, double, int * );
+static void ClearSunObsLat( AstSkyFrame *, int * );
+
+static double GetSunObsLon( AstSkyFrame *, int * );
+static int TestSunObsLon( AstSkyFrame *, int * );
+static void SetSunObsLon( AstSkyFrame *, double, int * );
+static void ClearSunObsLon( AstSkyFrame *, int * );
+
+static double GetSunRadius( AstSkyFrame *, int * );
+static int TestSunRadius( AstSkyFrame *, int * );
+static void SetSunRadius( AstSkyFrame *, double, int * );
+static void ClearSunRadius( AstSkyFrame *, int * );
+
+static double CheckSunValue( AstSkyFrame *, const char *, double, int, double,
+                             double, int * );
+static int ValidSunLat( double );
+static int ValidSunLength( double );
+static int ValidSunLon( double );
+static void LoadSunError( AstChannel *, const char *, double, int * );
+
 /* Member functions. */
 /* ================= */
 static double Angle( AstFrame *this_frame, const double a[],
@@ -1474,6 +1510,66 @@ static void ClearAsTime( AstSkyFrame *this, int axis, int *status ) {
    ax = astAnnul( ax );
 }
 
+static double CheckSunValue( AstSkyFrame *this, const char *attrib,
+                             double value, int valid, double shown,
+                             double old, int *status ) {
+/*
+*  Name:
+*     CheckSunValue
+
+*  Purpose:
+*     Check a new value for an attribute that describes the Sun or an
+*     observer of it.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     double CheckSunValue( AstSkyFrame *this, const char *attrib,
+*                           double value, int valid, double shown,
+*                           double old, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function returns the value to be stored for an attribute, and
+*     reports an error if the supplied value is not allowed.
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     attrib
+*        The attribute name, for use in the error message.
+*     value
+*        The new value, in the units in which it is stored.
+*     valid
+*        Non-zero if the new value is allowed.
+*     shown
+*        The new value, in the units of the attribute.
+*     old
+*        The stored value of the attribute.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     "value" if it is allowed, and "old" otherwise.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return old;
+
+   if( !valid ) {
+      astError( AST__ATTIN, "astSet(%s): Invalid value (%.*g) given for the "
+                "%s attribute.", status, astGetClass( this ), AST__DBL_DIG,
+                shown, attrib );
+      return old;
+   }
+
+   return value;
+}
+
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -1561,6 +1657,26 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 /* ------- */
    } else if ( !strcmp( attrib, "skytol" ) ) {
       astClearSkyTol( this );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      astClearSunObsDist( this );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      astClearSunObsLat( this );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      astClearSunObsLon( this );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      astClearSunRadius( this );
 
 /* SkyRef(axis). */
 /* ------------- */
@@ -2917,6 +3033,42 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 /* ------ */
    } else if ( !strcmp( attrib, "skytol" ) ) {
       dval = astGetSkyTol( this );
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunObsDist */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      dval = astGetSunObsDist( this );
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunObsLat */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      dval = astGetSunObsLat( this )*AST__DR2D;
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunObsLon */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      dval = astGetSunObsLon( this )*AST__DR2D;
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunRadius */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      dval = astGetSunRadius( this );
       if ( astOK ) {
          (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
          result = getattrib_buff;
@@ -5143,6 +5295,26 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
    vtab->SetSkyTol = SetSkyTol;
    vtab->GetSkyTol = GetSkyTol;
    vtab->ClearSkyTol = ClearSkyTol;
+
+   vtab->TestSunObsDist = TestSunObsDist;
+   vtab->SetSunObsDist = SetSunObsDist;
+   vtab->GetSunObsDist = GetSunObsDist;
+   vtab->ClearSunObsDist = ClearSunObsDist;
+
+   vtab->TestSunObsLat = TestSunObsLat;
+   vtab->SetSunObsLat = SetSunObsLat;
+   vtab->GetSunObsLat = GetSunObsLat;
+   vtab->ClearSunObsLat = ClearSunObsLat;
+
+   vtab->TestSunObsLon = TestSunObsLon;
+   vtab->SetSunObsLon = SetSunObsLon;
+   vtab->GetSunObsLon = GetSunObsLon;
+   vtab->ClearSunObsLon = ClearSunObsLon;
+
+   vtab->TestSunRadius = TestSunRadius;
+   vtab->SetSunRadius = SetSunRadius;
+   vtab->GetSunRadius = GetSunRadius;
+   vtab->ClearSunRadius = ClearSunRadius;
 
    vtab->TestSkyRef = TestSkyRef;
    vtab->SetSkyRef = SetSkyRef;
@@ -8340,6 +8512,49 @@ static double Offset2( AstFrame *this_frame, const double point1[2],
 
 }
 
+static void LoadSunError( AstChannel *channel, const char *attrib,
+                          double value, int *status ) {
+/*
+*  Name:
+*     LoadSunError
+
+*  Purpose:
+*     Report a loaded attribute value that is not allowed.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void LoadSunError( AstChannel *channel, const char *attrib,
+*                        double value, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function reports that a value read by astLoadSkyFrame for an
+*     attribute that describes the Sun or an observer of it is not allowed.
+
+*  Parameters:
+*     channel
+*        Pointer to the Channel from which the value was read.
+*     attrib
+*        The attribute name.
+*     value
+*        The value read, in the units in which it is dumped.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   astError( AST__BADIN, "astRead(%s): Corrupt SkyFrame contains an invalid "
+             "%s attribute value (%.*g).", status, astGetClass( channel ),
+             attrib, AST__DBL_DIG, value );
+}
+
 static void Overlay( AstFrame *template, const int *template_axes,
                      AstFrame *result, int *status ) {
 /*
@@ -8532,6 +8747,10 @@ static void Overlay( AstFrame *template, const int *template_axes,
       OVERLAY(Projection);
       OVERLAY(NegLon);
       OVERLAY(SkyTol);
+      OVERLAY(SunObsDist);
+      OVERLAY(SunObsLat);
+      OVERLAY(SunObsLon);
+      OVERLAY(SunRadius);
       OVERLAY(AlignOffset);
       OVERLAY(SkyRefIs);
       OVERLAY2(SkyRef);
@@ -9223,6 +9442,39 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
              ( 1 == astSscanf( setting, "skytol= %lg %n", &dval, &nc ) )
                && ( nc >= len ) ) {
       astSetSkyTol( this, dval );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobsdist= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunObsDist( this, dval );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobslat= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunObsLat( this, dval*AST__DD2R );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobslon= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+
+/* Check the value in degrees, since AST__BAD looks like any other angle once
+   it has been scaled to radians. */
+      dval = CheckSunValue( this, "SunObsLon", dval, ValidSunLon( dval ), dval,
+                            AST__BAD, status );
+      if( astOK ) astSetSunObsLon( this, dval*AST__DD2R );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunradius= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunRadius( this, dval );
 
 /* Projection. */
 /* ----------- */
@@ -10876,6 +11128,74 @@ static int TestAsTime( AstSkyFrame *this, int axis, int *status ) {
    return result;
 }
 
+void astSunObserver_( AstSkyFrame *this, double vec[ 3 ], int *status ) {
+/*
+*+
+*  Name:
+*     astSunObserver
+
+*  Purpose:
+*     Get the vector from the Sun to the observer described by a SkyFrame.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void astSunObserver( AstSkyFrame *this, double vec[ 3 ] )
+
+*  Class Membership:
+*     SkyFrame method.
+
+*  Description:
+*     This function returns the vector from the centre of the Sun to the
+*     observer at the Epoch of the SkyFrame, on ICRS axes. The position of
+*     the observer comes from the first of these that applies:
+*
+*     - the SunObsLon, SunObsLat and SunObsDist attributes, if any of them
+*     is set;
+*     - the ObsLon, ObsLat and ObsAlt attributes, if both ObsLon and ObsLat
+*     are set;
+*     - otherwise, the centre of the Earth.
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     vec
+*        Array in which to return the vector, in metres.
+
+*  Notes:
+*     -  AST__BAD will be returned for all elements of the vector if this
+*     function is invoked with the global error status set.
+*-
+*/
+
+/* Local Variables: */
+   double mjd;                   /* Epoch as a TDB MJD */
+   int i;                        /* Loop count */
+
+/* Initialise. */
+   for ( i = 0; i < 3; i++ ) vec[ i ] = AST__BAD;
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   mjd = astGetEpoch( this );
+
+   if( astTestSunObsLon( this ) || astTestSunObsLat( this ) ||
+       astTestSunObsDist( this ) ) {
+      astSunToObs( mjd, astGetSunObsLon( this ), astGetSunObsLat( this ),
+                   astGetSunObsDist( this ), vec );
+
+   } else if( astTestObsLon( this ) && astTestObsLat( this ) ) {
+      astSunToGround( mjd, astGetObsLon( this ), astGetObsLat( this ),
+                      astGetObsAlt( this ), vec );
+
+   } else {
+      astSunToEarth( mjd, vec );
+   }
+}
+
 static int TestAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -10961,6 +11281,26 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 /* ------- */
    } else if ( !strcmp( attrib, "skytol" ) ) {
       result = astTestSkyTol( this );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      result = astTestSunObsDist( this );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      result = astTestSunObsLat( this );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      result = astTestSunObsLon( this );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      result = astTestSunRadius( this );
 
 /* Projection. */
 /* ----------- */
@@ -11899,6 +12239,165 @@ astMAKE_TEST(SkyFrame,SkyTol,(this->skytol!=AST__BAD))
 /*
 *att++
 *  Name:
+*     SunObsDist
+
+*  Purpose:
+*     The distance from the Sun to the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the distance from the centre of the Sun to the
+*     observer, in metres. It must be greater than zero. The default value is
+*     1.495978707E11, which is one astronomical unit.
+*
+*     Together with the SunObsLon and SunObsLat attributes, it gives the
+*     position of an observer of a solar system who need not be on the Earth,
+*     such as a spacecraft. The position of the observer is only used for
+*     coordinate systems that describe the solar system, and has no effect on
+*     celestial coordinate systems.
+*
+*     The position of the observer is taken from the first of the following
+*     that applies:
+*
+*     - If any of SunObsLon, SunObsLat or SunObsDist has been set, the
+*     position is given by those three attributes, using the default value of
+*     any that has not been set.
+*     - If both ObsLon and ObsLat have been set, the observer is at the
+*     position on the Earth given by ObsLon, ObsLat and ObsAlt.
+*     - Otherwise, the observer is at the centre of the Earth.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The distance from the Sun to the observer (metres). The default is one
+   astronomical unit. */
+astMAKE_CLEAR(SkyFrame,SunObsDist,sunobsdist,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsDist,double,ERFA_DAU,((this->sunobsdist!=AST__BAD)?this->sunobsdist:ERFA_DAU))
+astMAKE_SET(SkyFrame,SunObsDist,double,sunobsdist,CheckSunValue( this, "SunObsDist", value, ValidSunLength( value ), value, this->sunobsdist, status ))
+astMAKE_TEST(SkyFrame,SunObsDist,(this->sunobsdist!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunObsLat
+
+*  Purpose:
+*     The Stonyhurst heliographic latitude of the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the Stonyhurst heliographic latitude of the
+*     observer, in degrees. It must be in the range -90 to 90. The default
+*     value is zero.
+*
+*     Stonyhurst heliographic coordinates are a longitude and latitude on the
+*     Sun. Latitude is measured from the solar equator towards the north pole
+*     of the Sun, and longitude from the meridian that faces the Earth.
+*
+*     The position of the observer is only used for coordinate systems that
+*     describe the solar system. See attribute SunObsDist for the other
+*     attributes that describe it, and for the order in which they are used.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The heliographic latitude of the observer (radians). The default is zero. */
+astMAKE_CLEAR(SkyFrame,SunObsLat,sunobslat,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsLat,double,0.0,((this->sunobslat!=AST__BAD)?this->sunobslat:0.0))
+astMAKE_SET(SkyFrame,SunObsLat,double,sunobslat,CheckSunValue( this, "SunObsLat", value, ValidSunLat( value ), value*AST__DR2D, this->sunobslat, status ))
+astMAKE_TEST(SkyFrame,SunObsLat,(this->sunobslat!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunObsLon
+
+*  Purpose:
+*     The Stonyhurst heliographic longitude of the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the Stonyhurst heliographic longitude of the
+*     observer, in degrees. The default value is zero.
+*
+*     Stonyhurst heliographic coordinates are a longitude and latitude on the
+*     Sun. Latitude is measured from the solar equator towards the north pole
+*     of the Sun, and longitude from the meridian that faces the Earth. So
+*     the Earth is at a longitude of zero. Longitude is positive towards the
+*     west limb of the Sun as seen from the Earth.
+*
+*     The position of the observer is only used for coordinate systems that
+*     describe the solar system. See attribute SunObsDist for the other
+*     attributes that describe it, and for the order in which they are used.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The Stonyhurst longitude of the observer (radians). The default is zero. */
+astMAKE_CLEAR(SkyFrame,SunObsLon,sunobslon,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsLon,double,0.0,((this->sunobslon!=AST__BAD)?this->sunobslon:0.0))
+astMAKE_SET(SkyFrame,SunObsLon,double,sunobslon,CheckSunValue( this, "SunObsLon", value, ValidSunLon( value ), value*AST__DR2D, this->sunobslon, status ))
+astMAKE_TEST(SkyFrame,SunObsLon,(this->sunobslon!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunRadius
+
+*  Purpose:
+*     The radius of the Sun.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the radius of the Sun, in metres. It must be
+*     greater than zero. The default value is 6.957E8, which is the nominal
+*     solar radius defined by IAU 2015 Resolution B3.
+*
+*     It is used by coordinate systems that describe the solar system, where
+*     a position seen by the observer is taken to be on a sphere of this
+*     radius centred on the Sun. It has no effect on celestial coordinate
+*     systems.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The radius of the Sun (metres). The default is the nominal value. */
+astMAKE_CLEAR(SkyFrame,SunRadius,sunradius,AST__BAD)
+astMAKE_GET(SkyFrame,SunRadius,double,AST__SUNRAD,((this->sunradius!=AST__BAD)?this->sunradius:AST__SUNRAD))
+astMAKE_SET(SkyFrame,SunRadius,double,sunradius,CheckSunValue( this, "SunRadius", value, ValidSunLength( value ), value, this->sunradius, status ))
+astMAKE_TEST(SkyFrame,SunRadius,(this->sunradius!=AST__BAD))
+
+/*
+*att++
+*  Name:
 *     Projection
 
 *  Purpose:
@@ -12146,6 +12645,75 @@ MAKE_GET(SkyRef,double,0.0,((this->skyref[axis_p]!=AST__BAD)?this->skyref[axis_p
 MAKE_CLEAR(SkyRefP,skyrefp,AST__BAD,2)
 MAKE_SET(SkyRefP,double,skyrefp,value,2)
 MAKE_TEST(SkyRefP,( this->skyrefp[axis_p] != AST__BAD ),2)
+
+static int ValidSunLat( double value ) {
+/*
+*  Name:
+*     ValidSunLat
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsLat attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLat( double value )
+
+*  Description:
+*     Returns non-zero if "value", in radians, is a latitude.
+*/
+
+/* A value that is not a number fails both comparisons. */
+   return value >= -AST__DPIBY2 && value <= AST__DPIBY2;
+}
+
+static int ValidSunLength( double value ) {
+/*
+*  Name:
+*     ValidSunLength
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsDist or SunRadius attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLength( double value )
+
+*  Description:
+*     Returns non-zero if "value", in metres, is finite and greater than
+*     zero.
+*/
+
+   return astISFINITE( value ) && value > 0.0;
+}
+
+static int ValidSunLon( double value ) {
+/*
+*  Name:
+*     ValidSunLon
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsLon attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLon( double value )
+
+*  Description:
+*     Returns non-zero if "value", in degrees or radians, is finite and is
+*     not AST__BAD. Any angle is allowed.
+*/
+
+   return astISFINITE( value ) && value != AST__BAD;
+}
 
 /* Copy constructor. */
 /* ----------------- */
@@ -12413,6 +12981,30 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
       astWriteDouble( channel, key, set, 0, dval, buf );
    }
 
+/* Solar observer and radius. */
+/* -------------------------- */
+/* These are written only if set, so that they do not appear in the dump of a
+   SkyFrame that has nothing to do with the Sun. */
+   if( TestSunObsLon( this, status ) ) {
+      astWriteDouble( channel, "SOLon", 1, 1, GetSunObsLon( this, status ),
+                      "Stonyhurst longitude of observer [rad]" );
+   }
+
+   if( TestSunObsLat( this, status ) ) {
+      astWriteDouble( channel, "SOLat", 1, 1, GetSunObsLat( this, status ),
+                      "Heliographic latitude of observer [rad]" );
+   }
+
+   if( TestSunObsDist( this, status ) ) {
+      astWriteDouble( channel, "SODist", 1, 1, GetSunObsDist( this, status ),
+                      "Distance from Sun to observer [m]" );
+   }
+
+   if( TestSunRadius( this, status ) ) {
+      astWriteDouble( channel, "SunRad", 1, 1, GetSunRadius( this, status ),
+                      "Radius of the Sun [m]" );
+   }
+
 /* AlignOffset. */
 /* ------------ */
    set = TestAlignOffset( this, status );
@@ -12606,6 +13198,10 @@ AstSkyFrame *astInitSkyFrame_( void *mem, size_t size, int init,
       new->projection = NULL;
       new->neglon = -INT_MAX;
       new->skytol = AST__BAD;
+      new->sunobslon = AST__BAD;
+      new->sunobslat = AST__BAD;
+      new->sunobsdist = AST__BAD;
+      new->sunradius = AST__BAD;
       new->alignoffset = -INT_MAX;
       new->skyrefis = AST__BAD_REF;
       new->skyref[ 0 ] = AST__BAD;
@@ -12916,6 +13512,44 @@ AstSkyFrame *astLoadSkyFrame_( void *mem, size_t size,
 /* ------- */
       new->skytol = astReadDouble( channel, "skytol", AST__BAD );
       if ( TestSkyTol( new, status ) ) SetSkyTol( new, new->skytol, status );
+
+/* Solar observer and radius. */
+/* -------------------------- */
+      new->sunobslon = astReadDouble( channel, "solon", AST__BAD );
+      if ( TestSunObsLon( new, status ) ) {
+         if( ValidSunLon( new->sunobslon ) ) {
+            SetSunObsLon( new, new->sunobslon, status );
+         } else {
+            LoadSunError( channel, "SunObsLon", new->sunobslon, status );
+         }
+      }
+
+      new->sunobslat = astReadDouble( channel, "solat", AST__BAD );
+      if ( TestSunObsLat( new, status ) ) {
+         if( ValidSunLat( new->sunobslat ) ) {
+            SetSunObsLat( new, new->sunobslat, status );
+         } else {
+            LoadSunError( channel, "SunObsLat", new->sunobslat, status );
+         }
+      }
+
+      new->sunobsdist = astReadDouble( channel, "sodist", AST__BAD );
+      if ( TestSunObsDist( new, status ) ) {
+         if( ValidSunLength( new->sunobsdist ) ) {
+            SetSunObsDist( new, new->sunobsdist, status );
+         } else {
+            LoadSunError( channel, "SunObsDist", new->sunobsdist, status );
+         }
+      }
+
+      new->sunradius = astReadDouble( channel, "sunrad", AST__BAD );
+      if ( TestSunRadius( new, status ) ) {
+         if( ValidSunLength( new->sunradius ) ) {
+            SetSunRadius( new, new->sunradius, status );
+         } else {
+            LoadSunError( channel, "SunRadius", new->sunradius, status );
+         }
+      }
 
 /* Other values */
 /* ------------ */
