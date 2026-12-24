@@ -1941,6 +1941,9 @@ static void checkgls( int errnum, const char *text, AstFrameSet *fs,
       for( y = 1.0; y < 81.0; y += 26.0 ) {
          dec = crval2 + 0.25*( y - 40.0 );
          ra = crval1 - 0.25*( x - 50.0 )/cos( dec*dtor );
+
+/* Skip pixels that are beyond a pole, or beyond the edge of the projection. */
+         if( fabs( dec ) > 90.0 || fabs( ra - crval1 ) > 180.0 ) continue;
          astTran2( fs, 1, &x, &y, 1, &a, &b );
          dra = ( a == AST__BAD ) ? 1.0 : remainder( a/dtor - ra, 360.0 );
          if( b == AST__BAD || fabs( dra )*cos( dec*dtor ) > 1.0E-9 ||
@@ -1955,6 +1958,36 @@ static void checkgls( int errnum, const char *text, AstFrameSet *fs,
    }
 }
 
+/* The encodings that can hold any GLS projection. */
+static const char *const glsencs[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                       "FITS-AIPS++" };
+
+/* Check that a header with a GLS projection is read correctly, that it can be
+   written out in each encoding which can hold a GLS projection, and that the
+   same positions are then read back. */
+static void checkglsencs( int errbase, double lon, double lat, int *status ) {
+   AstFitsChan *out;
+   AstFrameSet *fs;
+   int j;
+
+   fs = astRead( glsheader( "GLS", lon, lat, ' ', status ) );
+   checkgls( errbase, "GLS", fs, lon, lat, status );
+   for( j = 0; fs && j < 4; j++ ) {
+      out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
+      astPutFits( out, "NAXIS   = 2", 0 );
+      astPutFits( out, "NAXIS1  = 100", 0 );
+      astPutFits( out, "NAXIS2  = 80", 0 );
+      if( !astWrite( out, fs ) ) {
+         printf( "%s CRVAL=(%g,%g)\n", glsencs[ j ], lon, lat );
+         stopit( errbase + 1, "GLS FrameSet not written", status );
+      } else {
+         astClear( out, "Card" );
+         checkgls( errbase + 2, glsencs[ j ], astRead( out ), lon, lat,
+                   status );
+      }
+   }
+}
+
 /* A header with the AIPS GLS projection has a graticule that is not rotated,
    whatever its reference latitude (FITS-WCS paper II section 6.1.4). Check
    that it is read so, and that a FrameSet with an SFL projection is written
@@ -1962,41 +1995,23 @@ static void checkgls( int errnum, const char *text, AstFrameSet *fs,
 static void testgls( int errbase, int *status ) {
    static const double lats[] = { 0.0, 5.0, 45.0, -33.7, 62.93279, -71.123456789 };
    static const double lons[] = { 80.0, 180.0 };
-   static const char *encs[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
-                                 "FITS-AIPS++" };
    AstFitsChan *fc, *out;
    AstFrameSet *fs, *fs2;
    AstFrame *frm;
    char *cval;
-   double lon, lat, x, y, a, b, a2, b2;
+   double x, y, a, b, a2, b2;
    int i, j, n;
 
    if( !astOK ) return;
    astBegin;
 
    for( i = 0; i < 2*(int) ( sizeof( lats )/sizeof( lats[ 0 ] ) ); i++ ) {
-      lon = lons[ i % 2 ];
-      lat = lats[ i/2 ];
-      fs = astRead( glsheader( "GLS", lon, lat, ' ', status ) );
-      checkgls( errbase, "GLS", fs, lon, lat, status );
-
-/* It must be possible to write the FrameSet out in each encoding which can
-   hold a GLS projection, and to get the same positions back. */
-      for( j = 0; fs && j < 4; j++ ) {
-         out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ] );
-         astPutFits( out, "NAXIS   = 2", 0 );
-         astPutFits( out, "NAXIS1  = 100", 0 );
-         astPutFits( out, "NAXIS2  = 80", 0 );
-         if( !astWrite( out, fs ) ) {
-            printf( "%s CRVAL=(%g,%g)\n", encs[ j ], lon, lat );
-            stopit( errbase + 1, "GLS FrameSet not written", status );
-         } else {
-            astClear( out, "Card" );
-            checkgls( errbase + 2, encs[ j ], astRead( out ), lon, lat,
-                      status );
-         }
-      }
+      checkglsencs( errbase, lons[ i % 2 ], lats[ i/2 ], status );
    }
+
+/* The reference point can be at a pole. */
+   checkglsencs( errbase, 80.0, 90.0, status );
+   checkglsencs( errbase, 80.0, -90.0, status );
 
 /* The reference latitude is that of the description that has the GLS
    projection. */
@@ -2024,7 +2039,7 @@ static void testgls( int errbase, int *status ) {
    if( fs ) astTran2( fs, 1, &x, &y, 1, &a, &b );
    if( a == AST__BAD ) stopit( errbase + 5, "SFL header not read", status );
    for( j = 0; fs && j < 4; j++ ) {
-      out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ] );
+      out = astFitsChan( NULL, NULL, "Encoding=%s", glsencs[ j ] );
       astPutFits( out, "NAXIS   = 2", 0 );
       astPutFits( out, "NAXIS1  = 100", 0 );
       astPutFits( out, "NAXIS2  = 80", 0 );
@@ -2032,7 +2047,7 @@ static void testgls( int errbase, int *status ) {
          astClear( out, "Card" );
          if( !astGetFitsS( out, "CTYPE1", &cval ) ||
              strncmp( cval, "RA---SFL", 8 ) ) {
-            printf( "%s\n", encs[ j ] );
+            printf( "%s\n", glsencs[ j ] );
             stopit( errbase + 6, "oblique SFL not written as SFL", status );
          }
          astClear( out, "Card" );
@@ -2041,17 +2056,128 @@ static void testgls( int errbase, int *status ) {
          if( fs2 ) astTran2( fs2, 1, &x, &y, 1, &a2, &b2 );
          if( a2 == AST__BAD || fabs( a2 - a ) > 1.0E-10 ||
              fabs( b2 - b ) > 1.0E-10 ) {
-            printf( "%s\n", encs[ j ] );
+            printf( "%s\n", glsencs[ j ] );
             stopit( errbase + 7, "oblique SFL changed by writing", status );
          }
 
 /* The IRAF encoding is allowed to refuse, since it has no LONPOLE. */
-      } else if( strcmp( encs[ j ], "FITS-IRAF" ) ) {
-         printf( "%s\n", encs[ j ] );
+      } else if( strcmp( glsencs[ j ], "FITS-IRAF" ) ) {
+         printf( "%s\n", glsencs[ j ] );
          stopit( errbase + 8, "oblique SFL not written", status );
       }
    }
    astEnd;
+}
+
+/* Check the headers written for an image in which the fiducial point, which has
+   the celestial coordinates given by CRVAL, is at the native coordinates given
+   by projection parameters PV1_1 and PV1_2, instead of at the usual position
+   for the projection. Only FITS-WCS can describe this, unless the projection
+   happens to be GLS. The other encodings must not write a header that describes
+   a different image. */
+static void testshifted( int errbase, int *status ) {
+   static const struct {
+      const char *prj;            /* Projection code */
+      const char *param;          /* Any other parameter that is needed */
+      double crval2;              /* Celestial latitude of fiducial point */
+      double phi0, theta0;        /* Its native coordinates */
+      const char *lonpole;        /* LONPOLE or LATPOLE card */
+      int written;                /* Can FITS-PC and FITS-AIPS++ describe it? */
+   } cases[] = {
+
+/* These are the usual positions, so the parameters have no effect. */
+      { "CAR", NULL, 35.0, 0.0, 0.0, NULL, 1 },
+      { "TAN", NULL, 35.0, 0.0, 90.0, NULL, 1 },
+      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, 1 },
+
+/* Shifted fiducial points. */
+      { "CAR", NULL, 35.0, 0.0, 20.0, NULL, 0 },
+      { "CAR", NULL, 35.0, 10.0, 0.0, NULL, 0 },
+      { "TAN", NULL, 35.0, 10.0, 70.0, NULL, 0 },
+      { "COE", "PV2_1   = 40.0", 35.0, 0.0, 30.0, NULL, 0 },
+      { "SFL", NULL, 35.0, 0.0, 20.0, NULL, 0 },
+      { "SFL", NULL, 35.0, 10.0, 35.0, NULL, 0 },
+
+/* The fiducial point is at a celestial pole, and so close to a native pole that
+   the two are taken to be the same. */
+      { "CAR", NULL, 90.0, 0.0, 89.9999999, NULL, 0 },
+      { "CAR", NULL, 90.0, 0.0, 89.9999999, "LONPOLE = 50.0", 0 },
+
+/* An SFL projection that is the same as GLS. */
+      { "SFL", NULL, 35.0, 0.0, 35.0, NULL, 1 },
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", 1 },
+      { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", 1 },
+      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, 1 },
+
+/* SFL projections that have the fiducial point of a GLS projection, but a
+   graticule that is rotated by LONPOLE or LATPOLE. */
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 30.0", 0 },
+      { "SFL", NULL, 35.0, 0.0, 35.0, "LATPOLE = -20.0", 0 },
+      { "SFL", NULL, 90.0, 0.0, 90.0, NULL, 0 },
+      { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", 0 }
+   };
+   static const char *encs[] = { "FITS-WCS", "FITS-PC", "FITS-AIPS++",
+                                 "FITS-IRAF" };
+   AstFitsChan *fc, *out;
+   AstFrameSet *fs, *fs2;
+   char buf[ 81 ];
+   double a, b, a2, b2, x, y;
+   int i, j;
+
+   for( i = 0; astOK && i < (int) ( sizeof( cases )/sizeof( cases[ 0 ] ) ); i++ ) {
+      astBegin;
+      fc = glsheader( cases[ i ].prj, 80.0, cases[ i ].crval2, ' ', status );
+      astSetI( fc, "Card", astGetI( fc, "NCard" ) + 1 );
+      if( cases[ i ].param ) astPutFits( fc, cases[ i ].param, 0 );
+      if( cases[ i ].lonpole ) astPutFits( fc, cases[ i ].lonpole, 0 );
+      astPutFits( fc, "PV1_0   = 1.0", 0 );
+      snprintf( buf, sizeof( buf ), "PV1_1   = %.17g", cases[ i ].phi0 );
+      astPutFits( fc, buf, 0 );
+      snprintf( buf, sizeof( buf ), "PV1_2   = %.17g", cases[ i ].theta0 );
+      astPutFits( fc, buf, 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      snprintf( buf, sizeof( buf ), "%s CRVAL2=%g PV1_1=%g PV1_2=%g %s",
+                cases[ i ].prj, cases[ i ].crval2, cases[ i ].phi0,
+                cases[ i ].theta0, cases[ i ].lonpole ? cases[ i ].lonpole : "" );
+      if( !fs ) {
+         printf( "%s\n", buf );
+         stopit( errbase, "header not read", status );
+      }
+
+      for( j = 0; fs && j < 4; j++ ) {
+
+/* FITS-AIPS++ headers are read without their projection parameters. */
+         if( cases[ i ].param && !strcmp( encs[ j ], "FITS-AIPS++" ) ) continue;
+         out = astFitsChan( NULL, NULL, "Encoding=%s", encs[ j ] );
+         astPutFits( out, "NAXIS   = 2", 0 );
+         astPutFits( out, "NAXIS1  = 100", 0 );
+         astPutFits( out, "NAXIS2  = 80", 0 );
+         if( astWrite( out, fs ) ) {
+            astClear( out, "Card" );
+            fs2 = astRead( out );
+            for( x = 20.0; x < 81.0; x += 30.0 ) {
+               for( y = 10.0; y < 71.0; y += 15.0 ) {
+                  a2 = b2 = AST__BAD;
+                  astTran2( fs, 1, &x, &y, 1, &a, &b );
+                  if( fs2 ) astTran2( fs2, 1, &x, &y, 1, &a2, &b2 );
+                  if( ( a == AST__BAD ) != ( a2 == AST__BAD ) ||
+                      ( a != AST__BAD &&
+                        ( fabs( sin( 0.5*( a2 - a ) )*cos( b ) ) > 1.0E-10 ||
+                          fabs( b2 - b ) > 1.0E-10 ) ) ) {
+                     printf( "%s in %s, pixel (%g,%g)\n", buf, encs[ j ], x, y );
+                     stopit( errbase + 1, "wrong position", status );
+                     x = y = 1.0E3;
+                  }
+               }
+            }
+         } else if( j == 0 || ( j < 3 && cases[ i ].written ) ) {
+            printf( "%s in %s\n", buf, encs[ j ] );
+            stopit( errbase + 2, "header not written", status );
+         }
+      }
+      astEnd;
+   }
 }
 
 int main( void ) {
@@ -2103,6 +2229,10 @@ int main( void ) {
 
    /* The AIPS GLS projection, read and written. */
    testgls( 12440, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* Images with a shifted fiducial point. */
+   testshifted( 12460, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable

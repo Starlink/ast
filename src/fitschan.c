@@ -1833,6 +1833,17 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        for an SFL projection that it describes, and IRAFFromStore and
 *        AIPSPPFromStore use it if the projection has the parameters that
 *        SpecTrans sets.
+*     24-DEC-2026 (TIMJ):
+*        - AIPSPPFromStore, PCFromStore: do not write a header if projection
+*        parameters shift the fiducial point, unless the projection is GLS.
+*        These encodings cannot describe this, and the parameters were
+*        ignored, so the header described a different image. Added IsShifted.
+*        - IsGLS: check that LONPOLE and LATPOLE do not rotate the graticule.
+*        - SpecTrans: set LONPOLE for a GLS projection with its reference
+*        point at the north pole, where the default value would rotate the
+*        graticule through 180 degrees.
+*        - SkyPole: use the same tolerance as WcsNatPole to see if the
+*        fiducial point is at a native pole.
 *class--
 */
 
@@ -2586,6 +2597,7 @@ static int IsAIPSSpectral( const char *, char **, char **, int * );
 static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
 static int IsGLS( FitsStore *, int, int, char, const char *, const char *, int * );
 static int IsMapLinear( AstMapping *, const double [], const double [], int, double, int *, int * );
+static int IsShifted( FitsStore *, int, int, char, const char *, const char *, int * );
 static int IsSkyOff( AstFrameSet *, int, int * );
 static int KeyFields( AstFitsChan *, const char *, int, int *, int *, int * );
 static int LooksLikeClass( AstFitsChan *, const char *, const char *, int * );
@@ -4581,6 +4593,7 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
    int axrot1;         /* Index of first CROTA rotation axis */
    int axrot2;         /* Index of second CROTA rotation axis */
    int axspec;         /* Index of spectral FITS WCS axis */
+   int gls;            /* Is the projection written as GLS? */
    int i;              /* Axis index */
    int j;              /* Axis index */
    int m;              /* Projection parameter index */
@@ -4636,18 +4649,23 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 /* If an SFL projection has parameters for the longitude axis which make it
    equivalent to the older GLS projection, change the projection code to GLS,
    which implies the values of the parameters. */
+      gls = 0;
       if( ok && prj == AST__SFL ) {
          val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
          if( val != AST__BAD && val != 0.0 &&
              IsGLS( store, axlon, axlat, s, method, class, status ) ) {
             (void) strcpy( lontype + 4, "-GLS" );
             (void) strcpy( lattype + 4, "-GLS" );
+            gls = 1;
          }
       }
 
 /* Projection parameters. FITS-AIPS++ encoding ignores projection parameters
-   associated with the longitude axis. The number of parameters is limited to
-   10. */
+   associated with the longitude axis, so cannot describe a projection in
+   which they shift the fiducial point. The number of parameters is limited
+   to 10. */
+      if( ok && !gls &&
+          IsShifted( store, axlon, axlat, s, method, class, status ) ) ok = 0;
       maxm = GetMaxJM( &(store->pv), ' ', status );
       for( i = 0; i < naxis && ok; i++ ){
          if( i != axlon ) {
@@ -22214,11 +22232,12 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
 
 *  Description:
 *     The AIPS GLS projection is an SFL projection in which the native
-*     latitude of the fiducial point is equal to its celestial latitude, so
-*     that the graticule is not rotated. This function tests if this is true
-*     of the SFL projection described by the supplied FitsStore, in which
-*     case it can be described by the "-GLS" projection code without any
-*     projection parameters. SpecTrans does the reverse of this.
+*     latitude of the fiducial point is equal to its celestial latitude, and
+*     the native and celestial poles coincide, so that the graticule is not
+*     rotated. This function tests if this is true of the SFL projection
+*     described by the supplied FitsStore, in which case it can be described
+*     by the "-GLS" projection code without any projection parameters, LONPOLE
+*     or LATPOLE. SpecTrans does the reverse of this.
 
 *  Parameters:
 *     store
@@ -22244,7 +22263,9 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
 
 /* Local Variables: */
    double crval;           /* Celestial latitude of the fiducial point */
+   double lonpole;         /* Native longitude of the celestial north pole */
    double phi0;            /* Native longitude of the fiducial point */
+   double sin_theta0;      /* Sine of theta0 */
    double theta0;          /* Native latitude of the fiducial point */
    double val;             /* Projection parameter value */
 
@@ -22268,8 +22289,128 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
       if( val != AST__BAD ) theta0 = val;
    }
 
-   return ZEROANG( phi0*AST__DD2R ) &&
-          EQUALANG( theta0*AST__DD2R, crval*AST__DD2R );
+   if( !ZEROANG( phi0*AST__DD2R ) ||
+       !EQUALANG( theta0*AST__DD2R, crval*AST__DD2R ) ) return 0;
+
+/* The poles do not coincide if LATPOLE has been set. */
+   if( GetItem( &(store->latpole), 0, 0, s, NULL, method, class, status )
+       != AST__BAD ) return 0;
+
+/* Get the value of LONPOLE, or the default if it has not been set. */
+   lonpole = GetItem( &(store->lonpole), 0, 0, s, NULL, method, class, status );
+   if( lonpole == AST__BAD ) lonpole = ( crval >= theta0 ) ? 0.0 : 180.0;
+   lonpole *= AST__DD2R;
+
+/* If the fiducial point is at a pole, LONPOLE gives the direction of the
+   meridian on which longitude is zero in the native system, so only one value
+   gives a graticule that is not rotated. WcsNatPole uses the same tolerance to
+   see if the fiducial point is at a pole. */
+   sin_theta0 = sin( theta0*AST__DD2R );
+   if( astEQUAL( sin_theta0, 1.0 ) ) {
+      return ZEROANG( palDrange( lonpole - AST__DPI ) );
+   } else if( astEQUAL( sin_theta0, -1.0 ) ) {
+      return ZEROANG( palDrange( lonpole ) );
+   }
+
+/* Otherwise, the poles coincide if LONPOLE is 0 or 180 degrees, and the
+   position of the fiducial point fixes the zero of native longitude. */
+   return ZEROANG( sin( lonpole ) );
+}
+
+static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
+                      const char *method, const char *class, int *status ){
+/*
+*  Name:
+*     IsShifted
+
+*  Purpose:
+*     See if projection parameters shift the fiducial point of a projection.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int IsShifted( FitsStore *store, int axlon, int axlat, char s,
+*                    const char *method, const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The CRVAL keywords give the celestial coordinates of the fiducial point
+*     of a projection. It is usually the reference point of the projection, but
+*     in FITS-WCS headers it can be moved by projection parameters 0, 1 and 2
+*     for the longitude axis (see FITS-WCS paper II section 2.5). This function
+*     tests if this is true of the projection described by the supplied
+*     FitsStore. If so, the projection cannot be described by an encoding that
+*     has no projection parameters for the longitude axis.
+
+*  Parameters:
+*     store
+*        Pointer to the FitsStore.
+*     axlon
+*        Zero based index of the longitude axis.
+*     axlat
+*        Zero based index of the latitude axis.
+*     s
+*        The co-ordinate version character.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the fiducial point is not the reference point of the projection,
+*     and zero otherwise.
+*/
+
+/* Local Variables: */
+   AstWcsMap *map;         /* The projection without a shifted fiducial point */
+   char *ctype;            /* CTYPE value for the latitude axis */
+   double phi0;            /* Native longitude of the fiducial point */
+   double theta0;          /* Native latitude of the fiducial point */
+   double val;             /* Projection parameter value */
+   int prj;                /* Projection type */
+   int result;             /* Returned value */
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Parameters 1 and 2 have no effect if parameter 0 is zero. */
+   val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
+   if( val == AST__BAD || val == 0.0 ) return 0;
+
+/* Get the projection type. The parameters of a TPN projection are polynomial
+   coefficients. */
+   ctype = GetItemC( &(store->ctype), axlat, 0, s, NULL, method, class, status );
+   prj = ( ctype && strlen( ctype ) > 4 ) ? astWcsPrjType( ctype + 4 )
+                                          : AST__WCSBAD;
+   if( prj == AST__WCSBAD || prj == AST__TPN ) return 0;
+
+/* Create a WcsMap for the projection, to find its reference point. In a conic
+   projection this depends on parameter 1 for the latitude axis. */
+   map = astWcsMap( 2, prj, 1, 2, "", status );
+   val = GetItem( &(store->pv), axlat, 1, s, NULL, method, class, status );
+   if( val != AST__BAD ) astSetPV( map, 1, 1, val );
+
+/* Compare it with the fiducial point. */
+   phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+   theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
+   result = ( phi0 != AST__BAD &&
+              !EQUALANG( phi0*AST__DD2R, astGetNatLon( map ) ) ) ||
+            ( theta0 != AST__BAD &&
+              !EQUALANG( theta0*AST__DD2R, astGetNatLat( map ) ) );
+
+/* Free resources. */
+   map = astAnnul( map );
+
+/* Return the result. */
+   return astOK ? result : 0;
 }
 
 static int IsSkyOff( AstFrameSet *fset, int iframe, int *status ){
@@ -26512,10 +26653,19 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
    in the CTYPE keyword value. */
          prj = ( cval ) ? astWcsPrjType( cval + 4 ) : AST__WCSBAD;
 
+/* PC encoding ignores parameters associated with the longitude axis. Pass on
+   to the next Frame if they shift the fiducial point of the projection, unless
+   that is implied by the GLS code. */
+         if( IsShifted( store, axlon, axlat, s, method, class, status ) &&
+             ( prj != AST__SFL ||
+               !IsGLS( store, axlon, axlat, s, method, class, status ) ) ) {
+            ok = 0;
+            goto next;
+         }
+
 /* Projection parameters. If provided for a secondary axis, they must be
    the same as the primary axis value. If it is not, pass on to the next
-   Frame. PC encoding ignores parameters associated with the longitude
-   axis. The old PC TAN projection did not have any parameters.
+   Frame. The old PC TAN projection did not have any parameters.
    Pass on if a TAN projection with parameters is found.  The number of
    parameters was limited to 10. Pass on if more than 10 are supplied. */
          maxm = GetMaxJM( &(store->pv), ' ', status );
@@ -31440,7 +31590,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    fiducial point is south of the equator, and in opposite directions if it is
    north of the equator. */
          GetFiducialNSC( map2, &phi0, &theta0, status );
-         if( EQUALANG( fabs( theta0 ), AST__DPIBY2 ) &&
+         if( astEQUAL( fabs( sin( theta0 ) ), 1.0 ) &&
              fabs( delta0 ) > 0.5*AST__DPIBY2 ) {
             ptr2[ ilat ][ 0 ] = 0.0;
             ptr2[ ilon ][ 0 ] = alpha0;
@@ -33963,6 +34113,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
          if( GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                         AST__FLOAT, (void *) &dval, 0, method, class, status ) &&
              dval != 0.0 ) {
+            sinval = sin( dval*AST__DD2R );
             SetValue( ret, FormatKey( "PV", axlon + 1, 2, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
             dval = 0.0;
@@ -33971,6 +34122,18 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             dval = 1.0;
             SetValue( ret, FormatKey( "PV", axlon + 1, 0, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
+
+/* If the reference point is at the north pole, the default value of LONPOLE
+   (zero) would rotate the graticule through 180 degrees. WcsNatPole uses the
+   same tolerance to see if the reference point is at a pole. */
+            if( astEQUAL( sinval, 1.0 ) &&
+                !GetValue2( ret, this, FormatKey( "LONPOLE", -1, -1, s, status ),
+                            AST__FLOAT, (void *) &dval, 0, method, class,
+                            status ) ) {
+               dval = 180.0;
+               SetValue( ret, FormatKey( "LONPOLE", -1, -1, s, status ),
+                         (void *) &dval, AST__FLOAT, NULL, status );
+            }
          }
       }
 

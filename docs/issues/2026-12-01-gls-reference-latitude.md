@@ -124,19 +124,29 @@ headers had faults that the disabled code hid:
 - `IRAFFromStore` and `PCFromStore` changed the code of any SFL projection to
   `-GLS`, including one with a rotated graticule, which would then have been
   read back as an upright one.  They now do so only if `IsGLS` finds that the
-  native and celestial latitudes of the fiducial point are equal.
+  native and celestial latitudes of the fiducial point are equal, and that
+  LONPOLE and LATPOLE do not rotate the graticule.
 - A projection read from a GLS header now has the parameters PV(lon)_0 to
   PV(lon)_2, which `IRAFFromStore` refuses and `AIPSPPFromStore` ignores.  Both
   now write it as GLS, which implies the parameters.
+- If the image is then given another coordinate system it is no longer GLS, but
+  still has these parameters.  FITS-PC and FITS-AIPS++ have no projection
+  parameters for the longitude axis, and `PCFromStore` and `AIPSPPFromStore`
+  wrote a header for a different projection, as they did for any other image with
+  a shifted fiducial point.  They now write nothing if `IsShifted` finds that the
+  parameters have an effect.
+- If the reference latitude is 90 degrees the default LONPOLE of zero turns the
+  graticule through 180 degrees, so `SpecTrans` now sets LONPOLE to 180.
 
 `AIPSFromStore` and `CLASSFromStore` are unchanged.  They write GLS only if both
 reference values are zero, where the two readings are the same.
 
 `testgls` in `ast_tester/testfitschan.c` compares positions with the AIPS
 formula, and writes and reads each header with the FITS-WCS, FITS-PC, FITS-IRAF
-and FITS-AIPS++ encodings.  The headers `gls-rotated`, `gls-alternate` and
-`sfl-oblique` were added to `wcsconv/inputs`, and all the GLS rows of
-`wcsdiff-expected.txt` are now `AGREE`.
+and FITS-AIPS++ encodings.  `testshifted` in the same file does this for other
+images with a shifted fiducial point.  The headers `gls-rotated`,
+`gls-alternate` and `sfl-oblique` were added to `wcsconv/inputs`, and all the GLS
+rows of `wcsdiff-expected.txt` are now `AGREE`.
 
 If the reference latitude is exactly 90 or -90 degrees the reference longitude
 is not defined by the position of the reference point, and the libraries
@@ -144,9 +154,7 @@ differ:
 
 | CRVAL2 | AST | wcslib 8.6 |
 | --- | --- | --- |
-| 90 | 180 degrees from the AIPS formula in longitude | the same as AST |
+| 90 | agrees with the AIPS formula | 180 degrees from it in longitude |
 | -90 | agrees with the AIPS formula | 180 degrees from it in longitude |
 
-At 90 degrees this follows from the default LONPOLE of zero, given that the
-native pole is then at CRVAL.  Neither case is likely in a real header, and
-they have been left as they are.
+Neither case is likely in a real header.
