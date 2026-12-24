@@ -1784,6 +1784,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        axis with the same index as the longitude axis, so the image was
 *        given the wrong longitudes if it was rotated or if its axes were in
 *        a different order.
+*     23-DEC-2026 (TIMJ):
+*        Added CrossOK, which MakeIntWorld uses to check that the change
+*        caused by moving along one grid axis does not depend on the
+*        position on any other. The Mapping was only required to be linear
+*        along each grid axis, so a Mapping with (say) a term proportional
+*        to the product of two grid axes was described as if it were linear.
 *class--
 */
 
@@ -2491,6 +2497,7 @@ static int CnvType( int, void *, size_t, int, int, int, void *, const char *, co
 static int CnvValue( AstFitsChan *, int , int, void *, const char *, int * );
 static int ComBlock( AstFitsChan *, int, const char *, const char *, int * );
 static int CountFields( const char *, char, const char *, const char *, int * );
+static int CrossOK( AstMapping *, const double *, const double *, const double *, int * );
 static int MjdToDateObs( double, char *, size_t, int * );
 static int DSSFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int EncodeFloat( char *, int, int, int, int, double, int * );
@@ -9278,6 +9285,204 @@ static void CreateKeyword( AstFitsChan *this, const char *name,
       astMapPut0I( this->keyseq, keyword, seq, NULL );
       keyword[ nc ] = seq_char;
    }
+}
+
+static int CrossOK( AstMapping *map, const double *g0, const double *dim,
+                    const double *tol, int *status ){
+/*
+*  Name:
+*     CrossOK
+
+*  Purpose:
+*     Check that the effect of each grid axis does not depend on the others.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int CrossOK( AstMapping *map, const double *g0, const double *dim,
+*                  const double *tol, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The function FitLine checks that a Mapping is linear along the lines
+*     that pass through a given grid position and are parallel to each of the
+*     grid axes. That is not enough to show that the Mapping is linear. For
+*     instance, if an output is equal to "x + y + c*x*y" it is linear along
+*     every line that is parallel to either axis, but the change caused by
+*     moving one pixel along the X axis depends on the value of Y. The
+*     wavelength in an image of a slit has this form if the slit is tilted.
+*
+*     This function checks every pair of grid axes. The output values are
+*     found on a grid of positions in the plane containing the two axes. Each
+*     is compared with the value found by adding together the changes caused
+*     by moving along each axis separately. The Mapping is linear if these
+*     agree, and FitLine finds that it is linear along each axis.
+*
+*     The changes along each axis are found from single lines of positions,
+*     so a rounding error in one of these values affects a whole row or
+*     column of differences. The mean difference in each row and column is
+*     therefore removed. This has no effect on a term such as "c*x*y", which
+*     has a mean of zero in every row and column.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping to be checked. Its inputs are the grid axes.
+*     g0
+*        Pointer to an array holding the grid position at which the lines
+*        checked by FitLine cross. It has an element for each Mapping input.
+*     dim
+*        Pointer to an array holding the length of each grid axis in pixels,
+*        or AST__BAD if it is not known. It has an element for each Mapping
+*        input.
+*     tol
+*        Pointer to an array holding the largest acceptable RMS difference on
+*        each output axis. It has an element for each Mapping output.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Zero if the effect of moving along one grid axis depends on the
+*     position on another, and one otherwise.
+
+*  Notes:
+*     - Positions at which the Mapping is undefined are ignored.
+*     - Zero is returned if an error occurs.
+*/
+
+/* Local Constants: */
+#define NPO2 5                  /* No. of positions either side of "g0" */
+#define NP (2*NPO2+1)           /* No. of positions on each axis */
+#define NPLINE 101              /* No. of positions FitLine uses on each axis */
+
+/* Local Variables: */
+   AstPointSet *pset1;          /* Grid positions */
+   AstPointSet *pset2;          /* Corresponding output positions */
+   double **ptr1;               /* Pointers to grid axis values */
+   double **ptr2;               /* Pointers to output axis values */
+   double *w;                   /* Pointer to values on one output axis */
+   double diff[ NP*NP ];        /* Change not caused by either axis alone */
+   double gap1;                 /* Distance between positions on axis "i1" */
+   double gap2;                 /* Distance between positions on axis "i2" */
+   double sum;                  /* Sum of differences or squared differences */
+   double w0;                   /* Output value at "g0" */
+   int i1;                      /* Index of first grid axis in pair */
+   int i2;                      /* Index of second grid axis in pair */
+   int i;                       /* Index of output axis or grid axis */
+   int k1;                      /* Index of position on axis "i1" */
+   int k2;                      /* Index of position on axis "i2" */
+   int k;                       /* Index of position in the plane */
+   int ngood;                   /* No. of positions that can be compared */
+   int nin;                     /* No. of grid axes */
+   int nout;                    /* No. of output axes */
+   int ret;                     /* Returned value */
+   int step;                    /* Increment in "k" along a row or column */
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Initialise. */
+   ret = 1;
+
+/* Create PointSets to hold the grid and output positions. */
+   nin = astGetNin( map );
+   nout = astGetNout( map );
+   pset1 = astPointSet( NP*NP, nin, "", status );
+   ptr1 = astGetPoints( pset1 );
+   pset2 = astPointSet( NP*NP, nout, "", status );
+   ptr2 = astGetPoints( pset2 );
+
+/* Check every pair of grid axes that both have more than one pixel. */
+   for( i1 = 0; i1 < nin - 1 && ret && astOK; i1++ ) {
+      if( dim[ i1 ] == 1.0 ) continue;
+      for( i2 = i1 + 1; i2 < nin && ret && astOK; i2++ ) {
+         if( dim[ i2 ] == 1.0 ) continue;
+
+/* Use every tenth position used by FitLine on each axis. These cover the length
+   of the axis, or 100 pixels if it is not known, but do not quite reach the
+   ends. The edges of a map of the whole sky are often at a native longitude of
+   exactly -180 and +180 degrees, and a rounding error would move a position
+   there to the opposite edge. The position with indices "k1" and "k2" is stored
+   at index "k1*NP + k2", so "g0" is in the middle. */
+         gap1 = 10.0*( ( dim[ i1 ] != AST__BAD ) ? dim[ i1 ]/NPLINE : 1.0 );
+         gap2 = 10.0*( ( dim[ i2 ] != AST__BAD ) ? dim[ i2 ]/NPLINE : 1.0 );
+         for( k = 0; k < NP*NP; k++ ) {
+            for( i = 0; i < nin; i++ ) ptr1[ i ][ k ] = g0[ i ];
+            ptr1[ i1 ][ k ] += gap1*( k/NP - NPO2 );
+            ptr1[ i2 ][ k ] += gap2*( k%NP - NPO2 );
+         }
+         (void) astTransform( map, pset1, 1, pset2 );
+
+/* Loop round each output. */
+         for( i = 0; i < nout && ret && astOK; i++ ) {
+            w = ptr2[ i ];
+            w0 = w[ NPO2*NP + NPO2 ];
+
+/* Find the change caused by moving from "g0" to each position, less the
+   changes caused by moving the same distance along each axis alone. */
+            for( k1 = 0; k1 < NP; k1++ ) {
+               for( k2 = 0; k2 < NP; k2++ ) {
+                  k = k1*NP + k2;
+                  if( w[ k ] != AST__BAD && w0 != AST__BAD &&
+                      w[ k1*NP + NPO2 ] != AST__BAD &&
+                      w[ NPO2*NP + k2 ] != AST__BAD ) {
+                     diff[ k ] = ( w[ k ] - w[ k1*NP + NPO2 ] ) -
+                                 ( w[ NPO2*NP + k2 ] - w0 );
+                  } else {
+                     diff[ k ] = AST__BAD;
+                  }
+               }
+            }
+
+/* Remove the mean of the good differences in each row (first pass) and
+   each column (second pass). */
+            for( step = 1; step <= NP; step += NP - 1 ) {
+               for( k1 = 0; k1 < NP; k1++ ) {
+                  k = k1*( ( step == 1 ) ? NP : 1 );
+                  sum = 0.0;
+                  ngood = 0;
+                  for( k2 = 0; k2 < NP; k2++ ) {
+                     if( diff[ k + k2*step ] != AST__BAD ) {
+                        sum += diff[ k + k2*step ];
+                        ngood++;
+                     }
+                  }
+                  for( k2 = 0; k2 < NP; k2++ ) {
+                     if( diff[ k + k2*step ] != AST__BAD ) {
+                        diff[ k + k2*step ] -= sum/ngood;
+                     }
+                  }
+               }
+            }
+
+/* Check that the RMS value of the remaining differences is acceptable. */
+            sum = 0.0;
+            ngood = 0;
+            for( k = 0; k < NP*NP; k++ ) {
+               if( diff[ k ] != AST__BAD ) {
+                  sum += diff[ k ]*diff[ k ];
+                  ngood++;
+               }
+            }
+            if( sum > ngood*tol[ i ]*tol[ i ] ) ret = 0;
+         }
+      }
+   }
+
+/* Free resources. */
+   pset1 = astAnnul( pset1 );
+   pset2 = astAnnul( pset2 );
+
+/* Return the answer. */
+   return astOK ? ret : 0;
+
+/* Undefine local constants. */
+#undef NPLINE
+#undef NP
+#undef NPO2
 }
 
 static double DateObs( const char *dateobs, int *status ) {
@@ -23718,6 +23923,11 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
             break;
          }
       }
+
+/* The above only shows that the Mapping is linear along each grid axis. Also
+   check that the effect of moving along one axis does not depend on the
+   position on any other axis. */
+      if( ret ) ret = CrossOK( map, g0, dim, tol, status );
 
 /* If we are using SIP distortion, replace the values for the celestial
    axes found above with the values found by SIPIntWorld. Only do this if

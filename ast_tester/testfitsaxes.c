@@ -29,6 +29,15 @@
 *         units used, a spectral axis that is not quite linear, and spectra
 *         in which the number of channels is not known.
 *       - A logarithmic axis.
+*       - Mappings that are linear along each pixel axis, but in which the
+*         effect of one axis depends on the position on another. These must
+*         not be written, unless the effect is too small to matter.
+*       - Maps of the whole sky in which the coordinate system has been
+*         changed. The celestial coordinates at one edge of the map are also
+*         those at another edge.
+*       - Arrays with a pixel axis that has no effect on the world
+*         coordinates, and is not known to have a single pixel. These must
+*         not be written, since the matrix in the header would be singular.
 *
 *     Finally, it checks the positions given by the header of an image with a
 *     CAR projection that has a distant reference pixel, and so has to be
@@ -39,6 +48,7 @@
 *     - Public C API only.
 */
 
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -263,9 +273,15 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
       astTranN( map, NPOS, nout, NPOS, in[ 0 ], 1, nout, NPOS, got[ 0 ] );
       for( int i = 0; i < nout; i++ ) {
          double worst = 0.0, big = 0.0;
-         lo[ i ] = want[ i ][ 0 ];
-         hi[ i ] = want[ i ][ 0 ];
+         lo[ i ] = DBL_MAX;
+         hi[ i ] = -DBL_MAX;
          for( int k = 0; k < NPOS; k++ ) {
+
+/* A position that is undefined in the FrameSet, such as one in the corner of a
+   map of the whole sky, must also be undefined in the header. */
+            if( want[ i ][ k ] == AST__BAD && got[ i ][ k ] == AST__BAD ) {
+               continue;
+            }
             double error = fabs( astAxDistance( frame, i + 1, want[ i ][ k ],
                                                 got[ i ][ k ] ) );
             if( !( error <= worst ) ) worst = error;
@@ -289,6 +305,7 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
       for( int i = 0; i < nout; i++ ) {
          double worst = 0.0;
          for( int k = 0; k < NPOS; k++ ) {
+            if( want[ 0 ][ k ] == AST__BAD ) continue;
             double error = fabs( pixel[ i ][ k ] - in[ i ][ k ] );
             if( !( error <= worst ) ) worst = error;
          }
@@ -297,6 +314,13 @@ static void checkwrite( const char *test, AstFrameSet *fs, const int dim[],
                   "axis %d", form, worst, i + 1 );
          }
       }
+   }
+}
+
+/* Check that a FrameSet is not written. */
+static void checkrefused( const char *test, AstFrameSet *fs, const int dim[] ) {
+   if( writeheader( test, fs, dim, 0 ) ) {
+      fail( test, "a header was written, which must be wrong" );
    }
 }
 
@@ -989,6 +1013,133 @@ static void testlog( void ) {
    astEnd;
 }
 
+/* An array with 1000 pixels on each of two axes, in which the first world
+   coordinate is "x + k*( x - 500 )*( y - 500 )" and any others are linear. */
+static AstFrameSet *crossterm( double k, int nout ) {
+   char ufunc[ 100 ], xfunc[ 100 ];
+   const char *fwd[] = { ufunc, "v=y", "w=x+2*y" };
+   const char *inv[] = { xfunc, "y=v" };
+   AstFrame *frame = NULL;
+   snprintf( ufunc, sizeof( ufunc ), "u=x+%G*(x-500)*(y-500)", k );
+   snprintf( xfunc, sizeof( xfunc ), "x=(u+500*%G*(v-500))/(1+%G*(v-500))", k,
+             k );
+   for( int i = 1; i <= nout; i++ ) {
+      AstFrame *axis = astFrame( 1, "Domain=AX%d,Symbol(1)=AX%d", i, i );
+      frame = frame ? (AstFrame *) astCmpFrame( frame, axis, " " ) : axis;
+   }
+   return frameset( (AstMapping *) astMathMap( 2, nout, nout, fwd, 2, inv, " " ),
+                    frame );
+}
+
+/* Mappings that are linear along every line that is parallel to a pixel axis,
+   but are not linear as a whole. */
+static void testcross( void ) {
+   static const int dim[] = { 1000, 1000 };
+
+/* The effect of one axis depends on the position on another. This changes the
+   first world coordinate by up to 25 pixels. */
+   astBegin;
+   checkrefused( "cross-term", crossterm( 1.0E-4, 2 ), dim );
+   checkrefused( "cross-term-3axes", crossterm( 1.0E-4, 3 ), dim );
+
+/* If the change is no more than 0.025 of a pixel, it can be ignored. */
+   checkwrite( "small-cross-term", crossterm( 1.0E-7, 2 ), dim, 0, 1.0E-4,
+               0.1 );
+   checkwrite( "small-cross-term-3axes", crossterm( 1.0E-7, 3 ), dim, 0, 1.0E-4,
+               0.1 );
+
+/* An image slicer. Every 100 rows of the image show a different slit, and the
+   slits are side by side, so the position along a slit increases with row
+   number within each group of rows but then starts again. */
+   static const char *fwd[] = { "slit=int((y-1)/100)+1" };
+   static const char *inv[] = { "x", "y" };
+   static const double matrix[] = { 1.0, 0.0, 0.0, 1.0, 0.0, 0.0 };
+   AstMapping *slit[ 10 ];
+   for( int i = 0; i < 10; i++ ) {
+      double first[] = { 0.0, -100.0*i };
+      double position[] = { 0.0, 0.0, 7.0*i };
+      slit[ i ] = (AstMapping *) astCmpMap( astShiftMap( 2, first, " " ),
+                                    astMatrixMap( 2, 3, 0, matrix, " " ), 1, " " );
+      slit[ i ] = (AstMapping *) astCmpMap( slit[ i ],
+                                    astShiftMap( 3, position, " " ), 1, " " );
+   }
+   checkrefused( "slicer", frameset( (AstMapping *) astSwitchMap(
+                                        astMathMap( 2, 1, 1, fwd, 2, inv, " " ),
+                                        NULL, 10, (void **) slit, " " ),
+                                     astFrame( 3, " " ) ), dim );
+   astEnd;
+}
+
+/* Maps of the whole sky, in each projection that can show it. The coordinate
+   system is changed after the header has been read, so the header must describe
+   the map with a new reference point and a new position for the pole. A map in
+   most of these projections has the same celestial coordinates along its left
+   and right edges, and the two can be confused because of rounding errors. That
+   must not make the map appear to be distorted. */
+static void testwholesky( void ) {
+   static const struct {
+      const char *name;
+      double crpix[ 2 ];
+      int dim[ 2 ];
+   } map[] = {
+      { "CYP", { 50.5, 25.5 }, { 100, 50 } },
+      { "CEA", { 50.5, 25.5 }, { 100, 50 } },
+      { "CAR", { 50.5, 25.5 }, { 100, 50 } },
+      { "MER", { 50.5, 25.5 }, { 100, 50 } },
+      { "SFL", { 50.5, 25.5 }, { 100, 50 } },
+      { "PAR", { 50.5, 25.5 }, { 100, 50 } },
+      { "MOL", { 50.5, 25.5 }, { 100, 50 } },
+      { "AIT", { 50.5, 25.5 }, { 100, 50 } },
+      { "HPX", { 50.5, 25.5 }, { 100, 50 } },
+      { "ARC", { 50.5, 50.5 }, { 100, 100 } },
+      { "ZEA", { 32.5, 32.5 }, { 64, 64 } },
+      { "TSC", { 88.0, 38.0 }, { 100, 75 } },
+      { "QSC", { 88.0, 38.0 }, { 100, 75 } } };
+   static const double dec[] = { 0.0, 60.0 };
+   char test[ 40 ];
+
+   for( int i = 0; i < 26; i++ ) {
+      const char *name = map[ i/2 ].name;
+      snprintf( test, sizeof( test ), "wholesky-%s-dec%g", name, dec[ i%2 ] );
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      put( fc, "CTYPE1  = 'RA---%s'", name );
+      put( fc, "CTYPE2  = 'DEC--%s'", name );
+      put( fc, "RADESYS = 'ICRS'" );
+      put( fc, "CRPIX1  = %.1f", map[ i/2 ].crpix[ 0 ] );
+      put( fc, "CRPIX2  = %.1f", map[ i/2 ].crpix[ 1 ] );
+      put( fc, "CRVAL1  = 120.0" );
+      put( fc, "CRVAL2  = %.1f", dec[ i%2 ] );
+      put( fc, "CDELT1  = -3.6" );
+      put( fc, "CDELT2  = 3.6" );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+      } else {
+         astSetC( fs, "System", "ECLIPTIC" );
+         checkwrite( test, fs, map[ i/2 ].dim, 0, TOL, PIXTOL );
+      }
+      astEnd;
+   }
+}
+
+/* Images of a cube with an extra pixel axis that has no effect on the world
+   coordinates. It has several pixels, or its length is not known. */
+static void testunused( void ) {
+   static const int source[] = { 1, 2, 0 };
+   static const double pixel[] = { 7.123, 12.456, 1.0 };
+   static const int several[] = { 40, 30, 50 };
+   static const int unknown[] = { 40, 30, -1 };
+
+   astBegin;
+   AstFrameSet *fs = slice( cube( 3, 0, "FREQ", "Hz", 1.42E9, 1.0E4 ), 3,
+                            source, pixel );
+   checkrefused( "unused-axis", fs, several );
+   checkrefused( "unused-axis-length-unknown", fs, unknown );
+   astEnd;
+}
+
 /* Images with a CAR projection and a distant reference pixel, so that the
    native longitude (the longitude relative to that of the reference pixel) is
    outside the range -180 to +180 degrees for which AST can use the projection.
@@ -1083,6 +1234,9 @@ int main( void ) {
    testsmall();
    testspectra();
    testlog();
+   testcross();
+   testwholesky();
+   testunused();
    testcar();
 
    if( !astOK ) fail( "testfitsaxes", "an AST error was reported" );

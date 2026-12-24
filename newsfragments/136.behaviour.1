@@ -1,0 +1,1 @@
+astWrite no longer writes a FrameSet to a FITS-WCS header if the effect of moving along one pixel axis depends on the position on another, for instance if the wavelength in the image of a slit depends on the product of the two pixel axes. The header described such a FrameSet as if it were linear, so its world coordinates were wrong away from the middle of the array.

@@ -1,0 +1,1 @@
+astWrite no longer writes an array to a FITS-WCS header if one of its pixel axes has no effect on the world coordinates, unless the FitsChan holds an NAXISi card which shows that the axis has a single pixel. The header had a CDELT value of zero for that axis, which FITS does not allow, and wcslib could not read it.

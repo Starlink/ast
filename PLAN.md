@@ -267,6 +267,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
   It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies.
   It covers a spectral axis that is not quite linear, and spectra in which the number of channels is not known when the header is written.
+  It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
+  It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
   It covers CAR images whose reference pixel must be moved by whole turns.
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
