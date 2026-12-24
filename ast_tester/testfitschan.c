@@ -1724,7 +1724,9 @@ static void testepochkeywords( int *status ) {
       { { "MJD-BEG = 58852.0", "DATE-BEG= '2020-01-02T00:00:00'" }, 58852.0 },
       { { "MJD-AVG = 58853.0", "DATE-AVG= '2020-01-03T00:00:00'" }, 58853.0 },
       { { "DATE-AVG= 'unknown'",
-          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 } };
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG = 58852.0",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 } };
    const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
                            "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
                            "CRVAL2  = 20", "CDELT1  = -0.001",
@@ -1775,6 +1777,169 @@ static void testepochkeywords( int *status ) {
          fs = astAnnul( fs );
       }
       fc = astAnnul( fc );
+   }
+}
+
+/* Check that the date keywords left in a FitsChan agree with the Epoch of a
+   FrameSet written back to it. */
+static void testdatewriteback( int *status ) {
+   static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                      "FITS-AIPS", "FITS-AIPS++" };
+   static const struct {
+      const char *dates[ 3 ];
+      double epoch;
+      int average;
+   } cases[] = {
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 0.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 1990.5, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 1990.5, 1 },
+/* Midnight at the start of MJD 45723, which is not exactly representable
+   as a time of day after conversion between time scales. */
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" },
+        2000.0 + ( 45723.0 - 51544.5 )/365.25, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG = 58851.0",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG = 58851.0" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-BEG = 58850.0" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-AVG= 'unknown'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG =" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-AVG=" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-BEG =" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-BEG=" }, 2010.0, 0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   const char *kept[] = { "DATE-AVG", "DATE-BEG" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char after[ 2 ][ 81 ];
+   char before[ 2 ][ 81 ];
+   char msg[ 100 ];
+   int had[ 2 ];
+   int has[ 2 ];
+   int i;
+   int icase;
+   int ienc;
+   int k;
+
+   for( ienc = 0; ienc < 5; ienc++ ) {
+      for( icase = 0; icase < (int)( sizeof cases / sizeof cases[ 0 ] ) &&
+                      *status == 0; icase++ ) {
+         fc = astFitsChan( NULL, NULL, " " );
+         astSetC( fc, "Encoding", encodings[ ienc ] );
+/* The AIPS encodings cannot hold ICRS, so give them an FK5 header. */
+         for( i = 0; cards[ i ]; i++ ) {
+            if( !strncmp( encodings[ ienc ], "FITS-AIPS", 9 ) &&
+                !strncmp( cards[ i ], "RADESYS", 7 ) ) {
+               astPutFits( fc, "EQUINOX = 2000.0", 0 );
+            } else {
+               astPutFits( fc, cards[ i ], 0 );
+            }
+         }
+         for( i = 0; i < 3 && cases[ icase ].dates[ i ]; i++ ) {
+            astPutFits( fc, cases[ icase ].dates[ i ], 0 );
+         }
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s case %d could not be read",
+                      encodings[ ienc ], icase );
+            stopit( 1093, msg, status );
+            fc = astAnnul( fc );
+            continue;
+         }
+
+         for( k = 0; k < 2; k++ ) {
+            astClear( fc, "Card" );
+            had[ k ] = astFindFits( fc, kept[ k ], before[ k ], 0 );
+         }
+
+         if( cases[ icase ].epoch != 0.0 ) {
+            astSetD( fs, "Epoch", cases[ icase ].epoch );
+         }
+         astClear( fc, "Card" );
+         if( astWrite( fc, fs ) != 1 ) {
+            snprintf( msg, sizeof msg, "%s case %d could not be written",
+                      encodings[ ienc ], icase );
+            stopit( 1094, msg, status );
+         }
+         fs = astAnnul( fs );
+
+         for( k = 0; k < 2; k++ ) {
+            astClear( fc, "Card" );
+            has[ k ] = astFindFits( fc, kept[ k ], after[ k ], 0 );
+         }
+
+/* A blank MJD-AVG or DATE-AVG card is given a value. */
+         for( i = 0; i < 3 && cases[ icase ].dates[ i ]; i++ ) {
+            const char *filled = NULL;
+            if( !strcmp( cases[ icase ].dates[ i ], "MJD-AVG =" ) ) {
+               filled = "MJD-AVG";
+            } else if( !strcmp( cases[ icase ].dates[ i ], "DATE-AVG=" ) ) {
+               filled = "DATE-AVG";
+            }
+            if( filled ) {
+               astClear( fc, "Card" );
+               if( !astTestFits( fc, filled, NULL ) ) {
+                  snprintf( msg, sizeof msg, "%s case %d left %s with no value",
+                            encodings[ ienc ], icase, filled );
+                  stopit( 1107, msg, status );
+               }
+            }
+         }
+
+         if( cases[ icase ].epoch == 0.0 ) {
+            if( !has[ 0 ] || strcmp( before[ 0 ], after[ 0 ] ) ) {
+               snprintf( msg, sizeof msg, "%s altered an up to date DATE-AVG",
+                         encodings[ ienc ] );
+               stopit( 1095, msg, status );
+            }
+         } else {
+            astClear( fc, "Card" );
+            fs = astRead( fc );
+            if( !fs ) {
+               snprintf( msg, sizeof msg, "%s case %d could not be read again",
+                         encodings[ ienc ], icase );
+               stopit( 1096, msg, status );
+            } else {
+               if( fabs( astGetD( fs, "Epoch" ) - cases[ icase ].epoch ) > 1.0E-8 ) {
+                  snprintf( msg, sizeof msg, "%s case %d read back Epoch %.10f",
+                            encodings[ ienc ], icase, astGetD( fs, "Epoch" ) );
+                  stopit( 1097, msg, status );
+               }
+               fs = astAnnul( fs );
+            }
+         }
+
+         if( had[ 1 ] && ( !has[ 1 ] || strcmp( before[ 1 ], after[ 1 ] ) ) ) {
+            snprintf( msg, sizeof msg, "%s case %d altered DATE-BEG",
+                      encodings[ ienc ], icase );
+            stopit( 1098, msg, status );
+         }
+         if( has[ 0 ] != cases[ icase ].average ) {
+            snprintf( msg, sizeof msg, "%s case %d %s DATE-AVG",
+                      encodings[ ienc ], icase,
+                      has[ 0 ] ? "added" : "has no" );
+            stopit( 1099, msg, status );
+         }
+         fc = astAnnul( fc );
+      }
    }
 }
 
@@ -2904,6 +3069,7 @@ int main( void ) {
    testpaddedtimesys( status );
    testblankdates( status );
    testepochkeywords( status );
+   testdatewriteback( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );
