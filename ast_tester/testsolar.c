@@ -1406,6 +1406,555 @@ static void test_presentation( void ) {
    astEnd;
 }
 
+/* The cards of an image of the Sun with pixels of 1 arcsecond, without a date
+   or an observer. */
+#define HPC_CARDS \
+   "NAXIS   = 2\n" \
+   "NAXIS1  = 1024\n" \
+   "NAXIS2  = 1024\n" \
+   "CTYPE1  = 'HPLN-TAN'\n" \
+   "CTYPE2  = 'HPLT-TAN'\n" \
+   "CUNIT1  = 'arcsec'\n" \
+   "CUNIT2  = 'arcsec'\n" \
+   "CRPIX1  = 512.5\n" \
+   "CRPIX2  = 512.5\n" \
+   "CRVAL1  = 0.0\n" \
+   "CRVAL2  = 0.0\n" \
+   "CDELT1  = 1.0\n" \
+   "CDELT2  = 1.0\n"
+
+/* The same, with the date of the reference positions and the solar radius. */
+#define SUN_CARDS \
+   HPC_CARDS \
+   "DATE-AVG= '2022-10-24T19:47:33'\n" \
+   "RSUN_REF= 695700000.0\n"
+
+/* The cards that give the position of each observer in "cases". */
+static const char *const observer_cards[ 4 ] = {
+   "",
+   "DSUN_OBS= 9.3489464E10\nHGLN_OBS= -21.8\nHGLT_OBS= 3.5\n",
+   "DSUN_OBS= 1.4893E11\nCRLN_OBS= 120.0\nCRLT_OBS= 4.9\n",
+   ( "OBSGEO-X= -5466045.256954942\nOBSGEO-Y= -2404388.737412784\n"
+     "OBSGEO-Z= 2242133.887690042\n" )
+};
+
+/* The pixel coordinates of the two points. */
+static const double pixel_x[ 2 ] = { 812.5, -87.5 };
+static const double pixel_y[ 2 ] = { 62.5, 712.5 };
+
+/* Read a header given as two strings of cards separated by newlines. */
+static AstFrameSet *read_header( const char *cards, const char *more,
+                                 AstFitsChan **fc ) {
+   const char *part[ 2 ];
+   const char *end;
+   char card[ 81 ];
+   int i;
+
+   part[ 0 ] = cards;
+   part[ 1 ] = more;
+   *fc = astFitsChan( NULL, NULL, " " );
+   for( i = 0; i < 2; i++ ) {
+      while( ( end = strchr( part[ i ], '\n' ) ) ) {
+         snprintf( card, sizeof( card ), "%.*s", (int)( end - part[ i ] ),
+                   part[ i ] );
+         astPutFits( *fc, card, 0 );
+         part[ i ] = end + 1;
+      }
+   }
+   astClear( *fc, "Card" );
+   return astRead( *fc );
+}
+
+/* Count the warnings from a read that include the given text. */
+static int warnings_about( AstFitsChan *fc, const char *text ) {
+   AstKeyMap *warnings = astWarnings( fc );
+   const char *value;
+   int i;
+   int result = 0;
+
+   if( !warnings ) return result;
+   for( i = 0; i < astMapSize( warnings ); i++ ) {
+      if( astMapGet0C( warnings, astMapKey( warnings, i ), &value ) &&
+          strstr( value, text ) ) result++;
+   }
+   return result;
+}
+
+/* Check the sky position, in degrees, of the pixel at the first or second
+   point. */
+static void check_pixel( const char *what, AstFrameSet *fs, int point,
+                         double lon, double lat, double tol ) {
+   double got[ 2 ] = { AST__BAD, AST__BAD };
+
+   if( fs ) astTran2( fs, 1, pixel_x + point, pixel_y + point, 1, got,
+                      got + 1 );
+   got[ 0 ] /= D2R;
+   got[ 1 ] /= D2R;
+   check_sky( what, got, lon, lat, tol );
+}
+
+/* Read helioprojective headers, for each way of giving the observer. */
+static void test_read( void ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstFrameSet *icrs;
+   AstSkyFrame *sf;
+   double pix[ 2 ];
+   double sky[ 2 ];
+   double x;
+   double y;
+   int i;
+   int j;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      fs = read_header( SUN_CARDS, observer_cards[ i ], &fc );
+      if( !fs ) {
+         check( "read", 0, 1, 0.0 );
+         continue;
+      }
+      check_text( "read", astGetC( fs, "System" ), "HPC" );
+      check( "read", warnings_about( fc, "_OBS" ), 0, 0.0 );
+      check( "read", warnings_about( fc, "RSUN_REF" ), 0, 0.0 );
+      check( "read", astGetD( fs, "SunRadius" ), 6.957E8, 0.0 );
+
+      sf = astSkyFrame( "System=ICRS" );
+      icrs = astFindFrame( fs, sf, " " );
+      for( j = 0; j < 2; j++ ) {
+         check_pixel( observer_cards[ i ], fs, j, tx[ j ], ty[ j ], REFTOL );
+         check_pixel( observer_cards[ i ], icrs, j, cases[ i ].icrs[ j ][ 0 ],
+                      cases[ i ].icrs[ j ][ 1 ], REFTOL );
+      }
+
+/* The observer attributes. */
+      check( "read", astTest( fs, "SunObsLon" ), i == 1 || i == 2, 0.0 );
+      check( "read", astTest( fs, "SunObsLat" ), i == 1 || i == 2, 0.0 );
+      check( "read", astTest( fs, "SunObsDist" ), i == 1 || i == 2, 0.0 );
+      check( "read", astTest( fs, "ObsLon" ), i == 3, 0.0 );
+      if( i == 1 ) {
+         check( "HGLN_OBS", astGetD( fs, "SunObsLon" ), -21.8, 1.0E-12 );
+         check( "HGLT_OBS", astGetD( fs, "SunObsLat" ), 3.5, 1.0E-12 );
+         check( "DSUN_OBS", astGetD( fs, "SunObsDist" ), 9.3489464E10, 0.0 );
+      } else if( i == 2 ) {
+         check( "CRLN_OBS", astGetD( fs, "SunObsLon" ), -63.500847, 1.0E-5 );
+         check( "CRLT_OBS", astGetD( fs, "SunObsLat" ), 4.9, 1.0E-12 );
+      }
+   }
+
+/* Longitudes are positive to the west, so a pixel east of the centre of the
+   disc has a negative longitude. */
+   fs = read_header( SUN_CARDS, "", &fc );
+   if( fs ) {
+      x = 212.5;
+      y = 512.5;
+      astTran2( fs, 1, &x, &y, 1, sky, sky + 1 );
+      astNorm( astGetFrame( fs, AST__CURRENT ), sky );
+      check( "east", sky[ 0 ], -300.0*D2R/3600.0, 1.0E-8 );
+      astTran2( fs, 1, sky, sky + 1, 0, pix, pix + 1 );
+      check( "east x", pix[ 0 ], x, 1.0E-8 );
+      check( "east y", pix[ 1 ], y, 1.0E-8 );
+   }
+   astEnd;
+}
+
+/* Read a solar header with some other cards, and check that the number of
+   warnings about the given text is or is not zero. */
+static AstFrameSet *read_sun( const char *more, const char *text, int warned ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs = read_header( SUN_CARDS, more, &fc );
+
+   check( more, fs != NULL, 1, 0.0 );
+   check( more, warnings_about( fc, text ) > 0, warned, 0.0 );
+   check_error( more, 0 );
+   return fs;
+}
+
+/* A header with cards that cannot be used, and which give no observer. */
+static void check_ignored( const char *more, const char *text, int warned ) {
+   AstFrameSet *fs = read_sun( more, text, warned );
+
+   if( fs ) {
+      check( more, astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check( more, astTest( fs, "SunObsLat" ), 0, 0.0 );
+      check( more, astTest( fs, "SunObsDist" ), 0, 0.0 );
+   }
+}
+
+/* A solar header with cards that give the direction of the observer but not a
+   usable distance. */
+static void check_no_distance( const char *more, double lon, double lat ) {
+   AstFrameSet *fs = read_sun( more, "1 au", 1 );
+
+   if( fs ) {
+      check( more, astGetD( fs, "SunObsLon" ), lon, 1.0E-9 );
+      check( more, astGetD( fs, "SunObsLat" ), lat, 1.0E-9 );
+      check( more, astTest( fs, "SunObsDist" ), 0, 0.0 );
+   }
+}
+
+/* Get SunObsLon from a header without a date or observer to which some cards
+   are added. */
+static double obs_lon( const char *more ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs = read_header( HPC_CARDS, more, &fc );
+
+   check( more, fs && astTest( fs, "SunObsLon" ), 1, 0.0 );
+   check_error( more, 0 );
+   return fs ? astGetD( fs, "SunObsLon" ) : AST__BAD;
+}
+
+/* The longitude of an observer given in Carrington coordinates depends on the
+   date. */
+static void test_read_dates( void ) {
+   static const char *const bad_date[ 4 ] = {
+      "MJD-OBS = 'nan'\n", "MJD-OBS = 'inf'\n", "MJD-OBS = 1.0E200\n",
+      "MJD-OBS = 1.0E300\n"
+   };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 200 ];
+   int i;
+
+   astBegin;
+
+/* With no date, the default Epoch is used. */
+   snprintf( cards, sizeof( cards ), "%sTIMESYS = 'TDB'\nMJD-AVG = 51544.5\n",
+             observer_cards[ 2 ] );
+   check( "no date", obs_lon( observer_cards[ 2 ] ), obs_lon( cards ),
+          1.0E-9 );
+
+/* The date can be in another timescale. TAI was 37 seconds ahead of UTC. */
+   snprintf( cards, sizeof( cards ),
+             "%sTIMESYS = 'TAI'\nDATE-AVG= '2022-10-24T19:48:10'\n",
+             observer_cards[ 2 ] );
+   check( "TAI", obs_lon( cards ), -63.500847, 1.0E-5 );
+
+/* With no date, an equinox gives the Epoch, which may be unusable. */
+   snprintf( cards, sizeof( cards ), "%sEQUINOX = 1.0E300\n",
+             observer_cards[ 2 ] );
+   fs = read_header( HPC_CARDS, cards, &fc );
+   check( "equinox", fs != NULL, 1, 0.0 );
+   check_error( "equinox", 0 );
+   check( "equinox", warnings_about( fc, "equinox of the header" ) > 0, 1, 0.0 );
+
+/* A date from which no position can be found. */
+   for( i = 0; i < 4; i++ ) {
+      snprintf( cards, sizeof( cards ), "%s%s", observer_cards[ 2 ],
+                bad_date[ i ] );
+      fs = read_header( HPC_CARDS, cards, &fc );
+      check( bad_date[ i ], fs != NULL, 1, 0.0 );
+      check_error( bad_date[ i ], 0 );
+      check( bad_date[ i ], warnings_about( fc, "date" ) > 0, 1, 0.0 );
+      if( fs ) check( bad_date[ i ], astTest( fs, "SunObsLon" ), 0, 0.0 );
+   }
+   astEnd;
+}
+
+/* Headers in which the distance of the observer is missing or unusable. */
+static void test_read_no_distance( void ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstFrameSet *ref;
+   AstFrameSet *icrs;
+   AstFrameSet *icrsref;
+   AstSkyFrame *sf;
+   double got[ 2 ];
+   double want[ 2 ];
+   char cards[ 300 ];
+   int j;
+
+   astBegin;
+   check_no_distance( "DSUN_OBS= 1.5E8\nHGLN_OBS= -21.8\nHGLT_OBS= 3.5\n",
+                      -21.8, 3.5 );
+   check_no_distance( "HGLN_OBS= -21.8\nHGLT_OBS= 3.5\n", -21.8, 3.5 );
+   check_no_distance( "DSUN_OBS= 'N/A'\nHGLN_OBS= -21.8\nHGLT_OBS= 3.5\n",
+                      -21.8, 3.5 );
+
+/* The Stonyhurst position is used if it is complete, even if there is also a
+   Carrington one. */
+   check_no_distance( "HGLN_OBS= -21.8\nHGLT_OBS= 3.5\nCRLN_OBS= 120.0\n"
+                      "CRLT_OBS= 4.9\n", -21.8, 3.5 );
+
+/* A Carrington position is not used without a distance. */
+   check_ignored( "CRLN_OBS= 120.0\nCRLT_OBS= 4.9\n", "needs DSUN_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E8\nCRLN_OBS= 120.0\nHGLT_OBS= 4.9\n",
+                  "needs DSUN_OBS", 1 );
+   check_ignored( "HGLN_OBS= -21.8\nCRLN_OBS= 120.0\nCRLT_OBS= 4.9\n",
+                  "needs DSUN_OBS", 1 );
+
+/* A header from KCor, on Mauna Loa, which gives only a Carrington position. */
+   fs = read_header( HPC_CARDS "DATE-OBS= '2018-12-09T18:03:05'\n",
+                     "CRLN_OBS= 141.545\nCRLT_OBS= -0.200\n", &fc );
+   check( "KCor", fs != NULL, 1, 0.0 );
+   check( "KCor", warnings_about( fc, "needs DSUN_OBS" ) > 0, 1, 0.0 );
+   ref = read_header( HPC_CARDS "DATE-OBS= '2018-12-09T18:03:05'\n", "", &fc );
+   if( fs && ref ) {
+      check( "KCor", astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check( "KCor", astTest( fs, "SunObsLat" ), 0, 0.0 );
+      sf = astSkyFrame( "System=ICRS" );
+      icrs = astFindFrame( fs, sf, " " );
+      icrsref = astFindFrame( ref, sf, " " );
+      for( j = 0; j < 2; j++ ) {
+         astTran2( icrsref, 1, pixel_x + j, pixel_y + j, 1, want, want + 1 );
+         want[ 0 ] /= D2R;
+         want[ 1 ] /= D2R;
+         check_pixel( "KCor", icrs, j, want[ 0 ], want[ 1 ], REFTOL );
+      }
+   }
+
+/* The position of the observatory is then used if the header gives it. */
+   snprintf( cards, sizeof( cards ), "%sCRLN_OBS= 141.545\nCRLT_OBS= -0.200\n",
+             observer_cards[ 3 ] );
+   fs = read_sun( cards, "needs DSUN_OBS", 1 );
+   if( fs ) {
+      check( "OBSGEO", astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check( "OBSGEO", astTest( fs, "ObsLon" ), 1, 0.0 );
+      sf = astSkyFrame( "System=ICRS" );
+      icrs = astFindFrame( fs, sf, " " );
+      for( j = 0; j < 2; j++ ) {
+         check_pixel( "OBSGEO", icrs, j, cases[ 3 ].icrs[ j ][ 0 ],
+                      cases[ 3 ].icrs[ j ][ 1 ], REFTOL );
+      }
+   }
+
+/* A header from Aditya-L1, with the distance and radius in kilometres. */
+   fs = read_header( HPC_CARDS "DATE-OBS= '2024-06-28T18:21:33.178'\n",
+                     "DSUN_OBS= 150808081.0144525\n"
+                     "HGLN_OBS= 0.034228228097929345\n"
+                     "HGLT_OBS= 2.6096464435400217\nRSUN_REF= 695700.0\n",
+                     &fc );
+   check( "Aditya-L1", fs != NULL, 1, 0.0 );
+   ref = read_header( HPC_CARDS "DATE-OBS= '2024-06-28T18:21:33.178'\n",
+                      "DSUN_OBS= 150808081014.4525\n"
+                      "HGLN_OBS= 0.034228228097929345\n"
+                      "HGLT_OBS= 2.6096464435400217\nRSUN_REF= 695700000.0\n",
+                      &fc );
+   if( fs && ref ) {
+      check( "Aditya-L1", astTest( fs, "SunObsDist" ), 0, 0.0 );
+      check( "Aditya-L1", astTest( fs, "SunRadius" ), 0, 0.0 );
+      sf = astSkyFrame( "System=ICRS" );
+      icrs = astFindFrame( fs, sf, " " );
+      icrsref = astFindFrame( ref, sf, " " );
+      for( j = 0; j < 2; j++ ) {
+         astTran2( icrsref, 1, pixel_x + j, pixel_y + j, 1, want, want + 1 );
+         want[ 0 ] /= D2R;
+         want[ 1 ] /= D2R;
+         check_pixel( "Aditya-L1", icrs, j, want[ 0 ], want[ 1 ], REFTOL );
+         astTran2( fs, 1, pixel_x + j, pixel_y + j, 1, got, got + 1 );
+         check( "Aditya-L1", got[ 0 ] != AST__BAD, 1, 0.0 );
+      }
+   }
+   astEnd;
+}
+
+/* A primary helioprojective description with an alternate description of the
+   same pixels in ICRS coordinates. */
+static void test_read_alternate( void ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstFrameSet *icrs;
+   AstFrame *sf;
+   char cards[ 1000 ];
+   double angle;
+   double dec[ 2 ];
+   double ra[ 2 ];
+   double centre[ 2 ];
+   double north[ 2 ];
+   double x[ 2 ] = { 512.5, 512.5 };
+   double y[ 2 ] = { 512.5, 612.5 };
+   int i;
+   int ialt = 0;
+   int iprimary = 0;
+
+   astBegin;
+
+/* Find the ICRS position of the centre of the image, and the position angle
+   of the pixel Y axis there. */
+   fs = read_header( SUN_CARDS, observer_cards[ 1 ], &fc );
+   sf = (AstFrame *) astSkyFrame( "System=ICRS" );
+   icrs = astFindFrame( fs, sf, " " );
+   if( !icrs ) {
+      check( "alternate", 0, 1, 0.0 );
+      astEnd;
+      return;
+   }
+   astTran2( icrs, 2, x, y, 1, ra, dec );
+   centre[ 0 ] = ra[ 0 ];
+   centre[ 1 ] = dec[ 0 ];
+   north[ 0 ] = ra[ 1 ];
+   north[ 1 ] = dec[ 1 ];
+   angle = astAxAngle( sf, centre, north, 2 );
+
+/* The pixel X axis points to the west on the Sun. */
+   snprintf( cards, sizeof( cards ),
+             "%sRADESYSA= 'ICRS'\nCTYPE1A = 'RA---TAN'\n"
+             "CTYPE2A = 'DEC--TAN'\nCRPIX1A = 512.5\nCRPIX2A = 512.5\n"
+             "CRVAL1A = %.15g\nCRVAL2A = %.15g\n"
+             "CD1_1A  = %.15g\nCD1_2A  = %.15g\n"
+             "CD2_1A  = %.15g\nCD2_2A  = %.15g\n", observer_cards[ 1 ],
+             centre[ 0 ]/D2R, centre[ 1 ]/D2R, -cos( angle )/3600.0,
+             sin( angle )/3600.0, sin( angle )/3600.0, cos( angle )/3600.0 );
+   fs = read_header( SUN_CARDS, cards, &fc );
+   check( "alternate", fs != NULL, 1, 0.0 );
+   if( fs ) {
+      for( i = 1; i <= astGetI( fs, "Nframe" ); i++ ) {
+         const char *ident = astGetC( astGetFrame( fs, i ), "Ident" );
+         if( !strcmp( ident, "A" ) ) ialt = i;
+         if( !strcmp( ident, " " ) && i > 1 ) iprimary = i;
+      }
+      check( "alternate", ialt && iprimary, 1, 0.0 );
+      check( "alternate",
+             astConvert( astGetFrame( fs, iprimary ),
+                         astGetFrame( fs, ialt ), "SKY" ) != NULL, 1, 0.0 );
+      astSetI( fs, "Current", ialt );
+      check_text( "alternate", astGetC( fs, "System" ), "ICRS" );
+      check( "alternate", astGetD( fs, "SunObsLon" ), -21.8, 1.0E-12 );
+      astSet( fs, "System=HPC" );
+      for( i = 0; i < 2; i++ ) {
+         check_pixel( "alternate as HPC", fs, i, tx[ i ], ty[ i ], REFTOL );
+      }
+   }
+   astEnd;
+}
+
+/* Headers that do not give an observer in the usual way. */
+static void test_read_odd( void ) {
+   static const char *const blank[ 6 ] = {
+      "DSUN_OBS=\n", "HGLN_OBS=\n", "HGLT_OBS=\n", "CRLN_OBS=\n",
+      "CRLT_OBS=\n", "RSUN_REF=\n"
+   };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstFrameSet *icrs;
+   double got[ 3 ];
+   double pix[ 3 ];
+   AstSkyFrame *sf;
+   char cards[ 300 ];
+   int i;
+   int j;
+
+   astBegin;
+
+/* No date and no observer. */
+   fs = read_header( HPC_CARDS, "", &fc );
+   check( "no date", fs != NULL, 1, 0.0 );
+   if( fs ) check( "no date", astTest( fs, "SunObsLon" ), 0, 0.0 );
+
+/* Values that the attributes do not allow, or that are not plausible. */
+   check_ignored( "DSUN_OBS= 1.5E8\n", "DSUN_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nHGLN_OBS= 0.0\nHGLT_OBS= 9999\n",
+                  "HGLT_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nCRLN_OBS= 0.0\nCRLT_OBS= -90.5\n",
+                  "CRLT_OBS", 1 );
+   fs = read_sun( "RSUN_REF= 695700.0\n", "RSUN_REF", 1 );
+   if( fs ) check( "RSUN_REF in km", astTest( fs, "SunRadius" ), 0, 0.0 );
+   fs = read_header( HPC_CARDS, "RSUN_REF= 6.96E8\n", &fc );
+   if( fs ) check( "RSUN_REF", astGetD( fs, "SunRadius" ), 6.96E8, 0.0 );
+
+/* An observer that is only partly given. */
+   check_ignored( "DSUN_OBS= 1.5E11\n", "_OBS", 0 );
+   check_ignored( "HGLT_OBS= 3.5\n", "_OBS", 0 );
+   check_ignored( "DSUN_OBS= 1.5E11\nHGLN_OBS= -21.8\n", "needs HGLT_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nCRLN_OBS= 120.0\n",
+                  "needs CRLT_OBS or HGLT_OBS", 1 );
+   check_ignored( "HGLN_OBS= -21.8\n", "needs HGLT_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nHGLN_OBS= -21.8\nCRLT_OBS= 4.9\n",
+                  "needs HGLT_OBS", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nHGLN_OBS= 'N/A'\nHGLT_OBS= 3.5\n",
+                  "longitude", 1 );
+   check_ignored( "DSUN_OBS= 1.5E11\nCRLN_OBS= 'N/A'\nCRLT_OBS= 3.5\n",
+                  "longitude", 1 );
+
+/* The observer on the Earth is then used if the header gives one. */
+   snprintf( cards, sizeof( cards ),
+             "%sDSUN_OBS= 1.5E11\nHGLN_OBS= 'N/A'\nHGLT_OBS= 3.5\n",
+             observer_cards[ 3 ] );
+   fs = read_sun( cards, "longitude", 1 );
+   if( fs ) {
+      check( "OBSGEO", astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check( "OBSGEO", astTest( fs, "ObsLon" ), 1, 0.0 );
+      sf = astSkyFrame( "System=ICRS" );
+      icrs = astFindFrame( fs, sf, " " );
+      for( j = 0; j < 2; j++ ) {
+         check_pixel( "OBSGEO", icrs, j, cases[ 3 ].icrs[ j ][ 0 ],
+                      cases[ 3 ].icrs[ j ][ 1 ], REFTOL );
+      }
+   }
+
+/* The Stonyhurst position is used if both are given. */
+   fs = read_sun( "DSUN_OBS= 9.3489464E10\nHGLN_OBS= -21.8\nHGLT_OBS= 3.5\n"
+                  "CRLN_OBS= 120.0\nCRLT_OBS= 4.9\n", "_OBS", 0 );
+   if( fs ) {
+      check( "both", astGetD( fs, "SunObsLon" ), -21.8, 1.0E-12 );
+      check( "both", astGetD( fs, "SunObsLat" ), 3.5, 1.0E-12 );
+   }
+
+/* A Carrington longitude with a Stonyhurst latitude. */
+   fs = read_sun( "DSUN_OBS= 1.4893E11\nCRLN_OBS= 120.0\nHGLT_OBS= 4.9\n",
+                  "_OBS", 0 );
+   if( fs ) {
+      check( "SDO", astGetD( fs, "SunObsLon" ), -63.500847, 1.0E-5 );
+      check( "SDO", astGetD( fs, "SunObsLat" ), 4.9, 1.0E-12 );
+   }
+
+/* A card with no value is treated as absent. */
+   for( i = 0; i < 6; i++ ) {
+      fs = read_header( HPC_CARDS, blank[ i ], &fc );
+      check( blank[ i ], fs != NULL, 1, 0.0 );
+      check_error( blank[ i ], 0 );
+      check( blank[ i ], warnings_about( fc, "_OBS" ), 0, 0.0 );
+      check( blank[ i ], warnings_about( fc, "RSUN_REF" ), 0, 0.0 );
+      if( fs ) {
+         check( blank[ i ], astTest( fs, "SunObsLon" ), 0, 0.0 );
+         check( blank[ i ], astTest( fs, "SunRadius" ), 0, 0.0 );
+      }
+   }
+
+/* The warnings have a name, which is included by default. */
+   fc = astFitsChan( NULL, NULL, " " );
+   check( "Warnings", strstr( astGetC( fc, "Warnings" ), "BadSunObs" ) != NULL,
+          1, 0.0 );
+   check( "AllWarnings",
+          strstr( astGetC( fc, "AllWarnings" ), "badsunobs" ) != NULL, 1, 0.0 );
+
+/* The axes in the order used by DKIST. */
+   fs = read_header( "NAXIS   = 3\nNAXIS1  = 1024\nNAXIS2  = 100\n"
+                     "NAXIS3  = 1024\nCTYPE1  = 'HPLT-TAN'\n"
+                     "CTYPE2  = 'AWAV'\nCTYPE3  = 'HPLN-TAN'\n"
+                     "CUNIT1  = 'arcsec'\nCUNIT2  = 'nm'\n"
+                     "CUNIT3  = 'arcsec'\nCRPIX1  = 512.5\nCRPIX2  = 1.0\n"
+                     "CRPIX3  = 512.5\nCRVAL1  = 0.0\nCRVAL2  = 630.0\n"
+                     "CRVAL3  = 0.0\nCDELT1  = 1.0\nCDELT2  = 0.01\n"
+                     "CDELT3  = 1.0\nDATE-AVG= '2022-10-24T19:47:33'\n",
+                     observer_cards[ 1 ], &fc );
+   check( "DKIST", fs != NULL, 1, 0.0 );
+   if( fs ) {
+      icrs = astCopy( fs );
+      astSet( icrs, "System(1)=ICRS" );
+      check_error( "DKIST", 0 );
+      check_text( "DKIST", astGetC( icrs, "System(3)" ), "ICRS" );
+      for( j = 0; j < 2; j++ ) {
+         pix[ 0 ] = pixel_y[ j ];
+         pix[ 1 ] = 1.0;
+         pix[ 2 ] = pixel_x[ j ];
+         astTranN( icrs, 1, 3, 1, pix, 1, 3, 1, got );
+         pix[ 0 ] = got[ 2 ]/D2R;
+         pix[ 1 ] = got[ 0 ]/D2R;
+         check_sky( "DKIST", pix, cases[ 1 ].icrs[ j ][ 0 ],
+                    cases[ 1 ].icrs[ j ][ 1 ], REFTOL );
+      }
+   }
+
+/* Helioprojective-radial coordinates. */
+   fs = read_header( "NAXIS   = 2\nCTYPE1  = 'HRLN-ARC'\n"
+                     "CTYPE2  = 'HRLT-ARC'\nCRPIX1  = 1.0\nCRPIX2  = 1.0\n"
+                     "CRVAL1  = 0.0\nCRVAL2  = -90.0\nCDELT1  = 0.01\n"
+                     "CDELT2  = 0.01\n", "", &fc );
+   check( "HRLN", fs != NULL, 1, 0.0 );
+   if( fs ) check_text( "HRLN", astGetC( fs, "System" ), "HPR" );
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -1429,6 +1978,11 @@ int main( void ) {
    test_find_skyref();
    test_range();
    test_presentation();
+   test_read();
+   test_read_alternate();
+   test_read_odd();
+   test_read_no_distance();
+   test_read_dates();
 
    astEnd;
    if( !astOK ) {

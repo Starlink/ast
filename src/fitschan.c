@@ -1956,6 +1956,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        degrees. Add the "BadUnit" warning, and include it in the default
 *        value of Warnings. When writing a celestial axis, change any
 *        existing units card for it to "deg".
+*     24-DEC-2026 (TIMJ):
+*        Read helioprojective coordinates, and the DSUN_OBS, HGLN_OBS,
+*        HGLT_OBS, CRLN_OBS, CRLT_OBS and RSUN_REF keywords. Add the
+*        "BadSunObs" warning, and include it in the default value of
+*        Warnings.
 *class--
 */
 
@@ -2068,7 +2073,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
    number of axes that the FITS standard allows an array to have, and the
    largest axis number that fits in a keyword such as CTYPEn. */
 #define MXWCSAXES         999
-#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit "
+#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit badsunobs "
 #define NPFIT             10
 #define SPD               86400.0
 #define FL  1.0/298.257  /*  Reference spheroid flattening factor */
@@ -2155,6 +2160,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 #include "pal.h"
 #include "erfa.h"
 #include "slamap.h"
+#include "bodypos.h"
 #include "specframe.h"
 #include "dsbspecframe.h"
 #include "specmap.h"
@@ -2247,6 +2253,12 @@ typedef struct FitsStore {
    double ***obsgeox;
    double ***obsgeoy;
    double ***obsgeoz;
+   double ***dsunobs;
+   double ***hglnobs;
+   double ***hgltobs;
+   double ***crlnobs;
+   double ***crltobs;
+   double ***rsunref;
    double ***restfrq;
    double ***restwav;
    double ***zsource;
@@ -2818,6 +2830,7 @@ static void ShowFits( AstFitsChan *, int * );
 static void Shpc1( double, double, int, double *, double *, int * );
 static void SinkWrap( void (*)( const char * ), const char *, int * );
 static void SkyPole( AstWcsMap *, AstMapping *, int, int, int *, char, FitsStore *, const char *, const char *, int * );
+static void SunObserver( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
 static void TableSource( AstFitsChan *, void (*)( AstFitsChan *, const char *, int, int, int * ), int * );
 static void TidyOffsets( AstFrameSet *, int * );
 static void Warn( AstFitsChan *, const char *, const char *, const char *, const char *, int * );
@@ -13466,6 +13479,12 @@ static FitsStore *FitsToStore( AstFitsChan *this, int encoding,
       ret->obsgeox = NULL;
       ret->obsgeoy = NULL;
       ret->obsgeoz = NULL;
+      ret->dsunobs = NULL;
+      ret->hglnobs = NULL;
+      ret->hgltobs = NULL;
+      ret->crlnobs = NULL;
+      ret->crltobs = NULL;
+      ret->rsunref = NULL;
       ret->restfrq = NULL;
       ret->restwav = NULL;
       ret->zsource = NULL;
@@ -13787,6 +13806,12 @@ static FitsStore *FreeStore( FitsStore *store, int *status ){
    FreeItem( &(store->obsgeox), status );
    FreeItem( &(store->obsgeoy), status );
    FreeItem( &(store->obsgeoz), status );
+   FreeItem( &(store->dsunobs), status );
+   FreeItem( &(store->hglnobs), status );
+   FreeItem( &(store->hgltobs), status );
+   FreeItem( &(store->crlnobs), status );
+   FreeItem( &(store->crltobs), status );
+   FreeItem( &(store->rsunref), status );
    FreeItem( &(store->restfrq), status );
    FreeItem( &(store->restwav), status );
    FreeItem( &(store->zsource), status );
@@ -14242,6 +14267,12 @@ static FitsStore *FsetToStore( AstFitsChan *this, AstFrameSet *fset, int naxis,
       ret->obsgeox = NULL;
       ret->obsgeoy = NULL;
       ret->obsgeoz = NULL;
+      ret->dsunobs = NULL;
+      ret->hglnobs = NULL;
+      ret->hgltobs = NULL;
+      ret->crlnobs = NULL;
+      ret->crltobs = NULL;
+      ret->rsunref = NULL;
       ret->restfrq = NULL;
       ret->restwav = NULL;
       ret->zsource = NULL;
@@ -36560,6 +36591,194 @@ static int SplitMat( int naxis, double *matrix, double *cdelt, int *status ){
    }
    return ok;
 }
+
+static void SunObserver( AstFitsChan *this, FitsStore *store,
+                         AstSkyFrame *frm, double mjd, const char *method,
+                         const char *class, int *status ){
+
+/*
+*  Name:
+*     SunObserver
+
+*  Purpose:
+*     Store the solar observer and radius from a FITS header in a SkyFrame.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     void SunObserver( AstFitsChan *this, FitsStore *store, AstSkyFrame *frm,
+*                       double mjd, const char *method, const char *class,
+*                       int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function sets the SunRadius attribute of a SkyFrame from the
+*     RSUN_REF keyword, and the SunObsLon, SunObsLat and SunObsDist
+*     attributes from the first of these that is complete:
+*
+*     - HGLN_OBS and HGLT_OBS, with DSUN_OBS.
+*     - CRLN_OBS and either CRLT_OBS or HGLT_OBS, with DSUN_OBS.
+*     - HGLN_OBS and HGLT_OBS alone, in which case SunObsDist is left unset.
+*
+*     A Carrington position is not used without DSUN_OBS. Some headers give
+*     one that is much less accurate than assuming an observer on the Earth.
+*
+*     If none of these is complete, the three attributes are left unset, so
+*     that the observer is given by the ObsLon and ObsLat attributes, if
+*     they are set.
+*
+*     A value that is not plausible is treated as absent. A "BadSunObs"
+*     warning is issued for each such value, and if HGLN_OBS or CRLN_OBS is
+*     present but the position or the distance of the observer cannot be
+*     used.
+
+*  Parameters:
+*     this
+*        The FitsChan from which the keywords were read. Warning messages
+*        may be added to this FitsChan.
+*     store
+*        A structure containing values for FITS keywords relating to
+*        the World Coordinate System.
+*     frm
+*        The SkyFrame. Its Epoch attribute should already have been set.
+*     mjd
+*        The Epoch taken from the header, as a TDB Modified Julian Date. This
+*        is the date of observation, or the equinox if there is no date. It
+*        is AST__BAD if the header gives neither, in which case the Epoch of
+*        "frm" is used.
+*     method
+*        The calling method. Used only in error messages.
+*     class
+*        The object class. Used only in error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char *cval;                   /* Text of a keyword value */
+   char buf[ 200 ];              /* Buffer for warning message */
+   const char *reason;           /* Why the position cannot be used */
+   double crln;                  /* CRLN_OBS value */
+   double crlt;                  /* CRLT_OBS value */
+   double dsun;                  /* DSUN_OBS value */
+   double hgln;                  /* HGLN_OBS value */
+   double hglt;                  /* HGLT_OBS value */
+   double lat;                   /* Stonyhurst latitude (radians) */
+   double lon;                   /* Stonyhurst longitude (radians) */
+   double rsun;                  /* RSUN_REF value */
+   double val[ 6 ];              /* The keyword values */
+   int haslon;                   /* Is there an observer longitude? */
+   int i;                        /* Loop count */
+   double ****item[ 6 ];         /* FitsStore items */
+
+/* The keywords, and the range of values that is accepted for each. */
+   static const char *const name[ 6 ] = { "DSUN_OBS", "HGLN_OBS", "HGLT_OBS",
+                                          "CRLN_OBS", "CRLT_OBS", "RSUN_REF" };
+   static const double low[ 6 ] = { AST__SUNRAD, -DBL_MAX, -90.0,
+                                    -DBL_MAX, -90.0, 0.95*AST__SUNRAD };
+   static const double high[ 6 ] = { DBL_MAX, DBL_MAX, 90.0,
+                                     DBL_MAX, 90.0, 1.05*AST__SUNRAD };
+
+/* Check the global error status. */
+   if( !astOK ) return;
+
+   item[ 0 ] = &(store->dsunobs);
+   item[ 1 ] = &(store->hglnobs);
+   item[ 2 ] = &(store->hgltobs);
+   item[ 3 ] = &(store->crlnobs);
+   item[ 4 ] = &(store->crltobs);
+   item[ 5 ] = &(store->rsunref);
+
+/* Get the values of the keywords, ignoring any that lie outside the accepted
+   range. A value that is not a number is outside every range. The solar
+   radius is accepted if it is within 5 per cent of the nominal value. */
+   for( i = 0; i < 6; i++ ) {
+      val[ i ] = GetItem( item[ i ], 0, 0, ' ', NULL, method, class, status );
+   }
+
+/* A longitude that could not be read is not in the FitsStore, so look for
+   the cards themselves. */
+   haslon = GetDefinedValue( this, "HGLN_OBS", AST__STRING, &cval, method,
+                             class, status ) ||
+            GetDefinedValue( this, "CRLN_OBS", AST__STRING, &cval, method,
+                             class, status );
+
+   for( i = 0; i < 6; i++ ) {
+      if( val[ i ] != AST__BAD &&
+          !( val[ i ] >= low[ i ] && val[ i ] <= high[ i ] ) ) {
+         snprintf( buf, sizeof( buf ), "%s=%.*g is not a plausible value and "
+                   "is ignored.", name[ i ], AST__DBL_DIG, val[ i ] );
+         Warn( this, "badsunobs", buf, method, class, status );
+         val[ i ] = AST__BAD;
+      }
+   }
+
+   dsun = val[ 0 ];
+   hgln = val[ 1 ];
+   hglt = val[ 2 ];
+   crln = val[ 3 ];
+   crlt = val[ 4 ];
+   rsun = val[ 5 ];
+
+   if( rsun != AST__BAD ) astSetSunRadius( frm, rsun );
+
+/* Form the Stonyhurst position of the observer. */
+   lon = AST__BAD;
+   lat = AST__BAD;
+   if( hgln != AST__BAD && hglt != AST__BAD ) {
+      lon = hgln*AST__DD2R;
+      lat = hglt*AST__DD2R;
+
+/* A Carrington longitude is measured from a meridian that rotates with the
+   Sun, so it depends on the date, and on the time taken by the light to
+   reach the observer. */
+   } else {
+      if( crlt == AST__BAD ) crlt = hglt;
+      if( dsun != AST__BAD && crln != AST__BAD && crlt != AST__BAD ) {
+         if( mjd == AST__BAD ) mjd = astGetEpoch( frm );
+         lon = palDrange( crln*AST__DD2R - astSunMeridian( mjd, dsun ) );
+         lat = crlt*AST__DD2R;
+
+         if( !astISFINITE( lon ) ) {
+            lon = AST__BAD;
+            Warn( this, "badsunobs", "The observer position given by "
+                  "CRLN_OBS is ignored because the date or equinox of the "
+                  "header is unusable.", method, class, status );
+            haslon = 0;
+         }
+      }
+   }
+
+   if( lon != AST__BAD ) {
+      astSetSunObsLon( frm, lon );
+      astSetSunObsLat( frm, lat );
+      if( dsun != AST__BAD ) {
+         astSetSunObsDist( frm, dsun );
+      } else {
+         Warn( this, "badsunobs", "DSUN_OBS is missing or unusable, so "
+               "SunObsDist is left at its default of 1 au, about the "
+               "distance of the Earth.", method, class, status );
+      }
+
+   } else if( haslon ) {
+      if( crln != AST__BAD && crlt != AST__BAD ) {
+         reason = "a Carrington position needs DSUN_OBS";
+      } else if( hgln != AST__BAD ) {
+         reason = "HGLN_OBS needs HGLT_OBS";
+      } else if( crln != AST__BAD ) {
+         reason = "CRLN_OBS needs CRLT_OBS or HGLT_OBS";
+      } else {
+         reason = "there is no usable observer longitude";
+      }
+      snprintf( buf, sizeof( buf ), "The observer position is ignored because "
+                "%s.", reason );
+      Warn( this, "badsunobs", buf, method, class, status );
+   }
+}
+
 static void TableSource( AstFitsChan *this,
                          void (* tabsource)( AstFitsChan *, const char *,
                                              int, int, int * ),
@@ -40205,6 +40424,66 @@ static void WcsFcRead( AstFitsChan *fc, AstFitsChan *fc2, FitsStore *store,
          jm = 0;
          s = ' ';
 
+/* Is this a DSUN_OBS keyword? */
+      } else if( Match( keynam, "DSUN_OBS", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->dsunobs);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a HGLN_OBS keyword? */
+      } else if( Match( keynam, "HGLN_OBS", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->hglnobs);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a HGLT_OBS keyword? */
+      } else if( Match( keynam, "HGLT_OBS", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->hgltobs);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a CRLN_OBS keyword? */
+      } else if( Match( keynam, "CRLN_OBS", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->crlnobs);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a CRLT_OBS keyword? */
+      } else if( Match( keynam, "CRLT_OBS", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->crltobs);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a RSUN_REF keyword? */
+      } else if( Match( keynam, "RSUN_REF", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->rsunref);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
 /* Is this a TIMESYS keyword? */
       } else if( Match( keynam, "TIMESYS", 0, fld, &nfld, method, class, status ) ){
          mark = 0;
@@ -42732,6 +43011,10 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
       ret = astSkyFrame( "System=Supergalactic", status );
    } else if( !(strcmp( sys, "AZL" ) ) ){
       ret = astSkyFrame( "System=AzEl", status );
+   } else if( !(strcmp( sys, "HP" ) ) ){
+      ret = astSkyFrame( "System=HPC", status );
+   } else if( !(strcmp( sys, "HR" ) ) ){
+      ret = astSkyFrame( "System=HPR", status );
    } else if( !(strcmp( sys, "EQU" ) ) ){
 
 /* For equatorial systems, the specific system is given by the RADESYS
@@ -42827,6 +43110,11 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
          astSetObsLon( ret, geolon );
          astSetObsAlt( ret, h );
       }
+
+/* The position of a solar observer and the radius of the Sun. These are
+   stored whatever the system of the SkyFrame, so that they are available if
+   the System attribute is later changed to a helioprojective system. */
+      SunObserver( this, store, ret, mjdobs, method, class, status );
 
 /* Store values for the reference point in the SkyFrame. */
       dval = GetItem( &(store->skyref), axlon, 0, s, NULL, method, class, status );
@@ -46806,7 +47094,7 @@ astMAKE_TEST(FitsChan,AltAxes,( this->altaxes != INT_MAX ))
 *     AllWarnings attribute for a list of the currently defined names).
 *     Each name indicates a condition which should be reported. The default
 *     value for Warnings is the string "BadKeyName BadKeyValue Tnx Zpx
-*     BadCel BadMat BadPV BadCTYPE BadUnit".
+*     BadCel BadMat BadPV BadCTYPE BadUnit BadSunObs".
 *
 *     The text of any warning will be stored within the FitsChan in the
 *     form of one or more new header cards with keyword ASTWARN. If
@@ -46840,9 +47128,9 @@ astMAKE_CLEAR(FitsChan,Warnings,warnings,astFree( this->warnings ))
 
 /* If the Warnings value is not set, supply a default in the form of a
    pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
-   BadCTYPE BadUnit". */
+   BadCTYPE BadUnit BadSunObs". */
 astMAKE_GET(FitsChan,Warnings,const char *,NULL,( this->warnings ? this->warnings :
-                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit" ))
+                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit BadSunObs" ))
 
 /* Set a Warnings value by freeing any previously allocated memory, allocating
    new memory, storing the string and saving the pointer to the copy.
@@ -46924,6 +47212,19 @@ astMAKE_TEST(FitsChan,Warnings,( this->warnings != NULL ))
 *     that refers to a projection parameter that is not used by the
 *     projection type specified by CTYPE, or the PV values are otherwise
 *     inappropriate for the projection type.
+*
+*     - "BadSunObs": This condition arises when reading a FrameSet from a
+*     non-Native encoded FitsChan if a keyword that describes the Sun or
+*     an observer of it cannot be used. A DSUN_OBS value less than the
+*     solar radius is ignored, as is an RSUN_REF value that differs from
+*     the nominal solar radius by more than 5%, and an HGLT_OBS or CRLT_OBS
+*     value outside the range -90 to +90. If HGLN_OBS and HGLT_OBS are
+*     given without a usable DSUN_OBS, they are used and the SunObsDist
+*     attribute is left unset. The observer position is ignored, and AST
+*     assumes a different observer (see the SunObsLon attribute), if there
+*     is no usable longitude or latitude, if a Carrington position given by
+*     CRLN_OBS has no usable DSUN_OBS, or if a Carrington longitude cannot
+*     be converted because the date or equinox is unusable.
 *
 *     - "BadUnit": This condition arises when reading a FrameSet from a
 *     non-Native encoded FitsChan if the CUNITi value of a celestial axis
