@@ -1850,6 +1850,14 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        more than 360 degrees across. It used the first pixel, which is just
 *        outside the valid range in many images of the whole sky, so every
 *        position in such an image was undefined.
+*     24-DEC-2026 (TIMJ):
+*        SkyPole: do the full calculation of LONPOLE and LATPOLE for a zenithal
+*        projection if projection parameters shift the fiducial point. The
+*        orientation cannot then be described by a rotation of the image, so
+*        astWrite wrote a header with the wrong positions, or none, if the
+*        coordinate system had been changed. Always store LONPOLE if the native
+*        longitude of the fiducial point is not zero, as its default value is
+*        then not clear.
 *class--
 */
 
@@ -31521,16 +31529,17 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    spherical coordinates, we will transform the coords of the celestial north
    pole into spherical cords using the inverse of "map2", and if the resulting
    native spherical coords differ from the default values of LONPOLE and
-   LATPOLE, we store them in the FitsStore. However, for zenithal projections,
-   any value can be used simply by introducing an extra rotation into the
-   (X,Y) projection plane. If values have been set in the WcsMap (as
-   projection parameters PVi_3 and PVi_4 for longitude axis "i") uses
-   them. Otherwise, set the values bad to indicate that the default values
-   should be used. Note, these projection parameters are used for other
-   purposes in a TPN projection. */
+   LATPOLE, we store them in the FitsStore. However, for zenithal projections
+   in which the fiducial point is the native pole, any value can be used simply
+   by introducing an extra rotation into the (X,Y) projection plane. If values
+   have been set in the WcsMap (as projection parameters PVi_3 and PVi_4 for
+   longitude axis "i") uses them. Otherwise, set the values bad to indicate
+   that the default values should be used. Note, these projection parameters
+   are used for other purposes in a TPN projection. */
    lonpole = AST__BAD;
    latpole = AST__BAD;
-   if( astIsZenithal( map2 ) ) {
+   GetFiducialNSC( map2, &phi0, &theta0, status );
+   if( astIsZenithal( map2 ) && astEQUAL( sin( theta0 ), 1.0 ) ) {
       if( astGetWcsType( map2 ) != AST__TPN ) {
          lonpole = astTestPV( map2, axlon, 3 ) ? astGetPV( map2, axlon, 3 )
                                                 : AST__BAD;
@@ -31538,7 +31547,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
                                                 : AST__BAD;
       }
 
-/* For non-zenithal projections, do the full calculation. */
+/* Otherwise, do the full calculation. */
    } else {
 
 /* Allocate resources. */
@@ -31595,7 +31604,6 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    so seen from the fiducial point the two are in the same direction if the
    fiducial point is south of the equator, and in opposite directions if it is
    north of the equator. */
-         GetFiducialNSC( map2, &phi0, &theta0, status );
          if( astEQUAL( fabs( sin( theta0 ) ), 1.0 ) &&
              fabs( delta0 ) > 0.5*AST__DPIBY2 ) {
             ptr2[ ilat ][ 0 ] = 0.0;
@@ -31610,13 +31618,18 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    fiducial point. Otherwise, the default is (+ or -) 180 degrees. If LONPOLE
    takes the default value, replace it with AST__BAD to prevent an explicit
    keyword being stored in the FitsChan. A rounding error may give a value just
-   below 360 degrees where the default is zero, so compare them as angles. */
+   below 360 degrees where the default is zero, so compare them as angles. The
+   FITS Standard adds the native longitude of the fiducial point to these
+   defaults, but FITS-WCS paper II does not, so always store a value if it is
+   not zero. */
          if( delta0 >= theta0 ){
             deflonpole = 0.0;
          } else {
             deflonpole = AST__DPI;
          }
-         if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) lonpole = AST__BAD;
+         if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) {
+            lonpole = ZEROANG( phi0 ) ? AST__BAD : deflonpole;
+         }
       }
 
 /* Convert from radians to degrees. */

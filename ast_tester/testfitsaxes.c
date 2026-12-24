@@ -43,6 +43,8 @@
 *       - Images with the reference point very close to a pole, in projections
 *         that are not symmetrical about it. The orientation can then only be
 *         described by LONPOLE.
+*       - Images in which projection parameters shift the fiducial point, whose
+*         celestial coordinates are the CRVAL values.
 *       - Arrays with a pixel axis that has no effect on the world
 *         coordinates. These must not be written, since the matrix in the
 *         header would be singular, unless the header shows that the axis has
@@ -1515,6 +1517,65 @@ static void testnearpole( void ) {
    }
 }
 
+/* Images in which projection parameters for the longitude axis shift the
+   fiducial point (the position given by the CRVAL values), before and after the
+   coordinate system is changed. The orientation of a zenithal projection can
+   usually be described by rotating the image about its reference pixel, but not
+   if the fiducial point has been shifted. (Galactic coordinates are not used as
+   their conversion matrix is only given to 12 decimal places, so it is not an
+   exact rotation and no header can describe it to the accuracy tested here.) */
+static void testfiducial( void ) {
+   static const char *const proj[] = { "TAN", "SIN", "ARC", "ZEA", "STG", "SZP",
+                                       "SFL", "CAR", "AIT" };
+   static const struct {
+      double phi0, theta0;
+   } point[] = { { 0.0, 85.0 }, { 0.0, 60.0 }, { 20.0, 60.0 }, { -110.0, 35.0 } };
+   static const char *const system[] = { "ICRS", "ECLIPTIC" };
+   static const int dim[] = { 100, 100 };
+   char test[ 60 ];
+
+   for( int i = 0; i < 9*4*2; i++ ) {
+      const char *name = proj[ i/8 ];
+      double phi0 = point[ ( i/2 ) % 4 ].phi0;
+      double theta0 = point[ ( i/2 ) % 4 ].theta0;
+      snprintf( test, sizeof( test ), "fiducial-%s-%g-%g-%s", name, phi0, theta0,
+                system[ i % 2 ] );
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      put( fc, "CTYPE1  = 'RA---%s'", name );
+      put( fc, "CTYPE2  = 'DEC--%s'", name );
+      put( fc, "RADESYS = 'ICRS'" );
+      put( fc, "CRPIX1  = 40.5" );
+      put( fc, "CRPIX2  = 45.5" );
+      put( fc, "CRVAL1  = 120.0" );
+      put( fc, "CRVAL2  = 25.0" );
+      put( fc, "CDELT1  = -0.1" );
+      put( fc, "CDELT2  = 0.1" );
+      put( fc, "PV1_0   = 1.0" );
+      put( fc, "PV1_1   = %.1f", phi0 );
+      put( fc, "PV1_2   = %.1f", theta0 );
+      if( !strcmp( name, "SZP" ) ) put( fc, "PV2_1   = 2.0" );
+      put( fc, "LONPOLE = 180.0" );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+      } else {
+         astSetC( fs, "System", system[ i % 2 ] );
+         checkwrite( test, fs, dim, 0, TOL, PIXTOL );
+
+/* The default value of LONPOLE depends on the native longitude of the fiducial
+   point. FITS-WCS paper II gives a different default to the FITS Standard if
+   this is not zero, so the header must give a value. */
+         fc = writeheader( test, fs, dim, 0 );
+         if( fc && phi0 != 0.0 && !astTestFits( fc, "LONPOLE", NULL ) ) {
+            fail( test, "the header has no LONPOLE keyword" );
+         }
+      }
+      astEnd;
+   }
+}
+
 /* Images of a cube with an extra pixel axis that has no effect on the world
    coordinates. It has several pixels, or its length is not known. */
 static void testunused( void ) {
@@ -1792,6 +1853,7 @@ int main( int argc, char **argv ) {
    testwholesky();
    testprojections();
    testnearpole();
+   testfiducial();
    testunused();
    testnaxis();
    testcar();

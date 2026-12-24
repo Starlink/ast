@@ -22,26 +22,22 @@ longitude axis."  wcslib does this.  FITS-WCS paper II section 2.2 gives plain
 LONPOLE = 0 added to the header, which is the value AST assumes, wcslib gives
 AST's positions to 5E-14 degrees.
 
-`SkyPole` uses the same defaults to decide whether to write LONPOLE:
+Only a header with a non-zero PVi_0 and a non-zero PVi_1 is affected.
 
-- for a non-zenithal projection it leaves LONPOLE out when it is 0 or 180, so
-  another reader takes the default to be phi_0 or phi_0 + 180;
-- for a zenithal projection it writes LONPOLE only if PVi_3 was set in the
-  WcsMap, so a header read without LONPOLE is written without one.
-
-AST reads its own headers consistently, as both functions make the same
-assumption.  Only a header with a non-zero PVi_0 and a non-zero PVi_1 is
-affected.
+`SkyPole` used the same defaults to decide whether to write LONPOLE, so AST read
+its own headers consistently, but another reader took the default to be phi_0
+or phi_0 + 180.  It now always writes LONPOLE if phi_0 is not zero, so only the
+reading of headers is affected.
 
 The other `fiducial-*` headers with a non-zero PVi_1 give LONPOLE or PVi_3, so
 they do not depend on the default.
 
 ## Fix
 
-Not fixed.  Adding phi_0 to the default in both functions would follow the
+Not fixed.  Adding phi_0 to the default in `WcsNatPole` would follow the
 Standard.  A native dump holds the rotation itself, so existing dumps would
-not change meaning, but a FITS header that AST wrote without LONPOLE for such a
-projection would then be read differently.
+not change meaning, but a FITS header that an older version of AST wrote without
+LONPOLE for such a projection would then be read differently.
 
 ## Related
 

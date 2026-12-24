@@ -279,6 +279,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
   It covers small and large images in every projection, with the reference point at several declinations, which must not be given LONPOLE and LATPOLE keywords that they do not need.
   It covers images with the reference point at or very close to a celestial pole, in projections that are not symmetrical about it, where only LONPOLE can describe the orientation.
+  It covers images in which projection parameters shift the fiducial point.
   It covers CAR images whose reference pixel must be moved by whole turns, and images of the whole sky in which it must not be, even if the header does not give their size.
   With a directory as its argument it saves the headers, and the `wcsdiff_written` ctest then compares them with wcslib using `wcsdiff.py` (skipped if the Python found at configure time cannot import astropy and numpy).
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.

@@ -15,4 +15,6 @@ RADESYS = 'ICRS    '           / Reference frame for RA/DEC values
 PV1_0   =                  1.0 / Put the fiducial point at the origin           
 PV1_1   =                 20.0 / Native longitude of the fiducial point         
 PV1_2   =                 35.0 / Native latitude of the fiducial point          
+PV1_3   =                  0.0 / Projection parameter                           
+LONPOLE =                  0.0 / [deg] Longitude of native north pole           
 END                                                                             

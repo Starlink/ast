@@ -402,7 +402,7 @@ else()
 endif()
 
 # --- FITS-WCS headers written for every arrangement of axes ---
-# testfitsaxes writes about a thousand FrameSets as FITS-WCS headers and checks
+# testfitsaxes writes nearly two thousand FrameSets as FITS-WCS headers and checks
 # that AST reads the original coordinates back.  When the Python found above
 # has astropy the test also saves the headers, and wcsdiff_written then checks
 # that wcslib finds the same coordinates.  Spectral values are allowed to
