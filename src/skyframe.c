@@ -446,6 +446,10 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        Overlay: do not set AlignSystem in the template if it was not already
 *        set. This happened if the result was not a SkyFrame, as when a
 *        CmpFrame is matched by trying each pairing of its axes.
+*     24-DEC-2026 (TIMJ):
+*        MakeSkyMapping: if two SkyFrames with the same Epoch are at
+*        different sites, take account of this when converting between them
+*        in AZEL, or when aligning them in AZEL.
 *class--
 */
 
@@ -6580,6 +6584,7 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
    int isunit;                   /* Is the SlaMap effectively a unit mapping? */
    int match;                    /* Mapping can be generated? */
    int same_obs;                 /* Can the solar observers be ignored? */
+   int same_site;                /* Can the sites on the Earth be ignored? */
    int step1;                    /* Convert target to FK5 J2000? */
    int step2;                    /* Convert FK5 J2000 to align sys? */
    int step3;                    /* Convert align sys to FK5 J2000? */
@@ -6670,21 +6675,34 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
                    target_obs[ 2 ] == result_obs[ 2 ] );
    }
 
-/* If the two epochs (and any observers) are the same, or if the alignment
-   system is FK5 J2000, steps 2 and 3 are not needed. */
+/* AZEL positions depend on the site of each SkyFrame as well as on its
+   Epoch. See if the sites are the same. A SkyFrame that has no site is
+   assumed to be at the site of the other. Dut1 is not compared because it is
+   a function of time, and so cannot really differ if the Epochs are equal. */
+   same_site = 1;
+   if( ( target_system == AST__AZEL || align_sys == AST__AZEL ) &&
+       astTestObsLon( target ) && astTestObsLat( target ) &&
+       astTestObsLon( result ) && astTestObsLat( result ) ) {
+      same_site = ( astGetObsLon( result ) == astGetObsLon( target ) &&
+                    astGetObsLat( result ) == astGetObsLat( target ) &&
+                    astGetObsAlt( result ) == astGetObsAlt( target ) );
+   }
+
+/* If the two epochs (and any observers and sites) are the same, or if the
+   alignment system is FK5 J2000, steps 2 and 3 are not needed. */
    if( step2 && step3 ) {
       if( align_sys == AST__FK5 ||
-          ( result_epoch == target_epoch && same_obs ) ) {
+          ( result_epoch == target_epoch && same_obs && same_site ) ) {
       step2 = 0;
       step3 = 0;
       }
    }
 
 /* None are needed if the target and result SkyFrames have the same
-   System, Epoch and Equinox (and any observers are the same). */
+   System, Epoch and Equinox (and any observers and sites are the same). */
    if(  result_system == target_system &&
         result_epoch == target_epoch &&
-        result_equinox == target_equinox && same_obs ) {
+        result_equinox == target_equinox && same_obs && same_site ) {
       step1 = 0;
       step2 = 0;
       step3 = 0;
