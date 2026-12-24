@@ -222,6 +222,7 @@ crota-3d_native | wcsconv/inputs/crota-3d.head | wcsconv/expected/crota-3d.nativ
 axes-swap_native | wcsconv/inputs/axes-swap.head | wcsconv/expected/axes-swap.native | native |  |
 cd-cross_native | wcsconv/inputs/cd-cross.head | wcsconv/expected/cd-cross.native | native |  |
 class-noproj_native | wcsconv/inputs/class-noproj.head | wcsconv/expected/class-noproj.native | native |  | astequal
+class-noproj_fits-class | wcsconv/inputs/class-noproj.head | wcsconv/expected/class-noproj.fits-class | fits-class | FitsDigits=8 |
 ait-highlatpole_native | wcsconv/inputs/ait-highlatpole.head | wcsconv/expected/ait-highlatpole.native | native |  |
 timj_fits-aips++ | wcsconv/inputs/timj.ast | wcsconv/expected/timj.fits-aips++ | fits-aips++ | FitsDigits=8 |
 a20070718_fits-aips | wcsconv/inputs/a20070718_00010_02_cube.ast | wcsconv/expected/a20070718_00010_02_cube.fits-aips | fits-aips | FitsDigits=8 |

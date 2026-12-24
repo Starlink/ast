@@ -2499,6 +2499,72 @@ static void testclass( int errbase, int *status ) {
    }
 }
 
+/* A FITS-CLASS header gives the reference frequency as an offset from the rest
+   frequency. If a FrameSet is written into the FitsChan from which it was read,
+   the original reference channel is used again, so check that the offset is
+   allowed for. Also check that none of the CLASS velocity keywords are left if
+   another encoding is used, since the header would then be read as FITS-CLASS.
+   The header is that of a typical spectrum, as given in the CLASS manual, with
+   the keyword VLSR that some versions of CLASS use. */
+static void testclassref( int errbase, int *status ) {
+   static const char *const cards[] = { "NAXIS   = 3", "NAXIS1  = 921",
+      "NAXIS2  = 1", "NAXIS3  = 1", "CTYPE1  = 'FREQ'", "CRVAL1  = 0.0",
+      "CDELT1  = 39062.5", "CRPIX1  = 578.812988281", "CTYPE2  = 'RA---GLS'",
+      "CRVAL2  = 315.384333333", "CDELT2  = 0.00835555750817",
+      "CRPIX2  = 0.0", "CTYPE3  = 'DEC--GLS'", "CRVAL3  = 68.174875",
+      "CDELT3  = 0.00505729609368", "CRPIX3  = 0.0", "RADESYS = 'FK5'",
+      "EQUINOX = 2000.0", "RESTFREQ= 110201354300.0", "VELO-LSR= 2500.0",
+      "VLSR    = 2500.0", "SPECSYS = 'LSRK'", "DELTAV  = -106.265872717",
+      "DATE-OBS= '2009-09-07T18:47:46.352'", NULL };
+   static const char *const encs[] = { "FITS-CLASS", "FITS-WCS" };
+   AstFitsChan *fc;
+   AstFrameSet *fs, *fs2;
+   double crpix, in[ 3 ], out[ 3 ], out2[ 3 ];
+   int i, j;
+
+   for( j = 0; astOK && j < 2; j++ ) {
+      astBegin;
+      fc = astFitsChan( NULL, NULL, " " );
+      for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      astSetC( fc, "Encoding", encs[ j ] );
+      if( !fs || !astWrite( fc, fs ) ) {
+         printf( "%s\n", encs[ j ] );
+         stopit( errbase, "CLASS spectrum not read or not written", status );
+         break;
+      }
+      crpix = AST__BAD;
+      astClear( fc, "Card" );
+      if( !astGetFitsF( fc, "CRPIX1", &crpix ) || fabs( crpix - 578.8 ) > 1.0 ) {
+         printf( "%s: channel %g\n", encs[ j ], crpix );
+         stopit( errbase + 1, "wrong reference channel", status );
+      }
+      astClear( fc, "Card,Encoding" );
+      if( astOK && strcmp( astGetC( fc, "Encoding" ), encs[ j ] ) ) {
+         printf( "%s: read as %s\n", encs[ j ], astGetC( fc, "Encoding" ) );
+         stopit( errbase + 2, "wrong encoding found", status );
+      }
+      fs2 = astRead( fc );
+      if( !fs2 ) {
+         stopit( errbase + 3, "written CLASS spectrum not read", status );
+         break;
+      }
+      for( i = 0; i < 3; i++ ) in[ i ] = 1.0;
+      astTranN( fs, 1, 3, 1, in, 1, 3, 1, out );
+      astTranN( fs2, 1, 3, 1, in, 1, 3, 1, out2 );
+      if( fabs( out[ 0 ] - out2[ 0 ] ) > 1.0E-12*out[ 0 ] ||
+          fabs( out[ 1 ] - out2[ 1 ] ) > 1.0E-11 ||
+          fabs( out[ 2 ] - out2[ 2 ] ) > 1.0E-11 ) {
+         printf( "%s: (%.17g,%.17g,%.17g) is now (%.17g,%.17g,%.17g)\n",
+                 encs[ j ], out[ 0 ], out[ 1 ], out[ 2 ], out2[ 0 ],
+                 out2[ 1 ], out2[ 2 ] );
+         stopit( errbase + 4, "wrong position or frequency", status );
+      }
+      astEnd;
+   }
+}
+
 /* If the reference point of a cylindrical projection is on the celestial
    equator, the celestial poles are at the native poles, and LONPOLE has no
    effect. Check that such an image can be written in the encodings that have no
@@ -2608,6 +2674,10 @@ int main( void ) {
 
    /* The projections in a FITS-CLASS header. */
    testclass( 12480, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* The reference frequency in a FITS-CLASS header. */
+   testclassref( 12490, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable

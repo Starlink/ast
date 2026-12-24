@@ -57,5 +57,4 @@ BITPIX  =                  -32 / Bits per pixel
 NAXIS   =                    1 / Number of dimensions                           
 NAXIS1  =                 1024 / Spectral axis                                  
 LINE    = '13co10  '           / Line name                                      
-DELTAV  =       -106.265872717 / Velocity spacing of channels                   
 END                                                                             

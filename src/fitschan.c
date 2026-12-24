@@ -1893,6 +1893,14 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        origin, so few images could be written using the encoding from which
 *        they had been read. CLASSFromStore also accepts any other SFL
 *        projection if there is a single spatial pixel.
+*     24-DEC-2026 (TIMJ):
+*        - ReadCrval: allow for the reference frequency in a FITS-CLASS header
+*        being an offset from the rest frequency. A header that was written to
+*        the FitsChan from which a FITS-CLASS header had been read used a
+*        reference channel at which the frequency was zero.
+*        - ClassTrans: mark all the CLASS velocity keywords as used. A header
+*        that was then written with another encoding was still identified as
+*        FITS-CLASS, because it had DELTAV and VLSR keywords.
 *class--
 */
 
@@ -8051,6 +8059,11 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
 *        Pointer to a string holding the name of the supplied object class.
 */
 
+/* Local Constants: */
+   static const char *const velkeys[] = { "DELTAV", "VLSR", "VELO-HEL",
+                                          "VELO-OBS", "VELO-TOP", "VELO-EAR",
+                                          "VELO-GEO", "VELO-LSR", NULL };
+
 /* Local Variables: */
    char *cval;                    /* Pointer to character string */
    char newtype[ 10 ];            /* New CTYPE value */
@@ -8063,6 +8076,7 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
    double vsource;                /* Source velocity */
    double zsource;                /* Source redshift */
    int axspec;                    /* Index of spectral axis */
+   int i;                         /* Index of velocity keyword */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -8171,6 +8185,14 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
             "keyword was found. Assuming LSRK.", method, class, status );
       ssyssrc = "LSRK";
       vref = 0.0;
+   }
+
+/* Mark any other CLASS velocity keywords as used too, since they describe the
+   same axis. If they were left in the header after it had been given a new
+   description in another encoding, it would still be identified as a FITS-CLASS
+   header (see LooksLikeClass). */
+   for( i = 0; velkeys[ i ]; i++ ) {
+      MarkAllCards( this, velkeys[ i ], method, class, status );
    }
 
 /* Calculate the radio velocity (in the rest frame of the source) corresponding
@@ -27707,6 +27729,7 @@ static double *ReadCrval( AstFitsChan *this, AstFrame *wcsfrm, char s,
 
 /* Local Variables: */
    AstFitsChan *fc;          /* A copy of the supplied FitsChan */
+   AstFitsChan *trans;       /* Translations of non-standard keywords */
    AstFrame *tfrm;           /* Temporary Frame pointer */
    AstFrameSet *fs;          /* The FITS FrameSet */
    AstFrameSet *tfs;         /* FrameSet connecting FITS and supplied WCS Frame */
@@ -27763,6 +27786,23 @@ static double *ReadCrval( AstFitsChan *this, AstFrame *wcsfrm, char s,
    can annull any error when the FrameSet is read. */
    if( ok ) {
       int oldreporting = astReporting( 0 );
+
+/* In the FITS-CLASS encoding, the CRVAL keyword for the spectral axis holds
+   the offset from the rest frequency. So replace the values obtained above
+   with any translated values that will be used when the FrameSet is read. */
+      if( astGetEncoding( fc ) == FITSCLASS_ENCODING ) {
+         trans = SpecTrans( fc, FITSCLASS_ENCODING, method, class, status );
+         if( trans ) {
+            for( iax = 0; iax < hii; iax++ ){
+               (void) GetValue( trans, FormatKey( "CRVAL", iax + 1, -1, s, status ),
+                                AST__FLOAT, (void *) (crval + iax), 0, 0, method,
+                                class, status );
+            }
+            trans = astAnnul( trans );
+         }
+      }
+
+/* Read the FrameSet. */
       astClearCard( fc );
       fs = astRead( fc );
       if( fs ) {

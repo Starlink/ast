@@ -187,5 +187,4 @@ NAXIS   =                    3 / Number of dimensions
 NAXIS1  =                 1024 / Spectral axis                                  
 NAXIS2  =                    1 / Spatial axis                                   
 NAXIS3  =                    1 / Spatial axis                                   
-DELTAV  =       -106.265872717 / [m/s] Velocity spacing                         
 END                                                                             
