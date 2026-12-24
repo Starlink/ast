@@ -141,6 +141,11 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 *        It sized them from the count in the dump, so a count of INT_MAX
 *        made it allocate and clear tens of gigabytes before it noticed
 *        that the first step was missing.
+*     24-DEC-2026 (TIMJ):
+*        SolarPole now returns the direction of the IAU 2015 pole at all
+*        dates. It added precession to the node of the solar equator while
+*        using the result in the fixed J2000 ecliptic frame, and rounded the
+*        node and inclination to 0.01 degrees.
 *class--
 */
 
@@ -296,7 +301,7 @@ static void Delete( AstObject *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void Earth( double, double[3], int * );
 static void SlaAdd( AstSlaMap *, const char *, int, const double[], int * );
-static void SolarPole( double, double[3], int * );
+static void SolarPole( double[3], int * );
 static void Hpcc( double, double[3], double[3][3], double[3], int * );
 static void Hprc( double, double[3], double[3][3], double[3], int * );
 static void Hgc( double, double[3][3], double[3], int * );
@@ -1369,10 +1374,10 @@ static void Hgc( double mjd, double mat[3][3], double offset[3], int *status ) {
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* Get a unit vector parallel to the solar north pole at the given date.
-   This vector is expressed in AST__HAEC coords. This is the Z axis of the
-   AST__HGC system. */
-   SolarPole( mjd, zhg, status );
+/* Get a unit vector parallel to the solar north pole. This vector is
+   expressed in AST__HAEC coords. This is the Z axis of the AST__HGC
+   system. */
+   SolarPole( zhg, status );
 
 /* Get the position of the earth at the given date in the AST__HAEC coord
    system. */
@@ -1692,7 +1697,7 @@ static void Hpcc( double mjd, double obs[3], double mat[3][3], double offset[3],
 
 /* The HPC Y axis is perpendicular to both the X axis and the solar north
    pole vector. So find the solar north pole vector in AST__HAEC coords. */
-   SolarPole( mjd, pole, status );
+   SolarPole( pole, status );
 
 /* Find the HPC Y axis by taking the vector product of the X axis and
    the solar north pole vector, and then normalize it into a unit vector.
@@ -1799,7 +1804,7 @@ static void Hprc( double mjd, double obs[3], double mat[3][3], double offset[3],
 
 /* The HPR Y axis is perpendicular to both the Z axis and the solar north
    pole vector. So find the solar north pole vector in AST__HAEC coords. */
-   SolarPole( mjd, pole, status );
+   SolarPole( pole, status );
 
 /* Find the HPR Y axis by taking the vector product of the Z axis and
    the solar north pole vector, and then normalize it into a unit vector.
@@ -2060,38 +2065,36 @@ void astSTPConv_( double mjd, int n, int in_sys, double in_obs[3],
 *     equinox.
 *
 *     - AST__HG: Heliographic spherical coordinates. Centred at the centre of
-*     the sun. North pole points towards the solar north pole at the given
-*     date. The meridian of zero longitude includes the sun-earth line at
-*     the given date.
+*     the sun. North pole points towards the solar north pole. The meridian
+*     of zero longitude includes the sun-earth line at the given date.
 *
 *     - AST__HGC: Heliographic cartesian coordinates. Origin at the centre of
-*     the sun. The Z axis points towards the solar north pole at the given
-*     date. The X axis is in the plane spanned by the Z axis, and the
-*     sun-earth line at the given date.
+*     the sun. The Z axis points towards the solar north pole. The X axis is
+*     in the plane spanned by the Z axis, and the sun-earth line at the given
+*     date.
 *
 *     - AST__HPC: Helioprojective-cartesian spherical coordinates. A
 *     left-handed system (that is, longitude increases westwards), centred
 *     at the specified observer position. The intersection of the
 *     zero-longitude meridian and the equator coincides with the centre of
 *     the sun as seen from the observers position. The zero longitude
-*     meridian includes the solar north pole at the specified date.
+*     meridian includes the solar north pole.
 *
 *     - AST__HPCC: Helioprojective-cartesian cartesian coordinates. A
 *     left-handed system with origin at the specified observer position. The
 *     X axis points towards the centre of the sun as seen from the observers
-*     position. The X-Z plane includes the solar north pole at the specified
-*     date.
+*     position. The X-Z plane includes the solar north pole.
 *
 *     - AST__HPR: Helioprojective-radial spherical coordinates. A left-handed
 *     system (that is, longitude increases westwards), centred at the
 *     specified observer position. The north pole points towards the centre
 *     of the sun as seen from the observers position. The zero longitude
-*     meridian includes the solar north pole at the specified date.
+*     meridian includes the solar north pole.
 *
 *     - AST__HPRC: Helioprojective-radial cartesian coordinates. A left-handed
 *     system with origin at the specified observer position. The Z axis points
 *     towards the centre of the sun as seen from the observers position. The
-*     X-Z plane includes the solar north pole at the specified date.
+*     X-Z plane includes the solar north pole.
 *
 *     - AST__GSE: Geocentric-solar-ecliptic spherical coordinates. Centred at
 *     the centre of the earth at the given date. The north pole points towards
@@ -3438,31 +3441,29 @@ static int SlaIsEmpty( AstSlaMap *this, int *status ){
 }
 
 
-static void SolarPole( double mjd, double pole[3], int *status ) {
+static void SolarPole( double pole[3], int *status ) {
 /*
 *  Name:
 *     SolarPole
 
 *  Purpose:
-*     Returns a unit vector along the solar north pole at the given date.
+*     Returns a unit vector along the solar north pole.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "slamap.h"
-*     void SolarPole( double mjd, double pole[3], int *status )
+*     void SolarPole( double pole[3], int *status )
 
 *  Class Membership:
 *     SlaMap member function.
 
 *  Description:
-*     This function returns a unit vector along the solar north pole at
-*     the given date, in the AST__HAEC coordinate system.
+*     This function returns a unit vector along the solar north pole, in
+*     the AST__HAEC coordinate system. The vector is the same at all dates.
 
 *  Parameters:
-*     mjd
-*        The date at which the solar north pole vector is required.
 *     pole
 *        An array holding the (X,Y,Z) components of the vector, in the
 *        AST__HAEC system.
@@ -3489,33 +3490,23 @@ static void SolarPole( double mjd, double pole[3], int *status ) {
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* First, we find the ecliptic longitude of the ascending node of the solar
-   equator on the ecliptic at the required date. This is based on the
-   equation in the "Explanatory Supplement to the Astronomical Alamanac",
-   section "Physical Ephemeris of the Sun":
+/* The longitude of the ascending node of the solar equator on the
+   ecliptic (75.7658 degrees) and the inclination of the equator to the
+   ecliptic (7.2517 degrees) are those of the IAU 2015 pole (RA 286.13
+   degrees, Dec 63.87 degrees) in the fixed J2000 ecliptic frame, so they
+   do not depend on the date. */
+   omega = 75.7658;
+   inc = 7.2517*D2R;
 
-   Omega = 75.76 + 0.01397*T degrees
-
-   Note, the text at the start of the chapter says that "T" is measured in
-   centuries since J2000, but the equivalent expression in Table 15.4 is
-   only consistent with the above equation if "T" is measured in days since
-   J2000. We assume T is in days. The text does not explicitly say so,
-   but we assume that this longitude value (Omega) is with respect to the
-   mean equinox of J2000.0. */
-   omega = 75.76 + 0.01397*( palEpj(mjd) - 2000.0 );
-
-/* Convert this to the ecliptic longitude of the projection of the sun's
-   north pole onto the ecliptic, in radians. */
+/* Convert the node to the ecliptic longitude of the projection of the
+   sun's north pole onto the ecliptic, in radians. */
    sproj = ( omega - 90.0 )*D2R;
 
 /* Obtain a unit vector parallel to the sun's north pole, in terms of
    the required ecliptic (X,Y,Z) axes, in which X points towards ecliptic
    longitude/latitude ( 0, 0 ), Y axis points towards ecliptic
    longitude/latitude ( 90, 0 ) degrees, and Z axis points towards the
-   ecliptic north pole. The inclination of the solar axis to the ecliptic
-   axis (7.25 degrees) is taken from the "Explanatory Supplement" section
-   "The Physical Ephemeris of the Sun". */
-   inc = 7.25*D2R;
+   ecliptic north pole. */
    t1 = sin( inc );
    pole[ 0 ]= t1*cos( sproj );
    pole[ 1 ] = t1*sin( sproj );
