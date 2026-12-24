@@ -221,6 +221,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   parentheses), and native coordinates a little past a limit, which wcslib's
   per-projection tolerance accepts. Wanted values are upstream's output for the
   same projection and parameters.
+  It also covers XPH at its poles and just below native longitude 180, where upstream 8.6 gives a NaN or uses the wrong facet.
 - testcorruptinput — corrupt or malicious input must be rejected without a crash, memory corruption, or a run time or memory use out of proportion to its size.
   Each case is a small dump or FITS header of the kind a fuzzer produces by changing one value of a valid input, and each made the library do one of those things.
   It covers integers too large for an int, and the AST__MXAXES limit on the inputs, outputs and axes of a Mapping or Frame, in constructors and loaders.

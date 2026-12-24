@@ -1318,12 +1318,13 @@ static void testwholesky( void ) {
       { "HPX", { 50.5, 25.5 }, { 100, 50 } },
       { "ARC", { 50.5, 50.5 }, { 100, 100 } },
       { "ZEA", { 32.5, 32.5 }, { 64, 64 } },
+      { "XPH", { 50.5, 50.5 }, { 100, 100 } },
       { "TSC", { 88.0, 38.0 }, { 100, 75 } },
       { "QSC", { 88.0, 38.0 }, { 100, 75 } } };
    static const double dec[] = { 0.0, 60.0 };
    char test[ 40 ];
 
-   for( int i = 0; i < 26; i++ ) {
+   for( int i = 0; i < 28; i++ ) {
       const char *name = map[ i/2 ].name;
       snprintf( test, sizeof( test ), "wholesky-%s-dec%g", name, dec[ i%2 ] );
       astBegin;

@@ -54,7 +54,8 @@ static void check_value( const char *label, const char *which, double got,
          volatile double degrees = got*AST__DR2D;
          bad = ( degrees != want );
       } else {
-         bad = ( fabs( got*AST__DR2D - want ) > tol );
+         /* Written so that a NaN fails. */
+         bad = !( fabs( got*AST__DR2D - want ) <= tol );
       }
       if( bad ) {
          snprintf( text, sizeof text, "testwcsmap: %s: %s is %.17g, wanted "
@@ -161,7 +162,8 @@ static void check_round_trip( const char *label, int type, const char *pv,
 }
 
 /* Forward then reverse at a pole, as check_round_trip.  The longitude of a
-   pole is arbitrary, so only theta is compared; phi must not be bad. */
+   pole is arbitrary, so only theta is compared; phi must not be bad or a
+   NaN. */
 static void check_pole_round_trip( const char *label, int type,
                                    const char *pv, double phi_deg,
                                    double theta_deg, double tol ) {
@@ -189,8 +191,8 @@ static void check_pole_round_trip( const char *label, int type,
    } else if( x == AST__BAD || y == AST__BAD ) {
       fail( "testwcsmap: round trip: the forward projection was bad" );
       printf( "   (case: %s)\n", label );
-   } else if( aout == AST__BAD ) {
-      fail( "testwcsmap: round trip: phi at the pole is bad" );
+   } else if( aout == AST__BAD || isnan( aout ) ) {
+      fail( "testwcsmap: round trip: phi at the pole is bad or a NaN" );
       printf( "   (case: %s)\n", label );
    } else {
       check_value( label, "theta", bout, theta_deg, tol );
@@ -281,6 +283,45 @@ int main( void ) {
               60.0, 158.03847577293368, 81.961524227066306, 1.0E-10 );
    check_fwd( "hpx H=4 K=4 phi=+180", AST__HPX, "PV2_1=4,PV2_2=4", 180.0,
               -60.0, 180.0, -79.55771365940052, 1.0E-10 );
+
+/* XPH at the last native longitude below +180: adding 180 to find the facet
+   gives a sum that rounds to 360, but the point is still on the far edge of
+   the last facet.  wcslib (8.6) puts it on the near edge, at longitude 90.
+   The wanted values are wcslib's for the previous longitude,
+   179.99999999999994. */
+   check_fwd( "xph phi just below +180, north", AST__XPH, "",
+              179.99999999999997, 60.0, 0.0, 40.345896247562393, 1.0E-10 );
+   check_fwd( "xph phi just below +180, equator", AST__XPH, "",
+              179.99999999999997, 0.0, 31.819805153394675, 95.459415460183862,
+              1.0E-10 );
+   check_fwd( "xph phi just below +180, south", AST__XPH, "",
+              179.99999999999997, -60.0, 86.933324366016166,
+              127.27922061357852, 1.0E-10 );
+
+/* XPH reverse next to the centre, which is the north pole.  The distance from
+   the pole must not be found by subtracting from 90, since that gives zero and
+   then a NaN for the longitude, as it does in wcslib (8.6).  The reference pixel
+   of an image is often this close to the centre because of rounding errors. */
+   check_rev( "xph next to the centre, x=y", AST__XPH, "", 1.0E-15, 1.0E-15,
+              135.0, 90.0, 1.0E-10 );
+   check_rev( "xph next to the centre", AST__XPH, "", -3.0E-15, 1.0E-15,
+              -112.5, 90.0, 1.0E-10 );
+   check_rev( "xph centre", AST__XPH, "", 0.0, 0.0, 0.0, 90.0, 1.0E-10 );
+
+/* XPH at the south pole, which is at the tip of each facet, and close to it,
+   where the sine of the latitude does not define the latitude accurately. The
+   wanted value 5e-7 degrees from the pole was found using 50 digits. */
+   check_pole_round_trip( "xph south pole phi=-135", AST__XPH, "", -135.0,
+                          -90.0, 1.0E-10 );
+   check_pole_round_trip( "xph south pole phi=45", AST__XPH, "", 45.0, -90.0,
+                          1.0E-10 );
+   check_fwd( "xph near the south pole", AST__XPH, "", -135.0, -89.9999995,
+              -127.27922027349117, 127.27922027349117, 1.0E-12 );
+   check_rev( "xph near the south pole reverse", AST__XPH, "",
+              -127.27922027349117, 127.27922027349117, -135.0, -89.9999995,
+              1.0E-10 );
+   check_rev( "xph 1e-13 beyond the south pole", AST__XPH, "",
+              127.27922061357866, 127.27922061357866, 135.0, -90.0, 1.0E-10 );
 
 /* ZPN with a degree-2 polynomial: beyond the turning point of r(theta)
    the projection folds back on itself, and the point is on the far side.
