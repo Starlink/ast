@@ -1665,6 +1665,119 @@ static void testpaddedtimesys( int *status ) {
    fc = astAnnul( fc );
 }
 
+/* Check that a date keyword with no value is treated as absent. */
+static void testblankdates( int *status ) {
+   static const struct { const char *cards[ 2 ]; double mjd; } dates[] = {
+      { { "MJD-AVG =", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-AVG =", "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 },
+      { { "DATE-AVG=", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG =", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "DATE-BEG=", "DATE-OBS= '2020-01-01T00:00:00'" }, 58849.0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char msg[ 100 ];
+   double epoch;
+   int i;
+   int irow;
+
+   for( irow = 0; irow < (int)( sizeof dates / sizeof dates[ 0 ] ) &&
+                  *status == 0; irow++ ) {
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+      for( i = 0; i < 2; i++ ) astPutFits( fc, dates[ irow ].cards[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs ) {
+         snprintf( msg, sizeof msg, "blank date row %d could not be read", irow );
+         stopit( 1105, msg, status );
+      } else {
+         epoch = 2000.0 + ( dates[ irow ].mjd - 51544.5 )/365.25;
+         if( fabs( astGetD( fs, "Epoch" ) - epoch ) > 1.0E-8 ) {
+            snprintf( msg, sizeof msg,
+                      "blank date row %d gave Epoch %.10f, not %.10f",
+                      irow, astGetD( fs, "Epoch" ), epoch );
+            stopit( 1106, msg, status );
+         }
+         fs = astAnnul( fs );
+      }
+      fc = astAnnul( fc );
+   }
+}
+
+/* Check which date keyword supplies the Epoch, and that the DATE-AVG,
+   DATE-BEG and MJD-BEG cards are left in the FitsChan. */
+static void testepochkeywords( int *status ) {
+   static const struct { const char *cards[ 4 ]; double mjd; } dates[] = {
+      { { "DATE-OBS= '2020-01-01T00:00:00'" }, 58849.0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 },
+      { { "MJD-OBS = 58848.0", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG = 58852.0", "DATE-BEG= '2020-01-02T00:00:00'" }, 58852.0 },
+      { { "MJD-AVG = 58853.0", "DATE-AVG= '2020-01-03T00:00:00'" }, 58853.0 },
+      { { "DATE-AVG= 'unknown'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   const char *kept[] = { "DATE-AVG", "DATE-BEG", "MJD-BEG" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char msg[ 100 ];
+   char name[ 9 ];
+   double epoch;
+   int i;
+   int irow;
+   int k;
+
+   for( irow = 0; irow < (int)( sizeof dates / sizeof dates[ 0 ] ) &&
+                  *status == 0; irow++ ) {
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+      for( i = 0; i < 4 && dates[ irow ].cards[ i ]; i++ ) {
+         astPutFits( fc, dates[ irow ].cards[ i ], 0 );
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs ) {
+         snprintf( msg, sizeof msg, "date row %d could not be read", irow );
+         stopit( 1090, msg, status );
+      } else {
+         epoch = 2000.0 + ( dates[ irow ].mjd - 51544.5 )/365.25;
+         if( fabs( astGetD( fs, "Epoch" ) - epoch ) > 1.0E-8 ) {
+            snprintf( msg, sizeof msg, "date row %d gave Epoch %.10f, not %.10f",
+                      irow, astGetD( fs, "Epoch" ), epoch );
+            stopit( 1091, msg, status );
+         }
+         for( i = 0; i < 4 && dates[ irow ].cards[ i ]; i++ ) {
+            for( k = 0; k < 3; k++ ) {
+               snprintf( name, sizeof name, "%.8s", dates[ irow ].cards[ i ] );
+               name[ strcspn( name, " =" ) ] = 0;
+               if( strcmp( name, kept[ k ] ) ) continue;
+               astClear( fc, "Card" );
+               if( !astFindFits( fc, name, NULL, 0 ) ) {
+                  snprintf( msg, sizeof msg, "date row %d removed %s", irow, name );
+                  stopit( 1092, msg, status );
+               }
+            }
+         }
+         fs = astAnnul( fs );
+      }
+      fc = astAnnul( fc );
+   }
+}
+
 static void testemptykeepsattributes( int *status ) {
    AstFitsChan *fc;
    const char *what[] = { "astEmptyFits", "astPutCards", "astWriteFits" };
@@ -2789,6 +2902,8 @@ int main( void ) {
    testfloatsign( status );
    testeclipticequinox( status );
    testpaddedtimesys( status );
+   testblankdates( status );
+   testepochkeywords( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );

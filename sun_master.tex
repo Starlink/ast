@@ -18319,9 +18319,10 @@ written if using FITS-AIPS and FITS-AIPS++ encodings. Determined by the Equinox 
 of the SkyFrame.}
 
 \fitskey{MJD-OBS}{Used to set the Epoch attribute of the
-SkyFrame. DATE-OBS is used if MJD-OBS is not present. A default value based on
-RADESYS and EQUINOX is used if used if DATE-OBS is not present
-either.}{Determined by the Epoch attribute of the SkyFrame. Only written
+SkyFrame.
+The first of MJD-AVG, DATE-AVG, MJD-BEG, DATE-BEG, MJD-OBS and DATE-OBS that is present is used.
+DATE-OBS comes last because its meaning has never been fixed.
+A default value based on RADESYS and EQUINOX is used if none of these is present.}{Determined by the Epoch attribute of the SkyFrame. Only written
 if this attribute has been set to an explicit value (in which case
 DATE-OBS is also written).}
 

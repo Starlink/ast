@@ -1936,6 +1936,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        a map of the whole sky. Many HPX maps were not written, because
 *        rounding errors moved positions from the edge of one polar facet to
 *        the edge of the next.
+*     24-DEC-2026 (TIMJ):
+*        Read the Epoch from DATE-AVG, MJD-BEG and DATE-BEG, in preference
+*        to MJD-OBS and DATE-OBS.
 *class--
 */
 
@@ -2221,6 +2224,7 @@ typedef struct FitsStore {
    double ***dtai;
    double ***dut1;
    double ***mjdavg;
+   double ***mjdbeg;
    double ***pv;
    double ***wcsaxes;
    double ***obsgeox;
@@ -2681,6 +2685,7 @@ static int GetSkip( AstChannel *, int * );
 static int GetUsedPolyTan( AstFitsChan *, AstFitsChan *, int, int, char, const char *, const char *, int * );
 static int GetValue( AstFitsChan *, const char *, int, void *, int, int, const char *, const char *, int * );
 static int GetValue2( AstFitsChan *, AstFitsChan *, const char *, int, void *, int, const char *, const char *, int * );
+static int GetDefinedValue( AstFitsChan *, const char *, int, void *, const char *, const char *, int * );
 static int GoodWarns( const char *, int * );
 static int HasAIPSSpecAxis( AstFitsChan *, const char *, const char *, int * );
 static int HasCard( AstFitsChan *, const char *, const char *, const char *, int * );
@@ -7168,8 +7173,9 @@ static double ChooseEpoch( AstFitsChan *this, FitsStore *store, char s,
 *  Description:
 *     This function returns an MJD value in the TDB timescale, which can
 *     be used as the Epoch value in an AST Frame. It uses the following
-*     preference order: secondary MJD-AVG, primary MJD-AVG, secondary MJD-OBS,
-*     primary MJD-OBS. Note, DATE-OBS keywords are converted into MJD-OBS
+*     preference order: secondary MJD-AVG, primary MJD-AVG, primary MJD-BEG,
+*     secondary MJD-OBS, primary MJD-OBS. Note, DATE-AVG, DATE-BEG and
+*     DATE-OBS keywords are converted into MJD-AVG, MJD-BEG and MJD-OBS
 *     keywords by the SpecTrans function before this function is called.
 
 *  Parameters:
@@ -7212,6 +7218,10 @@ static double ChooseEpoch( AstFitsChan *this, FitsStore *store, char s,
 
 /* Otherwise, try to get the primary MJD-AVG value. */
    if( mjd == AST__BAD ) mjd = GetItem( &(store->mjdavg), 0, 0, ' ', NULL,
+                                        method, class, status );
+
+/* Otherwise, try to get the primary MJD-BEG value. */
+   if( mjd == AST__BAD ) mjd = GetItem( &(store->mjdbeg), 0, 0, ' ', NULL,
                                         method, class, status );
 
 /* If the secondary MJD-OBS keyword is present in the FitsChan, gets its
@@ -12905,6 +12915,7 @@ static FitsStore *FitsToStore( AstFitsChan *this, int encoding,
       ret->lonpole = NULL;
       ret->mjdobs = NULL;
       ret->mjdavg = NULL;
+      ret->mjdbeg = NULL;
       ret->dut1 = NULL;
       ret->dtai = NULL;
       ret->pv = NULL;
@@ -13225,6 +13236,7 @@ static FitsStore *FreeStore( FitsStore *store, int *status ){
    FreeItem( &(store->dut1), status );
    FreeItem( &(store->dtai), status );
    FreeItem( &(store->mjdavg), status );
+   FreeItem( &(store->mjdbeg), status );
    FreeItem( &(store->pv), status );
    FreeItem( &(store->wcsaxes), status );
    FreeItem( &(store->obsgeox), status );
@@ -13678,6 +13690,7 @@ static FitsStore *FsetToStore( AstFitsChan *this, AstFrameSet *fset, int naxis,
       ret->dtai = NULL;
       ret->mjdobs = NULL;
       ret->mjdavg = NULL;
+      ret->mjdbeg = NULL;
       ret->pv = NULL;
       ret->specsys = NULL;
       ret->ssyssrc = NULL;
@@ -20165,6 +20178,64 @@ static int GetValue( AstFitsChan *this, const char *keyname, int type,
 
 /* Return the result. */
    return ret;
+}
+
+static int GetDefinedValue( AstFitsChan *this, const char *keyname, int type,
+                            void *value, const char *method,
+                            const char *class, int *status ){
+/*
+*  Name:
+*     GetDefinedValue
+
+*  Purpose:
+*     Obtain the value of a FITS keyword that may have no value.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     int GetDefinedValue( AstFitsChan *this, const char *keyname, int type,
+*                          void *value, const char *method, const char *class,
+*                          int *status )
+
+*  Class Membership:
+*     FitsChan
+
+*  Description:
+*     This function is like GetValue, except that a card with no value is
+*     treated in the same way as a missing card, rather than causing an
+*     error to be reported. The card is not marked as having been used.
+
+*  Parameters:
+*     this
+*        A pointer to the FitsChan containing the keyword values to be
+*        read.
+*     keyname
+*        A pointer to a string holding the keyword name.
+*     type
+*        The FITS data type in which to return the keyword value.
+*     value
+*        A pointer to a buffer of suitable size to receive the keyword
+*        value. The supplied value is left unchanged if no value is
+*        obtained.
+*     method
+*        A string holding the name of the calling method.
+*     class
+*        A string holding the object class.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Zero if the keyword does not exist in "this", has no value, or cannot
+*     be converted to the requested type. One is returned otherwise.
+*/
+
+/* Check the status */
+   if( !astOK ) return 0;
+
+/* astTestFits returns zero for a card that has no value. */
+   return astTestFits( this, keyname, NULL ) &&
+          GetValue( this, keyname, type, value, 0, 0, method, class, status );
 }
 
 static int GetValue2( AstFitsChan *this1, AstFitsChan *this2, const char *keyname,
@@ -33468,6 +33539,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 *
 *     9) DATE-OBS values are converted into MJD-OBS values (but only
 *        if the FitsChan does not already contain an MJD-OBS value).
+*        Likewise, DATE-AVG and DATE-BEG values are converted into MJD-AVG
+*        and MJD-BEG values.
 *
 *     10) EQUINOX or EPOCH keywords with value zero  are converted to
 *         B1950.
@@ -34261,6 +34334,34 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                if( dval != AST__BAD ){
                   SetValue( ret, keyname, (void *) &dval, AST__FLOAT,
                             "Date of observation", status );
+               }
+            }
+         }
+      }
+
+/* DATE-AVG and DATE-BEG keywords
+   ------------------------------ */
+
+/* Convert each of these into the corresponding MJD keyword, unless the
+   header already contains that keyword. The cards are read without being
+   marked as used, so they stay in the header. */
+      if( s == ' ' ) {
+         for( i = 0; i < 2; i++ ) {
+            strcpy( keyname, i ? "MJD-BEG" : "MJD-AVG" );
+            if( !GetDefinedValue( ret, keyname, AST__FLOAT, (void *) &dval,
+                                  method, class, status ) &&
+                !GetDefinedValue( this, keyname, AST__FLOAT, (void *) &dval,
+                                  method, class, status ) ){
+               strcpy( keyname, i ? "DATE-BEG" : "DATE-AVG" );
+               if( GetDefinedValue( ret, keyname, AST__STRING, (void *) &cval,
+                                    method, class, status ) ||
+                   GetDefinedValue( this, keyname, AST__STRING, (void *) &cval,
+                                    method, class, status ) ){
+                  dval = DateObs( cval, status );
+                  if( dval != AST__BAD ){
+                     SetValue( ret, i ? "MJD-BEG" : "MJD-AVG", (void *) &dval,
+                               AST__FLOAT, "Date of observation", status );
+                  }
                }
             }
          }
@@ -38871,6 +38972,7 @@ static void WcsFcRead( AstFitsChan *fc, AstFitsChan *fc2, FitsStore *store,
    int mark;          /* Non-zero if card should be removed once used */
    int nfld;          /* Number of integer fields in test string */
    int ok;            /* Was value converted succesfully? */
+   int optional;      /* Is a card with no value to be skipped? */
    int type;          /* Keyword data type */
    int undef;         /* Is an undefined keyword value acceptable? */
    void *item;        /* Pointer to item to get/put */
@@ -38906,6 +39008,11 @@ static void WcsFcRead( AstFitsChan *fc, AstFitsChan *fc2, FitsStore *store,
    keywords to have an undefined value. Initialise a flag indicating that
    the next keyword read is not allowed to have an undefined value. */
       undef = 0;
+
+/* A card with no value for some keywords is ignored, as if the card were
+   not there. Initialise a flag indicating that the next keyword read is
+   not one of these. */
+      optional = 0;
 
 /* Is this a primary CRVAL keyword? */
       if( Match( keynam, "CRVAL%d", 1, fld, &nfld, method, class, status ) ){
@@ -39354,7 +39461,18 @@ static void WcsFcRead( AstFitsChan *fc, AstFitsChan *fc2, FitsStore *store,
 /* Is this a MJD-AVG keyword? */
       } else if( Match( keynam, "MJD-AVG", 0, fld, &nfld, method, class, status ) ){
          mark = 0;
+         optional = 1;
          item = &(store->mjdavg);
+         type = AST__FLOAT;
+         i = 0;
+         jm = 0;
+         s = ' ';
+
+/* Is this a MJD-BEG keyword? */
+      } else if( Match( keynam, "MJD-BEG", 0, fld, &nfld, method, class, status ) ){
+         mark = 0;
+         optional = 1;
+         item = &(store->mjdbeg);
          type = AST__FLOAT;
          i = 0;
          jm = 0;
@@ -39466,7 +39584,7 @@ static void WcsFcRead( AstFitsChan *fc, AstFitsChan *fc2, FitsStore *store,
 
 /* If this keyword was recognized, store it in the FitsStore, and mark it
    as having been read. */
-      if( item ){
+      if( item && !( optional && CardType( fc, status ) == AST__UNDEF ) ){
          ok = 1;
          if( type == AST__FLOAT ){
             if( CnvValue( fc, AST__FLOAT, undef, &dval, method, status ) ) {
