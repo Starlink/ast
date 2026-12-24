@@ -157,6 +157,12 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 *        Helioprojective-Cartesian longitudes returned by astSTPConv, and so
 *        by the HPCEQ and EQHPC conversions, are now in the range -PI to PI.
 *        They were in the range zero to 2.PI.
+*     24-DEC-2026 (TIMJ):
+*        Added the HSURF, SURFH, GRACEN and CENGRA conversions, which take
+*        up to eight arguments.
+*     25-DEC-2026 (TIMJ):
+*        Say in the prologue of astSlaAdd that the size given for stellar
+*        aberration is for an observer on the Earth.
 *class--
 */
 
@@ -197,9 +203,13 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 #define AST__SLA_DE2H   26       /* Equatorial coordinates to horizon */
 #define AST__R2H        27       /* RA to hour angle */
 #define AST__H2R        28       /* Hour to RA angle */
+#define AST__HSURF      29       /* ICRS to planetocentric surface position */
+#define AST__SURFH      30       /* Planetocentric surface position to ICRS */
+#define AST__GRACEN     31       /* Planetographic to planetocentric latitude */
+#define AST__CENGRA     32       /* Planetocentric to planetographic latitude */
 
 /* Maximum number of arguments required by an SLALIB conversion. */
-#define MAX_SLA_ARGS 4
+#define MAX_SLA_ARGS 8
 
 /* The alphabet (used for generating keywords for arguments). */
 #define ALPHABET "abcdefghijklmnopqrstuvwxyz"
@@ -227,6 +237,7 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 #include "mapping.h"             /* Coordinate Mappings (parent class) */
 #include "wcsmap.h"              /* Required for AST__DPI */
 #include "unitmap.h"             /* Unit (null) Mappings */
+#include "bodypos.h"             /* Orientation of the Sun and planets */
 #include "slamap.h"              /* Interface definition for this class */
 
 /* Error code definitions. */
@@ -236,6 +247,7 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 /* C header files. */
 /* --------------- */
 #include <ctype.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -301,6 +313,9 @@ AstSlaMap *astSlaMapId_( int, const char *, ... );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
 static const char *CvtString( int, const char **, int *, const char *[ MAX_SLA_ARGS ], int * );
 static int CvtCode( const char *, int * );
+static int SameArgs( const double *, const double *, int, int * );
+static void BodySurface( int, int, const double *, double *, double *, int * );
+static void GraphicLat( int, int, const double *, double *, double *, int * );
 static int Equal( AstObject *, AstObject *, int * );
 static int MapMerge( AstMapping *, int, int, int *, AstMapping ***, int **, int * );
 static int SlaIsEmpty( AstSlaMap *, int * );
@@ -773,6 +788,16 @@ static void AddSlaCvt( AstSlaMap *this, int cvttype, int narg,
 *           Convert RA to Hour Angle.
 *        AST__H2R( LAST )
 *           Convert Hour Angle to RA.
+*        AST__HSURF( PRA, PDEC, W, OBSX, OBSY, OBSZ, A, C )
+*           Convert an ICRS direction to the planetocentric longitude and
+*           latitude of the point seen there on the surface of a body. See
+*           astSlaAdd for the arguments.
+*        AST__SURFH( PRA, PDEC, W, OBSX, OBSY, OBSZ, A, C )
+*           The inverse of AST__HSURF.
+*        AST__GRACEN( A, C )
+*           Convert planetographic latitude to planetocentric latitude.
+*        AST__CENGRA( A, C )
+*           Convert planetocentric latitude to planetographic latitude.
 
 *  Notes:
 *     - The specified conversion is appended only if the SlaMap's
@@ -837,6 +862,192 @@ static void AddSlaCvt( AstSlaMap *this, int cvttype, int narg,
       if ( astOK ) {
          this->cvttype[ ncvt ] = cvttype;
          this->ncvt++;
+      }
+   }
+}
+
+static void BodySurface( int tosurf, int npoint, const double *args,
+                         double *lon, double *lat, int *status ) {
+/*
+*  Name:
+*     BodySurface
+
+*  Purpose:
+*     Convert between directions and positions on the surface of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "slamap.h"
+*     void BodySurface( int tosurf, int npoint, const double *args,
+*                       double *lon, double *lat, int *status )
+
+*  Class Membership:
+*     SlaMap member function.
+
+*  Description:
+*     This function converts ICRS directions from an observer into the
+*     planetocentric positions of the points seen there on the surface of
+*     a spheroidal body, or does the reverse.
+
+*  Parameters:
+*     tosurf
+*        If non-zero, convert directions to surface positions. Otherwise,
+*        convert surface positions to directions.
+*     npoint
+*        The number of points.
+*     args
+*        The eight arguments of the HSURF conversion (see astSlaAdd).
+*     lon
+*        The longitudes of the points, in radians. They are replaced by
+*        the converted values.
+*     lat
+*        The latitudes of the points, in radians. They are replaced by
+*        the converted values.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     -  AST__BAD is returned for both axes of a point that has no
+*     counterpart, and for all points if the arguments are unusable.
+*/
+
+/* Local Variables: */
+   double coslat;                /* Cosine of the latitude */
+   double d[ 3 ];                /* Observer, with the body a unit sphere */
+   double dd;                    /* Squared distance of the observer */
+   double dp;                    /* Dot product of observer and surface point */
+   double du;                    /* Dot product of observer and line of sight */
+   double mat[ 9 ];              /* Rotation from ICRS to body axes */
+   double p[ 3 ];                /* Surface point, with a unit sphere */
+   double q[ 3 ];                /* Point of closest approach to the centre */
+   double qq;                    /* Squared distance of closest approach */
+   double squash;                /* Ratio of equatorial to polar radius */
+   double u[ 3 ];                /* Unit vector along the line of sight */
+   double v[ 3 ];                /* Work vector */
+   double w[ 3 ];                /* Cross product of "d" and "u" */
+   double len;                   /* Length of a vector */
+   int i;                        /* Loop counter for arguments and axes */
+   int point;                    /* Loop counter for points */
+   int usable;                   /* Can the conversion be evaluated? */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* The arguments must be finite, the radii positive and the observer
+   outside the body. */
+   usable = 1;
+   for ( i = 0; i < 8; i++ ) {
+      if ( !astISFINITE( args[ i ] ) ) usable = 0;
+   }
+   if ( !( args[ 6 ] > 0.0 && args[ 7 ] > 0.0 ) ) usable = 0;
+
+/* Rotate the observer on to the axes of the body, and scale the body to a
+   sphere of unit radius. Straight lines and tangency survive the scaling. */
+   squash = 1.0;
+   if ( usable ) {
+      astBodyAxes( args[ 0 ], args[ 1 ], args[ 2 ], mat );
+      for ( i = 0; i < 3; i++ ) {
+         d[ i ] = ( mat[ 3*i ]*args[ 3 ] + mat[ 3*i + 1 ]*args[ 4 ] +
+                    mat[ 3*i + 2 ]*args[ 5 ] )/args[ ( i == 2 ) ? 7 : 6 ];
+      }
+      squash = args[ 6 ]/args[ 7 ];
+
+/* Arguments of absurd size make these quantities overflow or underflow. */
+      dd = d[ 0 ]*d[ 0 ] + d[ 1 ]*d[ 1 ] + d[ 2 ]*d[ 2 ];
+      usable = ( astISFINITE( dd ) && dd > 1.0 &&
+                 astISFINITE( squash ) && squash > 0.0 );
+   }
+
+/* Loop round each point. */
+   for ( point = 0; point < npoint; point++ ) {
+      if ( !usable || lon[ point ] == AST__BAD || lat[ point ] == AST__BAD ) {
+         lon[ point ] = AST__BAD;
+         lat[ point ] = AST__BAD;
+         continue;
+      }
+
+      coslat = cos( lat[ point ] );
+      v[ 0 ] = coslat*cos( lon[ point ] );
+      v[ 1 ] = coslat*sin( lon[ point ] );
+      v[ 2 ] = sin( lat[ point ] );
+
+/* From a direction to the surface. */
+      if ( tosurf ) {
+
+/* Get the unit vector along the line of sight, on the scaled axes of the
+   body. */
+         for ( i = 0; i < 3; i++ ) {
+            u[ i ] = mat[ 3*i ]*v[ 0 ] + mat[ 3*i + 1 ]*v[ 1 ] +
+                     mat[ 3*i + 2 ]*v[ 2 ];
+         }
+         u[ 2 ] *= squash;
+         len = sqrt( u[ 0 ]*u[ 0 ] + u[ 1 ]*u[ 1 ] + u[ 2 ]*u[ 2 ] );
+         for ( i = 0; i < 3; i++ ) u[ i ] /= len;
+
+/* Find the point on the line of sight that is closest to the centre, as
+   u x ( d x u ). Solving the quadratic equation for the distance along the
+   line of sight instead would take the difference of two numbers of the
+   order of the squared distance of the observer, in radii, and so lose
+   precision for a distant body. */
+         w[ 0 ] = d[ 1 ]*u[ 2 ] - d[ 2 ]*u[ 1 ];
+         w[ 1 ] = d[ 2 ]*u[ 0 ] - d[ 0 ]*u[ 2 ];
+         w[ 2 ] = d[ 0 ]*u[ 1 ] - d[ 1 ]*u[ 0 ];
+         q[ 0 ] = u[ 1 ]*w[ 2 ] - u[ 2 ]*w[ 1 ];
+         q[ 1 ] = u[ 2 ]*w[ 0 ] - u[ 0 ]*w[ 2 ];
+         q[ 2 ] = u[ 0 ]*w[ 1 ] - u[ 1 ]*w[ 0 ];
+         qq = q[ 0 ]*q[ 0 ] + q[ 1 ]*q[ 1 ] + q[ 2 ]*q[ 2 ];
+         du = d[ 0 ]*u[ 0 ] + d[ 1 ]*u[ 1 ] + d[ 2 ]*u[ 2 ];
+
+/* The line of sight meets the body if it passes within a radius of the
+   centre and the body is in front of the observer. The point seen is the
+   nearer of the two intersections. */
+         if ( du < 0.0 && qq <= 1.0 ) {
+            len = sqrt( 1.0 - qq );
+            for ( i = 0; i < 3; i++ ) p[ i ] = q[ i ] - len*u[ i ];
+            lon[ point ] = atan2( p[ 1 ], p[ 0 ] );
+            lat[ point ] = atan2( p[ 2 ], squash*sqrt( p[ 0 ]*p[ 0 ] +
+                                                       p[ 1 ]*p[ 1 ] ) );
+         } else {
+            lon[ point ] = AST__BAD;
+            lat[ point ] = AST__BAD;
+         }
+
+/* From the surface to a direction. */
+      } else {
+
+/* Get the point on the unit sphere. */
+         p[ 0 ] = v[ 0 ];
+         p[ 1 ] = v[ 1 ];
+         p[ 2 ] = squash*v[ 2 ];
+         len = sqrt( p[ 0 ]*p[ 0 ] + p[ 1 ]*p[ 1 ] + p[ 2 ]*p[ 2 ] );
+         for ( i = 0; i < 3; i++ ) p[ i ] /= len;
+
+/* The point is visible if the observer is above its tangent plane. */
+         dp = d[ 0 ]*p[ 0 ] + d[ 1 ]*p[ 1 ] + d[ 2 ]*p[ 2 ];
+         if ( dp >= 1.0 ) {
+
+/* Get the direction of the point from the observer, and rotate it back to
+   ICRS axes. Only the direction matters, so undo the scaling of the body by
+   whichever of multiplication or division cannot overflow. */
+            for ( i = 0; i < 3; i++ ) w[ i ] = p[ i ] - d[ i ];
+            if ( squash < 1.0 ) {
+               w[ 0 ] *= squash;
+               w[ 1 ] *= squash;
+            } else {
+               w[ 2 ] /= squash;
+            }
+            for ( i = 0; i < 3; i++ ) {
+               v[ i ] = mat[ i ]*w[ 0 ] + mat[ i + 3 ]*w[ 1 ] +
+                        mat[ i + 6 ]*w[ 2 ];
+            }
+            lon[ point ] = palDranrm( atan2( v[ 1 ], v[ 0 ] ) );
+            lat[ point ] = atan2( v[ 2 ], hypot( v[ 0 ], v[ 1 ] ) );
+         } else {
+            lon[ point ] = AST__BAD;
+            lat[ point ] = AST__BAD;
+         }
       }
    }
 }
@@ -976,6 +1187,18 @@ static int CvtCode( const char *cvt_string, int *status ) {
 
    } else if ( astChrMatch( cvt_string, "H2R" ) ) {
       result = AST__H2R;
+
+   } else if ( astChrMatch( cvt_string, "HSURF" ) ) {
+      result = AST__HSURF;
+
+   } else if ( astChrMatch( cvt_string, "SURFH" ) ) {
+      result = AST__SURFH;
+
+   } else if ( astChrMatch( cvt_string, "GRACEN" ) ) {
+      result = AST__GRACEN;
+
+   } else if ( astChrMatch( cvt_string, "CENGRA" ) ) {
+      result = AST__CENGRA;
 
    }
 
@@ -1259,6 +1482,50 @@ static const char *CvtString( int cvt_code, const char **comment,
       *comment = "Hour Angle to RA";
       *nargs = 1;
       arg[ 0 ] = "Local apparent sidereal time (radians)";
+      break;
+
+   case AST__HSURF:
+      result = "HSURF";
+      *comment = "ICRS direction to surface of body";
+      *nargs = 8;
+      arg[ 0 ] = "ICRS right ascension of north pole (radians)";
+      arg[ 1 ] = "ICRS declination of north pole (radians)";
+      arg[ 2 ] = "Angle of prime meridian (radians)";
+      arg[ 3 ] = "ICRS X from body centre to observer (m)";
+      arg[ 4 ] = "ICRS Y from body centre to observer (m)";
+      arg[ 5 ] = "ICRS Z from body centre to observer (m)";
+      arg[ 6 ] = "Equatorial radius of body (m)";
+      arg[ 7 ] = "Polar radius of body (m)";
+      break;
+
+   case AST__SURFH:
+      result = "SURFH";
+      *comment = "Surface of body to ICRS direction";
+      *nargs = 8;
+      arg[ 0 ] = "ICRS right ascension of north pole (radians)";
+      arg[ 1 ] = "ICRS declination of north pole (radians)";
+      arg[ 2 ] = "Angle of prime meridian (radians)";
+      arg[ 3 ] = "ICRS X from body centre to observer (m)";
+      arg[ 4 ] = "ICRS Y from body centre to observer (m)";
+      arg[ 5 ] = "ICRS Z from body centre to observer (m)";
+      arg[ 6 ] = "Equatorial radius of body (m)";
+      arg[ 7 ] = "Polar radius of body (m)";
+      break;
+
+   case AST__GRACEN:
+      result = "GRACEN";
+      *comment = "Planetographic to planetocentric latitude";
+      *nargs = 2;
+      arg[ 0 ] = "Equatorial radius of body (m)";
+      arg[ 1 ] = "Polar radius of body (m)";
+      break;
+
+   case AST__CENGRA:
+      result = "CENGRA";
+      *comment = "Planetocentric to planetographic latitude";
+      *nargs = 2;
+      arg[ 0 ] = "Equatorial radius of body (m)";
+      arg[ 1 ] = "Polar radius of body (m)";
       break;
 
    }
@@ -1628,6 +1895,97 @@ static void Haqc( double mjd, double mat[3][3], double offset[3], int *status ) 
 /* Return the required matrix. */
    palEcmat( palEpj2d( 2000.0 ), mat );
    return;
+}
+
+static void GraphicLat( int tocentric, int npoint, const double *args,
+                        double *lon, double *lat, int *status ) {
+/*
+*  Name:
+*     GraphicLat
+
+*  Purpose:
+*     Convert between planetographic and planetocentric latitude.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "slamap.h"
+*     void GraphicLat( int tocentric, int npoint, const double *args,
+*                      double *lon, double *lat, int *status )
+
+*  Class Membership:
+*     SlaMap member function.
+
+*  Description:
+*     This function converts the latitudes of points on the surface of a
+*     spheroidal body between planetographic (the angle between the
+*     equator and the normal to the surface) and planetocentric (the angle
+*     between the equator and the line from the centre). Longitudes are
+*     not changed.
+
+*  Parameters:
+*     tocentric
+*        If non-zero, convert planetographic latitudes to planetocentric
+*        ones. Otherwise, do the reverse.
+*     npoint
+*        The number of points.
+*     args
+*        The equatorial and polar radii of the body.
+*     lon
+*        The longitudes of the points, in radians.
+*     lat
+*        The latitudes of the points, in radians. They are replaced by
+*        the converted values.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     -  AST__BAD is returned for both axes of a point if either is
+*     AST__BAD or not finite on entry, and for all points if the radii are
+*     unusable.
+*/
+
+/* Local Variables: */
+   double a2;                    /* Scaled square of equatorial radius */
+   double big;                   /* The larger radius */
+   double c2;                    /* Scaled square of polar radius */
+   double fcos;                  /* Factor for the cosine of the latitude */
+   double fsin;                  /* Factor for the sine of the latitude */
+   int point;                    /* Loop counter for points */
+   int usable;                   /* Can the conversion be evaluated? */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* The radii must be finite and positive. */
+   usable = astISFINITE( args[ 0 ] ) && astISFINITE( args[ 1 ] ) &&
+            args[ 0 ] > 0.0 && args[ 1 ] > 0.0;
+
+/* The tangents of the two latitudes are in the ratio of the squares of the
+   radii. Divide by the larger radius so that neither square overflows. */
+   fsin = 1.0;
+   fcos = 1.0;
+   if ( usable ) {
+      big = ( args[ 0 ] > args[ 1 ] ) ? args[ 0 ] : args[ 1 ];
+      a2 = ( args[ 0 ]/big )*( args[ 0 ]/big );
+      c2 = ( args[ 1 ]/big )*( args[ 1 ]/big );
+      fsin = tocentric ? c2 : a2;
+      fcos = tocentric ? a2 : c2;
+   }
+
+/* Loop round each point. The poles are the same in both systems, and are
+   left alone so that rounding cannot move them. */
+   for ( point = 0; point < npoint; point++ ) {
+      if ( !usable || lon[ point ] == AST__BAD || lat[ point ] == AST__BAD ||
+           !astISFINITE( lon[ point ] ) || !astISFINITE( lat[ point ] ) ) {
+         lon[ point ] = AST__BAD;
+         lat[ point ] = AST__BAD;
+      } else if ( fabs( lat[ point ] ) != AST__DPIBY2 ) {
+         lat[ point ] = atan2( fsin*sin( lat[ point ] ),
+                               fcos*cos( lat[ point ] ) );
+      }
+   }
 }
 
 static void Hpcc( double mjd, double obs[3], double mat[3][3], double offset[3], int *status ) {
@@ -2908,6 +3266,16 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
 /* Exchange the transformation code for its inverse. */
                SWAP_CODES( AST__EQHPR, AST__HPREQ )
 
+/* ICRS direction to the surface of a body. */
+/* ---------------------------------------- */
+/* Exchange the transformation code for its inverse. */
+               SWAP_CODES( AST__HSURF, AST__SURFH )
+
+/* Planetographic to planetocentric latitude. */
+/* ------------------------------------------ */
+/* Exchange the transformation code for its inverse. */
+               SWAP_CODES( AST__GRACEN, AST__CENGRA )
+
 /* FK5 J2000 equatorial coordinates to Helio-ecliptic. */
 /* --------------------------------------------------- */
 /* Exchange the transformation code for its inverse. */
@@ -3097,6 +3465,18 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
                   istep++;
                   keep = 0;
 
+/* Eliminate redundant conversions to and from the surface of a body, and
+   between the two kinds of latitude. */
+/* ---------------------------------------------------------------------- */
+               } else if ( ( PAIR_CVT( AST__HSURF, AST__SURFH ) ||
+                             PAIR_CVT( AST__SURFH, AST__HSURF ) ||
+                             PAIR_CVT( AST__GRACEN, AST__CENGRA ) ||
+                             PAIR_CVT( AST__CENGRA, AST__GRACEN ) ) &&
+                           SameArgs( cvtargs[ istep ], cvtargs[ istep + 1 ],
+                                     narg[ istep ], status ) ) {
+                  istep++;
+                  keep = 0;
+
 /* Eliminate redundant helio-ecliptic coordinate conversions. */
 /* ---------------------------------------------------------- */
                } else if ( ( PAIR_CVT( AST__EQHE, AST__HEEQ ) ||
@@ -3239,6 +3619,56 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
    return result;
 }
 
+static int SameArgs( const double *args1, const double *args2, int nargs,
+                     int *status ) {
+/*
+*  Name:
+*     SameArgs
+
+*  Purpose:
+*     Are the arguments of two conversion steps equal?
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "slamap.h"
+*     int SameArgs( const double *args1, const double *args2, int nargs,
+*                   int *status )
+
+*  Class Membership:
+*     SlaMap member function.
+
+*  Description:
+*     This function compares two lists of conversion arguments.
+
+*  Parameters:
+*     args1
+*        The first list.
+*     args2
+*        The second list.
+*     nargs
+*        The number of arguments in each list.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if every argument in one list is equal to the
+*     corresponding argument in the other.
+*/
+
+/* Local Variables: */
+   int iarg;                     /* Loop counter for arguments */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   for ( iarg = 0; iarg < nargs; iarg++ ) {
+      if ( !astEQUAL( args1[ iarg ], args2[ iarg ] ) ) return 0;
+   }
+   return 1;
+}
+
 static void SlaAdd( AstSlaMap *this, const char *cvt, int narg,
                     const double args[], int *status ) {
 /*
@@ -3323,7 +3753,9 @@ f        The global status.
 *  Notes:
 *     - All coordinate values processed by an SlaMap are in
 *     radians. The first coordinate is the celestial longitude and the
-*     second coordinate is the celestial latitude.
+*     second coordinate is the celestial latitude. For the conversions that
+*     involve the surface of a body, the longitude and latitude on that side
+*     of the conversion are positions on the body instead.
 *     - When assembling a multi-stage conversion, it can sometimes be
 *     difficult to determine the most economical conversion path. For
 *     example, converting to the standard FK5 coordinate system as an
@@ -3400,6 +3832,77 @@ f     This value should then be supplied to AST_SLAADD in ARGS(1).
 *     - "EQHE" (DATE): Convert J2000.0 equatorial coordinates to helio-ecliptic.
 *     - "H2E" (LAT,DIRUAB): Convert horizon coordinates to equatorial.
 *     - "E2H" (LAT,DIURAB): Convert equatorial coordinates to horizon.
+*
+*     The following conversions concern the surface of the Sun, a planet, a
+*     moon or any other body that can be described as a spheroid. None of
+*     them depends on a date.
+*
+*     - "HSURF" (PRA,PDEC,W,OBSX,OBSY,OBSZ,A,C): Convert the astrometric
+*     ICRS direction from an observer into the planetocentric longitude and
+*     latitude of the point seen there on the surface of the body.
+*     - "SURFH" (PRA,PDEC,W,OBSX,OBSY,OBSZ,A,C): The inverse of "HSURF".
+*     - "GRACEN" (A,C): Convert planetographic latitude into planetocentric
+*     latitude. The longitude is not changed.
+*     - "CENGRA" (A,C): The inverse of "GRACEN".
+*
+*     The arguments of these four conversions are:
+*
+*     - PRA, PDEC: the ICRS right ascension and declination of the north
+*     pole of the body, in radians.
+*     - W: the angle of the prime meridian of the body, in radians, measured
+*     eastwards along its equator from the ascending node of that equator on
+*     the ICRS equator (which is at a right ascension of PRA plus 90
+*     degrees). This is the W of the IAU Working Group on Cartographic
+*     Coordinates and Rotational Elements. Since the body rotates, W must be
+*     that for the time at which the light seen by the observer left the
+*     body.
+*     - OBSX, OBSY, OBSZ: the vector from the centre of the body, where it
+*     was when the light reaching the observer left it, to the observer at
+*     the time of the observation, on ICRS axes, in metres. This is the
+*     negative of the astrometric direction of the centre of the body,
+*     multiplied by its distance. Do not use the difference between the
+*     positions of the observer and the body at the same time, since the
+*     body moves while the light is travelling.
+*     - A, C: the equatorial and polar radii of the body, in metres.
+*
+*     The directions on the sky that "HSURF" accepts and "SURFH" returns are
+*     astrometric ICRS directions: they allow for the time that the light
+*     takes to travel from the body, but not for stellar aberration or the
+*     gravitational deflection of light. An apparent direction, which
+*     includes these, can differ by about 20 arcseconds for an observer on
+*     the Earth, and so must have them removed first.
+*
+*     Planetocentric latitude is the angle between the equator and the line
+*     from the centre of the body to the point. Planetographic latitude is
+*     the angle between the equator and the normal to the surface at the
+*     point. Longitudes on the surface increase eastwards (that is,
+*     anti-clockwise seen from above the north pole) from the prime
+*     meridian. The longitude returned by the "HSURF" conversion, and by the
+*     inverse of the "SURFH" conversion, is in the range -PI to PI. The right
+*     ascension returned in the other direction is in the range zero to 2.PI.
+*     Latitudes and declinations are in the range -PI/2 to PI/2, and the
+*     "GRACEN" and "CENGRA" conversions keep a latitude that is in that
+*     range within it.
+*
+*     The "HSURF" conversion gives AST__BAD for both axes of a direction
+*     that does not meet the body, and the "SURFH" conversion does so for a
+*     point that the observer cannot see because it is beyond the limb. Both
+*     give AST__BAD for every point, without error, if any argument is
+*     AST__BAD or not finite, if A or C is not greater than zero, if the
+*     observer is not outside the body, or if the sizes of the arguments are
+*     so extreme that the arithmetic overflows. The "GRACEN" and "CENGRA"
+*     conversions do so if A or C is AST__BAD, not finite or not greater than
+*     zero. All four give AST__BAD for both axes of a point if the value on
+*     either axis is AST__BAD or not finite.
+*
+c     If astSimplify finds an "HSURF" conversion next to a "SURFH" conversion
+f     If AST_SIMPLIFY finds an "HSURF" conversion next to a "SURFH" conversion
+*     with identical arguments, it removes both of them, and the simplified
+*     Mapping then returns the supplied values for all points, including
+*     those that miss the body or are beyond its limb, just as when a
+*     projection is merged with its inverse. A "GRACEN" conversion and a
+*     "CENGRA" conversion with identical arguments are removed in the same
+*     way.
 *
 *     Note, the "H2E" and "E2H" conversions convert between topocentric
 *     horizon coordinates (azimuth,elevation), and apparent local equatorial
@@ -3527,14 +4030,19 @@ static void SolarPole( double pole[3], int *status ) {
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* The longitude of the ascending node of the solar equator on the
-   ecliptic (75.7658 degrees) and the inclination of the equator to the
-   ecliptic (7.2517 degrees) are those of the IAU 2015 pole (RA 286.13
-   degrees, Dec 63.87 degrees) in the fixed J2000 ecliptic frame, so they
-   do not depend on the date. astSunOrient in bodypos.c holds the same
-   pole, as a right ascension and declination. */
-   omega = 75.7658;
-   inc = 7.2517*D2R;
+/* The direction of the solar rotation axis given in the IAU 2015 report is
+   RA 286.13 degrees, Dec 63.87 degrees (ICRS), at all dates. The matrix
+   that palEcmat returns for J2000.0 rotates it about the X axis by the
+   mean obliquity, 84381.406 arcseconds, to give the pole of the solar
+   equator in the fixed J2000 ecliptic frame. The ecliptic longitude of
+   this pole plus 90 degrees is the longitude of the ascending node of the
+   equator on the ecliptic, and 90 degrees minus its ecliptic latitude is
+   the inclination of the equator to the ecliptic. They are given to 1.0E-8
+   degrees (4E-5 arcseconds) because an error in the pole moves positions
+   far from the Sun by the same amount. astSunOrient in bodypos.c holds the
+   same pole, as a right ascension and declination. */
+   omega = 75.76573064;
+   inc = 7.25172967*D2R;
 
 /* Convert the node to the ecliptic longitude of the projection of the
    sun's north pole onto the ecliptic, in radians. */
@@ -4259,6 +4767,22 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
                J2000H( !(forward), npoint, alpha, delta, status );
                break;
 
+/* Convert between ICRS directions and positions on the surface of a body. */
+/* ----------------------------------------------------------------------- */
+	    case AST__HSURF:
+	    case AST__SURFH:
+               BodySurface( ( forward != 0 ) == ( ct == AST__HSURF ), npoint,
+                            args, alpha, delta, status );
+               break;
+
+/* Convert between planetographic and planetocentric latitude. */
+/* ----------------------------------------------------------- */
+	    case AST__GRACEN:
+	    case AST__CENGRA:
+               GraphicLat( ( forward != 0 ) == ( ct == AST__GRACEN ), npoint,
+                           args, alpha, delta, status );
+               break;
+
 /* Convert HA to RA, or RA to HA */
 /* ----------------------------- */
 /* The forward and inverse transformations are the same. */
@@ -4955,6 +5479,7 @@ AstSlaMap *astLoadSlaMap_( void *mem, size_t size,
    int icvt;                     /* Loop counter for conversion steps */
    int ncvt;                     /* Number of conversion steps in the dump */
    int nargs;                    /* Number of conversion arguments */
+   int required;                 /* Must the dump hold every argument? */
 
 /* Get a pointer to the thread specific global data structure. */
    astGET_GLOBALS(channel);
@@ -5074,6 +5599,16 @@ AstSlaMap *astLoadSlaMap_( void *mem, size_t size,
 
 /* Read in data for each argument... */
             if ( astOK ) {
+
+/* The conversions to and from the surface of a body, and between the two
+   kinds of latitude, cannot be applied without all their arguments, so a
+   dump must hold them all. A value read from a dump is never a NaN, so a
+   NaN default shows that an item is missing. Missing arguments of other
+   conversions are taken to be undefined. */
+               required = ( new->cvttype[ icvt ] == AST__HSURF ||
+                            new->cvttype[ icvt ] == AST__SURFH ||
+                            new->cvttype[ icvt ] == AST__GRACEN ||
+                            new->cvttype[ icvt ] == AST__CENGRA );
                for ( iarg = 0; iarg < nargs; iarg++ ) {
 
 /* Arguments. */
@@ -5081,7 +5616,15 @@ AstSlaMap *astLoadSlaMap_( void *mem, size_t size,
 /* Create an appropriate keyword and read each argument value. */
                   (void) sprintf( key, "sla%d%c", icvt + 1, ALPHABET[ iarg ] );
                   new->cvtargs[ icvt ][ iarg ] = astReadDouble( channel, key,
-                                                                AST__BAD );
+                                                   required ? NAN : AST__BAD );
+                  if ( astOK && astISNAN( new->cvtargs[ icvt ][ iarg ] ) ) {
+                     astError( AST__BADIN,
+                               "astRead(%s): An argument of a sky coordinate "
+                               "conversion (\"%s\") is missing from the input "
+                               "SlaMap data.", status,
+                               astGetClass( channel ), key );
+                     break;
+                  }
                }
             }
 

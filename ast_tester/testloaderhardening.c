@@ -698,6 +698,35 @@ int main( void ) {
       if ( m ) m = astAnnul( m );
    }
 
+/* The conversions to and from the surface of a body need all of their
+   arguments, so a dump from which one is missing is rejected. */
+   {
+      static const char *cvts[ 4 ] = { "HSURF", "SURFH", "GRACEN", "CENGRA" };
+      static const int nargs[ 4 ] = { 8, 8, 2, 2 };
+      double args[ 8 ] = { 1.0, 0.5, 0.2, 1.0E9, 0.0, 0.0, 7.0E7, 6.0E7 };
+      char item[ 16 ];
+      int i;
+
+      for ( i = 0; i < 4; i++ ) {
+         AstSlaMap *slamap = astSlaMap( 0, " " );
+         char *dump;
+         const char *pos;
+
+         astSlaAdd( slamap, cvts[ i ], nargs[ i ], args );
+         dump = astToString( slamap );
+         nfail += check_accepted( cvts[ i ], dump, "SlaMap" );
+         (void) snprintf( item, sizeof( item ), " Sla1%c = ",
+                          'a' + nargs[ i ] - 1 );
+         pos = dump ? strstr( dump, item ) : NULL;
+         while ( pos && pos > dump && pos[ -1 ] != '\n' ) pos--;
+         nfail += check_rejected_free( "SlaMap with a missing argument",
+            pos ? splice( dump, pos, strchr( pos, '\n' ), "" ) : NULL,
+            AST__BADIN );
+         dump = astFree( dump );
+         slamap = astAnnul( slamap );
+      }
+   }
+
 /* Numbers of inputs and outputs: the loader of the parent Mapping class
    takes them from the dump as they are, but most classes of Mapping only
    work with particular numbers.  Change the numbers in the dump of a valid
