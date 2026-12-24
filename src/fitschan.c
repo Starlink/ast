@@ -1808,6 +1808,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        Write: when writing a FITS-WCS header, take a grid axis to have a
 *        single pixel if its index is larger than the value of NAXIS and
 *        there is no NAXISi keyword for it.
+*     24-DEC-2026 (TIMJ):
+*        ScalePolyInputs: work out the size of each array of coefficients
+*        with size_t arithmetic, so that the product cannot overflow an int.
 *class--
 */
 
@@ -28501,7 +28504,8 @@ static AstPolyMap *ScalePolyInputs( AstPolyMap *polymap, double *scales,
 /* Get the coefficients of the forward transformation of the supplied
    PolyMap (if any). */
    astPolyCoeffs( polymap, 1, 0, NULL, &ncoeff_f );
-   coeffs_f = astMalloc( ncoeff_f*( nin + 2 )*sizeof( *coeffs_f ) );
+   coeffs_f = astMalloc( sizeof( *coeffs_f )*(size_t) ncoeff_f*
+                         (size_t)( nin + 2 ) );
    if( coeffs_f ) {
       astPolyCoeffs( polymap, 1, ncoeff_f*( nin + 2 ), coeffs_f, &ncoeff_f );
 
@@ -28532,7 +28536,8 @@ static AstPolyMap *ScalePolyInputs( AstPolyMap *polymap, double *scales,
 
 /* Now get the coefficients of any inverse transformation. */
    astPolyCoeffs( polymap, 0, 0, NULL, &ncoeff_i );
-   coeffs_i = astMalloc( ncoeff_i*( nout + 2 )*sizeof( *coeffs_i ) );
+   coeffs_i = astMalloc( sizeof( *coeffs_i )*(size_t) ncoeff_i*
+                         (size_t)( nout + 2 ) );
    if( coeffs_i ) {
       astPolyCoeffs( polymap, 0, ncoeff_i*( nout + 2 ), coeffs_i, &ncoeff_i );
 
