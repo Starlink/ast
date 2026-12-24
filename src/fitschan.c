@@ -1734,6 +1734,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        wavelength in metres. OrthVector: use astMtrSolve here too.
 *        AddVersion: do not round the CRPIX value of an axis that has no
 *        corresponding pixel axis.
+*     23-DEC-2026 (TIMJ):
+*        SpectralAxes: if no algorithm matches a spectral axis, describe it
+*        as linear and leave MakeIntWorld to decide if it is close enough to
+*        being so. This was done by OtherAxes, which does not store the
+*        standard of rest or the rest frequency, so they were lost.
 *class--
 */
 
@@ -32066,6 +32071,20 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                   tmap1 = astAnnul( tmap1 );
                }
                if( table ) table = astAnnul( table );
+            }
+
+/* If the axis cannot be described by any of the above methods, it may still be
+   close enough to being linear. This is decided later (in MakeIntWorld), so
+   describe the axis as if it were linear. If it is too far from being linear,
+   the write operation will then fail because the PIXEL->IWC Mapping will not be
+   linear. */
+            if( !ctype[ 0 ] && crval != AST__BAD ) {
+               strcpy( ctype, orig_system );
+               crval = -crval;
+               tmap0 = (AstMapping *) astShiftMap( 1, &crval, "", status );
+               crval = -crval;
+               axmap = AddUnitMaps( tmap0, iax, nwcs, status );
+               tmap0 = astAnnul( tmap0 );
             }
 
 /* If this axis is a usable spectral axis... */

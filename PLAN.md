@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 140 default tests + 20 conditional (PLplot) + 1 optional huge stress test
+## Current status: 141 default tests + 20 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (139 default + 20 conditional PLplot + 1 optional)
+### Test inventory (141 default + 20 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -259,6 +259,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
+- testfitsaxes — a FITS-WCS header must give the right world coordinates.
+  Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
+  It covers a spectral axis that is not quite linear.
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
   It covers two SpecFluxFrames with different Domains before any plain CmpFrame exists (so that case must stay first in the program), and a CmpFrame that holds a Region.

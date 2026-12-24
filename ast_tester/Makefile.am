@@ -102,6 +102,7 @@ C_TESTS = \
     testmapmerge \
     testmatrixinv \
     testfitswrite \
+    testfitsaxes \
     testcast \
     testchanroundtrip \
     testplotclip \
@@ -191,6 +192,8 @@ testmatrixinv_SOURCES = testmatrixinv.c
 testmatrixinv_LDADD   = $(CTEST_LDADD)
 testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
+testfitsaxes_SOURCES   = testfitsaxes.c transform_oracle_util.c transform_oracle.h
+testfitsaxes_LDADD     = $(CTEST_LDADD)
 testcast_SOURCES  = testcast.c
 testcast_LDADD    = $(CTEST_LDADD)
 # Reads every Native fixture below fixtures/, so it exits with 77, a skip,

@@ -401,6 +401,8 @@ else()
     ast_add_skipped_test(wcsdiff_unit)
 endif()
 
+ast_add_test(testfitsaxes SOURCES testfitsaxes.c transform_oracle_util.c)
+
 # --- Tests using internal headers (#define astCLASS) ---
 ast_add_test(testresimp INTERNAL_HEADERS)
 ast_add_test(testunit INTERNAL_HEADERS)
