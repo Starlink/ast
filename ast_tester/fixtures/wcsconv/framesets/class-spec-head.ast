@@ -1,9 +1,9 @@
  Begin FrameSet 	# Set of inter-related coordinate systems
-#   Title = "Frequency (LSRK)" 	# Title of coordinate system
+#   Title = "Frequency (Source)" 	# Title of coordinate system
 #   Naxes = 1 	# Number of coordinate axes
 #   Domain = "DSBSPECTRUM" 	# Coordinate system domain
 #   Epoch = 2000 	# Julian epoch of observation
-#   Lbl1 = "Frequency (LSB)" 	# Label for axis 1
+#   Lbl1 = "Frequency (USB)" 	# Label for axis 1
 #   System = "FREQ" 	# Coordinate system type
 #   Uni1 = "Hz" 	# Units for axis 1 (Hertz)
  IsA Frame 	# Coordinate system description
@@ -26,11 +26,11 @@
        Begin DSBSpecFrame 	# Dual sideband spectral axis
           Ident = " " 	# Permanent Object identification string
        IsA Object 	# AST Object
-#         Title = "Frequency (LSRK)" 	# Title of coordinate system
+#         Title = "Frequency (Source)" 	# Title of coordinate system
           Naxes = 1 	# Number of coordinate axes
 #         Domain = "DSBSPECTRUM" 	# Coordinate system domain
 #         Epoch = 2000 	# Julian epoch of observation
-#         Lbl1 = "Frequency (LSB)" 	# Label for axis 1
+#         Lbl1 = "Frequency (USB)" 	# Label for axis 1
           System = "FREQ" 	# Coordinate system type
 #         Uni1 = "Hz" 	# Units for axis 1 (Hertz)
           Ax1 = 	# Axis number 1
@@ -38,15 +38,15 @@
                 Unit = "Hz" 	# Axis units (Hertz)
              End Axis
        IsA Frame 	# Coordinate system description
-          SoR = "LSRK" 	# Standard of rest
+          SoR = "Source" 	# Standard of rest
           RstFrq = 110201354300 	# Rest frequency (Hz)
-          SrcVel = -179874674.79633078 	# Source velocity (m/s)
+          SrcVel = 2500.0104238839212 	# Source velocity (m/s)
           SrcVRF = "LSRK" 	# Source velocity rest frame
           UFreq = "Hz" 	# Preferred units for frequency
        IsA SpecFrame 	# Description of spectral coordinate system
-          DSBCen = 0 	# Central frequency (Hz topo)
-          IF = 207461847734.1156 	# Intermediate frequency (Hz)
-          SideBn = "LSB" 	# Represents lower sideband
+          DSBCen = 110189758517.32042 	# Central frequency (Hz topo)
+          IF = -6459267163.4630585 	# Intermediate frequency (Hz)
+          SideBn = "USB" 	# Represents upper sideband
 #         AlSdBn = 0 	# Align sidebands?
        End DSBSpecFrame
     Map2 = 	# Mapping between nodes 1 and 2
@@ -54,7 +54,7 @@
           Nin = 1 	# Number of input coordinates
           IsSimp = 1 	# Mapping has been simplified
        IsA Mapping 	# Mapping between coordinate systems
-          Sft1 = -22609882.354726564 	# Shift for axis 1
+          Sft1 = 110178744417.64528 	# Shift for axis 1
           Scl1 = 39062.5 	# Scale factor for axis 1
        End WinMap
  End FrameSet

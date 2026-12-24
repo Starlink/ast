@@ -2516,11 +2516,18 @@ static void testclassref( int errbase, int *status ) {
       "EQUINOX = 2000.0", "RESTFREQ= 110201354300.0", "VELO-LSR= 2500.0",
       "VLSR    = 2500.0", "SPECSYS = 'LSRK'", "DELTAV  = -106.265872717",
       "DATE-OBS= '2009-09-07T18:47:46.352'", NULL };
+   static const char *const badcards[][ 6 ] = {
+      { "CRPIX1  = -2820642.0", "CRVAL1  = -110201347656.25",
+        "VELO-LSR= 299792440.06560808", "VLSR    = 299792440.06560808",
+        "DELTAV  = -106.390605032444" },
+      { "RESTFREQ= 0.0", "CRVAL1  = 1.0E6" },
+      { "VELO-LSR= 299792458.0" } };
    static const char *const encs[] = { "FITS-CLASS", "FITS-WCS" };
    AstFitsChan *fc;
    AstFrameSet *fs, *fs2;
+   const char *card;
    double crpix, in[ 3 ], out[ 3 ], out2[ 3 ];
-   int i, j;
+   int i, j, k;
 
    for( j = 0; astOK && j < 2; j++ ) {
       astBegin;
@@ -2560,6 +2567,122 @@ static void testclassref( int errbase, int *status ) {
                  encs[ j ], out[ 0 ], out[ 1 ], out[ 2 ], out2[ 0 ],
                  out2[ 1 ], out2[ 2 ] );
          stopit( errbase + 4, "wrong position or frequency", status );
+      }
+      if( fabs( astGetD( fs, "SourceVel(1)" ) -
+                astGetD( fs2, "SourceVel(1)" ) ) > 1.0E-9 ) {
+         printf( "%s: %.12g km/s is now %.12g\n", encs[ j ],
+                 astGetD( fs, "SourceVel(1)" ), astGetD( fs2, "SourceVel(1)" ) );
+         stopit( errbase + 5, "wrong source velocity", status );
+      }
+      astEnd;
+   }
+
+   /* The source velocity cannot be found from these headers. The first has a
+   reference channel at a frequency close to zero, as AST V9.6.0 may write. */
+   for( k = 0; astOK && k < 3; k++ ) {
+      astBegin;
+      fc = astFitsChan( NULL, NULL, " " );
+      for( i = 0; cards[ i ]; i++ ) {
+         card = cards[ i ];
+         for( j = 0; j < 6 && badcards[ k ][ j ]; j++ ) {
+            if( !strncmp( card, badcards[ k ][ j ], 8 ) ) card = badcards[ k ][ j ];
+         }
+         astPutFits( fc, card, 0 );
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs || astTest( fs, "SourceVel(1)" ) ) {
+         printf( "%s: SourceVel %g\n", badcards[ k ][ 0 ],
+                 fs ? astGetD( fs, "SourceVel(1)" ) : AST__BAD );
+         stopit( errbase + 6, "source velocity found from a meaningless header",
+                 status );
+      }
+      astEnd;
+   }
+}
+
+/* A FITS-CLASS header may have no celestial axes, and its axes may be in any
+order. Read some that have other axes beside the spectral axis, or none. The
+frequency at the reference channel is the sum of CRVAL and RESTFREQ. The last
+cannot be read, since AST does not support a CLASS cube with a velocity axis. */
+static void testclassaxes( int errbase, int *status ) {
+   static const char *const ctypes[][ 4 ] = { { "FREQ" }, { "VELO" },
+      { "FREQ", "STOKES" }, { "STOKES", "FREQ" },
+      { "FREQ", "RA---GLS", "DEC--GLS" }, { "RA---GLS", "FREQ", "DEC--GLS" },
+      { "RA---GLS", "DEC--GLS", "FREQ" },
+      { "FREQ", "RA---GLS", "DEC--GLS", "STOKES" },
+      { "STOKES", "FREQ", "RA---GLS", "DEC--GLS" },
+      { "RA---GLS", "DEC--GLS", "STOKES", "FREQ" },
+      { "VELO", "RA---GLS", "DEC--GLS" } };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char attr[ 30 ], card[ 81 ], name[ 50 ];
+   const char *ctype;
+   double in[ 4 ], out[ 4 ], value, vel;
+   int freq, i, naxes, spec;
+
+   for( i = 0; astOK && i < (int) ( sizeof( ctypes )/sizeof( *ctypes ) ); i++ ) {
+      astBegin;
+      fc = astFitsChan( NULL, NULL, " " );
+      spec = -1;
+      freq = 0;
+      name[ 0 ] = 0;
+      for( naxes = 0; naxes < 4 && ctypes[ i ][ naxes ]; naxes++ ) {
+         ctype = ctypes[ i ][ naxes ];
+         strcat( strcat( name, " " ), ctype );
+         in[ naxes ] = 1.0;
+         value = 10.0;
+         if( !strcmp( ctype, "FREQ" ) || !strcmp( ctype, "VELO" ) ) {
+            freq = ( ctype[ 0 ] == 'F' );
+            spec = naxes;
+            in[ naxes ] = 512.5;
+            value = 1.0E6;
+         }
+         snprintf( card, sizeof( card ), "CTYPE%d  = '%s'", naxes + 1, ctype );
+         astPutFits( fc, card, 0 );
+         snprintf( card, sizeof( card ), "CRPIX%d  = %.1f", naxes + 1,
+                   in[ naxes ] );
+         astPutFits( fc, card, 0 );
+         snprintf( card, sizeof( card ), "CRVAL%d  = %.1f", naxes + 1, value );
+         astPutFits( fc, card, 0 );
+         snprintf( card, sizeof( card ), "CDELT%d  = 1.0", naxes + 1 );
+         astPutFits( fc, card, 0 );
+      }
+      astPutFits( fc, "RESTFREQ= 110201354300.0", 0 );
+      astPutFits( fc, "VELO-LSR= 2500.0", 0 );
+      astPutFits( fc, "DELTAV  = -0.0027204", 0 );
+      astClear( fc, "Card" );
+      fs = NULL;
+      if( !strcmp( astGetC( fc, "Encoding" ), "FITS-CLASS" ) ) fs = astRead( fc );
+      if( !astOK ) astClearStatus;
+      if( !freq && naxes > 1 ) {
+         if( fs ) stopit( errbase + 2, "CLASS cube with a velocity axis read",
+                          status );
+         astEnd;
+         continue;
+      } else if( !fs || astGetI( fs, "Nin" ) != naxes ) {
+         printf( "Axes:%s\n", name );
+         stopit( errbase, "CLASS header not read", status );
+         break;
+      }
+
+      /* The source velocity can only be found from a frequency. */
+      value = 1.0E6;
+      vel = 0.0;
+      if( freq ) {
+         value += 110201354300.0;
+         vel = 299792.458*( 1.0 - ( 1.0 - 2.5/299792.458 )*110201354300.0/value );
+      }
+      astTranN( fs, 1, naxes, 1, in, 1, naxes, 1, out );
+      snprintf( attr, sizeof( attr ), "SourceVel(%d)", spec + 1 );
+      if( fabs( out[ spec ] - value ) > 1.0E-3 ||
+          astTest( fs, attr ) != freq ||
+          fabs( astGetD( fs, attr ) - vel ) > 1.0E-3 ) {
+         printf( "Axes:%s: %.12g with a source velocity of %.9g km/s, not %.12g "
+                 "with %.9g\n", name, out[ spec ], astGetD( fs, attr ), value,
+                 vel );
+         stopit( errbase + 1, "wrong value on the spectral axis of a CLASS "
+                 "header", status );
       }
       astEnd;
    }
@@ -2678,6 +2801,10 @@ int main( void ) {
 
    /* The reference frequency in a FITS-CLASS header. */
    testclassref( 12490, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* The order of the axes in a FITS-CLASS header. */
+   testclassaxes( 12510, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable

@@ -84,12 +84,12 @@
                 RefRA = 0.71100769282139487 	# Reference RA (rads, FK5 J2000)
                 RefDec = 1.0983843929661621 	# Reference Dec (rads, FK5 J2000)
                 RstFrq = 220398676500 	# Rest frequency (Hz)
-                SrcVel = -79989.315688607065 	# Source velocity (m/s)
+                SrcVel = -79989.325949205187 	# Source velocity (m/s)
                 SrcVRF = "LSRK" 	# Source velocity rest frame
                 UFreq = "Hz" 	# Preferred units for frequency
              IsA SpecFrame 	# Description of spectral coordinate system
-                DSBCen = 220463127594.10757 	# Central frequency (Hz topo)
-                IF = -3999979572.900238 	# Intermediate frequency (Hz)
+                DSBCen = 220463127601.65308 	# Central frequency (Hz topo)
+                IF = -3999979573.0371094 	# Intermediate frequency (Hz)
                 SideBn = "USB" 	# Represents upper sideband
              End DSBSpecFrame
        End CmpFrame

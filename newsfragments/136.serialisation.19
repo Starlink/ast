@@ -1,0 +1,1 @@
+astRead now reads a FITS-CLASS header correctly if frequency is its only axis. The rest frequency was not added to the values on the axis, so they were offsets from a frequency of zero, and the source velocity was also wrong. Some headers with other axes, such as one with STOKES between the celestial axes and the frequency axis, could not be read at all, and now can.

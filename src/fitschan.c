@@ -1901,6 +1901,15 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        - ClassTrans: mark all the CLASS velocity keywords as used. A header
 *        that was then written with another encoding was still identified as
 *        FITS-CLASS, because it had DELTAV and VLSR keywords.
+*        - ClassTrans: find the redshift of the source from the ratio of the
+*        two frequencies of the reference channel, which is the inverse of what
+*        CLASSFromStore does. The difference between its two radio velocities
+*        was used, which is only right if the channel is at the rest frequency.
+*        No source velocity is given if the channel is close to zero frequency.
+*        - ClassTrans: find the frequency axis from the CTYPE values, not from
+*        the indices of the celestial axes. The rest frequency was not added to
+*        its reference value if it was the only axis, and some other headers
+*        could not be read.
 *class--
 */
 
@@ -8050,9 +8059,11 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
 *        Pointer to a FitsChan in which to return the standardised header
 *        cards.
 *     axlat
-*        Zero-based index of the celestial latitude axis.
+*        Zero-based index of the celestial latitude axis, or -1 if there is
+*        none.
 *     axlon
-*        Zero-based index of the celestial longitude axis.
+*        Zero-based index of the celestial longitude axis, or -1 if there is
+*        none.
 *     method
 *        Pointer to string holding name of calling method.
 *     class
@@ -8071,12 +8082,12 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
    const char *ssyssrc;           /* Pointer to SSYSSRC keyword value string */
    double crval;                  /* CRVAL value */
    double restfreq;               /* Rest frequency (Hz) */
-   double v0;                     /* Ref channel velocity in source frame */
    double vref;                   /* Ref channel velocity in LSR or whatever */
-   double vsource;                /* Source velocity */
    double zsource;                /* Source redshift */
-   int axspec;                    /* Index of spectral axis */
-   int i;                         /* Index of velocity keyword */
+   int axspec;                    /* Index of frequency axis */
+   int i;                         /* Loop count */
+   int lbnd;                      /* Lowest axis index */
+   int naxis;                     /* Highest axis index */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -8093,44 +8104,45 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
                 "FITS header.", status, method, class );
    }
 
-/* Get the index of the spectral axis. */
-   if( axlat + axlon == 1 ) {
-      axspec = 2;
-   } else if( axlat + axlon == 3 ) {
-      axspec = 0;
-   } else {
-      axspec = 1;
+/* Get the index of the frequency axis. */
+   axspec = -1;
+   if( astKeyFields( this, "CTYPE%d", 1, &naxis, &lbnd ) ) {
+      for( i = 0; i < naxis && axspec == -1; i++ ) {
+         if( GetValue2( ret, this, FormatKey( "CTYPE", i + 1, -1, ' ', status ),
+                        AST__STRING, (void *) &cval, 0, method, class, status ) &&
+             astChrMatch( "FREQ", cval ) ) axspec = i;
+      }
    }
 
-/* The frequency at the reference channel is taken to be zero if the
-   header does not give one for the axis selected above. */
+/* The frequency at the reference channel is taken to be zero if it is not
+   known. */
    crval = 0.0;
 
-/* Get the spectral CTYPE value */
-   if( GetValue2( ret, this, FormatKey( "CTYPE", axspec + 1, -1, ' ', status ),
-                  AST__STRING, (void *) &cval, 0, method, class, status ) ){
-
-/* We can only handle frequency axes at the moment. */
-      if( !astChrMatch( "FREQ", cval ) ) {
-         astError( AST__BDFTS, "%s(%s): FITS-CLASS keyword %s has value "
-                   "\"%s\" - CLASS support in AST only includes \"FREQ\" axes.", status,
-                   method, class, FormatKey( "CTYPE", axspec + 1, -1, ' ', status ),
-                   cval );
-
-/* CRVAL for the spectral axis needs to be incremented by RESTFREQ if the
-   axis represents frequency. */
-      } else {
-         keyname = FormatKey( "CRVAL", axspec + 1, -1, ' ', status );
-         if( GetValue2( ret, this, keyname, AST__FLOAT, (void *) &crval, 1,
-                        method, class, status ) ) {
-            crval += restfreq;
-            SetValue( ret, keyname, (void *) &crval, AST__FLOAT, NULL, status );
-         }
+/* CRVAL for the frequency axis needs to be incremented by RESTFREQ. */
+   if( axspec != -1 ) {
+      keyname = FormatKey( "CRVAL", axspec + 1, -1, ' ', status );
+      if( GetValue2( ret, this, keyname, AST__FLOAT, (void *) &crval, 1,
+                     method, class, status ) ) {
+         crval += restfreq;
+         SetValue( ret, keyname, (void *) &crval, AST__FLOAT, NULL, status );
       }
 
 /* CLASS frequency axes describe source frame frequencies. */
       cval = "SOURCE";
       SetValue( ret, "SPECSYS", (void *) &cval, AST__STRING, NULL, status );
+
+/* We can only handle frequency axes at the moment, so report an error if there
+   are celestial axes and the first other axis has some other type. */
+   } else if( axlat != -1 && axlon != -1 ) {
+      i = 0;
+      while( i == axlat || i == axlon ) i++;
+      keyname = FormatKey( "CTYPE", i + 1, -1, ' ', status );
+      if( GetValue2( ret, this, keyname, AST__STRING, (void *) &cval, 0,
+                     method, class, status ) ) {
+         astError( AST__BDFTS, "%s(%s): FITS-CLASS keyword %s has value "
+                   "\"%s\" - CLASS support in AST only includes \"FREQ\" axes.", status,
+                   method, class, keyname, cval );
+      }
    }
 
 /* If no projection code is supplied for the longitude and latitude axes,
@@ -8195,19 +8207,20 @@ static void ClassTrans( AstFitsChan *this, AstFitsChan *ret, int axlat,
       MarkAllCards( this, velkeys[ i ], method, class, status );
    }
 
-/* Calculate the radio velocity (in the rest frame of the source) corresponding
-   to the frequency at the reference channel. */
-   v0 = AST__C*( restfreq - crval )/restfreq;
-
-/* Assume that the source velocity is the difference between this velocity
-   and the reference channel velocity given by "VELO-..." */
-   vsource = vref - v0;
-
    SetValue( ret, "SSYSSRC", (void *) &ssyssrc, AST__STRING, NULL, status );
 
-/* Convert from radio velocity to redshift and store as ZSOURCE */
-   zsource = ( AST__C / (AST__C - vsource) ) - 1.0;
-   SetValue( ret, "ZSOURCE", (void *) &zsource, AST__FLOAT, NULL, status );
+/* "VELO-..." is the radio velocity of the reference channel, so the frequency
+   of the channel in the rest frame given by the keyword name is
+   restfreq*( 1 - vref/c ). Its frequency in the rest frame of the source is
+   "crval". The ratio of the two gives the redshift of the source, which is
+   stored as ZSOURCE. Rounding errors dominate the ratio if the reference
+   channel is at a frequency close to zero, as it is in some headers written by
+   AST V9.6.0 and earlier, so the velocity is left undefined in such cases. The
+   test on "crval" also fails if the rest frequency is not positive. */
+   if( crval > 1.0E-3*restfreq && crval < 1.0E3*restfreq && vref < AST__C ) {
+      zsource = ( crval/restfreq )*( AST__C/( AST__C - vref ) ) - 1.0;
+      SetValue( ret, "ZSOURCE", (void *) &zsource, AST__FLOAT, NULL, status );
+   }
 }
 
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {

@@ -1,11 +1,11 @@
 # WCS converter regression tests -- pipe-delimited
 # Fields: name | input | reference | encoding | attrs | skip_string_compare
-# Five rows below carry a source velocity, a shift-and-PV chain or a grism scale
+# Seven rows below carry a source velocity, a shift-and-PV chain or a grism scale
 # whose value is amplified by cancellation, so it moves by more than a few ulp
 # once the compiler contracts a multiply and an add -- which clang does by
 # default and gcc does at -march=x86-64-v3.  They need astEQUAL rather than the
 # default tolerance: tnx-cheb, jan_fits-class_ast, multi-wcs-spec, class-noproj,
-# awav-gra-hydra_native.
+# class-spec, class-hel, awav-gra-hydra_native.
 #
 # skip_string_compare: blank    = compare the output against the reference, with
 #                                 numeric tokens equal to within 4 ULP.  The
@@ -135,8 +135,8 @@ wave-gra_native | wcsconv/inputs/wave-gra.head | wcsconv/expected/wave-gra.nativ
 wave-gra_fits-wcs | wcsconv/inputs/wave-gra.head | wcsconv/expected/wave-gra.fits-wcs | fits-wcs | FitsDigits=8 |
 awav-gri_native | wcsconv/inputs/awav-gri.head | wcsconv/expected/awav-gri.native | native |  |
 awav-gri_fits-wcs | wcsconv/inputs/awav-gri.head | wcsconv/expected/awav-gri.fits-wcs | fits-wcs | FitsDigits=8 |
-class-spec_native | wcsconv/inputs/class-spec.head | wcsconv/expected/class-spec.native | native |  |
-class-hel_native | wcsconv/inputs/class-spec-hel.head | wcsconv/expected/class-spec-hel.native | native |  |
+class-spec_native | wcsconv/inputs/class-spec.head | wcsconv/expected/class-spec.native | native |  | astequal
+class-hel_native | wcsconv/inputs/class-spec-hel.head | wcsconv/expected/class-spec-hel.native | native |  | astequal
 multi-wcs_native | wcsconv/inputs/multi-wcs.head | wcsconv/expected/multi-wcs.native | native |  |
 multi-wcs_fits-wcs | wcsconv/inputs/multi-wcs.head | wcsconv/expected/multi-wcs.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=8 |
 degen-wcsaxes_native | wcsconv/inputs/degen-wcsaxes.head | wcsconv/expected/degen-wcsaxes.native | native |  |
