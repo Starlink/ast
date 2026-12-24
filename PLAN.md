@@ -259,9 +259,11 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
-- testfitsaxes — a FITS-WCS header must give the right world coordinates.
+- testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the units of the axes.
   Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
-  It covers a spectral axis that is not quite linear.
+  It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
+  It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies, on their own and in a cube.
+  It covers a spectral axis that is not quite linear, and spectra in which the number of channels is not known when the header is written.
 - testcast — a Frame must be comparable with a Frame of an ancestral class before any Frame of an intermediate class has been used, and must be cast only into a class that it is an instance of.
   astConvert casts a template that does not match into the class of the target, and the CmpFrame, Region and FrameSet classes did so using a virtual function table that was only set up when an object of exactly that class was created.
   It covers two SpecFluxFrames with different Domains before any plain CmpFrame exists (so that case must stay first in the program), and a CmpFrame that holds a Region.

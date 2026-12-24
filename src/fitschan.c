@@ -1739,6 +1739,23 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        as linear and leave MakeIntWorld to decide if it is close enough to
 *        being so. This was done by OtherAxes, which does not store the
 *        standard of rest or the rest frequency, so they were lost.
+*     23-DEC-2026 (TIMJ):
+*        - IsMapLinear: compare the range covered by an axis with the values
+*        on the axis, not with an absolute limit, so that the result does
+*        not depend on the units of the axis. Do not take an axis to be
+*        linear if none of the inputs varies along it.
+*        - SpectralAxes: get the Mapping to each trial system by adding a
+*        conversion to the end of the original Mapping. The system of the
+*        supplied FrameSet was changed and then changed back again, which
+*        does not always restore the original Mapping. Do not try a system
+*        that is linearly related to the one being described. FITS-WCS has
+*        no algorithm code for that, so invalid codes such as "-F2F" could
+*        be written.
+*        - SpectralAxes: if the length of the axis is not known, do not use
+*        the lowest value on the axis as the reference value if it is beyond
+*        a point at which the value becomes infinite.
+*        - ExtractGrismMap: return a copy of the GrismMap. Its Invert
+*        attribute is changed later, which affected the supplied Mapping.
 *class--
 */
 
@@ -10783,7 +10800,7 @@ static AstGrismMap *ExtractGrismMap( AstMapping *map, int iax,
 *  Description:
 *     This function examines the supplied Mapping; if the specified output
 *     coordinate of the Mapping is created directly by an un-inverted GrismMap,
-*     then a pointer to the GrismMap is returned as the function value. A new
+*     then a copy of the GrismMap is returned as the function value. A new
 *     Mapping is also returned via parameter "new_map" which is a copy of
 *     the supplied Mapping, except that the GrismMap is replaced with a
 *     UnitMap. If no GrismMap is found, NULL is returned for both Mappings.
@@ -10808,8 +10825,8 @@ static AstGrismMap *ExtractGrismMap( AstMapping *map, int iax,
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     The extracted GrismMap, or NULL if the specified output was not
-*     created by a GrismMap.
+*     A copy of the GrismMap, or NULL if the specified output was not
+*     created by a GrismMap. The Invert attribute of the copy is zero.
 */
 
 /* Local Variables: */
@@ -10833,11 +10850,12 @@ static AstGrismMap *ExtractGrismMap( AstMapping *map, int iax,
    if( !astOK ) return ret;
 
 /* If the supplied Mapping is a GrismMap which has not been inverted,
-   return it as the function value and return a UnitMap as the new
-   Mapping. */
+   return a copy of it as the function value and return a UnitMap as the new
+   Mapping. A copy is needed because the Invert attribute of the supplied
+   Mapping will be changed below if it is part of a CmpMap. */
    if( astIsAGrismMap( map ) ) {
       if( !astGetInvert( map ) ) {
-         ret = astClone( map );
+         ret = astCopy( map );
          *new_map = (AstMapping *) astUnitMap( 1, "", status );
       }
 
@@ -20214,6 +20232,7 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
    int j;
    int nin;
    int nout;
+   int nvary;
    int oldrep;
    int ret;
 
@@ -20290,13 +20309,16 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
          if( !astOK ) {
             astClearStatus;
 
-/* If the box was found OK, flag this and check if the bounds are equal.
-   If so we cannot use them. In this case create new bounds. */
+/* If the box was found OK, flag this and check if the bounds are equal, or
+   are so close together that the rounding errors in the values would be
+   significant in the following test. If so we cannot use them. In this case
+   create new bounds. The difference is compared with the values themselves,
+   since they may be very small (for instance, an X-ray energy in joules). */
          } else {
             boxok = 1;
-            if( astEQUAL( lbnd_out, ubnd_out ) ) {
-               m = 0.5*( lbnd_out + ubnd_out );
-               if( fabs( m ) > 1.0E-15 ) {
+            m = 0.5*( lbnd_out + ubnd_out );
+            if( ubnd_out - lbnd_out <= 1.0E-8*fabs( m ) ) {
+               if( m != 0.0 ) {
                   lbnd_out = 0.9*m;
                   ubnd_out = 1.1*m;
                } else {
@@ -20349,6 +20371,7 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
    values offset by the first value of each, since the sums formed from
    values far from zero compared to their range lose the fit to rounding. */
          ret = 1;
+         nvary = 0;
          s = ptr2[ coord_out ];
          soff = s[ 0 ];
          for( i = 0; i < nin; i++ ) {
@@ -20363,7 +20386,7 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
             sn = 0.0;
             ss2 = 0.0;
             in_lbnd = DBL_MAX;
-            in_ubnd = DBL_MIN;
+            in_ubnd = -DBL_MAX;
             for( j = 0; j < NP; j++ ) {
                sv = s[ j ];
                pv = p[ j ];
@@ -20384,7 +20407,8 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
             }
 
 /* Ignore input axes which are independant of the output axis. */
-            if( !astEQUAL( in_lbnd, in_ubnd ) ) {
+            if( !astEQUALREL( in_lbnd, in_ubnd ) ) {
+               nvary++;
 
 /* Calculate the constants "input coord = m*output coord + c" */
                d = ss*ss - sn*ss2;
@@ -20436,6 +20460,12 @@ static int IsMapLinear( AstMapping *smap, const double lbnd_in[],
             }
             if( !ret ) break;
          }
+
+/* If no input varied, nothing has been learnt about the output. This can
+   happen if the output is constant, or if the inverse transformation is not
+   usable (for instance, because the output is the wavelength in air of an
+   X-ray, which is not defined). */
+         if( nvary == 0 ) ret = 0;
       }
 
 /* Free resources. */
@@ -31503,6 +31533,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    AstFrame *tfrm;         /* A temporary Frame */
    AstFrame *wcsfrm;       /* WCS Frame within FrameSet */
    AstFrameSet *tfs;       /* A temporary FrameSet */
+   AstFrameSet *xfs;       /* Copy of "fs" with another spectral system */
    AstGrismMap *gmap;      /* GrismMap defining the spectral axis */
    AstMapping *axmap;      /* Mapping from WCS to IWC */
    AstMapping *map;        /* Pixel -> WCS mapping */
@@ -31519,6 +31550,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    AstSpecFrame *specfrm;  /* The SpecFrame defining current WCS axis */
    char *cname;            /* Pointer to CNAME value */
    char ctype[ MXCTYPELEN ]; /* The value for the FITS CTYPE keyword */
+   char pcode;             /* Letter identifying the "P" system */
    char *lin_unit;         /* Linear spectral Units being used */
    char orig_system[ 40 ]; /* Value of System attribute for current WCS axis */
    char system_attr[ 20 ]; /* Name of System attribute for current WCS axis */
@@ -31527,9 +31559,13 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    const char *x_sys[ 4 ]; /* Basic spectral systems */
    double *lbnd_p;         /* Pointer to array of lower pixel bounds */
    double *ubnd_p;         /* Pointer to array of upper pixel bounds */
+   double *wcsval;         /* WCS axis values at a single pixel position */
+   double *xl;             /* Pixel position of the lowest spectral value */
+   double corner;          /* Spectral value at a corner of the pixel grid */
    double crval;           /* The value for the FITS CRVAL keyword */
    double dgbyds;          /* Rate of change of grism parameter wrt "S" at ref. point */
    double dsbydx;          /* Rate of change of "S" wrt "X" at ref. point */
+   double first;           /* Spectral value at the first pixel */
    double geolat;          /* Geodetic latitude of observer (radians) */
    double geolon;          /* Geodetic longitude of observer (radians) */
    double gval;            /* Value of grism parameter at reference point  */
@@ -31552,7 +31588,9 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    int icolindex;          /* Index of table column holding index vector */
    int icolmain;           /* Index of table column holding main coord array */
    int interp;             /* INterpolation method for look-up tables */
+   int ipix;               /* Pixel axis index */
    int ix;                 /* System index */
+   int linear;             /* Is the "X" system linear in pixel coordinates? */
    int j;                  /* Loop count */
    int npix;               /* Number of pixel axes */
    int nwcs;               /* Number of WCS axes */
@@ -31584,6 +31622,8 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 /* Store the upper and lower pixel bounds. */
    lbnd_p = astMalloc( sizeof( double )*(size_t) npix );
    ubnd_p = astMalloc( sizeof( double )*(size_t) npix );
+   xl = astMalloc( sizeof( double )*(size_t) npix );
+   wcsval = astMalloc( sizeof( double )*(size_t) nwcs );
    if( astOK ) {
       for( iax = 0; iax < npix; iax++ ) {
          lbnd_p[ iax ] = 1.0;
@@ -31633,9 +31673,10 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
             pins = astFree( pins );
          }
 
-/* Find the bounds of the Spectral axis over the volume of the pixel grid. */
+/* Find the bounds of the Spectral axis over the volume of the pixel grid, and
+   a position at which it has its lowest value. */
          astMapBox( map, lbnd_p, ubnd_p, 1, iax, &lbnd_s, &ubnd_s,
-                    NULL, NULL );
+                    xl, NULL );
 
 /* The Unit attribute of a SpecFrame can be set to arbitrary non-linear
    functions of standard linear spectral units.  FITS-WCS paper III requires
@@ -31668,7 +31709,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                (void) astAnnul( map );
                map = astGetMapping( fs, AST__BASE, AST__CURRENT );
                astMapBox( map, lbnd_p, ubnd_p, 1, iax, &lbnd_s, &ubnd_s,
-                          NULL, NULL );
+                          xl, NULL );
                astTran1( tmap1, 1, &crval, 1, &crval );
             }
             tmap1 = astAnnul( tmap1 );
@@ -31680,13 +31721,37 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 /* For some of the algorithms, the reference value CRVAL is arbitrary.
    For these algorithms we choose to use the supplied default CRVAL value.
    If no default CRVAL value was suppllied, we use the mid spectral value
-   if the size of the spectral axis was given, or the lower bound (i.e.
-   pixel 1) if the size of the spectral axis was not given. */
+   if the size of the spectral axis was given, or the lower bound if the
+   size of the spectral axis was not given. */
             if( crval == AST__BAD ) {
                if( pax >= 0 && dim[ pax ] != AST__BAD ) {
                   crval = 0.5*( lbnd_s + ubnd_s );
                } else {
                   crval = lbnd_s;
+
+/* The lower bound should be at one of the corners of the pixel grid. If the
+   value at the nearest corner is not as low, the spectral value may become
+   infinite within the number of pixels that was assumed above (for instance, a
+   wavelength does so if the frequency changes sign). In that case, use the
+   value at the first pixel instead. The significance of the difference is
+   judged by the change in value between these two corners, since the bounds
+   themselves are then meaningless. */
+                  for( ipix = 0; ipix < npix; ipix++ ) {
+                     if( xl[ ipix ] < 0.5*( lbnd_p[ ipix ] + ubnd_p[ ipix ] ) ) {
+                        xl[ ipix ] = lbnd_p[ ipix ];
+                     } else {
+                        xl[ ipix ] = ubnd_p[ ipix ];
+                     }
+                  }
+                  astTranN( map, 1, npix, 1, xl, 1, nwcs, 1, wcsval );
+                  corner = wcsval[ iax ];
+                  astTranN( map, 1, npix, 1, lbnd_p, 1, nwcs, 1, wcsval );
+                  first = wcsval[ iax ];
+                  if( first != AST__BAD &&
+                      ( corner == AST__BAD ||
+                        corner - lbnd_s > 0.01*fabs( corner - first ) ) ) {
+                     crval = first;
+                  }
                }
             }
 
@@ -31726,63 +31791,84 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    than the one represented by the supplied SpecFrame (called "S"). */
                if( !ctype[ 0 ] ) {
 
+/* Get the letter used by FITS-WCS for the X system that is linearly related
+   to S. */
+                  if( !strcmp( orig_system, "FREQ" ) ||
+                      !strcmp( orig_system, "ENER" ) ||
+                      !strcmp( orig_system, "WAVN" ) ||
+                      !strcmp( orig_system, "VRAD" ) ) {
+                     pcode = 'F';
+                  } else if( !strcmp( orig_system, "WAVE" ) ||
+                             !strcmp( orig_system, "VOPT" ) ||
+                             !strcmp( orig_system, "ZOPT" ) ) {
+                     pcode = 'W';
+                  } else if( !strcmp( orig_system, "AWAV" ) ) {
+                     pcode = 'A';
+                  } else {
+                     pcode = 'V';
+                  }
+
 /* Loop round each of the 4 allowed X systems. All other spectral systems
    are linearly related to one of these 4 systems and so do not need to be
-   tested. */
+   tested. The letter used by FITS-WCS for each of them is the first letter of
+   its name. Skip the one that is linearly related to S, since we already know
+   that S is not linearly related to pixel coordinates, and there is no
+   algorithm code for this case. */
                   for( ix = 0; ix < 4 && !ctype[ 0 ]; ix++ ) {
+                     if( x_sys[ ix ][ 0 ] == pcode ) continue;
 
-/* Set the system of the spectral WCS axis to the new trial X system. Clear
-   the Unit attribute to ensure we are using the default linear units.
-   Using the FrameSet pointer "fs" ensures that the Mappings within the
-   FrameSet are modified to maintain the correct inter-Frame relationships. */
-                     astSetC( fs, system_attr, x_sys[ ix ] );
-                     astClear( fs, unit_attr );
+/* Create a Mapping which gives S as a function of X, using the default linear
+   units for X. */
+                     tfrm = astCopy( specfrm );
+                     astSetC( tfrm, "System(1)", x_sys[ ix ] );
+                     astClear( tfrm, "Unit(1)" );
+                     tfs = astConvert( tfrm, specfrm, "" );
+                     tfrm = astAnnul( tfrm );
+                     if( !tfs ) continue;
+                     tmap5 = astGetMapping( tfs, AST__BASE, AST__CURRENT );
+                     tfs = astAnnul( tfs );
+
+/* Add the inverse of this on to the end of the Mapping from pixel coordinates
+   to S, to get the Mapping from pixel coordinates to X. The system of the
+   FrameSet is not changed, since changing it back again does not always restore
+   the original axis values. For instance, the wavelength in air of an X-ray is
+   not defined. */
+                     astInvert( tmap5 );
+                     tmap2 = AddUnitMaps( tmap5, iax, nwcs, status );
+                     tmap3 = (AstMapping *) astCmpMap( map, tmap2, 1, "", status );
+                     tmap2 = astAnnul( tmap2 );
+                     astInvert( tmap5 );
 
 /* Now we check to see if the current X system is linearly related to
-   pixel coordinates. */
-                     tmap3 = astGetMapping( fs, AST__BASE, AST__CURRENT );
-                     if( IsMapLinear( tmap3, lbnd_p, ubnd_p, iax, NULL, status ) ) {
+   pixel coordinates. If this Mapping does not show that it is, look at the
+   simplified Mapping. The first Mapping may convert from X to S and then back
+   to X, which does not give the original value if that part of the axis is
+   not physical. For instance, a relativistic velocity does not depend on the
+   sign of the frequency, and the frequency may become negative within the
+   number of pixels that is assumed if the length of the axis is not known.
+   Simplifying the Mapping removes both conversions. But the simplified Mapping
+   cannot be used on its own, because simplification can introduce rounding
+   errors that are large enough to affect the test. */
+                     linear = IsMapLinear( tmap3, lbnd_p, ubnd_p, iax, NULL,
+                                           status );
+                     if( !linear ) {
+                        tmap2 = astSimplify( tmap3 );
+                        linear = IsMapLinear( tmap2, lbnd_p, ubnd_p, iax, NULL,
+                                              status );
+                        tmap2 = astAnnul( tmap2 );
+                     }
+                     if( linear ) {
 
 /* CTYPE: First 4 characters specify the "S" system. */
                         strcpy( ctype, orig_system );
 
 /* The non-linear algorithm code to be appended to the "S" system is of the
    form "-X2P" ("P" is the system which is linearly related to "S"). */
-                        if( !strcmp( x_sys[ ix ], "FREQ" ) ) {
-                           strcpy( ctype + 4, "-F2" );
-                        } else if( !strcmp( x_sys[ ix ], "WAVE" ) ) {
-                           strcpy( ctype + 4, "-W2" );
-                        } else if( !strcmp( x_sys[ ix ], "AWAV" ) ) {
-                           strcpy( ctype + 4, "-A2" );
-                        } else {
-                           strcpy( ctype + 4, "-V2" );
-                        }
-                        if( !strcmp( orig_system, "FREQ" ) ||
-                            !strcmp( orig_system, "ENER" ) ||
-                            !strcmp( orig_system, "WAVN" ) ||
-                            !strcmp( orig_system, "VRAD" ) ) {
-                           strcpy( ctype + 7, "F" );
-                        } else if( !strcmp( orig_system, "WAVE" ) ||
-                                   !strcmp( orig_system, "VOPT" ) ||
-                                   !strcmp( orig_system, "ZOPT" ) ) {
-                           strcpy( ctype + 7, "W" );
-                        } else if( !strcmp( orig_system, "AWAV" ) ) {
-                           strcpy( ctype + 7, "A" );
-                        } else {
-                           strcpy( ctype + 7, "V" );
-                        }
+                        (void) snprintf( ctype + 4, sizeof( ctype ) - 4,
+                                         "-%c2%c", x_sys[ ix ][ 0 ], pcode );
 
-/* Create a Mapping which gives S as a function of X. */
-                        tfrm = astCopy( specfrm );
-                        astSetC( tfrm, "System(1)", orig_system );
-                        astSetC( tfrm, "Unit(1)", lin_unit );
-                        tfs = astConvert( specfrm, tfrm, "" );
-                        tmap5 = astGetMapping( tfs, AST__BASE, AST__CURRENT );
-                        tfs = astAnnul( tfs );
-                        tfrm = astAnnul( tfrm );
-
-/* Use the inverse of this Mapping to get the X value at the reference S
-   value. */
+/* Use the inverse of the Mapping from X to S to get the X value at the
+   reference S value. */
                         astTran1( tmap5, 1, &crval, 0, &xval );
 
 /* Also use it to get the rate of change of S with respect to X at the
@@ -31800,7 +31886,6 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                         tmap2 = (AstMapping *) astShiftMap( 1, &xval, "", status );
                         astInvert( tmap5 );
                         tmap0 = (AstMapping *) astCmpMap( tmap5, tmap2, 1, "", status );
-                        tmap5 = astAnnul( tmap5 );
                         tmap2 = astAnnul( tmap2 );
                         tmap2 = (AstMapping *) astZoomMap( 1, dsbydx, "", status );
                         tmap1 = (AstMapping *) astCmpMap( tmap0, tmap2, 1, "", status );
@@ -31810,10 +31895,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
                         tmap1 = astAnnul( tmap1 );
                      }
                      tmap3 = astAnnul( tmap3 );
-
-/* Re-instate the original system and unit attributes for the spectral axis. */
-                     astSetC( fs, system_attr, orig_system );
-                     astSetC( fs, unit_attr, lin_unit );
+                     tmap5 = astAnnul( tmap5 );
                   }
                }
 
@@ -31845,18 +31927,21 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    algorithm defined in FITS-WCS paper III can be used, in which pixel
    coords are related to wavelength using a grism dispersion function,
    implemented in AST by a GrismMap. GrismMaps produce either vacuum
-   wavelength or air wavelength as output. Temporarily set the SpecFrame
-   to these two systems in turn before we do the check for a GrismMap. */
+   wavelength or air wavelength as output. Set the SpecFrame in a copy of
+   the FrameSet to these two systems in turn before we do the check for a
+   GrismMap. */
                for( ix = 0; ix < 2 && !ctype[ 0 ]; ix++ ) {
-                  astSetC( fs, system_attr, ( ix == 0 ) ? "WAVE" : "AWAV" );
-                  astSetC( fs, unit_attr, "m" );
+                  xfs = astCopy( fs );
+                  astSetC( xfs, system_attr, ( ix == 0 ) ? "WAVE" : "AWAV" );
+                  astSetC( xfs, unit_attr, "m" );
 
 /* Get the simplified Mapping from pixel to wavelength. If the Mapping is
    a CmpMap containing a GrismMap, and if the output of the GrismMap is
    scaled by a neighbouring ZoomMap (e.g. into different wavelength units),
    then the GrismMap will be modified to incorporate the effect of the
    ZoomMap, and the ZoomMap will be removed. */
-                  tmap2 = astGetMapping( fs, AST__BASE, AST__CURRENT );
+                  tmap2 = astGetMapping( xfs, AST__BASE, AST__CURRENT );
+                  xfs = astAnnul( xfs );
                   tmap1 = astSimplify( tmap2 );
                   tmap2 = astAnnul( tmap2 );
 
@@ -31874,12 +31959,10 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 /* Get the reference wavelength (in "m") stored in the GrismMap. */
                         crval = astGetGrismWaveR( gmap );
 
-/* Save a copy of the current Wavelength (in "m") SpecFrame. */
+/* Create a SpecFrame that describes wavelength (in "m"). */
                         tfrm1 = astCopy( specfrm );
-
-/* Re-instate the original System and Unit attributes for the SpecFrame. */
-                        astSetC( fs, system_attr, orig_system );
-                        astSetC( fs, unit_attr, lin_unit );
+                        astSetC( tfrm1, "System(1)", ( ix == 0 ) ? "WAVE" : "AWAV" );
+                        astSetC( tfrm1, "Unit(1)", "m" );
 
 /* Find the Mapping from the original "S" system to wavelength (in "m"). */
                         tfs = astConvert( specfrm, tfrm1, "" );
@@ -31978,10 +32061,6 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 
 /* Release resources. */
                   tmap1 = astAnnul( tmap1 );
-
-/* Re-instate the original System and Unit attributes for the SpecFrame. */
-                  astSetC( fs, system_attr, orig_system );
-                  astSetC( fs, unit_attr, lin_unit );
                }
             }
 
@@ -32201,6 +32280,8 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 /* Release resources. */
    lbnd_p = astFree( lbnd_p );
    ubnd_p = astFree( ubnd_p );
+   xl = astFree( xl );
+   wcsval = astFree( wcsval );
    lin_unit = astFree( lin_unit );
    wcsfrm = astAnnul( wcsfrm );
 
