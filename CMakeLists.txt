@@ -737,6 +737,7 @@ set(AST_H_FILES
     src/memory.h
     src/error.h
     src/globals.h
+    src/bodypos.h
     src/unit.h
     ast_err.h
     src/version.h
@@ -961,6 +962,7 @@ endif()
 set(AST_SOURCES
     src/yamlchan.c
     src/axis.c
+    src/bodypos.c
     src/box.c
     src/channel.c
     src/chebymap.c

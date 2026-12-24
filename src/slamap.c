@@ -146,6 +146,13 @@ f     - AST_SLAADD: Add a celestial coordinate conversion to an SlaMap
 *        dates. It added precession to the node of the solar equator while
 *        using the result in the fixed J2000 ecliptic frame, and rounded the
 *        node and inclination to 0.01 degrees.
+*     24-DEC-2026 (TIMJ):
+*        The HPREQ and EQHPR conversions now use the FITS convention for the
+*        latitude, which is -90 degrees at the centre of the solar disc.
+*        They used +90 degrees.
+*     24-DEC-2026 (TIMJ):
+*        Note in SolarPole where else the direction of the solar pole is
+*        held.
 *class--
 */
 
@@ -740,8 +747,12 @@ static void AddSlaCvt( AstSlaMap *this, int cvttype, int narg,
 *           Convert J2000.0 equatorial coordinates to Helioprojective-Cartesian.
 *        AST__HPREQ( DATE, OBSX, OBSY, OBSZ )
 *           Convert Helioprojective-Radial coordinates to J2000.0 equatorial.
+*           The latitude follows the FITS convention, in which the centre of
+*           the solar disc is at -90 degrees. This is the negative of the
+*           latitude in the AST__HPR system used by astSTPConv.
 *        AST__EQHPR( DATE, OBSX, OBSY, OBSZ )
-*           Convert J2000.0 equatorial coordinates to Helioprojective-Radial.
+*           Convert J2000.0 equatorial coordinates to Helioprojective-Radial,
+*           with the same convention for the latitude as AST__HPREQ.
 *        AST__HEEQ( DATE )
 *           Convert helio-ecliptic to ecliptic coordinates.
 *        AST__EQHE( DATE )
@@ -2089,7 +2100,9 @@ void astSTPConv_( double mjd, int n, int in_sys, double in_obs[3],
 *     system (that is, longitude increases westwards), centred at the
 *     specified observer position. The north pole points towards the centre
 *     of the sun as seen from the observers position. The zero longitude
-*     meridian includes the solar north pole.
+*     meridian includes the solar north pole. Note, FITS uses the opposite
+*     sign for the latitude, as do the "HPREQ" and "EQHPR" conversions of
+*     astSlaAdd.
 *
 *     - AST__HPRC: Helioprojective-radial cartesian coordinates. A left-handed
 *     system with origin at the specified observer position. The Z axis points
@@ -3383,6 +3396,14 @@ f     This value should then be supplied to AST_SLAADD in ARGS(1).
 *     coordinates (hour angle,declination). Thus, the effects of diurnal
 *     aberration are taken into account in the conversions but the effects
 *     of atmospheric refraction are not.
+*
+*     The Helioprojective-Radial coordinates used by the "HPREQ" and "EQHPR"
+*     conversions follow the FITS convention (Thompson 2006, Astron.
+*     Astrophys. 449, 791). The longitude is the position angle about the
+*     centre of the solar disc, measured from solar north through east. The
+*     latitude is the angular distance from the centre of the disc, less 90
+*     degrees, so that the centre of the disc is at a latitude of -90 degrees
+*     and the latitude increases outwards.
 
 *--
 */
@@ -3494,7 +3515,8 @@ static void SolarPole( double pole[3], int *status ) {
    ecliptic (75.7658 degrees) and the inclination of the equator to the
    ecliptic (7.2517 degrees) are those of the IAU 2015 pole (RA 286.13
    degrees, Dec 63.87 degrees) in the fixed J2000 ecliptic frame, so they
-   do not depend on the date. */
+   do not depend on the date. astSunOrient in bodypos.c holds the same
+   pole, as a right ascension and declination. */
    omega = 75.7658;
    inc = 7.2517*D2R;
 
@@ -4135,13 +4157,21 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* Convert the supplied positions to (or from) AST__HEQ, ignoring the
    distinction between the origin of the input and output systems (which
    is appropriate since we are considering points at an infinite distance
-   from the observer). */
+   from the observer). In FITS, the centre of the solar disc is at a
+   Helioprojective-Radial latitude of -90 degrees, but in the AST__HPR
+   system it is at +90 degrees, so negate any such latitude. */
                   if( forward ) {
+                     if( sys == AST__HPR ) {
+                        TRAN_ARRAY(delta[ point ] = -delta[ point ];)
+                     }
                      STPConv( args[ 0 ], 1, npoint, sys, obs, p,
                               AST__HAQ, NULL, p, status );
                   } else {
                      STPConv( args[ 0 ], 1, npoint, AST__HAQ, NULL, p,
                               sys, obs, p, status );
+                     if( sys == AST__HPR ) {
+                        TRAN_ARRAY(delta[ point ] = -delta[ point ];)
+                     }
                   }
 	       }
                break;
@@ -4181,11 +4211,19 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* Convert the supplied positions from (or to) AST__HEQ, ignoring the
    distinction between the origin of the input and output systems (which
    is appropriate since we are considering points at an infinite distance
-   from the observer). */
+   from the observer). In FITS, the centre of the solar disc is at a
+   Helioprojective-Radial latitude of -90 degrees, but in the AST__HPR
+   system it is at +90 degrees, so negate any such latitude. */
                   if( forward ) {
                      STPConv( args[ 0 ], 1, npoint, AST__HAQ, NULL, p,
                               sys, obs, p, status );
+                     if( sys == AST__HPR ) {
+                        TRAN_ARRAY(delta[ point ] = -delta[ point ];)
+                     }
                   } else {
+                     if( sys == AST__HPR ) {
+                        TRAN_ARRAY(delta[ point ] = -delta[ point ];)
+                     }
                      STPConv( args[ 0 ], 1, npoint, sys, obs, p,
                               AST__HAQ, NULL, p, status );
                   }
