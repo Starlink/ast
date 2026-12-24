@@ -292,6 +292,10 @@ f     The WcsMap class does not define any new routines beyond those
 *        not been set. A WcsMap was not cancelled by the inverse of an
 *        equivalent one if only one of them had been given explicit values,
 *        such as that of the LONPOLE keyword.
+*     24-DEC-2026 (TIMJ):
+*        IsZenithal: use projection parameter 3 to see if an SZP projection
+*        is zenithal. Parameter 2 was used, so one with a slant towards a
+*        native longitude of 90 degrees was taken to be zenithal.
 *class--
 */
 
@@ -2728,7 +2732,7 @@ static int IsZenithal( AstWcsMap *this, int *status ){
       if( p1 == 0.0 && p2 == 0.0 ) ret = 1;
 
    } else if( type == AST__SZP ) {
-      p3 = astGetPV( this, latax, 2 );
+      p3 = astGetPV( this, latax, 3 );
       if( p3 == AST__BAD ) p3 = 90.0;
       if( p3 == 90.0 || p3 == -90.0 ) ret = 1;
 
