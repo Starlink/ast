@@ -1,0 +1,1 @@
+The Epoch read from a FITS header now comes from the first of MJD-AVG, DATE-AVG, MJD-BEG, DATE-BEG, MJD-OBS and DATE-OBS that is present, so a header holding DATE-AVG, MJD-BEG or DATE-BEG may give a different Epoch from before. Writing a changed Epoch to a FitsChan that still holds these keywords now updates MJD-AVG and DATE-AVG, or adds DATE-AVG, to match.

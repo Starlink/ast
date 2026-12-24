@@ -2,7 +2,7 @@
 #   Title = "IAU (1958) galactic coordinates; zenithal equal area projection" 	# Title of coordinate system
 #   Naxes = 2 	# Number of coordinate axes
 #   Domain = "SKY" 	# Coordinate system domain
-#   Epoch = 1950 	# Besselian epoch of observation
+#   Epoch = 1989.9342933614491 	# Julian epoch of observation
 #   Lbl1 = "Galactic longitude" 	# Label for axis 1
 #   Lbl2 = "Galactic latitude" 	# Label for axis 2
 #   System = "GALACTIC" 	# Coordinate system type
@@ -39,7 +39,7 @@
 #         Title = "IAU (1958) galactic coordinates; zenithal equal area projection" 	# Title of coordinate system
           Naxes = 2 	# Number of coordinate axes
 #         Domain = "SKY" 	# Coordinate system domain
-          Epoch = 1950 	# Besselian epoch of observation
+          Epoch = 1989.9342933614491 	# Julian epoch of observation
 #         Lbl1 = "Galactic longitude" 	# Label for axis 1
 #         Lbl2 = "Galactic latitude" 	# Label for axis 2
           System = "GALACTIC" 	# Coordinate system type
