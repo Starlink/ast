@@ -49,6 +49,26 @@ for name, observer in OBSERVERS.items():
         print("  Carrington  %.6f %.6f" % (carr.lon.deg[i], carr.lat.deg[i]))
         print("  Stonyhurst  %.6f %.6f" % (hgs.lon.wrap_at("180d").deg[i], hgs.lat.deg[i]))
 
+# The first point as seen from the Earth at other dates.
+for date in ("1996-07-01T00:00:00", "2010-10-15T00:00:00", "2035-01-10T00:00:00", "2050-04-01T00:00:00"):
+    time = Time(date)
+    earth = get_earth(time)
+    hpc = frames.Helioprojective(obstime=time, observer=earth, rsun=RSUN)
+    carr = SkyCoord(TX[0], TY[0], frame=hpc).transform_to(frames.HeliographicCarrington(obstime=time, observer=earth, rsun=RSUN))
+    d = SkyCoord(TX[0], TY[0], 200 * u.R_sun, frame=hpc).transform_to(HCRS(obstime=time)).cartesian.xyz.to_value(u.m)
+    d = d - earth.transform_to(HCRS(obstime=time)).cartesian.xyz.to_value(u.m)
+    print("none, %s UTC (MJD %.9f TDB)" % (date, time.tdb.mjd))
+    print("  ICRS        %.6f %.6f" % (np.degrees(np.arctan2(d[1], d[0])) % 360, np.degrees(np.arcsin(d[2] / np.linalg.norm(d)))))
+    print("  Carrington  %.6f %.6f" % (carr.lon.deg, carr.lat.deg))
+
+# The points on the Sun seen by the second observer, as the Earth sees them.
+second = list(OBSERVERS.values())[1]
+seen = SkyCoord(TX, TY, frame=frames.Helioprojective(obstime=TIME, observer=second, rsun=RSUN))
+seen = seen.transform_to(frames.Helioprojective(obstime=TIME, observer=get_earth(TIME), rsun=RSUN))
+print("Second observer to the first, through the surface (HPC, deg)")
+for lon, lat in zip(seen.Tx.deg, seen.Ty.deg):
+    print("  %.9f %.9f" % ((lon + 180) % 360 - 180, lat))
+
 # Jupiter seen from the Earth, for the conversion between directions and positions on a flattened body.
 AU = 149597870.7
 C = 299792.458
