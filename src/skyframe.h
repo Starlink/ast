@@ -110,6 +110,8 @@
 *     24-DEC-2026 (TIMJ):
 *        Added the SunObsDist, SunObsLat, SunObsLon and SunRadius attributes,
 *        and the astSunObserver method.
+*     24-DEC-2026 (TIMJ):
+*        Added AST__SKYHPC and AST__SKYHPR.
 *-
 */
 
@@ -154,6 +156,11 @@
 #define AST__J2000         10
 #define AST__UNKNOWN       11
 #define AST__AZEL          12
+
+/* The helioprojective systems have a longer prefix because slamap.h uses
+   AST__HPC and AST__HPR to identify the systems used by astSTPConv. */
+#define AST__SKYHPC        13
+#define AST__SKYHPR        14
 
 /* Define constants used to size global arrays in this module. */
 /* Define other numerical constants for use in this module. */
