@@ -50,7 +50,8 @@
 *
 *     Finally, it checks the positions given by the header of an image with a
 *     CAR projection that has a distant reference pixel, and so has to be
-*     moved into the valid range of longitude.
+*     moved into the valid range of longitude, and of an image of the whole
+*     sky, which must not be moved even if the header does not give its size.
 
 *  Usage:
 *     testfitsaxes [directory]
@@ -1672,6 +1673,100 @@ static void testcar( void ) {
    }
 }
 
+/* Images with a CAR projection, in a header that may not give the size of the
+   image. The reference pixel can be at the centre of an image of the whole sky,
+   whose corners may be just outside the valid range of longitude, or a long way
+   from a small image, all of which is outside the range. */
+static void testcarsize( void ) {
+   static const struct {
+      const char *name;
+      int dim[ 2 ];
+      double crpix[ 2 ], cdelt, angle;
+   } image[] = {
+      { "allsky", { 360, 180 }, { 180.5, 90.5 }, 1.0, 0.0 },
+      { "allsky-extra", { 361, 181 }, { 181.0, 91.0 }, 1.0, 0.0 },
+      { "allsky-offset", { 360, 180 }, { 181.0, 91.0 }, 1.0, 0.0 },
+      { "allsky-chipass", { 5401, 1741 }, { 2701.0, 1351.0 }, 1.0/15.0, 0.0 },
+      { "allsky-tilted", { 360, 180 }, { 180.5, 90.5 }, 1.0, 1.0 },
+      { "allsky-tilted", { 360, 180 }, { 180.5, 90.5 }, 1.0, -1.0 },
+      { "allsky-diagonal", { 361, 181 }, { 181.0, 91.0 }, 1.0, 27.0 },
+      { "allsky-diagonal", { 361, 181 }, { 181.0, 91.0 }, 1.0, -27.0 },
+      { "allsky-turned", { 181, 361 }, { 91.0, 181.0 }, 1.0, 90.0 },
+      { "allsky-turned", { 181, 361 }, { 91.0, 181.0 }, 1.0, -90.0 },
+      { "partsky-turned", { 100, 100 }, { 61.4, 97.4 }, 2.0, -100.0 },
+      { "distant-left", { 20, 20 }, { -500.0, 10.0 }, 0.5, 0.0 },
+      { "distant-right", { 20, 20 }, { 500.0, 10.0 }, 0.5, 0.0 },
+      { "distant-tilted", { 20, 20 }, { 500.0, 10.0 }, 0.5, 10.0 },
+      { "distant-tilted", { 20, 20 }, { 500.0, 10.0 }, 0.5, -10.0 } };
+   const double crval1 = 200.0;
+
+/* Use both directions of longitude, with and without the size of the image. */
+   for( int i = 0; i < 4*(int) ( sizeof( image )/sizeof( image[ 0 ] ) ); i++ ) {
+      const char *test = image[ i/4 ].name;
+      const int *dim = image[ i/4 ].dim;
+      const double *crpix = image[ i/4 ].crpix;
+      const char *size = ( i & 1 ) ? "without" : "with";
+      double cdelt1 = ( i & 2 ) ? image[ i/4 ].cdelt : -image[ i/4 ].cdelt;
+      double angle = image[ i/4 ].angle*PI/180.0;
+      double cosa = cos( angle ), sina = sin( angle );
+      int bad = 0, good = 0;
+
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      if( !( i & 1 ) ) {
+         put( fc, "NAXIS1  = %d", dim[ 0 ] );
+         put( fc, "NAXIS2  = %d", dim[ 1 ] );
+      }
+      put( fc, "CTYPE1  = 'RA---CAR'" );
+      put( fc, "CTYPE2  = 'DEC--CAR'" );
+      put( fc, "CRPIX1  = %.17G", crpix[ 0 ] );
+      put( fc, "CRPIX2  = %.17G", crpix[ 1 ] );
+      put( fc, "CRVAL1  = %.17G", crval1 );
+      put( fc, "CRVAL2  = 0.0" );
+      put( fc, "CDELT1  = %.17G", cdelt1 );
+      put( fc, "CDELT2  = %.17G", image[ i/4 ].cdelt );
+      put( fc, "PC1_1   = %.17G", cosa );
+      put( fc, "PC1_2   = %.17G", -sina );
+      put( fc, "PC2_1   = %.17G", sina );
+      put( fc, "PC2_2   = %.17G", cosa );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header %s NAXIS cards cannot be read", size );
+         astEnd;
+         continue;
+      }
+
+/* Check positions over the whole of the image, except for any that are not in
+   the same turn as its centre, or are close to the edge of the map. The first
+   position is the centre. */
+      double centre = 0.0;
+      for( int j = 0; j <= 11*11; j++ ) {
+         double gx = 0.5 + dim[ 0 ]*( j ? ( ( j - 1 )%11 + 0.5 )/11.0 : 0.5 );
+         double gy = 0.5 + dim[ 1 ]*( j ? ( ( j - 1 )/11 + 0.5 )/11.0 : 0.5 );
+         double dx = gx - crpix[ 0 ], dy = gy - crpix[ 1 ], lon, lat;
+         double x = cdelt1*( cosa*dx - sina*dy );
+         double y = image[ i/4 ].cdelt*( sina*dx + cosa*dy );
+         if( j == 0 ) centre = 360.0*rint( x/360.0 );
+         if( fabs( x - centre ) > 179.9 || fabs( y ) > 89.9 ) continue;
+         astTran2( fs, 1, &gx, &gy, 1, &lon, &lat );
+         if( lon != AST__BAD && lat != AST__BAD &&
+             fabs( remainder( lon*180.0/PI - crval1 - x, 360.0 ) ) < 1.0E-9 &&
+             fabs( lat*180.0/PI - y ) < 1.0E-9 ) {
+            good++;
+         } else {
+            bad++;
+         }
+      }
+      if( bad || !good ) {
+         fail( test, "%d of %d positions are wrong in the header %s NAXIS "
+               "cards (CDELT1 = %g, angle = %g)", bad, bad + good, size, cdelt1,
+               image[ i/4 ].angle );
+      }
+      astEnd;
+   }
+}
+
 int main( int argc, char **argv ) {
    int status_value = 0;
    int *status = &status_value;
@@ -1700,6 +1795,7 @@ int main( int argc, char **argv ) {
    testunused();
    testnaxis();
    testcar();
+   testcarsize();
 
    if( oracle ) fclose( oracle );
    if( !astOK ) fail( "testfitsaxes", "an AST error was reported" );

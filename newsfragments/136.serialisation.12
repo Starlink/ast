@@ -1,0 +1,1 @@
+astRead now gives valid positions for an image of the whole sky with a CAR projection if the header has no NAXISi cards and the first pixel is just over 180 degrees from the reference pixel, for instance because the image has an extra column. Every position used to be undefined.

@@ -1844,6 +1844,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        graticule through 180 degrees.
 *        - SkyPole: use the same tolerance as WcsNatPole to see if the
 *        fiducial point is at a native pole.
+*     24-DEC-2026 (TIMJ):
+*        ShiftCAR: if the header does not give the size of an image, take the
+*        reference pixel to be at its centre, unless that would make the image
+*        more than 360 degrees across. It used the first pixel, which is just
+*        outside the valid range in many images of the whole sky, so every
+*        position in such an image was undefined.
 *class--
 */
 
@@ -2691,7 +2697,7 @@ static void SetItem( double ****, int, int, char, double, int * );
 static void SetItemC( char *****, int, int, char, const char *, int * );
 static void SetSourceFile( AstChannel *, const char *, int * );
 static void SetValue( AstFitsChan *, const char *, void *, int, const char *, int * );
-static void ShiftCAR( AstFitsChan *, AstFitsChan *, int, const char *, const char *, int * );
+static void ShiftCAR( AstFitsChan *, AstFitsChan *, int, int, const char *, const char *, int * );
 static void ShowFits( AstFitsChan *, int * );
 static void Shpc1( double, double, int, double *, double *, int * );
 static void SinkWrap( void (*)( const char * ), const char *, int * );
@@ -32979,7 +32985,8 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 }
 
 static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
-                      const char *method, const char *class, int *status ){
+                      int axlat, const char *method, const char *class,
+                      int *status ){
 /*
 *  Name:
 *     ShiftCAR
@@ -32993,7 +33000,8 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
 *  Synopsis:
 *     #include "fitschan.h"
 *     void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
-*                    const char *method, const char *class, int *status )
+*                    int axlat, const char *method, const char *class,
+*                    int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -33011,6 +33019,11 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
 *     to the pixel axes. So the number of turns, and the change in CRPIX,
 *     are both found using the whole of the PCi_j matrix.
 *
+*     If the header does not give the size of the image, the reference pixel
+*     is taken to be at its centre, unless the image would then be more than
+*     360 degrees across. The reference pixel is then taken to be a long way
+*     from the image, and the first pixel is used in place of the centre.
+*
 *     Only the primary axis description is changed.
 
 *  Parameters:
@@ -33023,6 +33036,8 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
 *        form. The new CRPIX values are stored here.
 *     axlon
 *        Zero based index of the longitude axis.
+*     axlat
+*        Zero based index of the latitude axis.
 *     method
 *        Pointer to a string holding the name of the calling method.
 *     class
@@ -33041,9 +33056,12 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
    double *mat;        /* Matrix giving degrees (etc) per pixel */
    double *shift;      /* Change in each CRPIX value */
    double cdelt;       /* CDELT value for the current world axis */
+   double scale;       /* Size of a pixel along the current pixel axis */
    double turns;       /* Number of complete turns to remove */
    double x;           /* Native longitude at the centre of the image */
+   double xfirst;      /* Effect on "x" of using the first pixel instead */
    int dim;            /* Number of pixels along the current pixel axis */
+   int distant;        /* Is the reference pixel a long way from the image? */
    int i;              /* World axis index */
    int j;              /* Pixel axis index */
    int jlon;           /* Pixel axis that only affects longitude */
@@ -33057,7 +33075,7 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
    if( !astOK ) return;
 
 /* Find the highest axis index used by any of the relevant keywords. */
-   naxis = axlon + 1;
+   naxis = astMAX( axlon, axlat ) + 1;
    for( k = 0; k < 2; k++ ) {
       if( astKeyFields( k ? ret : this, "CTYPE%d", 1, ubnd, lbnd ) ) {
          naxis = astMAX( naxis, ubnd[ 0 ] );
@@ -33093,21 +33111,37 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
          }
       }
 
-/* Find the native longitude at the centre of the image. Use the bottom left
-   corner as a fallback on any pixel axis for which the image size is
-   unknown. */
+/* Find the native longitude at the centre of the image. If the image size is
+   unknown on any pixel axis, assume that the reference pixel is at the centre
+   of the image on such an axis. It has a native longitude of zero. */
       x = 0.0;
+      xfirst = 0.0;
+      distant = 0;
       for( j = 0; j < naxis; j++ ) {
          crpix[ j ] = 0.0;
          GetValue2( ret, this, FormatKey( "CRPIX", j + 1, -1, ' ', status ),
                     AST__FLOAT, (void *) ( crpix + j ), 0, method, class,
                     status );
-         if( !GetValue( this, FormatKey( "NAXIS", j + 1, -1, ' ', status ),
-                        AST__INT, &dim, 0, 0, method, class, status ) ) {
-            dim = 0;
+         if( GetValue( this, FormatKey( "NAXIS", j + 1, -1, ' ', status ),
+                       AST__INT, &dim, 0, 0, method, class, status ) ) {
+            x += mat[ axlon*naxis + j ]*( 0.5*( (double) dim + 1.0 ) - crpix[ j ] );
+
+/* This cannot be right if the reference pixel is before the start of the
+   image, or would make the image more than 360 degrees across. Images of the
+   whole sky often have an extra pixel, so allow for one at each end. */
+         } else {
+            xfirst += mat[ axlon*naxis + j ]*( 0.5 - crpix[ j ] );
+            scale = hypot( mat[ axlon*naxis + j ], mat[ axlat*naxis + j ] );
+            if( scale != 0.0 && ( crpix[ j ] < 0.5 ||
+                                  scale*( crpix[ j ] - 1.5 ) > 180.0 ) ) {
+               distant = 1;
+            }
          }
-         x += mat[ axlon*naxis + j ]*( 0.5*( (double) dim + 1.0 ) - crpix[ j ] );
       }
+
+/* In that case the reference pixel is a long way from the image, so use the
+   first pixel on every axis for which the image size is unknown. */
+      if( distant ) x += xfirst;
 
 /* Find the number of complete turns between this and the equivalent value in
    the range -180 to +180. Do nothing if it is zero. */
@@ -34314,7 +34348,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    [-180,+180]. If it is, we modify the CRPIX values by the number of
    pixels corresponding to 360 degrees of longitude in order to bring the
    array into the valid domain ([-180,+180]) of the projection. */
-         ShiftCAR( this, ret, axlon, method, class, status );
+         ShiftCAR( this, ret, axlon, axlat, method, class, status );
       }
 
 /* Replace RESTFREQ by RESTFRQ.
