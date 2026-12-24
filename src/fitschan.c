@@ -1946,6 +1946,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     24-DEC-2026 (TIMJ):
 *        Read the Epoch from DATE-AVG, MJD-BEG and DATE-BEG, in preference
 *        to MJD-OBS and DATE-OBS.
+*     24-DEC-2026 (TIMJ):
+*        When writing a date of observation, update any MJD-AVG or DATE-AVG
+*        card to agree with it, and add a DATE-AVG card if MJD-BEG or
+*        DATE-BEG would otherwise be read in preference to it. DATE-AVG
+*        holds the time of day for any date.
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
@@ -2709,6 +2714,7 @@ static int ComBlock( AstFitsChan *, int, const char *, const char *, int * );
 static int CountFields( const char *, char, const char *, const char *, int * );
 static int CrossOK( AstMapping *, const double *, const double *, const double *, int * );
 static int MjdToDateObs( double, char *, size_t, int * );
+static int MjdToIsoDate( double, char *, size_t, int * );
 static int DSSFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int EncodeFloat( char *, int, int, int, int, double, int * );
 static int EncodeValue( AstFitsChan *, char *, int, int, const char *, int * );
@@ -2752,6 +2758,7 @@ static int GetDefinedValue( AstFitsChan *, const char *, int, void *, const char
 static int GoodWarns( const char *, int * );
 static int HasAIPSSpecAxis( AstFitsChan *, const char *, const char *, int * );
 static int HasCard( AstFitsChan *, const char *, const char *, const char *, int * );
+static void UpdateDateAvg( AstFitsChan *, double, const char *, const char *, int * );
 static int IRAFFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int IsAIPSSpectral( const char *, int, char **, char **, int * );
 static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
@@ -4725,6 +4732,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
             SetValue( this, "MJD-OBS", (void *) &val, AST__FLOAT,
                       "Modified Julian Date of observation", status );
          }
+
+/* Do the same for the date keywords that take priority over these. */
+         UpdateDateAvg( this, val, method, class, status );
       }
 
 /* Spectral stuff.. */
@@ -5240,6 +5250,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
             SetValue( this, "MJD-OBS", (void *) &val, AST__FLOAT,
                       "Modified Julian Date of observation", status );
          }
+
+/* Do the same for the date keywords that take priority over these. */
+         UpdateDateAvg( this, val, method, class, status );
       }
 
 /* Projection parameters. */
@@ -8639,6 +8652,9 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
             SetValue( this, "MJD-OBS", (void *) &val, AST__FLOAT,
                       "Modified Julian Date of observation", status );
          }
+
+/* Do the same for the date keywords that take priority over these. */
+         UpdateDateAvg( this, val, method, class, status );
       }
 
 /* Rest frequency */
@@ -10650,11 +10666,83 @@ static int MjdToDateObs( double mjd, char *buf, size_t len, int *status ) {
 */
 
 /* Local Variables: */
+   double mjd99;              /* MJD at start of 1999 */
+   int iymdf[ 4 ];            /* Year, month, day and fraction */
+   int jj;                    /* Status of a date conversion */
+   int result;                /* Returned value */
+
+/* Create the string in the new format. This also establishes that the date
+   has a calendar equivalent. */
+   result = MjdToIsoDate( mjd, buf, len, status );
+   if( result ) {
+
+/* Find the MJD at the start of 1999. */
+      palCaldj( 99, 1, 1, &mjd99, &jj );
+
+/* Replace the string with one in the old format before then. */
+      if( mjd < mjd99 ) {
+         palDjcal( 0, mjd, iymdf, &jj );
+         if( jj == 0 ) {
+            (void) snprintf( buf, len, "%2.2d/%2.2d/%2.2d", iymdf[ 2 ],
+                             iymdf[ 1 ],
+                             iymdf[ 0 ] - ( ( iymdf[ 0 ] > 1999 ) ? 2000 : 1900 ) );
+         } else {
+            if( len > 0 ) buf[ 0 ] = 0;
+            result = 0;
+         }
+      }
+   }
+
+   return result;
+}
+
+static int MjdToIsoDate( double mjd, char *buf, size_t len, int *status ) {
+/*
+*  Name:
+*     MjdToIsoDate
+
+*  Purpose:
+*     Format a Modified Julian Date as a "ccyy-mm-ddThh:mm:ss.sss" string.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int MjdToIsoDate( double mjd, char *buf, size_t len, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function creates the string that represents a date in the
+*     "ccyy-mm-ddThh:mm:ss.sss" format used by FITS date keywords, whatever
+*     the date.
+
+*  Parameters:
+*     mjd
+*        The Modified Julian Date.
+*     buf
+*        Pointer to the buffer in which to return the null terminated
+*        string.
+*     len
+*        The length of the buffer. A string that does not fit is truncated.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if the string was created. Zero if the date has no
+*     calendar equivalent, either because the supplied value is undefined
+*     or because it is outside the range of dates that can be converted.
+*     The buffer then holds an empty string. Zero is also returned if an
+*     error has already occurred.
+*/
+
+/* Local Variables: */
    char sign[ 2 ];            /* Sign of the fraction of a day */
    double fd;                 /* Fraction of a day */
-   double mjd99;              /* MJD at start of 1999 */
    int ihmsf[ 4 ];            /* Hour, minute, second and fraction */
-   int iymdf[ 4 ];            /* Year, month, day and fraction */
+   int iymdf[ 3 ];            /* Year, month and day */
    int jj;                    /* Status of a date conversion */
    int result;                /* Returned value */
 
@@ -10669,31 +10757,15 @@ static int MjdToDateObs( double mjd, char *buf, size_t len, int *status ) {
    conversion functions do not check for this. */
    if( !astISFINITE( mjd ) || mjd == AST__BAD ) return result;
 
-/* Find the MJD at the start of 1999. */
-   palCaldj( 99, 1, 1, &mjd99, &jj );
-
-/* Use the old format before then. The conversion fails for a date
-   outside the range it supports, leaving the calendar date undefined. */
-   if( mjd < mjd99 ) {
-      palDjcal( 0, mjd, iymdf, &jj );
-      if( jj == 0 ) {
-         (void) snprintf( buf, len, "%2.2d/%2.2d/%2.2d", iymdf[ 2 ],
-                          iymdf[ 1 ],
-                          iymdf[ 0 ] - ( ( iymdf[ 0 ] > 1999 ) ? 2000 : 1900 ) );
-         result = 1;
-      }
-
-/* Otherwise use the new format. */
-   } else {
-      palDjcl( mjd, iymdf, iymdf+1, iymdf+2, &fd, &jj );
-      if( jj == 0 ) {
-         palDd2tf( 3, fd, sign, ihmsf );
-         (void) snprintf( buf, len,
-                          "%4.4d-%2.2d-%2.2dT%2.2d:%2.2d:%2.2d.%3.3d",
-                          iymdf[0], iymdf[1], iymdf[2], ihmsf[0], ihmsf[1],
-                          ihmsf[2], ihmsf[3] );
-         result = 1;
-      }
+/* The conversion fails for a date outside the range it supports, leaving
+   the calendar date undefined. */
+   palDjcl( mjd, iymdf, iymdf+1, iymdf+2, &fd, &jj );
+   if( jj == 0 ) {
+      palDd2tf( 3, fd, sign, ihmsf );
+      (void) snprintf( buf, len, "%4.4d-%2.2d-%2.2dT%2.2d:%2.2d:%2.2d.%3.3d",
+                       iymdf[0], iymdf[1], iymdf[2], ihmsf[0], ihmsf[1],
+                       ihmsf[2], ihmsf[3] );
+      result = 1;
    }
 
    return result;
@@ -21962,6 +22034,9 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
          SetValue( this, "MJD-OBS", (void *) &val, AST__FLOAT,
                    "Modified Julian Date of observation", status );
       }
+
+/* Do the same for the date keywords that take priority over these. */
+      UpdateDateAvg( this, val, method, class, status );
    }
 
 /* If we get here we have succeeded. */
@@ -27990,6 +28065,10 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
                SetValue( this, "DATE-OBS", &cval, AST__STRING,
                          "Date of observation", status );
             }
+
+/* Any date keywords left in the header that take priority over these must
+   agree with them. */
+            UpdateDateAvg( this, val, method, class, status );
          }
       } else if( val != AST__BAD && !astEQUAL( val, primdt ) ){
          ok = 0;
@@ -38855,6 +38934,132 @@ static int Use( AstFitsChan *this, int set, int helpful, int *status ) {
    return result;
 }
 
+static void UpdateDateAvg( AstFitsChan *this, double mjd, const char *method,
+                           const char *class, int *status ){
+
+/*
+*  Name:
+*     UpdateDateAvg
+
+*  Purpose:
+*     Make the average date keywords agree with a date of observation.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void UpdateDateAvg( AstFitsChan *this, double mjd, const char *method,
+*                         const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     When a header is read, MJD-AVG, DATE-AVG, MJD-BEG and DATE-BEG are all
+*     used in preference to MJD-OBS and DATE-OBS. This function is called
+*     after MJD-OBS or DATE-OBS has been written, to ensure that any of
+*     those keywords still in the FitsChan do not hide the new date:
+*
+*     - Any MJD-AVG or DATE-AVG card that differs from the new date is
+*     updated.
+*     - Otherwise, if neither is present but the first usable one of MJD-BEG
+*     and DATE-BEG differs from the new date, a DATE-AVG card is added.
+*
+*     A card with no value counts as present but differing if it is MJD-AVG
+*     or DATE-AVG, and as unusable if it is MJD-BEG or DATE-BEG.
+*
+*     MJD-BEG and DATE-BEG are never changed. Dates that agree to within
+*     1.0E-7 days are not considered to differ. DATE-AVG is written in the
+*     "ccyy-mm-ddThh:mm:ss.sss" format whatever the date, so that it holds
+*     the time of day.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan.
+*     mjd
+*        The date that has been written, as a Modified Julian Date in the
+*        timescale given by TIMESYS.
+*     method
+*        Pointer to string holding name of calling method.
+*     class
+*        Pointer to string holding the object class.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   astDECLARE_GLOBALS         /* Declare the thread specific global data */
+   char combuf[ 80 ];         /* Buffer for the date string */
+   const char *cval;          /* String keyword value */
+   double dval;               /* Date held by a keyword */
+   double mjdbeg;             /* Date of the start of the observation */
+   int has_date;              /* Is there a DATE-AVG card? */
+   int has_mjd;               /* Is there an MJD-AVG card? */
+   int old_ignore_used;       /* Original value of variable ignore_used */
+   int write;                 /* Write a DATE-AVG card? */
+
+/* Check the inherited status. */
+   if( !astOK ) return;
+
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this);
+
+/* Include cards that have been read into an AST object. */
+   old_ignore_used = ignore_used;
+   ignore_used = 0;
+
+   has_mjd = HasCard( this, "MJD-AVG", method, class, status );
+   has_date = HasCard( this, "DATE-AVG", method, class, status );
+   write = 0;
+
+/* Update an MJD-AVG card that differs from the supplied date, or that does
+   not hold a number. */
+   if( has_mjd ) {
+      if( !GetDefinedValue( this, "MJD-AVG", AST__FLOAT, (void *) &dval,
+                            method, class, status ) ||
+          fabs( dval - mjd ) > 1.0E-7 ) {
+         SetValue( this, "MJD-AVG", (void *) &mjd, AST__FLOAT,
+                   "Average Modified Julian Date of observation", status );
+      }
+   }
+
+/* Similarly for a DATE-AVG card. */
+   if( has_date ) {
+      dval = AST__BAD;
+      if( GetDefinedValue( this, "DATE-AVG", AST__STRING, (void *) &cval,
+                           method, class, status ) ) {
+         dval = DateObs( cval, status );
+      }
+      write = ( dval == AST__BAD || fabs( dval - mjd ) > 1.0E-7 );
+
+/* If there is neither, the start date is what would be read in preference
+   to the supplied date. */
+   } else if( !has_mjd ) {
+      mjdbeg = AST__BAD;
+      if( !GetDefinedValue( this, "MJD-BEG", AST__FLOAT, (void *) &mjdbeg,
+                            method, class, status ) &&
+          GetDefinedValue( this, "DATE-BEG", AST__STRING, (void *) &cval,
+                           method, class, status ) ) {
+         mjdbeg = DateObs( cval, status );
+      }
+      write = ( mjdbeg != AST__BAD && fabs( mjdbeg - mjd ) > 1.0E-7 );
+   }
+
+/* Format the date after rounding it to the nearest millisecond, the
+   precision of the string. Otherwise a time just before midnight is
+   written as hour 24, which cannot be read. */
+   if( write && MjdToIsoDate( floor( mjd*86400000.0 + 0.5 )/86400000.0,
+                              combuf, sizeof( combuf ), status ) ) {
+      cval = combuf;
+      SetValue( this, "DATE-AVG", (void *) &cval, AST__STRING,
+                "Average date of observation", status );
+   }
+
+/* Reinstate the original value of the ignore_used flag. */
+   ignore_used = old_ignore_used;
+}
+
 static int Ustrcmp( const char *a, const char *b, int *status ){
 /*
 *  Name:
@@ -41325,6 +41530,13 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
          val = GetItem( &(store->mjdavg), 0, 0, ' ', NULL, method, class, status );
          if( val != AST__BAD ) SetValue( this, "MJD-AVG", &val, AST__FLOAT,
                                          "Average Modified Julian Date of observation", status );
+
+/* Any date keywords left in the header that take priority over those
+   written above must agree with them. The average date is used if there is
+   one, since MJD-AVG has been written with it. */
+         if( val == AST__BAD ) val = GetItem( &(store->mjdobs), 0, 0, s, NULL,
+                                              method, class, status );
+         if( val != AST__BAD ) UpdateDateAvg( this, val, method, class, status );
 
 /* Store the timescale in TIMESYS. */
          cval = GetItemC( &(store->timesys), 0, 0, s, NULL, method, class, status );
