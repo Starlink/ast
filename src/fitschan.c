@@ -2009,6 +2009,18 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        - SIPIntWorld: allow for these complete turns, so that such a map is
 *        written with its SIP distortion.
 *     25-DEC-2026 (TIMJ):
+*        Added IsGdalMap, which recognises the headers that GDAL writes for
+*        maps of the Moon, the planets and other bodies. Many of the positions
+*        in them are wrong, so issue the new "BadGDAL" warning, which is
+*        included in the default value of Warnings. Take longitude to increase
+*        to the east if the three radii in such a header are equal, unless it
+*        has a WCSNAME, CUNIT1 or CUNIT2 card copied from another file.
+*        - WcsFromStore: when writing a map of a body other than the Sun over
+*        a header that has a PCi_j card for an element with the default value,
+*        give the card that value. North and south were exchanged when the
+*        header was read again if it still had the PC2_2 value of -1 that GDAL
+*        always writes. Remove any repeated PCi_j cards.
+*     25-DEC-2026 (TIMJ):
 *        AddVersion: do not describe positions on a body if the size of the
 *        image is not known, and either the type of latitude has been changed
 *        or heliographic coordinates have been found from the direction in
@@ -2134,7 +2146,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
    number of axes that the FITS standard allows an array to have, and the
    largest axis number that fits in a keyword such as CTYPEn. */
 #define MXWCSAXES         999
-#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit badsunobs nolondir badbody "
+#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit badsunobs nolondir badbody badgdal "
 #define NPFIT             10
 #define SPD               86400.0
 #define FL  1.0/298.257  /*  Reference spheroid flattening factor */
@@ -2849,6 +2861,7 @@ static void UpdateDateAvg( AstFitsChan *, double, const char *, const char *, in
 static int IRAFFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int IsAIPSSpectral( const char *, char **, char **, int * );
 static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
+static int IsGdalMap( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int IsGLS( FitsStore *, int, int, char, const char *, const char *, int * );
 static int IsMapLinear( AstMapping *, const double [], const double [], int, double, int *, int * );
 static int IsShifted( FitsStore *, int, int, char, const char *, const char *, int * );
@@ -23937,6 +23950,131 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
    return astOK ? result : 0;
 }
 
+static int IsGdalMap( AstFitsChan *this, FitsStore *store, const char *method,
+                      const char *class, int *status ) {
+/*
+*  Name:
+*     IsGdalMap
+
+*  Purpose:
+*     See if a header was written by GDAL for a map of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     int IsGdalMap( AstFitsChan *this, FitsStore *store, const char *method,
+*                    const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The GDAL library does not name itself in the headers that it writes for
+*     maps of the Moon, the planets and other bodies, but it always writes the
+*     same combination of keywords, which no other software is known to write.
+*     This function looks for all of these in the values that were read from a
+*     header:
+*
+*     - A primary description with CTYPEi and CRPIXj values for two axes, and
+*     no alternate description. The first axis is longitude, with the code of
+*     the Moon or of a planet and one of the five projections that GDAL can
+*     describe.
+*
+*     - A_RADIUS, B_RADIUS and C_RADIUS, with the same value for the first two.
+*
+*     - All four elements of the PCi_j matrix. PC1_1 is always 1 and PC2_2 is
+*     always -1. Since GDAL expects the first row of an image to be at the top,
+*     CDELT2 is negative as well. Any other software that wanted latitude to
+*     increase with pixel number would use neither of these signs.
+*
+*     A header is only accepted if it has all of them, since the direction of
+*     longitude would be wrong if it came from other software.
+*
+*     GDAL copies any other cards that it finds in the image that it is given.
+*     So a header may be missed, for instance if this image had a third axis.
+
+*  Parameters:
+*     this
+*        The FitsChan from which the keywords were read.
+*     store
+*        A structure containing values for FITS keywords relating to the World
+*        Coordinate System. It should hold a primary description of a map of
+*        a body other than the Sun, and radii that have been checked by
+*        function PlanetRadii.
+*     method
+*        The calling method. Used only in error messages.
+*     class
+*        The object class. Used only in error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the header seems to have been written by GDAL, and zero
+*     otherwise.
+*/
+
+/* Local Variables: */
+   char code[ 3 ];               /* The code of the body in CTYPE1 */
+   const char *ctype;            /* The value of CTYPE1 */
+   double a;                     /* The value of A_RADIUS */
+   double b;                     /* The value of B_RADIUS */
+   double cdelt;                 /* The value of CDELT2 */
+   double pc[ 2 ][ 2 ];          /* The PCi_j matrix */
+   int i;                        /* Loop count */
+   int j;                        /* Loop count */
+   int result;                   /* Returned value */
+
+/* The projections that GDAL can describe. */
+   static const char *const projs[] = { "CAR", "MER", "SFL", "SIN", "STG" };
+   static const int nproj = sizeof( projs )/sizeof( *projs );
+
+/* Check the global error status. */
+   if( !astOK ) return 0;
+
+/* Check that two axes are described, and that there is no alternate
+   description. */
+   if( store->naxis != 2 ||
+       GetMaxI( (double ****) &(store->ctype), ' ', status ) != 1 ||
+       GetMaxS( (double ****) &(store->ctype), status ) != ' ' ||
+       GetMaxS( &(store->crval), status ) != ' ' ) return 0;
+
+/* Check the first axis. The other must be the latitude that goes with it, or
+   the header would not describe a map. */
+   ctype = GetItemC( &(store->ctype), 0, 0, ' ', NULL, method, class, status );
+   if( !ctype || strlen( ctype ) != 8 || strncmp( ctype + 2, "LN-", 3 ) ) {
+      return 0;
+   }
+   code[ 0 ] = ctype[ 0 ];
+   code[ 1 ] = ctype[ 1 ];
+   code[ 2 ] = '\0';
+   if( PlanetCode( code, status ) != 1 ) return 0;
+   for( i = 0; i < nproj && strcmp( ctype + 5, projs[ i ] ); i++ );
+   if( i == nproj ) return 0;
+
+/* Check the numbers. A value that is not in the header is AST__BAD, and so are
+   all of the radii if A_RADIUS or C_RADIUS is not usable. GDAL writes the
+   constants exactly, so no tolerance is needed. The matrix in the FitsStore may
+   have been found from keywords such as CDi_j, so look for the cards as
+   well. */
+   a = GetItem( &(store->aradius), 0, 0, ' ', NULL, method, class, status );
+   b = GetItem( &(store->bradius), 0, 0, ' ', NULL, method, class, status );
+   cdelt = GetItem( &(store->cdelt), 1, 0, ' ', NULL, method, class, status );
+   result = a != AST__BAD && a == b && cdelt != AST__BAD && cdelt < 0.0;
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 2; j++ ) {
+         pc[ i ][ j ] = GetItem( &(store->pc), i, j, ' ', NULL, method, class,
+                                 status );
+         if( pc[ i ][ j ] == AST__BAD ||
+             !HasCard( this, FormatKey( "PC", i + 1, j + 1, ' ', status ),
+                       method, class, status ) ) result = 0;
+      }
+   }
+   if( pc[ 0 ][ 0 ] != 1.0 || pc[ 1 ][ 1 ] != -1.0 ) result = 0;
+
+   return astOK ? result : 0;
+}
+
 static int IsSkyOff( AstFrameSet *fset, int iframe, int *status ){
 /*
 *  Name:
@@ -29046,6 +29184,21 @@ static void PlanetTypes( AstFitsChan *this, FitsStore *store, char s,
 *     is not given, LonDir is left unset, so that it has the default value for
 *     the body. This follows the recommendations of the IAU.
 *
+*     A "BadGDAL" warning is issued if the header was written by GDAL (see
+*     function IsGdalMap), because many of the positions that GDAL writes are
+*     wrong. Nothing in the header shows whether they are, so they are not
+*     changed.
+*
+*     GDAL never gives the direction. The coordinate systems of the IAU that it
+*     uses for the planets increase to the west only if the body is not a
+*     sphere, but the header does not say which of them was used. So LonDir is
+*     set to "East" if the three radii are equal. This is wrong for a few
+*     satellites that have such a system for a sphere, but GDAL describes all
+*     satellites except the Moon as the Earth. It is not done if there is a
+*     WCSNAME, CUNIT1 or CUNIT2 keyword. GDAL does not write these itself, but
+*     copies them from a FITS file, together with the coordinates. The
+*     direction is then the one that such a file has without GDAL.
+*
 *     Many headers do not say that they use another direction for
 *     planetographic longitude. So a "NoLonDir" warning is issued if the
 *     direction is not given and the latitudes are planetographic, if the
@@ -29074,22 +29227,58 @@ static void PlanetTypes( AstFitsChan *this, FitsStore *store, char s,
 */
 
 /* Local Variables: */
-   char buf[ 400 ];              /* Buffer for warning message */
+   char buf[ 600 ];              /* Buffer for warning message */
    const char *name;             /* The value of WCSNAME */
+   const char *object;           /* The value of OBJECT */
+   int east;                     /* Is it set to "East" for a map from GDAL? */
+   int given;                    /* Does WCSNAME give the direction? */
    int known;                    /* Is this a known body? */
    int lattype;                  /* Type of latitude */
    int londir;                   /* Direction of longitude */
+   size_t nc;                    /* Number of characters in the message */
 
 /* Check the global error status. */
    if( !astOK ) return;
 
    name = GetItemC( &(store->wcsname), 0, 0, s, NULL, method, class, status );
-   if( NameTypes( name ? name : "", &lattype, &londir, status ) ) {
-      astSetLatType( frm, lattype );
-      astSetLonDir( frm, londir );
+   given = NameTypes( name ? name : "", &lattype, &londir, status );
+   astSetLatType( frm, lattype );
+   if( given ) astSetLonDir( frm, londir );
 
-   } else {
-      astSetLatType( frm, lattype );
+   if( IsGdalMap( this, store, method, class, status ) ) {
+      east = !name &&
+             !GetItemC( &(store->cunit), 0, 0, ' ', NULL, method, class,
+                        status ) &&
+             !GetItemC( &(store->cunit), 1, 0, ' ', NULL, method, class,
+                        status ) &&
+             GetItem( &(store->aradius), 0, 0, ' ', NULL, method, class,
+                      status ) ==
+             GetItem( &(store->cradius), 0, 0, ' ', NULL, method, class,
+                      status );
+      if( east ) astSetLonDir( frm, AST__EASTLON );
+
+      snprintf( buf, sizeof( buf ), "The header seems to have been written by "
+                "GDAL. The positions that GDAL writes are often wrong, for "
+                "instance if the map is not centred on longitude zero and the "
+                "equator, or if the body is not a sphere. Check them against "
+                "features with known coordinates.%s", east ? " Longitudes have "
+                "been assumed to increase to the east." : "" );
+
+/* Give both names if OBJECT is not that of the body in the CTYPE values. */
+      object = GetItemC( &(store->object), 0, 0, ' ', NULL, method, class,
+                         status );
+      while( object && isspace( (unsigned char) *object ) ) object++;
+      if( object && *object && !astChrMatch( object, astGetBody( frm ) ) ) {
+         nc = strlen( buf );
+         snprintf( buf + nc, sizeof( buf ) - nc, " The header has "
+                   "OBJECT='%.70s', but the CTYPE values are those of a map "
+                   "of %s.", object, astGetBody( frm ) );
+      }
+      Warn( this, "badgdal", buf, method, class, status );
+   }
+
+/* If the direction has not been set, use the default. */
+   if( !given ) {
       londir = astGetLonDir( frm );
       known = ( astBodyByName( astGetBody( frm ) ) != NULL );
       if( lattype == AST__GRAPHIC && ( londir == AST__WESTLON ||
@@ -43389,6 +43578,22 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
                      if( astEQUAL( val, 0.0 ) ) val = AST__BAD;
                   }
                }
+
+/* A default value is only written if a map of a body other than the Sun is
+   written over a header that has a card for this element. The old value would
+   otherwise be used when the header is read, such as the PC2_2 value of -1 in
+   every map from GDAL. The card cannot be removed, because any CROTAi, PCjjjiii
+   or CDi_j cards in the header are ignored as long as there is a PCi_j card.
+   If the card is repeated, only leave the one that SetValue will replace. */
+               if( strchr( store->planets, s ) ) {
+                  RemoveCards( this, FormatKey( "PC", i + 1, j + 1, s, status ),
+                               1, method, class, status );
+                  if( val == AST__BAD &&
+                      HasCard( this, FormatKey( "PC", i + 1, j + 1, s, status ),
+                               method, class, status ) ) {
+                     val = ( i == j ) ? 1.0 : 0.0;
+                  }
+               }
                if( val != AST__BAD ) {
                   SetValue( this, FormatKey( "PC", i + 1, j + 1, s, status ), &val,
                             AST__FLOAT, "Transformation matrix element", status );
@@ -48467,7 +48672,10 @@ f     data will be written to the FitsChan and AST_WRITE will return
 *     and is left unset if it contains neither or both, so that it has its
 *     default value. Case is ignored. The "NoLonDir" warning (see attribute
 *     Warnings) is issued if this default may not be what the author of the
-*     header intended.
+*     header intended. If the header seems to have been written by the GDAL
+*     library, the "BadGDAL" warning is issued. LonDir is then set to "East" if
+*     the three radii are equal and there is no WCSNAME, CUNIT1 or CUNIT2
+*     keyword.
 *
 *     WCSNAME is always written for these axes, and always gives the type and
 *     the direction. It holds the Title of the BodyFrame if that has been
@@ -49756,7 +49964,8 @@ astMAKE_TEST(FitsChan,AltAxes,( this->altaxes != INT_MAX ))
 *     AllWarnings attribute for a list of the currently defined names).
 *     Each name indicates a condition which should be reported. The default
 *     value for Warnings is the string "BadKeyName BadKeyValue Tnx Zpx
-*     BadCel BadMat BadPV BadCTYPE BadUnit BadSunObs BadBody NoLonDir".
+*     BadCel BadMat BadPV BadCTYPE BadUnit BadSunObs BadBody NoLonDir
+*     BadGDAL".
 *
 *     The text of any warning will be stored within the FitsChan in the
 *     form of one or more new header cards with keyword ASTWARN. If
@@ -49790,9 +49999,9 @@ astMAKE_CLEAR(FitsChan,Warnings,warnings,astFree( this->warnings ))
 
 /* If the Warnings value is not set, supply a default in the form of a
    pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
-   BadCTYPE BadUnit BadSunObs BadBody NoLonDir". */
+   BadCTYPE BadUnit BadSunObs BadBody NoLonDir BadGDAL". */
 astMAKE_GET(FitsChan,Warnings,const char *,NULL,( this->warnings ? this->warnings :
-                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit BadSunObs BadBody NoLonDir" ))
+                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit BadSunObs BadBody NoLonDir BadGDAL" ))
 
 /* Set a Warnings value by freeing any previously allocated memory, allocating
    new memory, storing the string and saving the pointer to the copy.
@@ -49858,6 +50067,18 @@ astMAKE_TEST(FitsChan,Warnings,( this->warnings != NULL ))
 *     non-Native encoded FitsChan if an illegal algorithm code is specified
 *     by a CTYPE keyword, and the illegal code can be converted to an
 *     equivalent legal code.
+*
+*     - "BadGDAL": This condition arises when reading a FrameSet from a
+*     non-Native encoded FitsChan if the header seems to have been written by
+*     the GDAL library for a map of a planet, the Moon or another body. The
+*     positions that such a header gives are often wrong, and cannot be
+*     corrected. GDAL does not say whether longitude increases to the east or
+*     to the west. If the three radii in the header are equal, it is assumed
+*     to increase to the east, and the LonDir attribute of the BodyFrame is
+*     set to "East". This is not done if there is a WCSNAME, CUNIT1 or CUNIT2
+*     keyword, which GDAL can copy from another FITS file. In that case, or if
+*     the radii are not equal, the direction is found as for any other header
+*     (see condition "NoLonDir").
 *
 *     - "BadKeyName": This condition arises if a FITS keyword name is
 *     encountered that contains an illegal character (i.e. one not allowed
@@ -49939,7 +50160,8 @@ f     used for an equatorial co-ordinate system within AST_READ, due to no
 *     not say whether longitude increases to the east or to the west. The
 *     default value of the LonDir attribute of the BodyFrame is then assumed.
 *     The condition is only reported if that value is "West", or if the body is
-*     a satellite that is not known to AST.
+*     a satellite that is not known to AST. It is not reported if the direction
+*     has been found in another way (see condition "BadGDAL").
 *
 *     - "NoLonpole": This condition arises if a default value is used for
 c     the LONPOLE keyword within astRead, due to no value being present

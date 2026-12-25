@@ -7604,6 +7604,579 @@ static void test_planet_odd( void ) {
    astEnd;
 }
 
+/* The header that GDAL 3.13.4 writes for a map of the whole of Mars, taken as a
+   sphere. */
+static const char *const gdal_map =
+   "NAXIS1  =                  360\n"
+   "NAXIS2  =                  180\n"
+   "OBJECT  = 'Mars    '\n"
+   "A_RADIUS=             3396190.\n"
+   "B_RADIUS=             3396190.\n"
+   "C_RADIUS=             3396190.\n"
+   "CTYPE1  = 'MALN-CAR'\n"
+   "CTYPE2  = 'MALT-CAR'\n"
+   "CRVAL1  =                   0.\n"
+   "CRVAL2  =                   0.\n"
+   "CRPIX1  =                180.5\n"
+   "CRPIX2  =                 90.5\n"
+   "CDELT1  =                   1.\n"
+   "CDELT2  =                  -1.\n"
+   "PC1_1   =                   1.\n"
+   "PC1_2   =                   0.\n"
+   "PC2_1   =                  -0.\n"
+   "PC2_2   =                  -1.\n";
+
+/* Part of the text of the warning about such a header. */
+#define FROM_GDAL "seems to have been written by GDAL"
+
+/* Get this header after some changes. A line that starts with a hyphen removes
+   the card for a keyword. Any other line replaces the card for the same
+   keyword, or is added at the end if there is none. */
+static AstFitsChan *gdal_header( const char *changes ) {
+   AstFitsChan *result = astFitsChan( NULL, NULL, " " );
+   char card[ 81 ];
+   char name[ 9 ];
+   const char *end;
+   int found;
+   int remove;
+
+   put_cards( result, gdal_map );
+   for( ; ( end = strchr( changes, '\n' ) ); changes = end + 1 ) {
+      remove = ( *changes == '-' );
+      if( remove ) changes++;
+      snprintf( card, sizeof( card ), "%.*s", (int)( end - changes ),
+                changes );
+      snprintf( name, sizeof( name ), "%.8s", card );
+      name[ strcspn( name, " =" ) ] = '\0';
+      astClear( result, "Card" );
+      found = astFindFits( result, name, NULL, 0 );
+      if( remove ) {
+         check( name, found, 1, 0.0 );
+         astDelFits( result );
+      } else {
+         if( !found ) astSetI( result, "Card", astGetI( result, "Ncard" ) + 1 );
+         astPutFits( result, card, found );
+      }
+   }
+   check_error( "changes", 0 );
+   return result;
+}
+
+/* GDAL does not name itself in a header, and does not give the direction of
+   longitude, but it writes a combination of keywords that can be
+   recognised. */
+static void test_gdal( void ) {
+
+/* Headers that GDAL can have written. */
+   static const struct {
+      const char *changes;
+      const char *body;
+      const char *code;
+      const char *londir;
+      int nolondir;            /* Is there a NoLonDir warning as well? */
+   } maps[] = {
+      { "", "Mars", "MA", "East", 0 },
+
+/* If the body is not a sphere, the map may use the system of the IAU in which
+   longitude increases to the west. */
+      { "C_RADIUS= 3376200.\n", "Mars", "MA", "West", 1 },
+      { "C_RADIUS= 3396189.5\n", "Mars", "MA", "West", 1 },
+
+/* Every body that GDAL can name. */
+      { "OBJECT  = 'Moon'\nCTYPE1  = 'SELN-CAR'\nCTYPE2  = 'SELT-CAR'\n",
+        "Moon", "SE", "East", 0 },
+      { "OBJECT  = 'Moon'\nCTYPE1  = 'SELN-CAR'\nCTYPE2  = 'SELT-CAR'\n"
+        "C_RADIUS= 3376200.\n", "Moon", "SE", "East", 0 },
+      { "OBJECT  = 'Mercury'\nCTYPE1  = 'MELN-CAR'\nCTYPE2  = 'MELT-CAR'\n",
+        "Mercury", "ME", "East", 0 },
+      { "OBJECT  = 'Venus'\nCTYPE1  = 'VELN-CAR'\nCTYPE2  = 'VELT-CAR'\n",
+        "Venus", "VE", "East", 0 },
+      { "OBJECT  = 'Jupiter'\nCTYPE1  = 'JULN-CAR'\nCTYPE2  = 'JULT-CAR'\n",
+        "Jupiter", "JU", "East", 0 },
+      { "OBJECT  = 'Saturn'\nCTYPE1  = 'SALN-CAR'\nCTYPE2  = 'SALT-CAR'\n",
+        "Saturn", "SA", "East", 0 },
+      { "OBJECT  = 'Uranus'\nCTYPE1  = 'URLN-CAR'\nCTYPE2  = 'URLT-CAR'\n",
+        "Uranus", "UR", "East", 0 },
+      { "OBJECT  = 'Neptune'\nCTYPE1  = 'NELN-CAR'\nCTYPE2  = 'NELT-CAR'\n",
+        "Neptune", "NE", "East", 0 },
+      { "OBJECT  = 'Earth'\nCTYPE1  = 'EALN-CAR'\nCTYPE2  = 'EALT-CAR'\n",
+        "Earth", "EA", "East", 0 },
+
+/* Every projection that it writes. */
+      { "CTYPE1  = 'MALN-SFL'\nCTYPE2  = 'MALT-SFL'\n", "Mars", "MA", "East",
+        0 },
+      { "CTYPE1  = 'MALN-MER'\nCTYPE2  = 'MALT-MER'\n", "Mars", "MA", "East",
+        0 },
+      { "CTYPE1  = 'MALN-SIN'\nCTYPE2  = 'MALT-SIN'\nCDELT1  = 0.5\n"
+        "CDELT2  = -0.5\n", "Mars", "MA", "East", 0 },
+      { "CTYPE1  = 'MALN-STG'\nCTYPE2  = 'MALT-STG'\nCRVAL2  = 90.\n", "Mars",
+        "MA", "East", 0 },
+
+/* Another geotransform, the same numbers in another form, and cards that have
+   been added or removed by other software. GDAL copies any cards that it does
+   not use from the image that it was given. */
+      { "PC1_2   =    0.333333333333333\nPC2_1   =   -0.333333333333333\n",
+        "Mars", "MA", "East", 0 },
+      { "CDELT1  =                  0.9\nCDELT2  =                 -0.9\n",
+        "Mars", "MA", "East", 0 },
+      { "PC1_1   = 1\nPC1_2   = 0\nPC2_1   = 0\nPC2_2   = -1\nCDELT2  = -1\n",
+        "Mars", "MA", "East", 0 },
+      { "-OBJECT\nDATE-OBS= '2020-01-01'\nLONPOLE = 0.0\n", "Mars", "MA",
+        "East", 0 },
+      { "CROTA2  = 20.\n", "Mars", "MA", "East", 0 },
+      { "CROTA1  = '20.'\nCROTA2  = '20.'\n", "Mars", "MA", "East", 0 },
+      { "PC001002= 0.3\n", "Mars", "MA", "East", 0 },
+      { "CD1_1   = 1.\nCD1_2   = 0.3\nCD2_2   = -1.\n", "Mars", "MA", "East",
+        0 },
+
+/* The form of the cards after GDAL has changed a file. */
+      { "CRVAL1  = '0.      '\nCRVAL2  = '0.      '\nCRPIX1  = '180.5   '\n"
+        "CRPIX2  = '90.5    '\nCDELT1  = '1.      '\nCDELT2  = '-1.     '\n"
+        "PC1_1   = '1.      '\nPC1_2   = '0.      '\nPC2_1   = '-0.     '\n"
+        "PC2_2   = '-1.     '\nA_RADIUS= '3396190.'\nB_RADIUS= '3396190.'\n"
+        "C_RADIUS= '3396190.'\n", "Mars", "MA", "East", 0 },
+
+/* An image with several bands. */
+      { "NAXIS3  = 3\n", "Mars", "MA", "East", 0 }
+   };
+
+/* The changes that show that a header is not from GDAL. The direction is then
+   the one that the IAU recommends, with a warning. */
+   static const char *const others[] = {
+      "PC2_2   = 1.\nCDELT2  = 1.\n",
+      "-A_RADIUS\n",
+      "-B_RADIUS\n",
+      "-C_RADIUS\n",
+      "A_RADIUS=\n",
+      "B_RADIUS=\n",
+      "C_RADIUS=\n",
+      "B_RADIUS= 'unknown'\n",
+      "B_RADIUS= 3376200.\n",
+      "-PC1_1\n",
+      "-PC1_2\n",
+      "-PC2_1\n",
+      "-PC2_2\n",
+      "-CDELT2\n",
+      "PC1_2   = 'unknown'\n",
+      "PC2_1   = 'unknown'\n",
+      "PC1_1   = 1.0000000000001\n",
+      "PC1_1   = -1.\n",
+      "PC2_2   = -1.0000000000001\n",
+      "PC2_2   = 1.\n",
+      "CDELT2  = 1.\n",
+
+/* The same numbers, given by other keywords. */
+      "-PC1_1\n-PC1_2\n-PC2_1\n-PC2_2\nCD1_1   = 1.\nCD1_2   = 0.\n"
+      "CD2_1   = 0.\nCD2_2   = -1.\n",
+      "-PC1_1\n-PC1_2\n-PC2_1\n-PC2_2\n-CDELT1\n-CDELT2\nCD1_1   = 1.\n"
+      "CD1_2   = 0.\nCD2_1   = 0.\nCD2_2   = 1.\n",
+      "-PC1_1\n-PC1_2\n-PC2_1\n-PC2_2\nCROTA2  = 180.\n",
+      "-PC1_1\n-PC1_2\n-PC2_1\n-PC2_2\nCROTA2  = 0.\n",
+      "-PC1_1\n-PC1_2\n-PC2_1\n-PC2_2\nPC001001= 1.\nPC001002= 0.\n"
+      "PC002001= 0.\nPC002002= -1.\n",
+
+/* Axes that GDAL never writes. */
+      "CTYPE1  = 'MALT-CAR'\nCTYPE2  = 'MALN-CAR'\n",
+      "CTYPE1  = 'MALN-TAN'\nCTYPE2  = 'MALT-TAN'\n",
+      "CTYPE1  = 'MALN'\nCTYPE2  = 'MALT'\n",
+      "CTYPE3  = 'BAND'\nCRPIX3  = 1.\nCRVAL3  = 1.\nCDELT3  = 1.\n",
+      "CTYPE3  = 'BAND'\n",
+      "CRPIX3  = 1.\n",
+
+/* Another description. */
+      "CTYPE1A = 'XPIX'\nCTYPE2A = 'YPIX'\nCRPIX1A = 1.\nCRPIX2A = 1.\n"
+      "CRVAL1A = 1.\nCRVAL2A = 1.\nCDELT1A = 1.\nCDELT2A = 1.\n",
+      "CRPIX1B = 1.\nCRPIX2B = 1.\nCRVAL1B = 1.\nCRVAL2B = 1.\n",
+      "CTYPE1C = 'XPIX'\n"
+   };
+
+/* Cards that GDAL copies from the image that it was given. They show that the
+   coordinates are those of another header, which says what the direction is, or
+   is read in the usual way. */
+   static const struct {
+      const char *changes;
+      const char *lattype;
+      const char *londir;
+      int set;                 /* Is LonDir set? */
+      int nolondir;            /* Is there a NoLonDir warning as well? */
+   } copies[] = {
+      { "CUNIT1  = 'deg'\n", "Graphic", "West", 0, 1 },
+      { "CUNIT2  = 'deg'\n", "Graphic", "West", 0, 1 },
+      { "WCSNAME = 'Planetographic'\n", "Graphic", "West", 0, 1 },
+      { "WCSNAME = ' '\n", "Graphic", "West", 0, 1 },
+      { "WCSNAME = 'Planetocentric'\n", "Centric", "East", 0, 0 },
+      { "WCSNAME = 'Mars bodycentric, positive east'\n", "Centric", "East", 1,
+        0 },
+      { "WCSNAME = 'Mars planetographic, positive east'\n", "Graphic", "East",
+        1, 0 },
+      { "WCSNAME = 'Mars planetographic, positive west'\nCUNIT1  = 'deg'\n"
+        "CUNIT2  = 'deg'\n", "Graphic", "West", 1, 0 },
+      { "WCSNAME = 'Mars planetographic, positive west'\n"
+        "C_RADIUS= 3376200.\n", "Graphic", "West", 1, 0 }
+   };
+
+/* Ways of writing the FrameSet. */
+   static const char *const ways[ 4 ] = {
+      "new", "read", "not read", "CD matrix"
+   };
+   AstBodyFrame *mars;
+   AstFitsChan *fc;
+   AstFitsChan *out;
+   AstFrame *f;
+   AstFrameSet *fs;
+   char what[ 400 ];
+   double pos[ 2 ];
+   int i;
+   int k;
+   int sphere;
+
+   astBegin;
+   mars = planet( "Mars", " " );
+   for( i = 0; i < (int)( sizeof( maps )/sizeof( *maps ) ); i++ ) {
+      snprintf( what, sizeof( what ), "GDAL, %s", maps[ i ].changes );
+      sphere = !strstr( maps[ i ].changes, "C_RADIUS= " ) ||
+               strstr( maps[ i ].changes, "'3396190.'" );
+      fc = gdal_header( maps[ i ].changes );
+      astSet( fc, "Warnings=BadGDAL NoLonDir" );
+      fs = read_back( fc );
+      check_planet( what, fs, maps[ i ].body, maps[ i ].code, "Graphic",
+                    maps[ i ].londir );
+      if( !fs ) continue;
+      check( what, astTest( fs, "LonDir" ), sphere, 0.0 );
+      check( what, astTest( fs, "Title" ), 0, 0.0 );
+      check( what, warnings_about( fc, FROM_GDAL ), 1, 0.0 );
+      check( what, warnings_about( fc, "assumed to increase to the east" ),
+             sphere, 0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), maps[ i ].nolondir,
+             0.0 );
+      check( what, warning_count( fc ), 1 + maps[ i ].nolondir, 0.0 );
+      check( what, warnings_about( fc, "OBJECT" ), 0, 0.0 );
+      check( what, card_count( fc, "ASTWARN" ) > 0, 1, 0.0 );
+
+/* It gives the same positions when it is written to a new header, over what is
+   left of the header that was read, and over all of its cards. If a CD matrix
+   is written over the cards, the PCi_j cards from GDAL are still there. */
+      for( k = 0; k < 4; k++ ) {
+         snprintf( what, sizeof( what ), "GDAL, %s, %s", ways[ k ],
+                   maps[ i ].changes );
+         out = k == 0 ? astFitsChan( NULL, NULL, " " ) :
+               k == 1 ? (AstFitsChan *) astCopy( fc ) :
+                        gdal_header( maps[ i ].changes );
+         if( k == 0 ) put_cards( out, "NAXIS1  = 360\nNAXIS2  = 180\n" );
+         astSet( out, "CDMatrix=%d", k == 3 );
+         check( what, write_to( out, fs, "FITS-WCS" ), 1, 0.0 );
+         out = through_text( out );
+         check_maps( what, read_back( out ), fs, TRIPTOL );
+         check( what, warning_count( out ), k == 3, 0.0 );
+         check( what, warnings_about( out, FROM_GDAL ), k == 3, 0.0 );
+      }
+   }
+
+/* The warning is the only effect if one of these cards is there. */
+   for( i = 0; i < (int)( sizeof( copies )/sizeof( *copies ) ); i++ ) {
+      snprintf( what, sizeof( what ), "GDAL, %s", copies[ i ].changes );
+      fc = gdal_header( copies[ i ].changes );
+      fs = read_back( fc );
+      check_planet( what, fs, "Mars", "MA", copies[ i ].lattype,
+                    copies[ i ].londir );
+      if( !fs ) continue;
+      check( what, astTest( fs, "LonDir" ), copies[ i ].set, 0.0 );
+      check( what, warnings_about( fc, FROM_GDAL ), 1, 0.0 );
+      check( what, warnings_about( fc, "assumed to increase to the east" ), 0,
+             0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), copies[ i ].nolondir,
+             0.0 );
+      check( what, warning_count( fc ), 1 + copies[ i ].nolondir, 0.0 );
+      pixel_position( fs, 211.0, 131.0, pos );
+      check( what, pos[ 0 ], 30.5, 1.0E-9 );
+      check( what, pos[ 1 ], 40.5, 1.0E-9 );
+   }
+
+/* The direction and the positions in the header that has not been changed. */
+   fs = read_back( gdal_header( "" ) );
+   if( fs ) {
+      pixel_position( fs, 211.0, 131.0, pos );
+      check( "GDAL", pos[ 0 ], 30.5, 1.0E-9 );
+      check( "GDAL", pos[ 1 ], 40.5, 1.0E-9 );
+      check_convert( "GDAL", astGetFrame( fs, AST__CURRENT ), mars, pos[ 0 ],
+                     pos[ 1 ], 30.5, 40.5, 1.0E-12 );
+   }
+
+/* Only the direction of longitude is different if it is not a sphere. */
+   fs = read_back( gdal_header( "C_RADIUS= 3376200.\n" ) );
+   pixel_position( fs, 211.0, 131.0, pos );
+   check( "GDAL", pos[ 0 ], 30.5, 1.0E-9 );
+   check( "GDAL", pos[ 1 ], 40.5, 1.0E-9 );
+   if( fs ) check_convert( "GDAL", astGetFrame( fs, AST__CURRENT ),
+                           planet( "Mars", "LatType=Graphic,LonDir=East" ),
+                           30.5, 40.5, -30.5, 40.5, 1.0E-12 );
+
+/* Headers from other software. */
+   for( i = 0; i < (int)( sizeof( others )/sizeof( *others ) ); i++ ) {
+      snprintf( what, sizeof( what ), "not GDAL, %s", others[ i ] );
+      fc = gdal_header( others[ i ] );
+      fs = read_back( fc );
+      check( what, fs != NULL, 1, 0.0 );
+      if( !fs ) continue;
+      f = astGetFrame( fs, AST__CURRENT );
+      check_text( what, astGetC( f, "LonDir(1)" ), "West" );
+      check( what, astTest( f, "LonDir(1)" ), 0, 0.0 );
+      check( what, warnings_about( fc, "GDAL" ), 0, 0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), 1, 0.0 );
+   }
+
+/* GDAL only uses the codes of the planets and the Moon. */
+   fc = gdal_header( "OBJECT  = 'Io'\nCTYPE1  = 'STLN-CAR'\n"
+                     "CTYPE2  = 'STLT-CAR'\n" );
+   check_planet( "not GDAL, Io", read_back( fc ), "Io", "ST", "Graphic",
+                 "West" );
+   check( "not GDAL, Io", warnings_about( fc, "GDAL" ), 0, 0.0 );
+
+/* The primary description is not from GDAL, but an alternate one has the same
+   keywords. */
+   fc = gdal_header( "WCSNAME = 'Planetographic, positive west'\n"
+                     "CTYPE1A = 'MALN-CAR'\nCTYPE2A = 'MALT-CAR'\n"
+                     "CRPIX1A = 180.5\nCRPIX2A = 90.5\nCRVAL1A = 0.\n"
+                     "CRVAL2A = 0.\nCDELT1A = 1.\nCDELT2A = -1.\n"
+                     "PC1_1A  = 1.\nPC1_2A  = 0.\nPC2_1A  = -0.\n"
+                     "PC2_2A  = -1.\n" );
+   fs = read_back( fc );
+   check( "alternate", fs ? select_version( fs, "A" ) : 0, 1, 0.0 );
+   if( fs ) check_text( "alternate", astGetC( fs, "LonDir" ), "West" );
+   check( "alternate", warnings_about( fc, "GDAL" ), 0, 0.0 );
+
+/* GDAL describes a body that it does not know as the Earth. If OBJECT has been
+   corrected, the warning gives both names. The Frame can be corrected through
+   a pointer to it, which does not change the positions of the pixels. */
+   fc = gdal_header( "OBJECT  = 'Ganymede'\nCTYPE1  = 'EALN-CAR'\n"
+                     "CTYPE2  = 'EALT-CAR'\nA_RADIUS= 2631200.\n"
+                     "B_RADIUS= 2631200.\nC_RADIUS= 2631200.\n" );
+   fs = read_back( fc );
+   check_planet( "Ganymede", fs, "Earth", "EA", "Graphic", "East" );
+   check( "Ganymede", warning_count( fc ), 1, 0.0 );
+   check( "Ganymede", warnings_about( fc, FROM_GDAL ), 1, 0.0 );
+   check( "Ganymede", warnings_about( fc, "OBJECT='Ganymede'" ), 1, 0.0 );
+   check( "Ganymede", warnings_about( fc, "of Earth" ), 1, 0.0 );
+   if( fs ) {
+      f = astGetFrame( fs, AST__CURRENT );
+      astSet( f, "Body=Ganymede" );
+      check_planet( "Ganymede", fs, "Ganymede", "ST", "Graphic", "East" );
+      check_radii( "Ganymede", fs, 2631200.0, 2631200.0, 2631200.0 );
+      pixel_position( fs, 211.0, 131.0, pos );
+      check( "Ganymede", pos[ 0 ], 30.5, 1.0E-9 );
+      check( "Ganymede", pos[ 1 ], 40.5, 1.0E-9 );
+      out = check_written( "Ganymede", fs,
+                           "Ganymede planetographic, positive east" );
+      check_keyword( "Ganymede", out, "OBJECT", "Ganymede" );
+   }
+
+/* The default direction can depend on the body, so it is given as well. */
+   for( i = 0; i < 2; i++ ) {
+      fs = read_back( gdal_header( "OBJECT  = 'Earth'\nCTYPE1  = 'EALN-CAR'\n"
+                                   "CTYPE2  = 'EALT-CAR'\nA_RADIUS= 745700.\n"
+                                   "B_RADIUS= 745700.\nC_RADIUS= 712100.\n" ) );
+      check_planet( "Iapetus", fs, "Earth", "EA", "Graphic", "East" );
+      if( fs ) {
+         astSet( astGetFrame( fs, AST__CURRENT ),
+                 i ? "Body=Iapetus, LonDir=East" : "Body=Iapetus" );
+      }
+      check_planet( "Iapetus", fs, "Iapetus", "ST", "Graphic",
+                    i ? "East" : "West" );
+   }
+
+/* An OBJECT that says nothing, or that says the same as the code. */
+   for( i = 0; i < 4; i++ ) {
+      static const char *const objects[ 4 ] = {
+         "OBJECT  =\n", "OBJECT  = ' '\n", "OBJECT  = ' mars '\n",
+         "OBJECT  = 'MARS'\n"
+      };
+      fc = gdal_header( objects[ i ] );
+      check_planet( objects[ i ], read_back( fc ), "Mars", "MA", "Graphic",
+                    "East" );
+      check( objects[ i ], warnings_about( fc, FROM_GDAL ), 1, 0.0 );
+      check( objects[ i ], warnings_about( fc, "OBJECT" ), 0, 0.0 );
+   }
+
+/* The longest OBJECT fits in the message. */
+   fc = gdal_header( "OBJECT  = 'An object with a name that is so long that it "
+                     "fills all of the card '\n" );
+   check_planet( "OBJECT", read_back( fc ), "Mars", "MA", "Graphic", "East" );
+   check( "OBJECT", warnings_about( fc, "fills all of the" ), 1, 0.0 );
+   check( "OBJECT", warnings_about( fc, "of Mars" ), 1, 0.0 );
+
+/* The condition is reported by default, and can be turned off. That does not
+   affect the direction. */
+   fc = astFitsChan( NULL, NULL, " " );
+   check( "Warnings", holds( astGetC( fc, "Warnings" ), "BadGDAL" ), 1, 0.0 );
+   check( "AllWarnings", holds( astGetC( fc, "AllWarnings" ), " badgdal " ), 1,
+          0.0 );
+   for( i = 0; i < 2; i++ ) {
+      fc = gdal_header( "" );
+      if( i ) astSet( fc, "Warnings=NoLonDir" );
+      check_error( "Warnings", 0 );
+      check_planet( "Warnings", read_back( fc ), "Mars", "MA", "Graphic",
+                    "East" );
+      check( "Warnings", card_count( fc, "ASTWARN" ) > 0, !i, 0.0 );
+   }
+   check_error( "GDAL", 0 );
+   astEnd;
+}
+
+/* When a map of a body is written over a header that has PCi_j cards, they must
+   go on hiding any other cards that give a rotation. */
+static void test_matrix_cards( void ) {
+   static const char *const map =
+      "NAXIS1  = 360\nNAXIS2  = 180\nA_RADIUS= 3396190.\nB_RADIUS= 3396190.\n"
+      "C_RADIUS= 3376200.\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n"
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\nCRVAL1  = 0.\n"
+      "CRVAL2  = 0.\nCRPIX1  = 180.5\nCRPIX2  = 90.5\nCDELT1  = -1.\n"
+      "CDELT2  = 1.\n"
+      "WCSNAMEA= 'Mars planetographic, positive east'\n"
+      "CTYPE1A = 'MALN-CAR'\nCTYPE2A = 'MALT-CAR'\nCRVAL1A = 0.\n"
+      "CRVAL2A = 0.\nCRPIX1A = 180.5\nCRPIX2A = 90.5\nCDELT1A = 1.\n"
+      "CDELT2A = 1.\n";
+
+/* The elements of the matrix. */
+   static const char *const elements[ 4 ] = {
+      "PC1_1", "PC1_2", "PC2_1", "PC2_2"
+   };
+
+/* The PCi_j cards of each description. All of them have their default values
+   in the FrameSet. */
+   static const struct {
+      const char *cards;
+      const char *cardsa;
+      const char *has;         /* Which cards are there afterwards? */
+      const char *hasa;
+   } matrices[] = {
+      { "PC1_1   = 1.\nPC1_2   = 0.\nPC2_1   = 0.\nPC2_2   = 1.\n",
+        "PC1_1A  = 1.\nPC1_2A  = 0.\nPC2_1A  = 0.\nPC2_2A  = 1.\n", "1111",
+        "1111" },
+      { "PC2_1   = 0.\n", "PC2_2A  = 1.\n", "0010", "0001" },
+      { "PC1_1   = 1.\n", "", "1000", "0000" },
+      { "", "PC1_2A  = 0.\n", "0000", "0100" },
+      { "", "", "0000", "0000" }
+   };
+
+/* Cards that are ignored if there is a PCi_j card in the same description. */
+   static const char *const others[] = {
+      "CROTA2  = 20.\n",
+      "PC001002= 0.3\n",
+      "CD1_1   = -1.\nCD1_2   = 0.3\nCD2_2   = 1.\n"
+   };
+   static const char *const othera =
+      "CD1_1A  = 1.\nCD1_2A  = 0.3\nCD2_2A  = 1.\n";
+   AstFitsChan *out;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char cards[ 2000 ];
+   char name[ 9 ];
+   char what[ 200 ];
+   int a;
+   int hidden;
+   int i;
+   int j;
+   int k;
+   int m;
+
+   astBegin;
+   for( m = 0; m < 5; m++ ) {
+      for( j = -1; j < 3; j++ ) {
+
+/* The header is written over its own cards, or over what is left of them after
+   they have been read. Only add cards that are hidden. */
+         hidden = ( *matrices[ m ].cards != 0 );
+         snprintf( cards, sizeof( cards ), "%s%s%s%s%s", map,
+                   matrices[ m ].cards, matrices[ m ].cardsa,
+                   j >= 0 && hidden ? others[ j ] : "",
+                   j >= 0 && *matrices[ m ].cardsa ? othera : "" );
+         for( k = 0; k < 2; k++ ) {
+            snprintf( what, sizeof( what ), "matrix %d, others %d, %s", m, j,
+                      k ? "read" : "not read" );
+            out = astFitsChan( NULL, NULL, " " );
+            put_cards( out, cards );
+            fs = read_back( k ? out : (AstFitsChan *) astCopy( out ) );
+            astSet( out, "CDMatrix=0" );
+            check( what, write_to( out, fs, "FITS-WCS" ), 1, 0.0 );
+            out = through_text( out );
+
+/* Any PCi_j card that was there has the default value, and there is no
+   other. */
+            for( i = 0; i < 8; i++ ) {
+               a = i/4;
+               snprintf( name, sizeof( name ), "%s%s", elements[ i%4 ],
+                         a ? "A" : "" );
+               check( what, card_count( out, name ),
+                      ( a ? matrices[ m ].hasa : matrices[ m ].has )[ i%4 ] ==
+                      '1', 0.0 );
+               if( card_count( out, name ) == 1 ) {
+                  check( what, card_value( out, name ), i%4 == 0 || i%4 == 3,
+                         0.0 );
+               }
+            }
+
+/* The cards that are not used have not changed. */
+            if( j == 0 && hidden ) {
+               check( what, card_value( out, "CROTA2" ), 20.0, 0.0 );
+            }
+
+/* Check both descriptions. */
+            back = read_back( out );
+            for( i = 0; i < 2; i++ ) {
+               check( what, select_version( fs, i ? "A" : " " ), 1, 0.0 );
+               check( what, select_version( back, i ? "A" : " " ), 1, 0.0 );
+               check_maps( what, back, fs, TRIPTOL );
+            }
+         }
+      }
+   }
+
+/* A card whose value was not the default is given the default if that is the
+   new value. */
+   out = astFitsChan( NULL, NULL, " " );
+   put_cards( out, map );
+   fs = read_back( (AstFitsChan *) astCopy( out ) );
+   put_cards( out, "PC1_1   = 0.8\nPC1_2   = 0.6\nPC2_1   = -0.6\n"
+                   "PC2_2   = 0.8\nCROTA2  = 20.\n" );
+   check( "matrix", write_to( out, fs, "FITS-WCS" ), 1, 0.0 );
+   out = through_text( out );
+   check( "matrix", card_value( out, "PC1_1" ), 1.0, 0.0 );
+   check( "matrix", card_value( out, "PC1_2" ), 0.0, 0.0 );
+   check_maps( "matrix", read_back( out ), fs, TRIPTOL );
+
+/* If a card is repeated, one of them is left. The map has the default matrix, or
+   is rotated. */
+   for( i = 0; i < 2; i++ ) {
+      snprintf( what, sizeof( what ), "repeated, %d", i );
+      out = astFitsChan( NULL, NULL, " " );
+      put_cards( out, map );
+      if( i ) put_cards( out, "PC1_1   = 0.8\nPC1_2   = 0.6\n"
+                              "PC2_1   = -0.6\nPC2_2   = 0.8\n" );
+      fs = read_back( out );
+      out = astFitsChan( NULL, NULL, " " );
+      put_cards( out, map );
+      for( j = 0; j < 2; j++ ) {
+         put_cards( out, "PC1_1   = 1.\nPC1_2   = 0.\nPC2_1   = 0.\n"
+                         "PC2_2   = -1.\nPC2_2A  = -1.\n" );
+      }
+      check( what, write_to( out, fs, "FITS-WCS" ), 1, 0.0 );
+      out = through_text( out );
+      for( j = 0; j < 4; j++ ) {
+         check( what, card_count( out, elements[ j ] ), 1, 0.0 );
+      }
+      check( what, card_count( out, "PC2_2A" ), 1, 0.0 );
+      back = read_back( out );
+      for( j = 0; j < 2; j++ ) {
+         check( what, select_version( fs, j ? "A" : " " ), 1, 0.0 );
+         check( what, select_version( back, j ? "A" : " " ), 1, 0.0 );
+         check_maps( what, back, fs, TRIPTOL );
+      }
+   }
+   check_error( "matrix", 0 );
+   astEnd;
+}
+
 /* The reference position of a spectrum is a direction on the sky. */
 static void test_refpos( void ) {
    AstBodyFrame *bf;
@@ -8617,6 +9190,38 @@ static void test_manual( void ) {
       check_text( "manual", astGetC( mapinfo, "LonDir" ), "East" );
    }
 
+/* The warning about a map from GDAL, and the correction of a map of a satellite
+   that it describes as the Earth. The body cannot be changed in the FrameSet
+   itself. */
+   for( i = 0; i < 2; i++ ) {
+      fc = gdal_header( "OBJECT  = 'Earth'\nCTYPE1  = 'EALN-CAR'\n"
+                        "CTYPE2  = 'EALT-CAR'\nA_RADIUS= 2631200.\n"
+                        "B_RADIUS= 2631200.\nC_RADIUS= 2631200.\n" );
+      mapinfo = read_back( fc );
+      check( "manual", warnings_about( fc, "The header seems to have been "
+             "written by GDAL. The positions that GDAL writes are often wrong, "
+             "for instance if the map is not centred on longitude zero and the "
+             "equator, or if the body is not a sphere. Check them against "
+             "features with known coordinates." ), 1, 0.0 );
+      check_planet( "manual", mapinfo, "Earth", "EA", "Graphic", "East" );
+      if( i == 0 ) {
+/* ---- */
+         frame = astGetFrame( mapinfo, AST__CURRENT );
+         astSet( frame, "Body=Ganymede, LonDir=East" );
+/* ---- */
+         check_planet( "manual", mapinfo, "Ganymede", "ST", "Graphic", "East" );
+         check_radii( "manual", mapinfo, 2631200.0, 2631200.0, 2631200.0 );
+         pixel_position( mapinfo, 211.0, 131.0, pos );
+         check( "manual", pos[ 0 ], 30.5, 1.0E-9 );
+         check( "manual", pos[ 1 ], 40.5, 1.0E-9 );
+      } else {
+         astSet( mapinfo, "Body=Ganymede" );
+         check( "manual", !astOK, 1, 0.0 );
+         astClearStatus;
+         check_text( "manual", astGetC( mapinfo, "Body" ), "Earth" );
+      }
+   }
+
 /* The warning that the manual quotes for a map whose pixels are steps in the
    sine of the latitude, and the changes that it suggests to the header. */
    mapinfo = read_header( sine_map, "", &fc );
@@ -8729,6 +9334,8 @@ int main( void ) {
    test_planet_repeated();
    test_planet_alternate();
    test_planet_odd();
+   test_gdal();
+   test_matrix_cards();
    test_refpos();
    test_plot();
    test_plot_west();

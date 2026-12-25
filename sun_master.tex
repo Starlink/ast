@@ -10535,6 +10535,7 @@ Always state it when you give a planetographic longitude.
 When AST reads a header, it takes the latitudes to be planetocentric if WCSNAME contains ``centric'', as in ``planetocentric'' or ``bodycentric'', and planetographic if it does not.
 It takes the direction from the word ``east'' or ``west'' in WCSNAME.
 If neither word is there, or if both are, LonDir is left unset, and the direction is the one given above.
+Maps written by the GDAL library are an exception (see \secref{ss:gdalmaps}).
 
 \subsection{\label{ss:solarpitfalls}Points to Watch}
 
@@ -10624,6 +10625,7 @@ In the same way, a header has room for the radii and the name of only one body (
 Some software writes maps with planetographic latitudes in which longitude increases to the east, and does not say so in the header.
 AST then uses the direction that the IAU recommends, which is to the west on Mars, and gives a longitude that is wrong when it is converted to another direction or aligned with another map.
 When a header has planetographic latitudes and does not give the direction, AST issues a ``NoLonDir'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}) if the recommended direction is to the west, or if the body is a satellite that it does not know.
+Maps written by the GDAL library are treated differently (see \secref{ss:gdalmaps}).
 The warning begins with this text:
 
 \small
@@ -10683,6 +10685,106 @@ A FITS header does not say which of them was used, so AST cannot tell them apart
 The same is true of the systems used for Saturn.
 
 \end{itemize}
+
+\subsection{\label{ss:gdalmaps}Maps Written by GDAL}
+
+Do not trust the positions given by a FITS file that the GDAL library wrote for a map of a planet, a moon or another body until you have checked them.
+Many of them are wrong, some by as much as 180 degrees.
+The faults are in the headers, and nothing in a header shows whether it has them, so AST cannot put them right.
+
+Many programs use GDAL to convert maps from one format to another.
+It does not name itself in a FITS header, but AST recognises these headers from an unusual combination of keywords, and issues a ``BadGDAL'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}).
+The warning begins with this text:
+
+\small
+\begin{terminalv}
+The header seems to have been written by GDAL. The positions that GDAL
+writes are often wrong, for instance if the map is not centred on
+longitude zero and the equator, or if the body is not a sphere. Check
+them against features with known coordinates.
+\end{terminalv}
+\normalsize
+
+There may be no warning if GDAL was given a FITS file with no PC\emph{i\_j} cards, such as one that AST wrote for a map that is not rotated.
+If GDAL cut out part of such a map, the positions can be wrong, and the header can describe a map of another body as one of the Earth.
+So a map without this warning is not always right.
+
+AST does not change any of the positions in such a header, but it does choose the direction of longitude, which GDAL never gives.
+If the three radii in the header are equal, AST sets LonDir to ``East'', which is right for nearly all of these maps.
+If they are not, the map may use one of the coordinate systems of the IAU in which longitude increases to the west.
+AST then uses the direction that the IAU recommends, and also issues the ``NoLonDir'' warning described in \secref{ss:solarpitfalls} if this is to the west.
+
+GDAL does not write WCSNAME, CUNIT1 or CUNIT2, but it copies them if it is given a FITS file that has them.
+If the header has any of these, AST finds the direction of longitude in the same way as for a map that is not from GDAL, and the ``BadGDAL'' warning is the only difference.
+
+These faults were found in maps written by version 3.13.4 of GDAL:
+
+\begin{itemize}
+
+\item CRPIX2 is wrong unless the image extends equally far above and below the origin of the map projection.
+The origin is a pole in a polar map, and is on the equator in most others.
+
+\item CRPIX1 is wrong unless the central longitude of the map projection is zero.
+If the central longitude is more than 180 degrees, CRVAL1 is also wrong, because it is written as a value that is 180 degrees too small.
+
+\item CRVAL2 is zero in an orthographic map, even if the map is not centred on the equator.
+
+\item A false easting or northing in the map projection is ignored.
+
+\item Longitudes are wrong by 180 degrees in a polar stereographic map of the north pole.
+
+\item Positions are wrong if the pixels are not square, if the projection has a standard parallel other than the equator, or if it is the transverse Mercator projection.
+
+\item Latitudes are wrong if the body is not a sphere.
+In maps with a ``CAR'', ``MER'' or ``SFL'' projection, and in polar maps (``STG'') that do not extend beyond the equator, the error is up to 0.4 degrees for Mars and 7 degrees for Saturn.
+In an orthographic map (``SIN''), it is larger than this near the north and south edges, for instance 2 degrees at a latitude of 83 degrees on Mars, and 20 degrees at the same latitude on Saturn.
+
+\item Every body other than the Moon and the eight planets is described as the Earth, both by CTYPE and by OBJECT.
+So is any body that is not named by the coordinate system of the map, for instance if GDAL was given this system as a PROJ string.
+
+\end{itemize}
+
+Version 3.2.2 writes the same headers, but stores the rows of the image in the opposite order.
+So north and south are exchanged in the maps that it writes, even if there is no other fault.
+The header does not give the version.
+
+Before you use one of these maps, find the pixels that show two features with known coordinates, such as craters, and compare these with the coordinates that AST gives.
+Choose features that are far from each other, from the equator and from longitude zero, since some of the faults have little effect near these.
+If they do not agree, convert the map from its original format in some other way.
+
+If only the body is wrong, correct the BodyFrame.
+For instance, GDAL describes a map of Ganymede as one of the Earth.
+Set LonDir at the same time, because its default value depends on the body:
+
+c+
+\small
+\begin{terminalv}
+AstFrame *frame;
+
+...
+
+frame = astGetFrame( mapinfo, AST__CURRENT );
+astSet( frame, "Body=Ganymede, LonDir=East" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER FRAME
+
+      ...
+
+      FRAME = AST_GETFRAME( MAPINFO, AST__CURRENT, STATUS )
+      CALL AST_SET( FRAME, 'Body=Ganymede, LonDir=East', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+This keeps the radii from the header, and the longitude and latitude of each pixel.
+Do not set Body in the FrameSet itself, because a position on one body cannot be converted to a position on another.
+Check the direction of longitude as well, and use ``West'' if that is right.
+The IAU also has systems for Ganymede and a few other moons in which longitude increases to the west although the body is a sphere, and GDAL writes the same header for them.
 
 \cleardoublepage
 \section{\label{ss:cmpframes}Compound Frames (CmpFrames)}
@@ -19902,6 +20004,9 @@ does not already hold the name of the body.}
 If the value of a radius is not usable, or if some of the radii are missing, a ``BadBody'' warning is issued.
 The same warning is issued if OBJECT is needed but is blank, or is the name of a known body that has another code.
 The Body attribute is then set to the two letters of the code, as it is if there is no OBJECT keyword.
+
+If the header seems to have been written by the GDAL library, a ``BadGDAL'' warning is issued.
+LonDir is then set to ``East'' if the three radii are equal and there is no WCSNAME, CUNIT1 or CUNIT2 keyword (see \secref{ss:gdalmaps}).
 
 Any date in the header sets the Epoch attribute, but no conversion depends on it.
 RADESYS and EQUINOX are not written, and have no effect when they are read.
