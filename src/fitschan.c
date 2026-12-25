@@ -2029,6 +2029,8 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        or heliographic coordinates have been found from the direction in
 *        which the Sun was seen. The positions could be wrong by degrees away
 *        from the first pixels.
+*     25-DEC-2026 (TIMJ):
+*        TabMapping: do not use a NULL column name in error messages.
 *class--
 */
 
@@ -39724,11 +39726,13 @@ static AstMapping *TabMapping( AstFitsChan *this, FitsStore *store, char s,
                   astMapPut0I( used_tables, extname, 1, NULL );
 
 /* Get the name of the table column containing the main coords array. No
-   default so report error if not present. Report an error if the column
-   is not present in the table. */
+   default so report error if not present. The name is then NULL, which
+   cannot be used in the messages below. Report an error if the column is
+   not present in the table. */
                   sprintf( name, "PS%d_1%c", iaxis + 1, s );
                   coordscol = GetItemC( &(store->ps), iaxis, 1, s, name, method,
                                         class, status );
+                  if( !coordscol ) coordscol = "unknown";
                   if( !astHasColumn( table, coordscol ) && astOK ) {
                      astError( AST__BADTAB, "%s(%s): Unable to find the "
                                "coordinate array for FITS-WCS axis %d (type %s): "
