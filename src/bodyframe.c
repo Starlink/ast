@@ -112,10 +112,12 @@ c     circle on the surface is not a great circle on the sky. The astMapRegion
 c     and astSimplify functions normally keep only the vertices of a Polygon,
 f     circle on the surface is not a great circle on the sky. The AST_MAPREGION
 f     and AST_SIMPLIFY routines normally keep only the vertices of a Polygon,
-*     and join them again by great circles in the new Frame. If a Polygon that
-*     covers more than a few degrees is to be converted between the surface and
-*     an image, set its SimpVertices attribute to zero, so that the exact shape
-*     is kept.
+*     and join them again by great circles in the new Frame. This also changes
+*     the edges slightly if the type of latitude is changed (see attribute
+*     LatType), because a great circle in planetocentric coordinates is not
+*     one in planetographic coordinates. If a Polygon that covers more than a
+*     few degrees is to be converted in either of these ways, set its
+*     SimpVertices attribute to zero, so that the exact shape is kept.
 *
 *     A BodyFrame and a SkyFrame describe different things, even though the
 *     BodyFrame class inherits from the SkyFrame class. The Mapping between
@@ -205,6 +207,10 @@ f     The BodyFrame class does not define any new routines beyond those
 *     24-DEC-2026 (TIMJ):
 *        Describe positions on any body. Added attributes BodyCode, LatType,
 *        LonDir, RadiusA, RadiusB and RadiusC, and function astBodyHasSky.
+*     24-DEC-2026 (TIMJ):
+*        Documentation: the edges of a Polygon also change when the type of
+*        latitude is changed. List the values of BodyCode that a FITS header
+*        can hold.
 *class--
 
 *  Implementation Notes:
@@ -4628,6 +4634,11 @@ void astSetBody_( AstBodyFrame *this, const char *value, int *status ) {
 *     Any other body can be given a code. The default is blank. A blank value
 *     is also returned if the code that has been set belongs to the Sun, or to
 *     one of the other bodies above that have a code of their own.
+*
+*     A BodyFrame can only be written to a FITS header, using the FITS-WCS
+*     encoding of a FitsChan, if its code is that of a known body, or is "ST"
+*     (a satellite), "AS" (an asteroid), "DW" (a dwarf planet) or "CO" (a
+*     comet). The header also gives the name of the body for these four.
 
 *  Applicability:
 *     BodyFrame

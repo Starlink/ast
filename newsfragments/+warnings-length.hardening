@@ -1,0 +1,1 @@
+Setting the Warnings attribute of a FitsChan to a string that contains a word of 100 or more characters now reports that the condition is unknown. It used to write beyond the end of a buffer.

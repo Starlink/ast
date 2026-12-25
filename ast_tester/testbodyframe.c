@@ -5541,6 +5541,146 @@ static void test_fits_both( void ) {
    astEnd;
 }
 
+/* An image of the Sun, in which each pixel is a direction, after a change to
+   heliographic coordinates. The pixels are not linear in these, so a header
+   can only describe an image of a small part of the Sun, and is only written
+   if the size of the image is known. A map of the Sun is linear in both sorts
+   of heliographic coordinates, and can always be described. */
+static void test_fits_changed( void ) {
+   static const char *const image_cards =
+      "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\n"
+      "CUNIT1  = 'arcsec'\nCUNIT2  = 'arcsec'\n"
+      "CRVAL1  = 300.0\nCRVAL2  = -450.0\nCDELT1  = 0.1\nCDELT2  = 0.1\n";
+   static const char *const cube_cards =
+      "CTYPE1  = 'HPLT-TAN'\nCTYPE2  = 'AWAV'\nCTYPE3  = 'HPLN-TAN'\n"
+      "CUNIT1  = 'arcsec'\nCUNIT2  = 'nm'\nCUNIT3  = 'arcsec'\n"
+      "CRPIX1  = 1024.5\nCRPIX2  = 20.0\nCRPIX3  = 1024.5\n"
+      "CRVAL1  = -450.0\nCRVAL2  = 630.0\nCRVAL3  = 300.0\n"
+      "CDELT1  = 0.1\nCDELT2  = 0.01\nCDELT3  = 0.1\n";
+   static const int widths[ 2 ] = { 2048, 20 };
+   static const int map_dims[ 2 ] = { 360, 180 };
+   static const struct {
+      const char *settings;
+      int written;
+   } changes[] = {
+      { " ", 1 }, { "System=STONYHURST", 1 }, { "System=FIXED", 1 },
+      { "System=STONYHURST,System=FIXED", 1 },
+
+/* No axis type describes these. */
+      { "LonDir=West", 0 }
+   };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrame *frm;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   AstFrameSet *found;
+   char cards[ 400 ];
+   char more[ 300 ];
+   char size[ 100 ];
+   char what[ 200 ];
+   double got[ 2 ];
+   double want[ 2 ];
+   double x;
+   double y;
+   int i;
+   int j;
+   int k;
+   int n;
+   int written;
+
+   astBegin;
+   snprintf( more, sizeof( more ), "%s%s", DATE_CARD, observer_cards[ 1 ] );
+   for( k = 0; k < 2; k++ ) {
+      bf = bare_body( systems[ k ], " " );
+
+/* Images of two sizes. The header of the smaller one is right to a tenth of a
+   pixel, and a pixel covers about 0.007 degrees on the Sun. */
+      for( i = 0; i < 2; i++ ) {
+         n = widths[ i ];
+         snprintf( cards, sizeof( cards ), "%sCRPIX1  = %g\nCRPIX2  = %g\n",
+                   image_cards, 0.5*( n + 1 ), 0.5*( n + 1 ) );
+         for( j = 0; j < 3; j++ ) {
+            snprintf( what, sizeof( what ), "%s, image of %d pixels, %d sizes",
+                      systems[ k ], n, j );
+            fs = read_header( cards, more, &fc );
+            found = astFindFrame( fs, bf, " " );
+            check( what, found != NULL, 1, 0.0 );
+            if( !found ) continue;
+            fc = astFitsChan( NULL, NULL, " " );
+            snprintf( size, sizeof( size ), "NAXIS1  = %d\n", n );
+            if( j > 0 ) put_cards( fc, size );
+            snprintf( size, sizeof( size ), "NAXIS2  = %d\n", n );
+            if( j > 1 ) put_cards( fc, size );
+            written = ( i == 1 && j == 2 );
+            check( what, write_to( fc, found, "FITS-WCS" ), written, 0.0 );
+            check( what, card_count( fc, "CTYPE1" ), written, 0.0 );
+            if( !written ) continue;
+            back = read_back( fc );
+            check( what, back != NULL, 1, 0.0 );
+            if( !back ) continue;
+            frm = astGetFrame( found, AST__CURRENT );
+            check_text( what, astGetC( back, "System" ), systems[ k ] );
+            for( x = 1.0; x <= n; x += n - 1 ) {
+               for( y = 1.0; y <= n; y += n - 1 ) {
+                  astTran2( found, 1, &x, &y, 1, want, want + 1 );
+                  astTran2( back, 1, &x, &y, 1, got, got + 1 );
+                  check( what, astDistance( frm, got, want )/D2R, 0.0,
+                         0.0007 );
+               }
+            }
+         }
+      }
+
+/* A cube, with a wavelength axis between the two directions. */
+      snprintf( what, sizeof( what ), "%s, cube", systems[ k ] );
+      fs = read_header( cube_cards, more, &fc );
+      found = astFindFrame( fs, astCmpFrame( bf, astSpecFrame( " " ), " " ),
+                            " " );
+      check( what, found != NULL, 1, 0.0 );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( what, write_to( fc, found, "FITS-WCS" ), 0, 0.0 );
+      check( what, card_count( fc, "CTYPE1" ), 0, 0.0 );
+
+/* If the image has both descriptions, only its directions are written. */
+      snprintf( what, sizeof( what ), "%s, both", systems[ k ] );
+      snprintf( cards, sizeof( cards ), "%sCRPIX1  = 1024.5\n"
+                "CRPIX2  = 1024.5\n", image_cards );
+      fs = read_header( cards, more, &fc );
+      found = astFindFrame( astCopy( fs ), bf, " " );
+      check( what, found != NULL, 1, 0.0 );
+      if( found ) {
+         astAddFrame( fs, AST__BASE,
+                      astGetMapping( found, AST__BASE, AST__CURRENT ),
+                      astGetFrame( found, AST__CURRENT ) );
+         astSetI( fs, "Current", 2 );
+         fc = astFitsChan( NULL, NULL, " " );
+         check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+         check_text( what, card_text( fc, "CTYPE1" ), "HPLN-TAN" );
+         check( what, card_count( fc, "CTYPE1A" ), 0, 0.0 );
+      }
+
+/* Maps, with and without their size. */
+      for( i = 0; i < (int)( sizeof( changes )/sizeof( *changes ) ); i++ ) {
+         for( j = 0; j < 2; j++ ) {
+            snprintf( what, sizeof( what ), "%s map, %s, %d", systems[ k ],
+                      changes[ i ].settings, j );
+            fs = read_header( map_cards( codes[ k ], "CAR", 180.0, 0.0, 1.0 ),
+                              more, &fc );
+            set_all( (AstObject *) fs, changes[ i ].settings );
+            fc = astFitsChan( NULL, NULL, " " );
+            if( j ) put_cards( fc, "NAXIS1  = 360\nNAXIS2  = 180\n" );
+            written = changes[ i ].written;
+            check( what, write_to( fc, fs, "FITS-WCS" ), written, 0.0 );
+            check( what, card_count( fc, "CTYPE1" ), written, 0.0 );
+            if( written ) check_image( what, read_back( fc ), fs, map_dims );
+         }
+      }
+   }
+   check_error( "changed", 0 );
+   astEnd;
+}
+
 /* Offsets on the sky are described by two sets of axes, one of them absolute.
    A set of positions on the Sun is not part of that. */
 static void test_fits_offset( void ) {
@@ -5689,7 +5829,8 @@ static void test_fits_rewrite( void ) {
    astEnd;
 }
 
-/* The other FITS encodings cannot describe positions on the Sun. */
+/* The other FITS encodings cannot describe positions on the Sun or on any other
+   body. */
 static void test_fits_encodings( void ) {
    static const char *const encodings[ 6 ] = {
       "FITS-IRAF", "FITS-AIPS", "FITS-AIPS++", "FITS-CLASS", "DSS", "FITS-PC"
@@ -5709,10 +5850,12 @@ static void test_fits_encodings( void ) {
    astBegin;
    for( i = 0; i < 6; i++ ) {
       for( j = 0; j < 4; j++ ) {
-         for( k = 0; k < 2; k++ ) {
-            bf = body( systems[ k ], cases[ j ].obs );
-            snprintf( what, sizeof( what ), "%s, %s, %s", encodings[ i ],
-                      systems[ k ], cases[ j ].obs );
+         for( k = 0; k < 4; k++ ) {
+            bf = k < 2 ? body( systems[ k ], cases[ j ].obs ) :
+                         planet( k == 2 ? "Mars" : "Io", cases[ j ].obs );
+            snprintf( what, sizeof( what ), "%s, %s, %s, %s", encodings[ i ],
+                      astGetC( bf, "Body" ), k < 2 ? systems[ k ] : "",
+                      cases[ j ].obs );
             for( tan = 0; tan < 2; tan++ ) {
                fs = image( bf, tan );
                fc = astFitsChan( NULL, NULL, "TabOK=1,SipOK=1" );
@@ -5783,10 +5926,17 @@ static void test_fits_none( void ) {
       const char *settings;
       int written;
    } maps[] = {
-      { "Mars", " ", 0 },
-      { "Mars", "LatType=Graphic", 0 },
-      { "Moon", " ", 0 },
+      { "Mars", " ", 1 },
+      { "Mars", "LatType=Graphic", 1 },
+      { "Moon", " ", 1 },
+      { "Ceres", "BodyCode=AS", 1 },
+      { "Mars", "System=STONYHURST", 0 },
       { "Ceres", " ", 0 },
+      { "Ceres", "BodyCode=CG", 0 },
+      { "Ceres", "BodyCode=HP", 0 },
+      { "Ceres", "BodyCode=OF", 0 },
+      { "CG", "BodyCode=CG", 0 },
+      { "XX", "BodyCode=XX", 0 },
       { "Sun", "LonDir=West", 0 },
       { "Sun", "System=STONYHURST,LonDir=West", 0 },
       { "Sun", "LatType=Graphic,RadiusC=6.9E8", 0 },
@@ -5890,6 +6040,1566 @@ static void test_fits_none( void ) {
                         NULL, bf );
       check_error( "NATIVE", 0 );
    }
+   astEnd;
+}
+
+/* The radii of Mars that are used in most of the maps below, and a map with
+   the longitude 40 degrees at its reference point and pixels of 0.2 degrees. */
+#define MARS_RADII \
+   "A_RADIUS= 3396190.0\nB_RADIUS= 3396190.0\nC_RADIUS= 3376200.0\n"
+
+static AstFrameSet *planet_map( const char *code, const char *more,
+                                AstFitsChan **fc ) {
+   return read_header( map_cards( code, "CAR", 40.0, 0.0, 0.2 ), more, fc );
+}
+
+/* The number of warnings from a read, and part of the text of the one that is
+   issued if the direction of longitude is not known. */
+#define NO_DIRECTION "does not say whether longitudes"
+
+static int warning_count( AstFitsChan *fc ) {
+   AstKeyMap *warnings = astWarnings( fc );
+   return warnings ? astMapSize( warnings ) : 0;
+}
+
+/* Check the value of a keyword, or if "want" is NULL that it is absent. */
+static void check_keyword( const char *what, AstFitsChan *fc, const char *name,
+                           const char *want ) {
+   check( what, card_count( fc, name ), want != NULL, 0.0 );
+   if( want ) check_text( what, card_text( fc, name ), want );
+}
+
+/* Check the coordinates that a FrameSet describes. */
+static void check_planet( const char *what, AstFrameSet *fs, const char *name,
+                          const char *code, const char *lattype,
+                          const char *londir ) {
+   if( !fs || !astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ) ) {
+      check( what, 0, 1, 0.0 );
+      return;
+   }
+   check_text( what, astGetC( fs, "Body" ), name );
+   check_text( what, astGetC( fs, "BodyCode" ), code );
+   check_text( what, astGetC( fs, "LatType" ), lattype );
+   check_text( what, astGetC( fs, "LonDir" ), londir );
+   check_text( what, astGetC( fs, "System" ), "FIXED" );
+   check( what, astTest( fs, "Domain" ), 0, 0.0 );
+}
+
+/* Check the radii. */
+static void check_radii( const char *what, AstFrameSet *fs, double a, double b,
+                         double c ) {
+   if( !fs ) return;
+   check( what, astGetD( fs, "RadiusA" ), a, 0.0 );
+   check( what, astGetD( fs, "RadiusB" ), b, 0.0 );
+   check( what, astGetD( fs, "RadiusC" ), c, 0.0 );
+}
+
+/* Check that two maps have the same coordinates and the same positions. */
+static void check_maps( const char *what, AstFrameSet *got, AstFrameSet *want,
+                        double tol ) {
+   static const char *const names[] = {
+      "Class", "Body", "BodyCode", "LatType", "LonDir", "RadiusA", "RadiusB",
+      "RadiusC", "Domain", "System"
+   };
+   char text[ 200 ];
+   char where[ 400 ];
+   int i;
+
+   check( what, got && want, 1, 0.0 );
+   if( !got || !want ) return;
+   for( i = 0; i < (int)( sizeof( names )/sizeof( *names ) ); i++ ) {
+      snprintf( where, sizeof( where ), "%s, %s", what, names[ i ] );
+      snprintf( text, sizeof( text ), "%s", astGetC( want, names[ i ] ) );
+      if( strcmp( names[ i ], "Body" ) ) {
+         check_text( where, astGetC( got, names[ i ] ), text );
+      } else {
+         check( where, astChrMatch( astGetC( got, names[ i ] ), text ), 1,
+                0.0 );
+      }
+   }
+   snprintf( where, sizeof( where ), "%s, Epoch", what );
+   check( where, astTest( got, "Epoch" ), astTest( want, "Epoch" ), 0.0 );
+   check( where, astGetD( got, "Epoch" ), astGetD( want, "Epoch" ), 1.0E-10 );
+   check_pixels( what, got, want, tol );
+}
+
+/* Write a map, check its WCSNAME, and check that it is the same when it is
+   read back, without any warning. Returns the header. */
+static AstFitsChan *check_written( const char *what, AstFrameSet *fs,
+                                   const char *name ) {
+   AstFitsChan *fc = write_header( what, fs );
+   AstFrameSet *back;
+
+   check_keyword( what, fc, "WCSNAME", name );
+   back = read_back( astCopy( fc ) );
+   check_maps( what, back, fs, TRIPTOL );
+   return fc;
+}
+
+/* The type of latitude and the direction of longitude are given by the name of
+   the coordinates. */
+static void test_planet_names( void ) {
+   static const struct {
+      const char *name;        /* Value of WCSNAME */
+      const char *lattype;
+      const char *londir;
+      int warn;                /* Is there a warning? */
+      const char *written;     /* WCSNAME when written, if different */
+   } names[] = {
+      { "Planetocentric body-fixed (bodycentric)", "Centric", "East", 0,
+        "Mars bodycentric, positive east" },
+      { "PLANETOCENTRIC", "Centric", "East", 0,
+        "Mars bodycentric, positive east" },
+      { "Planetographic", "Graphic", "West", 1,
+        "Mars planetographic, positive west" },
+      { "Planetographic, positive west", "Graphic", "West", 0, NULL },
+      { "Planetographic, East positive", "Graphic", "East", 0, NULL },
+      { "Bodycentric, positive west", "Centric", "West", 0, NULL },
+      { NULL, "Graphic", "West", 1, "Mars planetographic, positive west" },
+
+/* The names that astropy and Marmo et al. (2018) use. */
+      { "Bodycentric Body-Fixed", "Centric", "East", 0,
+        "Mars bodycentric, positive east" },
+      { "Planetographic Body-Fixed", "Graphic", "West", 1,
+        "Mars planetographic, positive west" },
+      { "ocentric", "Centric", "East", 0, "Mars bodycentric, positive east" },
+
+/* The direction has to be a word. Anything but a letter can be next to it. */
+      { "positive-west", "Graphic", "West", 0, NULL },
+      { "Planetographic (WEST)", "Graphic", "West", 0, NULL },
+      { "EAST", "Graphic", "East", 0, NULL },
+      { "lon_East2", "Graphic", "East", 0, NULL },
+      { "bodycentric/east", "Centric", "East", 0, NULL },
+      { "Planetocentric, positive east", "Centric", "East", 0,
+        "Mars bodycentric, positive east" },
+      { "Western hemisphere", "Graphic", "West", 1,
+        "Mars planetographic, positive west" },
+      { "Southeast, at least", "Graphic", "West", 1,
+        "Mars planetographic, positive west" },
+      { "Bodycentric, northwestern", "Centric", "East", 0,
+        "Mars bodycentric, positive east" },
+      { "From west to east", "Graphic", "West", 1,
+        "Mars planetographic, positive west" },
+      { "Western, positive east", "Graphic", "East", 0, NULL },
+      { "   ", "Graphic", "West", 1, "Mars planetographic, positive west" }
+   };
+   static const double axis_ratio = 3376.2/3396.19;
+   AstBodyFrame *mars;
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 300 ];
+   char what[ 200 ];
+   double lat;
+   double pos[ 2 ];
+   int given;
+   int graphic;
+   int i;
+   int west;
+
+   astBegin;
+   mars = planet( "Mars", " " );
+   for( i = 0; i < (int)( sizeof( names )/sizeof( *names ) ); i++ ) {
+      snprintf( what, sizeof( what ), "WCSNAME=%s",
+                names[ i ].name ? names[ i ].name : "(none)" );
+      snprintf( cards, sizeof( cards ), names[ i ].name ?
+                MARS_RADII "WCSNAME = '%s'\n" : MARS_RADII "%s",
+                names[ i ].name ? names[ i ].name : "" );
+      fs = planet_map( "MA", cards, &fc );
+      check_planet( what, fs, "Mars", "MA", names[ i ].lattype,
+                    names[ i ].londir );
+      if( !fs || !astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ) ) continue;
+      check_radii( what, fs, 3396190.0, 3396190.0, 3376200.0 );
+      check( what, astTest( fs, "Title" ),
+             names[ i ].name && names[ i ].name[ 0 ] != ' ', 0.0 );
+      if( astTest( fs, "Title" ) ) {
+         check_text( what, astGetC( fs, "Title" ), names[ i ].name );
+      }
+
+/* The direction is only set if the name gives it, so that it can follow a later
+   change to the type of latitude. */
+      given = !names[ i ].written || holds( names[ i ].name, "positive east" );
+      check( what, astTest( fs, "LonDir" ), given, 0.0 );
+
+/* There is one warning, or none. */
+      check( what, warning_count( fc ), names[ i ].warn, 0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), names[ i ].warn, 0.0 );
+      check( what, warnings_about( fc, "on Mars" ), names[ i ].warn, 0.0 );
+      check( what, warnings_about( fc, "west has been assumed" ),
+             names[ i ].warn, 0.0 );
+      check( what, card_count( fc, "ASTWARN" ) > 0, names[ i ].warn, 0.0 );
+
+/* The position of a pixel, in the coordinates of the header, and to the east
+   with planetocentric latitudes. */
+      graphic = !strcmp( names[ i ].lattype, "Graphic" );
+      west = !strcmp( names[ i ].londir, "West" );
+      pixel_position( fs, 200.5, 90.5, pos );
+      check( what, pos[ 0 ], 44.0, 1.0E-9 );
+      check( what, pos[ 1 ], 0.0, 1.0E-9 );
+      check_convert( what, astGetFrame( fs, AST__CURRENT ), mars, 44.0, 0.0,
+                     west ? 316.0 : 44.0, 0.0, 1.0E-12 );
+      lat = 30.0;
+      if( graphic ) lat = atan( axis_ratio*axis_ratio*tan( 30.0*D2R ) )/D2R;
+      check_convert( what, astGetFrame( fs, AST__CURRENT ), mars, 44.0, 30.0,
+                     west ? 316.0 : 44.0, lat, 1.0E-12 );
+
+/* Write it. */
+      fc = check_written( what, fs, names[ i ].written ? names[ i ].written :
+                                    names[ i ].name );
+      check_types( what, fc, "", "MA", "-CAR" );
+      check( what, card_value( fc, "A_RADIUS" ), 3396190.0, 0.0 );
+      check( what, card_value( fc, "B_RADIUS" ), 3396190.0, 0.0 );
+      check( what, card_value( fc, "C_RADIUS" ), 3376200.0, 0.0 );
+      check( what, card_count( fc, "OBJECT" ), 0, 0.0 );
+      check( what, card_count( fc, "RSUN_REF" ), 0, 0.0 );
+      check( what, warning_count( fc ), 0, 0.0 );
+   }
+
+/* A direction that was assumed can be corrected, through a pointer to the
+   Frame. The positions of the pixels do not change. */
+   fs = planet_map( "MA", MARS_RADII, &fc );
+   if( fs ) {
+      AstFrame *f = astGetFrame( fs, AST__CURRENT );
+      astSet( f, "LonDir=East" );
+      pixel_position( fs, 200.5, 90.5, pos );
+      check( "LonDir=East", pos[ 0 ], 44.0, 1.0E-9 );
+      check_convert( "LonDir=East", astGetFrame( fs, AST__CURRENT ), mars,
+                     44.0, 0.0, 44.0, 0.0, 1.0E-12 );
+      check_written( "LonDir=East", fs, "Mars planetographic, positive east" );
+   }
+
+/* The conditions are reported by default, and can be turned off. */
+   fc = astFitsChan( NULL, NULL, " " );
+   check( "Warnings", strstr( astGetC( fc, "Warnings" ), "NoLonDir" ) != NULL,
+          1, 0.0 );
+   check( "Warnings", strstr( astGetC( fc, "Warnings" ), "BadBody" ) != NULL,
+          1, 0.0 );
+   check( "AllWarnings",
+          strstr( astGetC( fc, "AllWarnings" ), " nolondir " ) != NULL, 1,
+          0.0 );
+   check( "AllWarnings",
+          strstr( astGetC( fc, "AllWarnings" ), " badbody " ) != NULL, 1,
+          0.0 );
+   for( i = 0; i < 2; i++ ) {
+      astSet( fc, i ? "Warnings=NoLonDir BadBody" : "Warnings=BadCel" );
+      check_error( "Warnings", 0 );
+      astEmptyFits( fc );
+      put_cards( fc, map_cards( "MA", "CAR", 40.0, 0.0, 0.2 ) );
+      read_back( fc );
+      check( "Warnings", card_count( fc, "ASTWARN" ) > 0, i, 0.0 );
+   }
+   check_error( "names", 0 );
+   astEnd;
+}
+
+/* The body is given by the code in CTYPE, and by OBJECT for a code that is
+   shared by many bodies. */
+static void test_planet_bodies( void ) {
+   static const struct {
+      const char *code;        /* Code in CTYPE */
+      const char *cards;       /* Other cards */
+      const char *body;
+      const char *bodycode;
+      const char *londir;
+      const char *assumed;     /* The direction in any NoLonDir warning */
+      int badbody;             /* Is there a warning about OBJECT? */
+      const char *object;      /* The value of OBJECT when written */
+   } maps[] = {
+      { "ME", "", "Mercury", "ME", "West", "west", 0, NULL },
+      { "VE", "", "Venus", "VE", "East", NULL, 0, NULL },
+      { "VE", "WCSNAME = 'Planetographic'\n", "Venus", "VE", "East", NULL, 0,
+        NULL },
+      { "VE", "WCSNAME = 'Planetographic, west'\n", "Venus", "VE", "West",
+        NULL, 0, NULL },
+      { "EA", "", "Earth", "EA", "East", NULL, 0, NULL },
+      { "SE", "", "Moon", "SE", "East", NULL, 0, NULL },
+      { "MA", "", "Mars", "MA", "West", "west", 0, NULL },
+      { "JU", "", "Jupiter", "JU", "West", "west", 0, NULL },
+      { "SA", "", "Saturn", "SA", "West", "west", 0, NULL },
+      { "UR", "", "Uranus", "UR", "East", NULL, 0, NULL },
+      { "NE", "", "Neptune", "NE", "West", "west", 0, NULL },
+
+/* OBJECT is only used for a code that needs it. */
+      { "MA", "OBJECT  = 'Jupiter'\n", "Mars", "MA", "West", "west", 0, NULL },
+      { "SE", "OBJECT  = ' '\n", "Moon", "SE", "East", NULL, 0, NULL },
+      { "ST", "OBJECT  = 'Io'\n", "Io", "ST", "West", "west", 0, "Io" },
+      { "ST", "OBJECT  = '  TITANIA '\n", "Titania", "ST", "East", NULL, 0,
+        "Titania" },
+      { "ST", "OBJECT  = 'Himalia'\n", "Himalia", "ST", "East", "east", 0,
+        "Himalia" },
+      { "ST", "OBJECT  = 'Himalia'\nWCSNAME = 'Bodycentric'\n", "Himalia",
+        "ST", "East", NULL, 0, "Himalia" },
+      { "ST", "", "ST", "ST", "East", "east", 0, NULL },
+      { "AS", "OBJECT  = 'Ceres'\n", "Ceres", "AS", "East", NULL, 0, "Ceres" },
+      { "AS", "OBJECT  = 433\n", "433", "AS", "East", NULL, 0, "433" },
+      { "AS", "", "AS", "AS", "East", NULL, 0, NULL },
+      { "AS", "OBJECT  =\n", "AS", "AS", "East", NULL, 0, NULL },
+      { "CO", "OBJECT  = '67P/C-G'\n", "67P/C-G", "CO", "East", NULL, 0,
+        "67P/C-G" },
+      { "CO", "", "CO", "CO", "East", NULL, 0, NULL },
+      { "DW", "OBJECT  = 'Pluto'\n", "Pluto", "DW", "East", NULL, 0, "Pluto" },
+
+/* The Moon is a satellite too, but a map of it has a code of its own. */
+      { "ST", "OBJECT  = 'moon'\n", "Moon", "SE", "East", NULL, 0, NULL },
+
+/* An OBJECT that says nothing, or that disagrees with the code. */
+      { "AS", "OBJECT  = '  '\n", "AS", "AS", "East", NULL, 1, NULL },
+      { "ST", "OBJECT  = ''\n", "ST", "ST", "East", "east", 1, NULL },
+      { "AS", "OBJECT  = 'Sun'\n", "AS", "AS", "East", NULL, 1, NULL },
+      { "ST", "OBJECT  = 'mars'\n", "ST", "ST", "East", "east", 1, NULL },
+      { "CO", "OBJECT  = 'Io'\n", "CO", "CO", "East", NULL, 1, NULL }
+   };
+   static const char *const moon =
+      "CTYPE1# = 'STLN-CAR'\nCTYPE2# = 'STLT-CAR'\nCRPIX1# = 180.5\n"
+      "CRPIX2# = 90.5\nCRVAL1# = 40.0\nCRVAL2# = 0.0\nCDELT1# = 0.2\n"
+      "CDELT2# = 0.2\nWCSNAME#= 'Bodycentric'\n";
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char all[ 1100 ];
+   char cards[ 1000 ];
+   char text[ 50 ];
+   char what[ 200 ];
+   const char *lattype;
+   int i;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( maps )/sizeof( *maps ) ); i++ ) {
+      snprintf( what, sizeof( what ), "%sLN, %s", maps[ i ].code,
+                maps[ i ].cards );
+      fs = planet_map( maps[ i ].code, maps[ i ].cards, &fc );
+      lattype = strstr( maps[ i ].cards, "centric" ) ? "Centric" : "Graphic";
+      check_planet( what, fs, maps[ i ].body, maps[ i ].bodycode, lattype,
+                    maps[ i ].londir );
+      if( !fs ) continue;
+      check( what, warnings_about( fc, NO_DIRECTION ), maps[ i ].assumed != NULL,
+             0.0 );
+      check( what, warnings_about( fc, "OBJECT" ), maps[ i ].badbody, 0.0 );
+      check( what, warning_count( fc ),
+             maps[ i ].badbody + ( maps[ i ].assumed != NULL ), 0.0 );
+      if( maps[ i ].assumed ) {
+         snprintf( text, sizeof( text ), "%s has been assumed",
+                   maps[ i ].assumed );
+         check( what, warnings_about( fc, text ), 1, 0.0 );
+      }
+
+/* OBJECT is not specific to these coordinates, so it is not removed. */
+      check( what, card_count( fc, "OBJECT" ),
+             strstr( maps[ i ].cards, "OBJECT" ) != NULL, 0.0 );
+
+/* Write it, on its own and into the same header. */
+      fc = write_header( what, fs );
+      snprintf( text, sizeof( text ), "%s", maps[ i ].bodycode );
+      check_types( what, fc, "", text, "-CAR" );
+      check_keyword( what, fc, "OBJECT", maps[ i ].object );
+      back = read_back( fc );
+      check_maps( what, back, fs, TRIPTOL );
+      check( what, warning_count( fc ), 0, 0.0 );
+
+      fs = planet_map( maps[ i ].code, maps[ i ].cards, &fc );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check_maps( what, read_back( fc ), fs, TRIPTOL );
+   }
+
+/* The value of OBJECT may only be needed by a later description. It applies to
+   all of them, so there is one warning. */
+   cards[ 0 ] = '\0';
+   add_version( cards, sizeof( cards ), moon, 'A' );
+   add_version( cards, sizeof( cards ), moon, 'B' );
+   snprintf( all, sizeof( all ), "WCSNAME = 'Bodycentric'\nOBJECT  = ' '\n%s",
+             cards );
+   fs = planet_map( "MA", all, &fc );
+   check( "OBJECT", fs ? astGetI( fs, "Nframe" ) : 0, 4, 0.0 );
+   check( "OBJECT", warnings_about( fc, "OBJECT" ), 1, 0.0 );
+   check( "OBJECT", warning_count( fc ), 1, 0.0 );
+
+/* A code is always in upper case, like the rest of CTYPE. */
+   fs = planet_map( "ma", "", &fc );
+   check( "maLN", fs && astIsASkyFrame( astGetFrame( fs, AST__CURRENT ) ), 1,
+          0.0 );
+   if( fs ) check_text( "maLN", astGetC( astGetFrame( fs, AST__CURRENT ),
+                                         "Class" ), "SkyFrame" );
+   check_error( "bodies", 0 );
+   astEnd;
+}
+
+/* The radii of the body. */
+static void test_planet_radii( void ) {
+   static const struct {
+      const char *cards;
+      double a;
+      double b;
+      double c;
+      int nwarn;               /* The number of warnings about a radius */
+   } maps[] = {
+      { "", 3396190.0, 3396190.0, 3376200.0, 0 },
+      { "A_RADIUS= 3.0E6\nB_RADIUS= 2.9E6\nC_RADIUS= 2.8E6\n",
+        3.0E6, 2.9E6, 2.8E6, 0 },
+      { "A_RADIUS= 3396.19\nB_RADIUS= 3396.19\nC_RADIUS= 3376.2\n",
+        3396.19, 3396.19, 3376.2, 0 },
+      { "A_RADIUS= '3.0E6'\nB_RADIUS= 3000000\nC_RADIUS= 2800000\n",
+        3.0E6, 3.0E6, 2.8E6, 0 },
+
+/* A card with no value is the same as no card. */
+      { "A_RADIUS=\nB_RADIUS=\nC_RADIUS=\n",
+        3396190.0, 3396190.0, 3376200.0, 0 },
+
+/* Values that cannot be used. The usual radii of the body are used if either
+   the equatorial or the polar one is not known. */
+      { "A_RADIUS= 3.0E6\nB_RADIUS=\nC_RADIUS= 2.8E6\n",
+        3.0E6, 3.0E6, 2.8E6, 1 },
+      { "A_RADIUS= 3.0E6\nC_RADIUS= 2.8E6\n", 3.0E6, 3.0E6, 2.8E6, 1 },
+      { "A_RADIUS= 3.0E6\nB_RADIUS= 0.0\nC_RADIUS= 2.8E6\n",
+        3.0E6, 3.0E6, 2.8E6, 2 },
+      { "A_RADIUS= 3.0E6\nB_RADIUS= 3.0E6\n",
+        3396190.0, 3396190.0, 3376200.0, 1 },
+      { "A_RADIUS= 3.0E6\n", 3396190.0, 3396190.0, 3376200.0, 1 },
+      { "A_RADIUS= -3.0E6\nB_RADIUS= 3.0E6\nC_RADIUS= 2.8E6\n",
+        3396190.0, 3396190.0, 3376200.0, 2 },
+      { "A_RADIUS= 'unknown'\nB_RADIUS= 'unknown'\nC_RADIUS= 'unknown'\n",
+        3396190.0, 3396190.0, 3376200.0, 3 },
+      { "A_RADIUS= 3.0E6\nB_RADIUS= 3.0E6\nC_RADIUS= 1.0E200\n",
+        3396190.0, 3396190.0, 3376200.0, 2 },
+      { "A_RADIUS= 0.0\nB_RADIUS= 0.0\nC_RADIUS= 0.0\n",
+        3396190.0, 3396190.0, 3376200.0, 3 }
+   };
+   static const char *const names[ 3 ] = { "A_RADIUS", "B_RADIUS", "C_RADIUS" };
+   static const char *const others[] = { "CR", "HG", "HP", "XX" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 300 ];
+   char what[ 200 ];
+   int i;
+   int j;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( maps )/sizeof( *maps ) ); i++ ) {
+      snprintf( what, sizeof( what ), "MALN, %s", maps[ i ].cards );
+      snprintf( cards, sizeof( cards ), "%sWCSNAME = 'Graphic, east'\n",
+                maps[ i ].cards );
+      fs = planet_map( "MA", cards, &fc );
+      check_planet( what, fs, "Mars", "MA", "Graphic", "East" );
+      check_radii( what, fs, maps[ i ].a, maps[ i ].b, maps[ i ].c );
+      check( what, warnings_about( fc, "_RADIUS" ), maps[ i ].nwarn, 0.0 );
+      check( what, warning_count( fc ), maps[ i ].nwarn, 0.0 );
+      for( j = 0; j < 3; j++ ) {
+         check( what, card_count( fc, names[ j ] ), 0, 0.0 );
+      }
+      if( !fs ) continue;
+      check_written( what, fs, "Graphic, east" );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check_maps( what, read_back( fc ), fs, TRIPTOL );
+   }
+
+/* There may be no usual values. */
+   fs = planet_map( "AS", "A_RADIUS= 4.8E5\nOBJECT  = 'Ceres'\n", &fc );
+   check_radii( "Ceres", fs, AST__BAD, AST__BAD, AST__BAD );
+   check( "Ceres", warning_count( fc ), 1, 0.0 );
+   fc = check_written( "Ceres", fs, "Ceres planetographic, positive east" );
+   for( j = 0; j < 3; j++ ) check( "Ceres", card_count( fc, names[ j ] ), 0, 0.0 );
+   fs = planet_map( "AS", "A_RADIUS= 4.87E5\nB_RADIUS= 4.86E5\n"
+                          "C_RADIUS= 4.46E5\nOBJECT  = 'Ceres'\n", &fc );
+   check_radii( "Ceres", fs, 4.87E5, 4.86E5, 4.46E5 );
+   check_written( "Ceres", fs, "Ceres planetographic, positive east" );
+
+/* They are written only if all of them are known. */
+   if( fs ) {
+      astClear( fs, "RadiusC" );
+      fc = write_header( "RadiusC", fs );
+      for( j = 0; j < 3; j++ ) {
+         check( "RadiusC", card_count( fc, names[ j ] ), 0, 0.0 );
+      }
+      check( "RadiusC", read_back( fc ) != NULL, 1, 0.0 );
+   }
+
+/* The keywords mean nothing in any other header. */
+   for( i = 0; i < 4; i++ ) {
+      for( j = 0; j < 2; j++ ) {
+         snprintf( what, sizeof( what ), "%sLN", others[ i ] );
+         fs = read_header( map_cards( others[ i ], "CAR", 40.0, 0.0, 0.2 ),
+                           j ? "A_RADIUS= 'big'\nB_RADIUS=\nC_RADIUS= -1.0\n"
+                               "OBJECT  = ' '\n" : MARS_RADII, &fc );
+         check( what, fs != NULL, 1, 0.0 );
+         check( what, warnings_about( fc, "RADIUS" ), 0, 0.0 );
+         check( what, warnings_about( fc, "OBJECT" ), 0, 0.0 );
+         check( what, card_count( fc, "A_RADIUS" ), 1, 0.0 );
+         check( what, card_count( fc, "B_RADIUS" ), 1, 0.0 );
+         check( what, card_count( fc, "C_RADIUS" ), 1, 0.0 );
+         if( i < 2 ) check_radii( what, fs, 6.957E8, 6.957E8, 6.957E8 );
+         check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+         check( what, card_count( fc, "A_RADIUS" ), 1, 0.0 );
+         check( what, card_count( fc, "C_RADIUS" ), 1, 0.0 );
+      }
+
+/* That is so even if there are warnings about every value that is not of the
+   expected type. */
+      fc = astFitsChan( NULL, NULL, "Warnings=BadVal" );
+      put_cards( fc, map_cards( others[ i ], "CAR", 40.0, 0.0, 0.2 ) );
+      put_cards( fc, "A_RADIUS= 'big'\nB_RADIUS= 'big'\nC_RADIUS= 'big'\n" );
+      astClear( fc, "Card" );
+      check( what, astRead( fc ) != NULL, 1, 0.0 );
+      check( what, astWarnings( fc ) == NULL, 1, 0.0 );
+   }
+   check_error( "radii", 0 );
+   astEnd;
+}
+
+/* The date, and the keywords that describe an observation of the Sun. */
+static void test_planet_observer( void ) {
+   static const char *const sun_cards =
+      "DSUN_OBS= 1.0E3\nHGLN_OBS= 'N/A'\nHGLT_OBS= 95.0\nCRLN_OBS= 1.0\n"
+      "RSUN_REF= 1.0\n";
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   int i;
+
+   astBegin;
+   for( i = 0; i < 2; i++ ) {
+      fs = planet_map( "MA", i ? DATE_CARD "WCSNAME = 'Graphic, west'\n" :
+                                 "EQUINOX = 1950.0\nRADESYS = 'FK4'\n"
+                                 "WCSNAME = 'Graphic, west'\n", &fc );
+      check( "date", fs && astTest( fs, "Epoch" ), i, 0.0 );
+      check( "date", warning_count( fc ), 0, 0.0 );
+      if( !fs ) continue;
+      if( i ) check( "date", astGetD( fs, "Epoch" ),
+                     astGetD( astBodyFrame( EPOCH ), "Epoch" ), 1.0E-10 );
+      fc = check_written( "date", fs, "Graphic, west" );
+      check( "date", card_count( fc, "MJD-OBS" ), i, 0.0 );
+   }
+
+/* These keywords are ignored, and are left as they are. */
+   fs = planet_map( "MA", sun_cards, &fc );
+   check( "observer", fs != NULL, 1, 0.0 );
+   check( "observer", warnings_about( fc, "_OBS" ), 0, 0.0 );
+   check( "observer", warnings_about( fc, "RSUN" ), 0, 0.0 );
+   if( fs ) {
+      check( "observer", astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check( "observer", astTest( fs, "SunRadius" ), 0, 0.0 );
+      astSet( fs, "SunObsLon=0.1,SunObsLat=0.1" );
+      astSet( fs, "SunObsDist=1.5E11,SunRadius=6.96E8" );
+      check( "observer", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check( "observer", card_value( fc, "DSUN_OBS" ), 1.0E3, 0.0 );
+      check_text( "observer", card_text( fc, "HGLN_OBS" ), "N/A" );
+      check( "observer", card_value( fc, "HGLT_OBS" ), 95.0, 0.0 );
+      check( "observer", card_value( fc, "RSUN_REF" ), 1.0, 0.0 );
+      fc = write_header( "observer", fs );
+      check( "observer", card_count( fc, "HGLN_OBS" ), 0, 0.0 );
+      check( "observer", card_count( fc, "RSUN_REF" ), 0, 0.0 );
+      back = read_back( fc );
+      check_maps( "observer", back, fs, TRIPTOL );
+   }
+   check_error( "observer", 0 );
+   astEnd;
+}
+
+/* The position of the pixel (210.5,70.5) in maps with 0.2 degree pixels that
+   have the longitude 40 degrees at the reference pixel (180.5,90.5), from
+   WCSLIB. The latitude there is 0 for the first four and 30 degrees for the
+   others. The first pixel axis is longitude in the first two positions, and
+   latitude in the others. The image is rotated in the second and the last. */
+static const struct {
+   const char *proj;
+   double pos[ 4 ][ 2 ];
+} planet_projections[] = {
+   { "CAR",
+     { { 46.0000000000, -4.0000000000 }, { 47.2000000000, 0.4000000000 },
+       { 36.0000000000, 6.0000000000 }, { 40.4000000000, 7.2000000000 } } },
+   { "MER",
+     { { 46.0000000000, -3.9967547010 }, { 47.2000000000, 0.3999967508 },
+       { 36.0000000000, 5.9890637420 }, { 40.4000000000, 7.1811248283 } } },
+   { "SFL",
+     { { 46.0146513885, -4.0000000000 }, { 47.2001754632, 0.4000000000 },
+       { 35.9779668817, 6.0000000000 }, { 40.4031791883, 7.2000000000 } } },
+   { "PCO",
+     { { 46.0145446176, -3.9781519324 }, { 47.2001736340, 0.3968664177 },
+       { 35.9780388440, 5.9853605528 }, { 40.4031790838, 7.1998236152 } } },
+   { "SIN",
+     { { 46.6806261561, 25.8211994360 }, { 48.3549437908, 30.1370557311 },
+       { 35.0543336686, 35.9241782823 }, { 40.5023058310, 37.2182018793 } } },
+   { "ZEA",
+     { { 46.6678136139, 25.8298331937 }, { 48.3382880172, 30.1373090906 },
+       { 35.0648857134, 35.9125799285 }, { 40.5012147120, 37.2038215407 } } },
+   { "ARC",
+     { { 46.6635728858, 25.8326902921 }, { 48.3327757629, 30.1373924770 },
+       { 35.0683772359, 35.9087412449 }, { 40.5008536972, 37.1990623591 } } },
+   { "STG",
+     { { 46.6551260018, 25.8383804189 }, { 48.3217969576, 30.1375578720 },
+       { 35.0753303049, 35.9010954234 }, { 40.5001347985, 37.1895834761 } } },
+   { "TAN",
+     { { 46.6300185945, 25.8552875627 }, { 48.2891697183, 30.1380440050 },
+       { 35.0959856433, 35.8783710606 }, { 40.4979994259, 37.1614139246 } } },
+   { "AZP",
+     { { 46.6932243532, 25.8759656629 }, { 48.3289083417, 30.1314008094 },
+       { 35.1054971248, 35.7833358857 }, { 40.4962417181, 37.0385009172 } } },
+   { "COD",
+     { { 46.7520698478, 25.8240769191 }, { 48.4613607038, 30.1354070103 },
+       { 35.0079616943, 35.9133005913 }, { 40.5060983107, 37.1991211681 } } },
+   { "COE",
+     { { 46.7546525511, 25.8843662113 }, { 48.4609820580, 30.1360190926 },
+       { 35.0114068502, 35.8323741478 }, { 40.5056697957, 37.1051019337 } } },
+   { "COO",
+     { { 46.7492898980, 25.7621278095 }, { 48.4615135000, 30.1347306317 },
+       { 35.0046214468, 35.9934606348 }, { 40.5065170626, 37.2915448640 } } }
+};
+
+/* The values of PV2_1 and PV2_2. */
+static void projection_values( const char *proj, double pv[ 2 ] ) {
+   pv[ 0 ] = AST__BAD;
+   if( !strcmp( proj, "AZP" ) ) {
+      pv[ 0 ] = 2.0;
+      pv[ 1 ] = 10.0;
+   } else if( !strncmp( proj, "CO", 2 ) ) {
+      pv[ 0 ] = 30.0;
+      pv[ 1 ] = 10.0;
+   }
+}
+
+/* Every projection that is used for maps of the planets. */
+static void test_planet_projections( void ) {
+   static const char *const names[ 2 ] = {
+      "Mars bodycentric, positive east", "Mars planetographic, positive west"
+   };
+   static const int axis_swap[ 2 ] = { 2, 1 };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 1000 ];
+   char want[ 20 ];
+   char what[ 100 ];
+   const char *proj;
+   double pos[ 2 ];
+   double pv[ 2 ];
+   int i;
+   int j;
+   int k;
+   int nc;
+   int rotated;
+   int swapped;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( planet_projections )/
+                          sizeof( *planet_projections ) ); i++ ) {
+      proj = planet_projections[ i ].proj;
+      projection_values( proj, pv );
+      for( j = 0; j < 8; j++ ) {
+         rotated = j%2;
+         swapped = ( j/2 )%2;
+         k = j/4;
+         snprintf( what, sizeof( what ), "MALN-%s %d", proj, j );
+         nc = snprintf( cards, sizeof( cards ),
+                   "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+                   "CTYPE%d  = 'MALN-%s'\nCTYPE%d  = 'MALT-%s'\n"
+                   "CRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL%d  = 40.0\n"
+                   "CRVAL%d  = %d\nCDELT1  = 0.2\nCDELT2  = 0.2\n%s"
+                   "WCSNAME = '%s'\n", 1 + swapped, proj, 2 - swapped, proj,
+                   1 + swapped, 2 - swapped, i < 4 ? 0 : 30, rotated ?
+                   "PC1_1   = 0.8\nPC1_2   = -0.6\nPC2_1   = 0.6\n"
+                   "PC2_2   = 0.8\n" : "", names[ k ] );
+         if( pv[ 0 ] != AST__BAD ) {
+            snprintf( cards + nc, sizeof( cards ) - nc,
+                      "PV%d_1   = %g\nPV%d_2   = %g\n", 2 - swapped, pv[ 0 ],
+                      2 - swapped, pv[ 1 ] );
+         }
+         fs = read_header( cards, MARS_RADII, &fc );
+         check_planet( what, fs, "Mars", "MA", k ? "Graphic" : "Centric",
+                       k ? "West" : "East" );
+         check( what, warning_count( fc ), 0, 0.0 );
+         if( !fs ) continue;
+         check( what, astGetI( fs, "LonAxis" ), 1 + swapped, 0.0 );
+         if( swapped ) astPermAxes( fs, axis_swap );
+         pixel_position( fs, 210.5, 70.5, pos );
+         check( what, pos[ 0 ], planet_projections[ i ].pos[ j%4 ][ 0 ],
+                1.0E-9 );
+         check( what, pos[ 1 ], planet_projections[ i ].pos[ j%4 ][ 1 ],
+                1.0E-9 );
+         if( swapped ) astPermAxes( fs, axis_swap );
+         fc = check_written( what, fs, names[ k ] );
+         snprintf( want, sizeof( want ), "MALN-%s", proj );
+         check_text( what, card_text( fc, swapped ? "CTYPE2" : "CTYPE1" ),
+                     want );
+      }
+   }
+   check_error( "projections", 0 );
+   astEnd;
+}
+
+/* Images whose pixels are not related to the positions by a projection
+   alone, and images with other axes. */
+static void test_planet_forms( void ) {
+   static const char *bend_fwd = "u = x + 50*x*x";
+   static const char *bend_inv = "x = 0.01*(sqrt(1 + 200*u) - 1)";
+   static const char *const sip =
+      "CTYPE1  = 'MALN-TAN-SIP'\nCTYPE2  = 'MALT-TAN-SIP'\n"
+      "CRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL1  = 139.0\nCRVAL2  = -23.0\n"
+      "CD1_1   = 0.03\nCD1_2   = 0.0\nCD2_1   = 0.0\nCD2_2   = 0.03\n"
+      "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+      "A_ORDER = 2\nA_0_2   = 2.0E-4\nA_1_1   = 1.0E-4\nB_ORDER = 2\n"
+      "B_1_1   = 1.0E-4\n";
+   static const char *const cubes[ 2 ] = {
+      "NAXIS   = 3\nCTYPE1  = 'JULT-CAR'\nCTYPE2  = 'AWAV'\n"
+      "CTYPE3  = 'JULN-CAR'\nCUNIT2  = 'nm'\nCRPIX1  = 10.0\n"
+      "CRPIX2  = 20.0\nCRPIX3  = 30.0\nCRVAL1  = 0.0\nCRVAL2  = 630.0\n"
+      "CRVAL3  = 139.0\nCDELT1  = 0.5\nCDELT2  = 0.01\nCDELT3  = 0.5\n",
+      "NAXIS   = 3\nCTYPE1  = 'JULT-CAR'\nCTYPE2  = 'LAYER'\n"
+      "CTYPE3  = 'JULN-CAR'\nCRPIX1  = 10.0\nCRPIX2  = 20.0\n"
+      "CRPIX3  = 30.0\nCRVAL1  = 0.0\nCRVAL2  = 630.0\n"
+      "CRVAL3  = 139.0\nCDELT1  = 0.5\nCDELT2  = 0.01\nCDELT3  = 0.5\n"
+   };
+   static const char *const cube_names[] = {
+      "", "WCSNAME = 'Planetographic, positive west'\n",
+      "WCSNAME = 'Bodycentric, positive west'\n"
+   };
+   static const double cube_pixel[ 3 ] = { 12.0, 21.0, 34.0 };
+   static const int whole[ 2 ] = { 360, 180 };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrame *frm;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   AstMapping *map;
+   char what[ 200 ];
+   double out[ 3 ];
+   double pos[ 2 ];
+   int i;
+   int j;
+   int k;
+
+   astBegin;
+   bf = planet( "Mars", "LatType=Graphic," EPOCH );
+   fc = check_written( "image", image( bf, 1 ),
+                       "Mars planetographic, positive west" );
+   check_types( "image", fc, "", "MA", "-TAN" );
+
+/* The whole of the body, in a linear map with longitude to the west. */
+   fc = astFitsChan( NULL, NULL, " " );
+   put_cards( fc, "NAXIS1  = 360\nNAXIS2  = 180\n" );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, flat_map( whole, 180.0, -1, 0.0, 0 ), bf );
+   check( "whole", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   back = read_back( fc );
+   check_planet( "whole", back, "Mars", "MA", "Graphic", "West" );
+   check_image( "whole", back, fs, whole );
+
+/* The "-TAB" algorithm. */
+   map = (AstMapping *) astCmpMap( astMathMap( 1, 1, 1, &bend_fwd, 1,
+                                               &bend_inv,
+                                               "SimpFI=1,SimpIF=1" ),
+                                   astUnitMap( 1, " " ), 0, " " );
+   map = (AstMapping *) astCmpMap( astZoomMap( 2, 1.0E-4, " " ), map, 1, " " );
+   fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+   astAddFrame( fs, AST__BASE, map, bf );
+   fc = astFitsChan( NULL, NULL, "TabOK=1" );
+   put_cards( fc, "NAXIS1  = 360\nNAXIS2  = 180\n" );
+   check( "-TAB", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   check_types( "-TAB", fc, "", "MA", "-TAB" );
+   check_text( "-TAB", card_text( fc, "WCSNAME" ),
+               "Mars planetographic, positive west" );
+   check_maps( "-TAB", read_back( fc ), fs, 1.0E-5 );
+
+/* SIP distortion. The position of the pixel is from WCSLIB. */
+   fs = read_header( sip, MARS_RADII, &fc );
+   check_planet( "-SIP", fs, "Mars", "MA", "Graphic", "West" );
+   pixel_position( fs, 210.5, 70.5, pos );
+   check( "-SIP", pos[ 0 ], 139.9826613477, 1.0E-9 );
+   check( "-SIP", pos[ 1 ], -23.5986862527, 1.0E-9 );
+
+/* A cube. The Frame that describes all the axes does not take its Domain from
+   WCSNAME, and any Domain that it has does not replace WCSNAME. */
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         snprintf( what, sizeof( what ), "cube %d, %s", i, cube_names[ j ] );
+         fs = read_header( cubes[ i ], cube_names[ j ], &fc );
+         check( what, fs && astGetI( fs, "Naxes" ) == 3, 1, 0.0 );
+         check( what, warnings_about( fc, NO_DIRECTION ), j == 0, 0.0 );
+         if( !fs ) continue;
+         for( k = 0; k < 3; k++ ) {
+            if( k == 1 ) astClear( fs, "Title(1)" );
+            if( k == 2 ) astSet( fs, "Domain=A west domain" );
+            frm = astGetFrame( fs, AST__CURRENT );
+            check( what, k == 2 || !astTest( frm, "Domain" ), 1, 0.0 );
+            check_text( what, astGetC( frm, "Body(1)" ), "Jupiter" );
+            check_text( what, astGetC( frm, "LatType(1)" ),
+                        j == 2 ? "Centric" : "Graphic" );
+            check_text( what, astGetC( frm, "LonDir(3)" ), "West" );
+            astTranN( fs, 1, 3, 1, cube_pixel, 1, 3, 1, out );
+            check( what, out[ 0 ]/D2R, 1.0, 1.0E-9 );
+            check( what, out[ 2 ]/D2R, 141.0, 1.0E-9 );
+            fc = write_header( what, fs );
+            check_text( what, card_text( fc, "CTYPE1" ), "JULT-CAR" );
+            check_text( what, card_text( fc, "CTYPE3" ), "JULN-CAR" );
+            check( what, strstr( card_text( fc, "WCSNAME" ), "west" ) &&
+                         !strstr( card_text( fc, "WCSNAME" ), "domain" ), 1,
+                   0.0 );
+            check( what, card_value( fc, "C_RADIUS" ), 66854000.0, 0.0 );
+            back = read_back( fc );
+            check( what, back != NULL, 1, 0.0 );
+            check( what, warning_count( fc ), 0, 0.0 );
+            if( back ) fs = back;
+         }
+      }
+   }
+   check_error( "forms", 0 );
+   astEnd;
+}
+
+/* The largest difference between the positions that two maps give to pixels
+   along lines of longitude, in radians. The pixels are those of "want" at each
+   latitude, for longitudes on either side of the one given. All are in
+   degrees. */
+static double map_error( AstFrameSet *got, AstFrameSet *want, double lon ) {
+   AstFrame *frm = astGetFrame( want, AST__CURRENT );
+   double a[ 3 ];
+   double b[ 3 ];
+   double d;
+   double pix[ 3 ];
+   double pos[ 3 ];
+   double result = 0.0;
+   int i;
+   int ilat = astGetI( want, "LatAxis" ) - 1;
+   int j;
+   int nax = astGetI( want, "Naxes" );
+   int ngood = 0;
+
+   for( i = -8; i <= 8; i++ ) {
+      for( j = -1; j <= 1; j++ ) {
+         pos[ ilat ] = 10.0*i*D2R;
+         pos[ 1 - ilat ] = ( lon + 20.0*j )*D2R;
+         astTranN( want, 1, 2, 1, pos, 0, nax, 1, pix );
+         if( pix[ 0 ] == AST__BAD ) continue;
+         astTranN( want, 1, nax, 1, pix, 1, 2, 1, a );
+         astTranN( got, 1, nax, 1, pix, 1, 2, 1, b );
+         d = astDistance( frm, a, b );
+         if( d == AST__BAD ) continue;
+         if( d > result ) result = d;
+         ngood++;
+      }
+   }
+   check( "map_error", ngood > 20, 1, 0.0 );
+   return result;
+}
+
+/* Maps that are written after their coordinates have been changed. If the type
+   of latitude has changed on a body that is not a sphere, the pixels are only
+   linear in the new latitudes in a few maps, such as a gnomonic map centred on
+   a pole. Such a map can be described if the header gives its size. Otherwise
+   no map is written with another type of latitude. */
+static void test_planet_changed( void ) {
+   static const char *const names[ 2 ] = {
+      "Mars planetographic, positive west", "Mars bodycentric, positive east"
+   };
+   static const char *const forms[] = {
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 180.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = -0.25\nCDELT2  = 0.25\n",
+      "CTYPE1  = 'MALT-CAR'\nCTYPE2  = 'MALN-CAR'\n"
+      "CRPIX1  = 360.5\nCRPIX2  = 720.5\nCRVAL1  = 0.0\nCRVAL2  = 180.0\n"
+      "CDELT1  = 0.25\nCDELT2  = 0.25\n",
+      "CTYPE1  = 'MALN-SIN'\nCTYPE2  = 'MALT-SIN'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 180.0\nCRVAL2  = 35.0\n"
+      "CDELT1  = -0.1\nCDELT2  = 0.1\nPC1_1   = 0.8\nPC1_2   = -0.6\n"
+      "PC2_1   = 0.6\nPC2_2   = 0.8\n",
+      "CTYPE1  = 'MALN-STG'\nCTYPE2  = 'MALT-STG'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 180.0\nCRVAL2  = -90.0\n"
+      "CDELT1  = -0.1\nCDELT2  = 0.1\n",
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\n"
+      "CRPIX1  = 1.0E7\nCRPIX2  = -5.0E6\nCRVAL1  = 180.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = -4.2E-6\nCDELT2  = 4.2E-6\n",
+   };
+   static const char *const sphere =
+      "A_RADIUS= 3396190.0\nB_RADIUS= 3396190.0\nC_RADIUS= 3396190.0\n";
+   static const char *const size =
+      "NAXIS   = 2\nNAXIS1  = 1440\nNAXIS2  = 720\n";
+   static const char *const faces =
+      "CTYPE1  = 'MALN-TSC'\nCTYPE2  = 'MALT-TSC'\n"
+      "CRPIX1  = 360.5\nCRPIX2  = 449.48080323449653\n"
+      "CRVAL1  = -150.2833544789184\nCRVAL2  = 57.65911039154568\n"
+      "CD1_1   = 0.3533783815354345\nCD1_2   = 0.3537283130644151\n"
+      "CD2_1   = -0.3537283130644151\nCD2_2   = 0.3533783815354345\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n";
+   static const char *const linear[ 2 ] = {
+      "CTYPE1  = 'MALN-TAN'\nCTYPE2  = 'MALT-TAN'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 180.0\nCRVAL2  = 90.0\n"
+      "CDELT1  = -0.1\nCDELT2  = 0.1\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n",
+      "CTYPE1  = 'MALN-SIN'\nCTYPE2  = 'MALT-SIN'\n"
+      "CRPIX1  = 1.0\nCRPIX2  = 1.0\nCRVAL1  = 180.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = -3.0\nCDELT2  = 3.0\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n"
+   };
+   static const char *const cube =
+      "CTYPE1  = 'MALT-CAR'\nCTYPE2  = 'AWAV'\nCTYPE3  = 'MALN-CAR'\n"
+      "CUNIT2  = 'nm'\nCRPIX1  = 360.5\nCRPIX2  = 20.0\nCRPIX3  = 720.5\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 630.0\nCRVAL3  = 180.0\n"
+      "CDELT1  = 0.25\nCDELT2  = 0.01\nCDELT3  = -0.25\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n";
+   static const struct {
+      const char *settings;
+      const char *lattype;     /* The final type, or NULL if not changed */
+   } changes[] = {
+      { " ", NULL }, { "LonDir=East", NULL }, { "LonDir=West", NULL },
+      { "LatType=Centric", "Centric" }, { "LatType=Graphic", "Graphic" },
+      { "LonDir=East,LatType=Centric", "Centric" },
+      { "LatType=Graphic,LonDir=West", "Graphic" },
+      { "LatType=Centric,LatType=Graphic", "Graphic" },
+      { "LatType=Centric,LonDir=East,LatType=Graphic,LonDir=West", "Graphic" }
+   };
+   static const double cube_pixel[ 3 ] = { 160.5, 21.0, 300.5 };
+   static const int swap[ 2 ] = { 2, 1 };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char cards[ 1000 ];
+   char what[ 400 ];
+   const char *first;
+   const char *last;
+   double got[ 3 ];
+   double want[ 3 ];
+   int i;
+   int j;
+   int k;
+   int written;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( forms )/sizeof( *forms ) ); i++ ) {
+      for( j = 0; j < (int)( sizeof( changes )/sizeof( *changes ) ); j++ ) {
+
+/* The bits of "k" give the type of coordinates in the header, whether the
+   body is a sphere, and whether the size of the map is known. If it is, the
+   last form is too small for the change of latitude to matter. */
+         for( k = 0; k < ( i < 4 ? 8 : 4 ); k++ ) {
+            first = ( k & 1 ) ? "Centric" : "Graphic";
+            last = changes[ j ].lattype ? changes[ j ].lattype : first;
+            written = ( k & 2 ) || !strcmp( first, last );
+            snprintf( what, sizeof( what ), "form %d, %s, %s, %d", i,
+                      names[ k & 1 ], changes[ j ].settings, k );
+            snprintf( cards, sizeof( cards ), "%sWCSNAME = '%s'\n", forms[ i ],
+                      names[ k & 1 ] );
+            fs = read_header( cards, ( k & 2 ) ? sphere : MARS_RADII, &fc );
+            set_all( (AstObject *) fs, changes[ j ].settings );
+            fc = astFitsChan( NULL, NULL, " " );
+            if( k & 4 ) put_cards( fc, size );
+            check( what, write_to( fc, fs, "FITS-WCS" ), written, 0.0 );
+            check( what, card_count( fc, "CTYPE1" ), written, 0.0 );
+            if( !written ) continue;
+            back = read_back( fc );
+            check( what, back != NULL, 1, 0.0 );
+            if( !back ) continue;
+            check_text( what, astGetC( back, "LatType" ), last );
+            check( what, map_error( back, fs, 180.0 ), 0.0, 1.0E-9 );
+         }
+      }
+   }
+
+/* A map on the six faces of a cube, with pixel (1,1) on another face than the
+   reference point. The latitude is on the first axis of the header that is
+   written, and CRPIX is rounded to 1.0E-6 of a pixel. */
+   for( i = 0; i < 4; i++ ) {
+      snprintf( what, sizeof( what ), "faces %d", i );
+      fs = read_header( faces, MARS_RADII, &fc );
+      if( i & 1 ) astSet( fs, "LatType=Centric" );
+      fc = astFitsChan( NULL, NULL, " " );
+      if( i & 2 ) put_cards( fc, size );
+      check( what, write_to( fc, fs, "FITS-WCS" ), !( i & 1 ), 0.0 );
+      check( what, card_count( fc, "CTYPE1" ), !( i & 1 ), 0.0 );
+      if( i & 1 ) continue;
+      back = read_back( fc );
+      astPermAxes( back, swap );
+      check( what, map_error( back, fs, 180.0 ), 0.0, 1.0E-8 );
+   }
+
+/* A gnomonic map centred on a pole is linear in both types of latitude. The
+   other map has such large pixels that a header would be right to a tenth of
+   a pixel. Neither is written unless the sizes of both pixel axes are known.
+   The first one is then right. */
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < ( i ? 2 : 3 ); j++ ) {
+         snprintf( what, sizeof( what ), "linear %d, %d sizes", i, j );
+         fs = read_header( linear[ i ], MARS_RADII, &fc );
+         astSet( fs, "LatType=Centric" );
+         fc = astFitsChan( NULL, NULL, " " );
+         if( j == 1 ) put_cards( fc, "NAXIS   = 2\nNAXIS1  = 1440\n" );
+         if( j == 2 ) put_cards( fc, size );
+         check( what, write_to( fc, fs, "FITS-WCS" ), j == 2, 0.0 );
+         check( what, card_count( fc, "CTYPE1" ), j == 2, 0.0 );
+         if( j < 2 ) continue;
+         back = read_back( fc );
+         check_text( what, astGetC( back, "LatType" ), "Centric" );
+         check( what, map_error( back, fs, 180.0 ), 0.0, 1.0E-9 );
+      }
+   }
+
+/* A cube with a wavelength axis between the two axes on the body. */
+   for( i = 0; i < 3; i++ ) {
+      snprintf( what, sizeof( what ), "cube %d", i );
+      fs = read_header( cube, MARS_RADII, &fc );
+      if( i == 1 ) astSet( fs, "LonDir(1)=East" );
+      if( i == 2 ) astSet( fs, "LatType(1)=Centric" );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( what, write_to( fc, fs, "FITS-WCS" ), i < 2, 0.0 );
+      if( i == 2 ) continue;
+      transform( (AstMapping *) fs, 3, cube_pixel, 3, want );
+      transform( (AstMapping *) read_back( fc ), 3, cube_pixel, 3, got );
+      for( j = 0; j < 3; j++ ) {
+         check( what, remainder( got[ j ] - want[ j ], 2.0*AST__DPI ), 0.0,
+                1.0E-9 );
+      }
+   }
+
+/* A second description, with another type of latitude, is left out. */
+   for( i = 0; i < 2; i++ ) {
+      snprintf( cards, sizeof( cards ), "%sWCSNAME = '%s'\n", forms[ 0 ],
+                names[ 0 ] );
+      fs = read_header( cards, MARS_RADII, &fc );
+      bf = astCopy( astGetFrame( fs, AST__CURRENT ) );
+      astSet( bf, i ? "LatType=Centric" : "LonDir=East" );
+      astAddFrame( fs, AST__CURRENT,
+                   astConvert( astGetFrame( fs, AST__CURRENT ), bf, " " ), bf );
+      astSetI( fs, "Current", 2 );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( "second", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check( "second", card_count( fc, "CTYPE1" ), 1, 0.0 );
+      check( "second", card_count( fc, "CTYPE1A" ), i == 0, 0.0 );
+      check( "second", card_count( fc, "CDELT1A" ), i == 0, 0.0 );
+   }
+   check_error( "changed", 0 );
+   astEnd;
+}
+
+/* The name that is written always gives the type of latitude and the direction
+   of longitude. */
+static void test_planet_titles( void ) {
+#define LONG60 "A map of the surface that was made from very many images of "
+   static const struct {
+      const char *body;
+      const char *code;
+      const char *settings;
+      const char *title;       /* The Title, if set */
+      const char *written;
+   } titles[] = {
+      { "Mars", NULL, "LatType=Graphic", NULL,
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic,LonDir=East", NULL,
+        "Mars planetographic, positive east" },
+      { "Mars", NULL, " ", NULL, "Mars bodycentric, positive east" },
+      { "Mars", NULL, "LonDir=West", NULL, "Mars bodycentric, positive west" },
+      { "Venus", NULL, "LatType=Graphic", NULL,
+        "Venus planetographic, positive east" },
+
+/* A Title that says enough. */
+      { "Mars", NULL, "LatType=Graphic", "Longitude to the West",
+        "Longitude to the West" },
+      { "Mars", NULL, " ", "My BodyCentric map, east", "My BodyCentric map, east"
+      },
+
+/* It says nothing, or the wrong thing. */
+      { "Mars", NULL, "LatType=Graphic", "My map",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", "My map, east",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", "bodycentric, west",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, " ", "bodycentric, west",
+        "Mars bodycentric, positive east" },
+      { "Mars", NULL, " ", "My map, east", "Mars bodycentric, positive east" },
+      { "Mars", NULL, " ", "bodycentric", "Mars bodycentric, positive east" },
+      { "Mars", NULL, " ", "planetocentric, east",
+        "Mars bodycentric, positive east" },
+
+/* The part that says it does not fit on a card, or is cut in two. */
+      { "Mars", NULL, "LatType=Graphic", LONG60 "more west",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", LONG60 "west and more",
+        LONG60 "west and" },
+      { "Mars", NULL, "LatType=Graphic", LONG60 "a western map",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", LONG60 "is east or west",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", "\303\211t\303\251 west",
+        "Mars planetographic, positive west" },
+      { "Mars", NULL, "LatType=Graphic", "Percival's map, west",
+        "Percival's map, west" },
+
+/* The name of the body can get in the way. */
+      { "East", "AS", "LatType=Graphic,LonDir=West", NULL,
+        "Planetographic, positive west" },
+      { "Epicentric", "AS", "LatType=Graphic", NULL,
+        "Planetographic, positive east" },
+      { "West", "CO", " ", NULL, "Bodycentric, positive east" },
+      { "An asteroid that has a name with 42 characters", "AS",
+        "LatType=Graphic", NULL, "Planetographic, positive east" },
+      { "Halley's comet", "CO", " ", NULL,
+        "Halley's comet bodycentric, positive east" }
+   };
+
+/* The names of bodies that a header cannot hold. */
+   static const char *const bad_names[] = {
+      "A name that is too long for a card, as it has more than 68 characters.",
+      "Rh\303\251a", "Sun", "Io"
+   };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char what[ 200 ];
+   int i;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( titles )/sizeof( *titles ) ); i++ ) {
+      snprintf( what, sizeof( what ), "%s, %s, %s", titles[ i ].body,
+                titles[ i ].settings, titles[ i ].title ? titles[ i ].title :
+                                                          "(no title)" );
+      bf = planet( titles[ i ].body, titles[ i ].settings );
+      if( titles[ i ].code ) astSetC( bf, "BodyCode", titles[ i ].code );
+      if( titles[ i ].title ) astSetC( bf, "Title", titles[ i ].title );
+      fs = image( bf, 1 );
+      fc = check_written( what, fs, titles[ i ].written );
+      check( what, warning_count( fc ), 0, 0.0 );
+   }
+
+   for( i = 0; i < (int)( sizeof( bad_names )/sizeof( *bad_names ) ); i++ ) {
+      bf = planet( bad_names[ i ], " " );
+      astSetC( bf, "BodyCode", "AS" );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( bad_names[ i ], write_to( fc, image( bf, 1 ), "FITS-WCS" ), i > 1,
+             0.0 );
+      check( bad_names[ i ], has_text( fc, "ASLN" ), 0, 0.0 );
+   }
+   check_error( "titles", 0 );
+   astEnd;
+}
+
+/* A header can already have the keywords of another map. */
+static void test_planet_rewrite( void ) {
+   static const char *const start[] = {
+      "",
+      "A_RADIUS= 71492000.0\nB_RADIUS= 71492000.0\nC_RADIUS= 66854000.0\n"
+      "WCSNAME = 'Jupiter planetographic, positive west'\n",
+      "A_RADIUS=\nB_RADIUS= 'N/A'\nC_RADIUS= -1.0\nWCSNAME = 'East'\n",
+      "OBJECT  = 'Himalia'\nC_RADIUS= 1.0E5\n",
+      "OBJECT  = ' '\n",
+      "OBJECT  = 'NGC 1234'\nWCSNAME = 'Bodycentric, positive west'\n",
+      "OBJECT  =\nA_RADIUS= 1.0E5\n",
+      "OBJECT  = 'Mars'\n",
+      "OBJECT  = 'CERES  '\n",
+      "OBJECT  = 'Vesta'\nA_RADIUS= 1.0\nB_RADIUS= 1.0\nC_RADIUS= 1.0\n"
+      "OBJECT  = 'Io'\nA_RADIUS= 2.0\nB_RADIUS= 2.0\nC_RADIUS= 1.0\n"
+   };
+   static const struct {
+      const char *body;
+      const char *code;
+      const char *settings;
+   } maps[] = {
+      { "Mars", NULL, "LatType=Graphic" },
+      { "Mars", NULL, "LonDir=West,RadiusA=3.0E6" },
+      { "Io", NULL, "LatType=Graphic" },
+      { "Io", NULL, "RadiusA=1.8E6,RadiusC=1.8E6" },
+      { "Ceres", "AS", "LatType=Graphic,LonDir=West" },
+      { "Vesta", "AS", " " },
+      { "AS", "AS", "LatType=Graphic" }
+   };
+   static const char *const names[ 3 ] = { "A_RADIUS", "B_RADIUS", "C_RADIUS" };
+   static const int whole[ 2 ] = { 360, 180 };
+   static const char *bend_fwd[ 2 ] = { "u = x + x*x", "v = y + x*y" };
+   static const char *bend_inv[ 2 ] = { "x", "y" };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char what[ 400 ];
+   double old[ 3 ];
+   int i;
+   int j;
+   int k;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( start )/sizeof( *start ) ); i++ ) {
+      for( j = 0; j < (int)( sizeof( maps )/sizeof( *maps ) ); j++ ) {
+         snprintf( what, sizeof( what ), "%s, %s, over %s", maps[ j ].body,
+                   maps[ j ].settings, start[ i ] );
+         bf = planet( maps[ j ].body, maps[ j ].settings );
+         if( maps[ j ].code ) astSetC( bf, "BodyCode", maps[ j ].code );
+         for( k = 0; k < 2; k++ ) {
+            fs = image( bf, 1 );
+            if( k == 0 ) {
+               fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+               astAddFrame( fs, AST__BASE, flat_map( whole, 180.0, -1, 0.0, 0 ),
+                            bf );
+            }
+            fc = astFitsChan( NULL, NULL, " " );
+            put_cards( fc, map_cards( "JU", "CAR", 40.0, 0.0, 0.2 ) );
+            put_cards( fc, start[ i ] );
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            back = read_back( fc );
+            check_maps( what, back, fs, TRIPTOL );
+
+/* The existing map is read first. */
+            fc = astFitsChan( NULL, NULL, " " );
+            put_cards( fc, map_cards( "JU", "CAR", 40.0, 0.0, 0.2 ) );
+            put_cards( fc, start[ i ] );
+            read_back( fc );
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            check_maps( what, read_back( fc ), fs, TRIPTOL );
+         }
+
+/* An OBJECT that says the same is not changed, nor is one that is not
+   used. */
+         if( i == 8 && !maps[ j ].code ) continue;
+         if( i == 8 && !strcmp( maps[ j ].body, "Ceres" ) ) {
+            check_text( what, card_text( fc, "OBJECT" ), "CERES" );
+         }
+         if( i == 5 && !strcmp( maps[ j ].body, "Mars" ) ) {
+            check_text( what, card_text( fc, "OBJECT" ), "NGC 1234" );
+         }
+      }
+   }
+
+/* Mars over Jupiter. */
+   fc = astFitsChan( NULL, NULL, " " );
+   put_cards( fc, map_cards( "JU", "CAR", 40.0, 0.0, 0.2 ) );
+   put_cards( fc, start[ 1 ] );
+   write_to( fc, image( planet( "Mars", " " ), 1 ), "FITS-WCS" );
+   check( "Jupiter", has_text( fc, "71492" ), 0, 0.0 );
+   check( "Jupiter", has_text( fc, "66854" ), 0, 0.0 );
+   check( "Jupiter", has_text( fc, "Jupiter" ), 0, 0.0 );
+   check( "Jupiter", card_value( fc, "A_RADIUS" ), 3396190.0, 0.0 );
+   check( "Jupiter", card_value( fc, "C_RADIUS" ), 3376200.0, 0.0 );
+   for( k = 0; k < 3; k++ ) check( "Jupiter", card_count( fc, names[ k ] ), 1, 0.0 );
+
+/* If nothing is written, the header is not changed. */
+   for( i = 0; i < 2; i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      put_cards( fc, map_cards( "JU", "CAR", 40.0, 0.0, 0.2 ) );
+      put_cards( fc, start[ 1 ] );
+      put_cards( fc, "OBJECT  = 'Himalia'\n" );
+      for( k = 0; k < 3; k++ ) old[ k ] = card_value( fc, names[ k ] );
+      bf = planet( i ? "Io" : "Mars", " " );
+      fs = image( bf, 1 );
+      astAddFrame( fs, AST__CURRENT,
+                   astMathMap( 2, 2, 2, bend_fwd, 2, bend_inv, " " ), bf );
+      check( "nothing written", write_to( fc, fs, "FITS-WCS" ), 0, 0.0 );
+      for( k = 0; k < 3; k++ ) {
+         check( "nothing written", card_value( fc, names[ k ] ), old[ k ],
+                0.0 );
+      }
+      check_text( "nothing written", card_text( fc, "OBJECT" ), "Himalia" );
+      check_text( "nothing written", card_text( fc, "WCSNAME" ),
+                  "Jupiter planetographic, positive west" );
+   }
+   check_error( "rewrite", 0 );
+   astEnd;
+}
+
+/* Add an alternate description on a body. Its attributes are set through a
+   pointer to the Frame, so the pixels have the same coordinate values. */
+static void add_planet( AstFrameSet *fs, const char *name, const char *code,
+                        const char *settings ) {
+   AstBodyFrame *bf = planet( name, settings );
+   int icurrent = astGetI( fs, "Current" );
+
+   if( code ) astSetC( bf, "BodyCode", code );
+   astAddFrame( fs, AST__CURRENT, astUnitMap( 2, " " ), bf );
+   astSetI( fs, "Current", icurrent );
+}
+
+/* If a keyword has more than one card, the last is the one that is read. So
+   none may be left from an earlier map, or it would change the type of latitude
+   or the direction of longitude, the radii or the name of the body. */
+static void test_planet_repeated( void ) {
+   static const char *const twice =
+      "WCSNAME = 'Mars planetographic, positive west'\n"
+      "WCSNAMEA= 'Mars planetographic, positive west'\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n"
+      "WCSNAMEA= 'Mars planetographic, positive west'\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n";
+   static const char *const old =
+      "A_RADIUS= 71492000.0\nB_RADIUS= 71492000.0\nC_RADIUS= 66854000.0\n"
+      "OBJECT  = 'Himalia'\n";
+   static const char *const names[] = {
+      "A_RADIUS", "B_RADIUS", "C_RADIUS", "OBJECT", "WCSNAME", "WCSNAMEA"
+   };
+   static const char *const settings[] = {
+      "LatType=Graphic,LonDir=East", "LatType=Graphic,LonDir=West",
+      "LatType=Centric,LonDir=East", "LatType=Centric,LonDir=West"
+   };
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char what[ 200 ];
+   int i;
+   int j;
+   int k;
+   int order;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      for( j = 0; j < 4; j++ ) {
+
+/* The extra cards are before the others, or after them, or some are on each
+   side of them and only the first have been read. */
+         for( order = 0; order < 3; order++ ) {
+            snprintf( what, sizeof( what ), "repeated, %s and %s, %d",
+                      settings[ i ], settings[ j ], order );
+            fs = image( planet( "Io", settings[ i ] ), 1 );
+            set_all( (AstObject *) astGetFrame( fs, AST__CURRENT ),
+                     "RadiusA=1.8E6,RadiusC=1.7E6" );
+            add_planet( fs, "Io", NULL, settings[ j ] );
+            set_all( (AstObject *) astGetFrame( fs, 3 ),
+                     "RadiusA=1.8E6,RadiusC=1.7E6" );
+            fc = astFitsChan( NULL, NULL, " " );
+            for( k = 0; k < 2 && order != 1; k++ ) {
+               put_cards( fc, twice );
+               put_cards( fc, old );
+            }
+            put_cards( fc, map_cards( "ST", "CAR", 40.0, 0.0, 0.2 ) );
+            if( order == 2 ) {
+               read_back( fc );
+               astSetI( fc, "Card", astGetI( fc, "Ncard" ) + 1 );
+            }
+            for( k = 0; k < 2 && order != 0; k++ ) {
+               put_cards( fc, twice );
+               put_cards( fc, old );
+            }
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            for( k = 0; k < (int)( sizeof( names )/sizeof( *names ) ); k++ ) {
+               check( names[ k ], card_count( fc, names[ k ] ), 1, 0.0 );
+            }
+            back = read_back( fc );
+            check( what, warning_count( fc ), 0, 0.0 );
+            check_maps( what, back, fs, TRIPTOL );
+            check( what, select_version( back, "A" ), 1, 0.0 );
+            astSetI( fs, "Current", 3 );
+            check_maps( what, back, fs, TRIPTOL );
+         }
+      }
+   }
+
+/* The name has no such meaning in any other header. A map that is written as an
+   alternate only has an effect on its own cards. */
+   for( i = 0; i < 4; i++ ) {
+      fs = image( any_frame( ( i%2 ) ? FIXED_ "," CRAFT : ICRS_ ), 1 );
+      if( i > 1 ) add_planet( fs, "Mars", NULL, EPOCH );
+      fc = astFitsChan( NULL, NULL, " " );
+      put_cards( fc, map_cards( "MA", "CAR", 40.0, 0.0, 0.2 ) );
+      put_cards( fc, twice );
+      check( "other", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check( "other", card_count( fc, "WCSNAME" ), 3, 0.0 );
+      check( "other", card_count( fc, "WCSNAMEA" ), ( i > 1 ) ? 1 : 2, 0.0 );
+   }
+   check_error( "repeated", 0 );
+   astEnd;
+}
+
+/* A header has one set of radii, and one OBJECT, for all its descriptions. */
+static void test_planet_alternate( void ) {
+#define RADII( a, c ) "RadiusA=" #a ",RadiusC=" #c
+   static const struct {
+      const char *body1;       /* The primary Frame */
+      const char *code1;
+      const char *settings1;
+      const char *body2;       /* The alternate Frame */
+      const char *code2;
+      const char *settings2;
+      const char *cards;       /* Cards that are already in the header */
+      int written;             /* Is the alternate written? */
+      const char *name;        /* The WCSNAME of the alternate */
+      const char *object;      /* OBJECT in the header */
+   } pairs2[] = {
+      { "Mars", NULL, " ", "Mars", NULL, "LatType=Graphic", "", 1,
+        "Mars planetographic, positive west", NULL },
+      { "Mars", NULL, "LatType=Graphic", "Mars", NULL,
+        "LatType=Graphic,LonDir=East", "", 1,
+        "Mars planetographic, positive east", NULL },
+      { "Mars", NULL, "LatType=Graphic", "Mars", NULL, " ", MARS_RADII, 1,
+        "Mars bodycentric, positive east", NULL },
+
+/* The radii are those of the primary. */
+      { "Mars", NULL, RADII( 3E6, 2.9E6 ), "Mars", NULL,
+        "LatType=Graphic", "", 0, NULL, NULL },
+      { "Mars", NULL, " ", "Mars", NULL,
+        "LatType=Graphic," RADII( 3E6, 2.9E6 ), "", 0, NULL, NULL },
+      { "Mars", NULL, RADII( 3E6, 2.9E6 ), "Mars", NULL,
+        "LatType=Graphic," RADII( 3E6, 2.9E6 ), "", 1,
+        "Mars planetographic, positive west", NULL },
+      { "Mars", NULL, " ", "Mars", NULL, "RadiusC=3.3E6", "", 0, NULL, NULL },
+      { "Mars", NULL, "RadiusB=3.3E6", "Mars", NULL,
+        "RadiusB=3.3E6,RadiusA=3.4E6", "", 0, NULL, NULL },
+      { "Mars", NULL, " ", "Mars", NULL, "RadiusB=3.3E6", "", 0, NULL, NULL },
+      { "Mars", NULL, " ", "Jupiter", NULL, " ", "", 0, NULL, NULL },
+      { "Io", NULL, RADII( 1.8E6, 1.8E6 ), "Io", NULL, "LatType=Graphic", "",
+        0, NULL, "Io" },
+      { "Io", NULL, " ", "Io", NULL, RADII( 1.8E6, 1.8E6 ), "", 0, NULL, "Io"
+      },
+      { "Io", NULL, " ", "Io", NULL, "RadiusA=1.8E6", "", 0, NULL, "Io" },
+
+/* A header without radii gives each body its usual ones. */
+      { "Io", NULL, " ", "Mars", NULL, " ", "", 1,
+        "Mars bodycentric, positive east", "Io" },
+      { "Io", NULL, " ", "Mars", NULL, RADII( 3E6, 2.9E6 ), "", 0, NULL, "Io"
+      },
+      { "Io", NULL, " ", "Mars", NULL, " ", MARS_RADII, 1,
+        "Mars bodycentric, positive east", "Io" },
+
+/* There is one OBJECT. */
+      { "Io", NULL, " ", "Io", NULL, "LatType=Graphic", "", 1,
+        "Io planetographic, positive west", "Io" },
+      { "Io", NULL, " ", "Europa", NULL, " ", "", 0, NULL, "Io" },
+      { "Io", NULL, " ", "Ceres", "AS", " ", "", 0, NULL, "Io" },
+      { "AS", "AS", " ", "Ceres", "AS", " ", "", 0, NULL, NULL },
+      { "Ceres", "AS", " ", "AS", "AS", " ", "", 0, NULL, "Ceres" },
+      { "Moon", NULL, " ", "Vesta", "AS", RADII( 1737400, 1737400 ), "", 1,
+        "Vesta bodycentric, positive east", "Vesta" },
+      { "Moon", NULL, " ", "Vesta", "AS", RADII( 1737400, 1737400 ),
+        "OBJECT  = 'vesta'\n", 1, "Vesta bodycentric, positive east", "vesta"
+      },
+
+/* An alternate does not change an OBJECT that is there already, since that
+   may be the target of the observation. */
+      { "Moon", NULL, " ", "Vesta", "AS", RADII( 1737400, 1737400 ),
+        "OBJECT  = 'M 31'\n", 0, NULL, "M 31" },
+      { "Io", NULL, " ", "Io", NULL, "LonDir=West", "OBJECT  = 'M 31'\n", 1,
+        "Io bodycentric, positive west", "Io" }
+   };
+   static const char *const both =
+      "CTYPE1# = 'JULN-CAR'\nCTYPE2# = 'JULT-CAR'\nCRPIX1# = 180.5\n"
+      "CRPIX2# = 90.5\nCRVAL1# = 40.0\nCRVAL2# = 0.0\nCDELT1# = 0.2\n"
+      "CDELT2# = 0.2\n";
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char cards[ 1000 ];
+   char what[ 400 ];
+   int i;
+   int j;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( pairs2 )/sizeof( *pairs2 ) ); i++ ) {
+      snprintf( what, sizeof( what ), "%s, %s and %s, %s; %s",
+                pairs2[ i ].body1, pairs2[ i ].settings1, pairs2[ i ].body2,
+                pairs2[ i ].settings2, pairs2[ i ].cards );
+      bf = planet( pairs2[ i ].body1, pairs2[ i ].settings1 );
+      if( pairs2[ i ].code1 ) astSetC( bf, "BodyCode", pairs2[ i ].code1 );
+      fs = image( bf, 1 );
+      add_planet( fs, pairs2[ i ].body2, pairs2[ i ].code2,
+                  pairs2[ i ].settings2 );
+      fc = astFitsChan( NULL, NULL, " " );
+      put_cards( fc, pairs2[ i ].cards );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check( what, card_count( fc, "CTYPE1A" ), pairs2[ i ].written, 0.0 );
+      check_keyword( what, fc, "WCSNAMEA", pairs2[ i ].name );
+      check_keyword( what, fc, "OBJECT", pairs2[ i ].object );
+      back = read_back( fc );
+      check( what, back && astGetI( back, "Nframe" ) == 2 + pairs2[ i ].written,
+             1, 0.0 );
+      check( what, warning_count( fc ), 0, 0.0 );
+      check_maps( what, back, fs, TRIPTOL );
+      if( back && pairs2[ i ].written ) {
+         check( what, select_version( back, "A" ), 1, 0.0 );
+         astSetI( fs, "Current", 3 );
+         check_maps( what, back, fs, TRIPTOL );
+      }
+   }
+
+/* A map of a body as the alternate of an image of the sky, or of the Sun. */
+   for( i = 0; i < 2; i++ ) {
+      fs = image( any_frame( i ? FIXED_ "," CRAFT : ICRS_ ), 1 );
+      add_planet( fs, "Io", NULL, EPOCH ",LatType=Graphic,RadiusA=1.8E6,"
+                                  "RadiusC=1.8E6" );
+      add_planet( fs, "Io", NULL, EPOCH ",RadiusA=1.8E6,RadiusC=1.8E6" );
+      fc = write_header( "mixed", fs );
+      check( "mixed", card_value( fc, "A_RADIUS" ), 1.8E6, 0.0 );
+      check( "mixed", card_count( fc, "A_RADIUS" ), 1, 0.0 );
+      check( "mixed", card_count( fc, "HGLN_OBS" ), i, 0.0 );
+      check_text( "mixed", card_text( fc, "OBJECT" ), "Io" );
+      check_text( "mixed", card_text( fc, "WCSNAMEB" ),
+                  "Io bodycentric, positive east" );
+      back = read_back( fc );
+      check( "mixed", back && astGetI( back, "Nframe" ) == 4, 1, 0.0 );
+      check( "mixed", select_version( back, "B" ), 1, 0.0 );
+      astSetI( fs, "Current", 4 );
+      check_maps( "mixed", back, fs, TRIPTOL );
+   }
+
+/* Each description without a direction has a warning of its own, but the
+   radii that they share have only one. */
+   cards[ 0 ] = '\0';
+   add_version( cards, sizeof( cards ), both, ' ' );
+   add_version( cards, sizeof( cards ), both, 'A' );
+   add_version( cards, sizeof( cards ), both, 'B' );
+   for( i = 0; i < 2; i++ ) {
+      fs = read_header( cards, i ? "WCSNAMEB= 'Bodycentric'\nA_RADIUS= -1.0\n" :
+                                   "WCSNAMEB= 'Bodycentric'\n", &fc );
+      check( "alternates", fs && astGetI( fs, "Nframe" ) == 4, 1, 0.0 );
+      check( "alternates", warnings_about( fc, NO_DIRECTION ), 2, 0.0 );
+      check( "alternates", warnings_about( fc, "A_RADIUS" ), i, 0.0 );
+      check( "alternates", warning_count( fc ), 2 + i, 0.0 );
+      check( "alternates", card_count( fc, "A_RADIUS" ), 0, 0.0 );
+      for( j = 0; j < 3 && fs; j++ ) {
+         select_version( fs, j == 0 ? " " : j == 1 ? "A" : "B" );
+         check_planet( "alternates", fs, "Jupiter", "JU",
+                       j == 2 ? "Centric" : "Graphic",
+                       j == 2 ? "East" : "West" );
+         check_radii( "alternates", fs, 71492000.0, 71492000.0, 66854000.0 );
+      }
+   }
+   check_error( "alternate", 0 );
+   astEnd;
+}
+
+/* Headers with odd contents. */
+static void test_planet_odd( void ) {
+   static const struct {
+      const char *ctype1;
+      const char *ctype2;
+      int error;               /* The error, if it cannot be read */
+      const char *class;       /* The class of the current Frame */
+   } types[] = {
+      { "MALN-CAR", "MALT-CAR", 0, "BodyFrame" },
+      { "MALN", "MALT", 0, "BodyFrame" },
+      { "MALT-CAR", "MALN-CAR", 0, "BodyFrame" },
+      { "MALN-CAR", "LINEAR", AST__BDFTS, NULL },
+      { "MALN-CAR", "SELT-CAR", AST__BDFTS, NULL },
+      { "maln-car", "malt-car", 0, "Frame" },
+      { "XXLN-CAR", "XXLT-CAR", 0, "SkyFrame" }
+   };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 400 ];
+   char what[ 100 ];
+   double pos[ 2 ];
+   int i;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( types )/sizeof( *types ) ); i++ ) {
+      snprintf( what, sizeof( what ), "%s, %s", types[ i ].ctype1,
+                types[ i ].ctype2 );
+      snprintf( cards, sizeof( cards ),
+                "CTYPE1  = '%s'\nCTYPE2  = '%s'\nCRPIX1  = 1.0\n"
+                "CRPIX2  = 1.0\nCRVAL1  = 10.0\nCRVAL2  = 0.0\n"
+                "CDELT1  = 1.0\nCDELT2  = 1.0\n", types[ i ].ctype1,
+                types[ i ].ctype2 );
+      fc = astFitsChan( NULL, NULL, " " );
+      put_cards( fc, cards );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      check_error( what, types[ i ].error );
+      check( what, fs != NULL, types[ i ].error == 0, 0.0 );
+      if( fs ) {
+         check_text( what, astGetC( astGetFrame( fs, AST__CURRENT ), "Class" ),
+                     types[ i ].class );
+      }
+   }
+
+/* The units may be given. */
+   snprintf( cards, sizeof( cards ),
+             "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\nCRPIX1  = 1.0\n"
+             "CRPIX2  = 1.0\nCRVAL1  = 1.0\nCRVAL2  = 0.0\n"
+             "CDELT1  = 0.01\nCDELT2  = 0.01\nCUNIT1  = 'rad'\n"
+             "CUNIT2  = 'rad'\n" );
+   fs = read_header( cards, "", &fc );
+   pixel_position( fs, 3.0, 2.0, pos );
+   check( "rad", pos[ 0 ], 1.02/D2R, 1.0E-9 );
+   check( "rad", pos[ 1 ], 0.01/D2R, 1.0E-9 );
+   check_error( "odd", 0 );
    astEnd;
 }
 
@@ -6275,6 +7985,44 @@ static void test_load( void ) {
    astEnd;
 }
 
+/* The largest distance, in pixels of a 1024 by 1024 image that fills the
+   plotting area, between the lines drawn by a Plot and the edges of a Polygon
+   on the Sun. The FrameSet has the pixel coordinates of the image and the
+   coordinates in which the corners are given. */
+static double outline_error( AstFrameSet *fs, const double corners[ 2 ][ 4 ] ) {
+   static double edge[ 4004 ][ 2 ];
+   AstFrame *frm = astGetFrame( fs, AST__CURRENT );
+   double a[ 2 ];
+   double b[ 2 ];
+   double best;
+   double d;
+   double pos[ 2 ];
+   double worst = 0.0;
+   int i;
+   int j;
+
+   for( i = 0; i < 4; i++ ) {
+      a[ 0 ] = corners[ 0 ][ i ];
+      a[ 1 ] = corners[ 1 ][ i ];
+      b[ 0 ] = corners[ 0 ][ ( i + 1 )%4 ];
+      b[ 1 ] = corners[ 1 ][ ( i + 1 )%4 ];
+      for( j = 0; j <= 1000; j++ ) {
+         astOffset( frm, a, b, astDistance( frm, a, b )*j/1000.0, pos );
+         astTranN( fs, 1, 2, 1, pos, 0, 2, 1, edge[ 1001*i + j ] );
+      }
+   }
+   for( i = 0; i < nline; i++ ) {
+      best = DBL_MAX;
+      for( j = 0; j < 4004; j++ ) {
+         d = hypot( 0.5 + 1024.0*lines[ i ][ 0 ] - edge[ j ][ 0 ],
+                    0.5 + 1024.0*lines[ i ][ 1 ] - edge[ j ][ 1 ] );
+         if( d < best ) best = d;
+      }
+      if( best > worst ) worst = best;
+   }
+   return worst;
+}
+
 /* The C examples in the section of SUN/210 on solar and planetary coordinate
    systems that use a BodyFrame. The statements between each pair of lines
    below are those of the manual, so change both together. */
@@ -6297,6 +8045,30 @@ static void test_manual( void ) {
       "CTYPE1  = 'CRLN-CAR'\nCTYPE2  = 'CRLT-CAR'\nCUNIT1  = 'deg'\n"
       "CUNIT2  = 'deg'\nCRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL1  = 180.0\n"
       "CRVAL2  = 0.0\nCDELT1  = 1.0\nCDELT2  = 1.0\n";
+   static const char *const mars_map =
+      "NAXIS   = 2\nNAXIS1  = 1440\nNAXIS2  = 720\n"
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\nCUNIT1  = 'deg'\n"
+      "CUNIT2  = 'deg'\nCRPIX1  = 720.5\nCRPIX2  = 360.5\n"
+      "CRVAL1  = 180.0\nCRVAL2  = 0.0\nCDELT1  = -0.25\nCDELT2  = 0.25\n"
+      "WCSNAME = 'Mars planetographic, positive west'\n"
+      "A_RADIUS= 3396190.0\nB_RADIUS= 3396190.0\nC_RADIUS= 3376200.0\n";
+   static const char *const centric_map =
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\n"
+      "CRPIX1  = 360.5\nCRPIX2  = 180.5\nCRVAL1  = 180.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = 0.5\nCDELT2  = 0.5\n"
+      "WCSNAME = 'Mars bodycentric, positive east'\n";
+   static const char *const moon_map =
+      "CTYPE1  = 'SELN-CAR'\nCTYPE2  = 'SELT-CAR'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 0.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = 0.25\nCDELT2  = 0.25\n";
+   static const char *const nameless_map =
+      "NAXIS   = 2\nNAXIS1  = 1440\nNAXIS2  = 720\n"
+      "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\n"
+      "CRPIX1  = 720.5\nCRPIX2  = 360.5\n"
+      "CRVAL1  = 180.0\nCRVAL2  = 0.0\nCDELT1  = -0.25\nCDELT2  = 0.25\n";
+   static const double corners_again[ 2 ][ 4 ] = {
+      { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
+   };
    static const char *const sine_map =
       "NAXIS   = 2\nCTYPE1  = 'CRLN-CEA'\nCTYPE2  = 'CRLT-CEA'\n"
       "CUNIT1  = 'Degree'\nCUNIT2  = 'Sine Latitude'\nCRPIX1  = 360.4\n"
@@ -6322,15 +8094,19 @@ static void test_manual( void ) {
    AstBodyFrame *carr, *ston;
    AstCmpFrame *carrspec;
    AstFitsChan *fc;
+   AstFrame *frame;
    AstFrame *used;
    AstFrameSet *carrinfo;
    AstFrameSet *carrinfo1, *carrinfo2, *cvt;
    AstFrameSet *cubeinfo;
    AstFrameSet *mapinfo;
+   AstFrameSet *mapinfo1, *mapinfo2;
    AstFrameSet *wcsinfo;
    AstFrameSet *wcsinfo1;
    AstFrameSet *wcsinfo2;
    AstPlot *plot;
+   AstPolygon *region = NULL;
+   AstRegion *outline;
    const char *text;
    const char *xtext, *ytext;
    double lat, lon, lat1, lon1;
@@ -6401,6 +8177,45 @@ static void test_manual( void ) {
 /* ---- */
    check_error( "manual", 0 );
    check_text( "manual", astGetC( plot, "System" ), "FIXED" );
+
+/* Draw the outline of a region of the surface over the image. Every point of it
+   should be on an edge of the region, which is not so if only the corners are
+   converted. */
+   for( i = 0; i < 2; i++ ) {
+      plot = astPlot( carrinfo, gbox, pbox, "Grf=1" );
+      astGrfSet( plot, "Line", (AstGrfFun) record_line );
+      nline = 0;
+      if( i == 0 ) {
+/* ---- */
+/* The Carrington coordinates of the corners, in radians. */
+         const double corners[ 2 ][ 4 ] = {
+            { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
+         };
+
+/* Create the region, and convert it to the pixel coordinates of the image. */
+         region = astPolygon( astGetFrame( carrinfo, AST__CURRENT ), 4, 4,
+                              (const double *) corners, NULL, "SimpVertices=0" );
+         outline = astMapRegion( region,
+                                 astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                                 astGetFrame( carrinfo, AST__BASE ) );
+
+/* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
+         astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
+         astBorder( plot );
+/* ---- */
+         check( "manual", nline > 100, 1, 0.0 );
+         check( "manual", outline_error( carrinfo, corners ), 0.0, 0.5 );
+      } else {
+         astClear( region, "SimpVertices" );
+         outline = astMapRegion( region,
+                                 astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                                 astGetFrame( carrinfo, AST__BASE ) );
+         astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
+         astBorder( plot );
+         check( "manual", outline_error( carrinfo, corners_again ), 8.0, 1.0 );
+      }
+   }
+   check_error( "manual", 0 );
 
 /* Then change the same calibration to Stonyhurst coordinates. */
 /* ---- */
@@ -6507,6 +8322,109 @@ static void test_manual( void ) {
    check_text( "manual", astGetC( wcsinfo, "System" ), "HPC" );
    check_text( "manual", astGetC( mapinfo, "System" ), "FIXED" );
 
+/* A map of Mars. The planetocentric latitude was computed from the radii. */
+   mapinfo = read_header( mars_map, "", &fc );
+   check( "manual", astWarnings( fc ) == NULL, 1, 0.0 );
+   check_text( "manual", astGetC( mapinfo, "Body" ), "Mars" );
+   check_text( "manual", astGetC( mapinfo, "LatType" ), "Graphic" );
+   check_text( "manual", astGetC( mapinfo, "LonDir" ), "West" );
+/* ---- */
+/* Find the planetographic coordinates of the pixel. */
+   x = 905.5;
+   y = 436.5;
+   astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+   xtext = astFormat( mapinfo, 1, xw );
+   ytext = astFormat( mapinfo, 2, yw );
+/* ---- */
+   check_text( "manual", xtext, "133.7500" );
+   check_text( "manual", ytext, "19.0000" );
+/* ---- */
+/* Change the calibration to planetocentric coordinates, and transform the
+   pixel again. */
+   astSet( mapinfo, "LatType=Centric, LonDir=East" );
+   astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+   xtext = astFormat( mapinfo, 1, xw );
+   ytext = astFormat( mapinfo, 2, yw );
+/* ---- */
+   check_text( "manual", xtext, "-133.7500" );
+   check_text( "manual", ytext, "18.7927" );
+   check( "manual", yw/D2R, 18.792726319864542, 1.0E-9 );
+
+/* The steps in planetocentric latitude are not equal, so the map cannot be
+   written with that type of latitude, whether or not its size is known. */
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   check( "manual", astWrite( fc, mapinfo ), 0, 0.0 );
+   put_cards( fc, "NAXIS1  = 1440\nNAXIS2  = 720\n" );
+   check( "manual", astWrite( fc, mapinfo ), 0, 0.0 );
+/* ---- */
+   astSet( mapinfo, "LatType=Graphic, LonDir=West" );
+/* ---- */
+   check( "manual", astWrite( fc, mapinfo ), 1, 0.0 );
+   check_text( "manual", card_text( fc, "WCSNAME" ),
+               "Mars planetographic, positive west" );
+   astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+   check_text( "manual", astFormat( mapinfo, 1, xw ), "133.7500" );
+   check_text( "manual", astFormat( mapinfo, 2, yw ), "19.0000" );
+
+/* Align two maps of Mars, for which the expected latitude was computed from the
+   radii, and then maps of two bodies. The last map is aligned with the list of
+   domains that the manual warns about. */
+   for( i = 0; i < 3; i++ ) {
+      mapinfo1 = read_header( mars_map, "", &fc );
+      mapinfo2 = read_header( i == 1 ? moon_map : centric_map, "", &fc );
+      x1 = 592.5;
+      y1 = 392.5;
+      x2 = AST__BAD;
+      y2 = AST__BAD;
+/* ---- */
+/* Make the pixel coordinates of each map current. */
+      astInvert( mapinfo1 );
+      astInvert( mapinfo2 );
+
+/* Align the maps on the surface of the body, and transform a position. */
+      cvt = astConvert( mapinfo1, mapinfo2, "BODY" );
+      if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+/* ---- */
+      if( i == 1 ) {
+         check( "manual", cvt == NULL, 1, 0.0 );
+      } else {
+         check( "manual", x2, 296.5, 1.0E-9 );
+         check( "manual", y2,
+                180.5 + 2.0*atan( pow( 3376.2/3396.19, 2 )*tan( 8.0*D2R ) )/D2R,
+                1.0E-9 );
+      }
+      if( i == 2 ) {
+         cvt = astConvert( mapinfo1, mapinfo2, "SKY,PIXEL,GRID" );
+         check( "manual", cvt != NULL, 1, 0.0 );
+         if( cvt ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+         check( "manual", x2, x1, 1.0E-9 );
+         check( "manual", y2, y1, 1.0E-9 );
+      }
+   }
+
+/* Without a name, the header does not give the direction of longitude. The
+   first statements correct it, but the last changes the coordinates to another
+   direction. */
+   for( i = 0; i < 2; i++ ) {
+      mapinfo = read_header( nameless_map, "", &fc );
+      check( "manual", warnings_about( fc, "The header does not say whether "
+             "longitudes on Mars increase to the east or to the west, which "
+             "should be stated by keyword WCSNAME." ), 1, 0.0 );
+      check_text( "manual", astGetC( mapinfo, "LonDir" ), "West" );
+      if( i == 0 ) {
+/* ---- */
+         frame = astGetFrame( mapinfo, AST__CURRENT );
+         astSet( frame, "LonDir=East" );
+/* ---- */
+      } else {
+         astSet( mapinfo, "LonDir=East" );
+      }
+      astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+      check_text( "manual", astFormat( mapinfo, 1, xw ),
+                  i ? "-133.7500" : "133.7500" );
+      check_text( "manual", astGetC( mapinfo, "LonDir" ), "East" );
+   }
+
 /* The warning that the manual quotes for a map whose pixels are steps in the
    sine of the latitude, and the changes that it suggests to the header. */
    mapinfo = read_header( sine_map, "", &fc );
@@ -6602,10 +8520,23 @@ int main( void ) {
    test_fits_equinox();
    test_fits_wide();
    test_fits_both();
+   test_fits_changed();
    test_fits_offset();
    test_fits_rewrite();
    test_fits_encodings();
    test_fits_none();
+   test_planet_names();
+   test_planet_bodies();
+   test_planet_radii();
+   test_planet_observer();
+   test_planet_projections();
+   test_planet_forms();
+   test_planet_changed();
+   test_planet_titles();
+   test_planet_rewrite();
+   test_planet_repeated();
+   test_planet_alternate();
+   test_planet_odd();
    test_refpos();
    test_plot();
    test_plot_west();

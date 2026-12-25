@@ -382,11 +382,15 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It reads and writes the FITS-WCS headers of Carrington ("CRLN") and Stonyhurst ("HGLN") coordinates in every projection that AST can read, as "-TAB" axes, with SIP distortion and in a cube, and compares the positions with those from sunpy and wcslib.
   It writes linear maps of up to 360 degrees of longitude, with either sign of the step, either order of the axes, a rotation and a size that is known or not.
   It checks the date, the observer and the title that are read and written, including a title that does not fit on a card and an equinox that is not a date, headers with missing or unusable values, the alternate descriptions that are left out because the header would give them another date or observer, and writing to a FitsChan that already holds a header for another observer.
-  It runs the C examples in the section of SUN/210 on the BodyFrame and positions on the Sun.
+  It runs the C examples in the section of SUN/210 on the BodyFrame, positions on the Sun and maps of planets.
   It checks the known bodies, with their codes, radii and directions of longitude, and bodies with any other name; conversion between planetocentric and planetographic latitudes, with longitude to the east or to the west, against independent values; and which radii are used when they are set in one Frame, in both or in neither.
   It checks that no conversion is found between two bodies, between any body but the Sun and the sky, or when the radii that are needed are not known, and that a FrameSet is left as it was if a new attribute value would need such a conversion.
   It checks Regions, distances, offsets and the grid drawn by a Plot when longitude increases to the west, and a large Polygon converted between the surface and the sky with and without SimpVertices.
-  It checks that no FITS-WCS header is written for coordinates that the axis types of the Sun do not describe.
+  It checks that no FITS-WCS header is written for coordinates that no axis type describes.
+  It reads and writes the FITS-WCS headers of maps of the Moon, planets and other bodies ("MALN" and similar), and compares the positions with those from astropy in each projection, with either order of the axes and with a rotation.
+  It checks the type of latitude and the direction of longitude found from WCSNAME, and the warning if the direction is not given; the name found from OBJECT; missing and unusable radii; the WCSNAME that is written, for Titles that do and do not describe the coordinates; the alternate descriptions that are left out because the header would give them other radii or another name; and writing to a FitsChan that already holds a header for another body.
+  It checks that a map is only written with another type of latitude if the body is a sphere, or if the pixels are linear in the new latitudes and the size of the map is known, and that a change of the direction of longitude does not prevent it from being written.
+  It checks that an image of the Sun that has been changed from helioprojective to heliographic coordinates is only written if it is small and its size is known, and that a map of the Sun is written with either sort of heliographic coordinates.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,
   which includes its copy of every class vtab, is released when the thread
   exits, while Objects it created stay usable after being unlocked and handed
