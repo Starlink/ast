@@ -1918,6 +1918,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        with powers that reached it, so an axis was constant, or nearly so,
 *        if for instance A_2_0 was the only coefficient, or if there were
 *        coefficients for only one of the two axes.
+*     25-DEC-2026 (TIMJ):
+*        AnalysePoly: do not analyse a PolyMap that has no inverse at the
+*        origin, or one with linear terms so large that nothing is left of
+*        the others when they are divided by them. The PolyMap attributes
+*        were set in a Mapping of another class, which usually caused a
+*        crash.
 *class--
 */
 
@@ -5258,6 +5264,13 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    yo = 0.0;
    astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
 
+/* The PolyMap cannot be analysed if its inverse is undefined at the origin
+   of the output system. */
+   if( shift[ 0 ] == AST__BAD || shift[ 1 ] == AST__BAD ) {
+      if( inverted ) astSetInvert( polymap, 1 );
+      return ret;
+   }
+
 /* The ShiftMap returned as "map1" needs to shift the above input
    position to (0,0). Since we know that the forward transformation of the
    supplied PolyMap transforms the input position to (0,0). This means we
@@ -5513,18 +5526,26 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
          *map2 = astSimplify( tmap );
          tmap = astAnnul( tmap );
 
-/* Copy other attribute values from the supplied PolyMap to the returned
-   PolyMap (if set). */
-         if( astTestIterInverse( polymap ) ){
-            astSetIterInverse( *map2, astGetIterInverse( polymap ) );
-         }
+/* If the linear terms are so large that the scaled coefficients of all the
+   higher order terms are zero, the simplified Mapping is linear and is not
+   a PolyMap. The supplied PolyMap cannot then be analysed. */
+         if( !astIsAPolyMap( *map2 ) ) {
+            if( *map2 ) *map2 = astAnnul( *map2 );
 
-         if( astTestNiterInverse( polymap ) ){
-            astSetNiterInverse( *map2, astGetNiterInverse( polymap ) );
-         }
+/* Otherwise, copy other attribute values from the supplied PolyMap to the
+   returned PolyMap (if set). */
+         } else {
+            if( astTestIterInverse( polymap ) ){
+               astSetIterInverse( *map2, astGetIterInverse( polymap ) );
+            }
 
-         if( astTestTolInverse( polymap ) ){
-            astSetTolInverse( *map2, astGetTolInverse( polymap ) );
+            if( astTestNiterInverse( polymap ) ){
+               astSetNiterInverse( *map2, astGetNiterInverse( polymap ) );
+            }
+
+            if( astTestTolInverse( polymap ) ){
+               astSetTolInverse( *map2, astGetTolInverse( polymap ) );
+            }
          }
 
 /* Free resources. */

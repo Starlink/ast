@@ -23,8 +23,9 @@
 *         where one world axis depends on two pixel axes, two world axes
 *         depend on one pixel axis, or the Mapping has no inverse.
 *       - Polynomial distortion ("-SIP"): a polynomial with a linear term
-*         after its last term of higher order, and celestial axes that
-*         share a FrameSet with axes fed by fewer pixel axes than remain.
+*         after its last term of higher order, polynomials with no linear
+*         terms or with huge ones, and celestial axes that share a FrameSet
+*         with axes fed by fewer pixel axes than remain.
 *       - Version letters: more Frames than there are letters, and an
 *         offset sky coordinate system beside a Frame that claims a letter
 *         through its Ident.
@@ -264,6 +265,15 @@ static int test_sip( void ) {
    AstMapping *pm;
    double coeffs1[] = { 2.0, 1, 1, 0,   1.0E-6, 1, 2, 0,   2.0, 2, 0, 1 };
    double coeffs2[] = { 1.0, 1, 1, 0,   1.0E-3, 1, 2, 0,   1.0, 2, 0, 1 };
+   double coeffs3[] = { 1.0E-4, 1, 0, 2,   1.0E-4, 2, 2, 0 };
+   double coeffs4[] = { 1.0E200, 1, 1, 0,   1.0E-4, 1, 2, 0,
+                        1.0E200, 2, 0, 1,   1.0E-4, 2, 0, 2 };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 200",
+      "CRPIX1  = 50", "CRPIX2  = 100", "CRVAL1  = 10", "CRVAL2  = 20",
+      "CTYPE1  = 'RA---TAN-SIP'", "CTYPE2  = 'DEC--TAN-SIP'",
+      "CDELT1  = -0.001", "CDELT2  = 0.001", "A_ORDER = 2", "A_1_0   = -1.0",
+      "A_0_2   = 1.0E-4", "B_ORDER = 2", "B_0_1   = -1.0",
+      "B_2_0   = 1.0E-4", NULL };
    double con = 1.0;
    int inperm[ 4 ] = { 1, 2, 3, -1 };
    int outperm[ 4 ] = { 1, 2, 3, 3 };
@@ -284,6 +294,39 @@ static int test_sip( void ) {
    astPutFits( fc, "NAXIS2  = 200", 0 );
    nfail += check_write( "a polynomial that ends with a linear term", fc, fs2,
                          1 );
+   astEnd;
+
+/* Polynomials with no linear terms, whose inverse is undefined at the
+   reference point, so that the CRPIX values cannot be found. The second is
+   read from a header in which the coefficients cancel the linear terms. */
+   astBegin;
+   fs = tan_frameset();
+   fs2 = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
+   astAddFrame( fs2, AST__BASE, poly_sky( fs, 2, coeffs3 ),
+                astGetFrame( fs, AST__CURRENT ) );
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   astPutFits( fc, "NAXIS1  = 100", 0 );
+   astPutFits( fc, "NAXIS2  = 200", 0 );
+   nfail += check_write( "a polynomial with no linear terms", fc, fs2, 0 );
+
+   fs2 = read_cards( cards );
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   astPutFits( fc, "NAXIS1  = 100", 0 );
+   astPutFits( fc, "NAXIS2  = 200", 0 );
+   nfail += check_write( "a SIP header with no linear terms", fc, fs2, 0 );
+   astEnd;
+
+/* A polynomial with linear terms so large that the others are lost when
+   they are divided by them. */
+   astBegin;
+   fs = tan_frameset();
+   fs2 = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
+   astAddFrame( fs2, AST__BASE, poly_sky( fs, 4, coeffs4 ),
+                astGetFrame( fs, AST__CURRENT ) );
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   astPutFits( fc, "NAXIS1  = 100", 0 );
+   astPutFits( fc, "NAXIS2  = 200", 0 );
+   nfail += check_write( "a polynomial with huge linear terms", fc, fs2, -1 );
    astEnd;
 
 /* Distorted celestial axes with a third axis that has its own pixel axis.

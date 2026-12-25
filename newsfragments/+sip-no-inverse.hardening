@@ -1,0 +1,1 @@
+astWrite no longer crashes if a FrameSet holds a polynomial distortion that has no inverse at the reference point of the image, or has extremely large linear terms. The FrameSet could be one read from a FITS header with unusual SIP coefficients, such as an A_1_0 of -1.
