@@ -311,8 +311,11 @@ HPC and HPR do not depend on the new class, so work on DKIST images could start 
 
 ## What a prototype showed
 
-The prototype adds HPC to `SkyFrame`, a minimal `BodyFrame` derived from `SkyFrame`, and the FITS keywords, units and dates needed to read the headers.
-It exists only to test the design and is not proposed for merging.
+The prototype added HPC to `SkyFrame`, a minimal `BodyFrame` derived from `SkyFrame`, and the FITS keywords, units and dates needed to read the headers.
+It also converted images of planets to surface coordinates, given the position of the planet, which has not been added to AST (see stage 5).
+It existed only to test the design, and has been removed.
+The last commit that holds it, with the scripts for most of the [final comparison](#final-comparison), is "Compare the library with wcslib, sunpy and SPICE".
+The scripts for the last five rows of [Other checks](#other-checks), which are the made-up headers and the 16 bodies, are not in the repository.
 
 ### Accuracy
 
@@ -621,7 +624,7 @@ The answers are those that AST uses, and can still be changed.
 
 ## Testing
 
-The prototype shows that there is an independent reference for each part of the work.
+The prototype showed that there is an independent reference for each part of the work.
 
 | Reference | Can check | Cannot check |
 |---|---|---|
