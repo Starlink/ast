@@ -1,4 +1,8 @@
-"""A Solar Orbiter image converted to an Earth-based image of the same time: the prototype against sunpy.
+"""A Solar Orbiter image converted to an Earth-based image of the same time: AST against sunpy.
+
+The light that reaches the two observers left the Sun at different times.
+AST follows a feature as the Sun rotates between these, and sunpy keeps the same point in space.
+So sunpy is also made to do what AST does, by carrying the Carrington coordinates of each point from one observer to the other.
 
 usage: observers.py DRIVER HEADERS
 """
@@ -47,17 +51,25 @@ lines = out.stdout.splitlines()
 rows = np.array([[float(v) for v in line.split()] for line in lines if line[0] != "#"])
 theirs = SkyCoord(x, y, frame=frames.Helioprojective(obstime=time, observer=observer, rsun=rsun * u.m)).transform_to(
     frames.Helioprojective(obstime=time, observer=earth, rsun=rsun * u.m))
-lon, lat = theirs.Tx.to_value(u.deg), theirs.Ty.to_value(u.deg)
+carrington = SkyCoord(x, y, frame=frames.Helioprojective(obstime=time, observer=observer, rsun=rsun * u.m)).transform_to(
+    frames.HeliographicCarrington(obstime=time, observer=observer, rsun=rsun * u.m))
+rotated = SkyCoord(carrington.lon, carrington.lat, frame=frames.HeliographicCarrington(
+    obstime=time, observer=earth, rsun=rsun * u.m)).transform_to(frames.Helioprojective(obstime=time, observer=earth, rsun=rsun * u.m))
 
 
-def apart(columns):
+def apart(columns, other):
+    lon, lat = other.Tx.to_value(u.deg), other.Ty.to_value(u.deg)
     return np.hypot((columns[:, 0] - lon + 180) % 360 - 180, columns[:, 1] - lat) * 3600
 
 
-surface = apart(rows[:, 2:])
-direction = apart(rows[:, :2])
-ok = np.isfinite(surface) & theirs.frame.is_visible()
-print("observers %.1f deg apart, %d points visible to both" % (abs(h["HGLN_OBS"]), ok.sum()))
+surface = apart(rows[:, 2:], theirs)
+visible = np.isfinite(theirs.Tx.to_value(u.deg)) & theirs.frame.is_visible()
+ok = np.isfinite(surface) & visible
+print("observers %.1f deg apart, light time %.1f s different" % (abs(h["HGLN_OBS"]), (earth.radius.to_value(u.m) - h["DSUN_OBS"]) / 299792458))
+print("%d points, %d visible to both observers, %d undefined in AST or sunpy only" % (len(x), ok.sum(), (np.isfinite(surface) != visible).sum()))
 print("through the surface: at most %.4g arcsec from sunpy" % surface[ok].max())
-print("as directions: %.4g to %.4g arcsec from sunpy" % (direction[ok].min(), direction[ok].max()))
+print("the same with the rotation of the Sun added to sunpy: at most %.4g arcsec" % apart(rows[:, 2:], rotated)[ok].max())
+print("aligned in HPC, the default: %.4g to %.4g arcsec from sunpy" % (apart(rows[:, :2], theirs)[ok].min(), apart(rows[:, :2], theirs)[ok].max()))
 print("\n".join(line for line in lines if line[0] == "#"))
+print(out.stderr, end="")
+sys.exit(int(bool(out.stderr) or surface[ok].max() > 0.6))

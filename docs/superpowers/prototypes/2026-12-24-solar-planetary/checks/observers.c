@@ -1,4 +1,4 @@
-/* Behaviour checks on the prototype. argv: headerA headerB; pixels of A on stdin. */
+/* Conversions between observers, bodies and compound Frames. argv: headerA headerB; pixels of A on stdin. */
 #include <math.h>
 #include "common.h"
 
@@ -10,8 +10,9 @@ static const char *kind( AstFrame *a, AstFrame *b ) {
 int main( int c, char **v ) {
    AstFrameSet *a = read_header( v[ 1 ] ), *b = read_header( v[ 2 ] ), *direct, *ab, *bb;
    AstFrame *fa = astGetFrame( a, AST__CURRENT ), *fb = astGetFrame( b, AST__CURRENT );
-   AstSkyFrame *car = astBodyFrame( " " ), *mars = astBodyFrame( "Body=Mars" ), *moon = astBodyFrame( "Body=Moon" );
-   AstSkyFrame *graphic = astBodyFrame( "Body=Mars,LatType=Graphic" ), *gal = astSkyFrame( "System=Galactic" );
+   AstBodyFrame *car = astBodyFrame( " " ), *mars = astBodyFrame( "Body=Mars" ), *moon = astBodyFrame( "Body=Moon" );
+   AstBodyFrame *graphic = astBodyFrame( "Body=Mars,LatType=Graphic" );
+   AstSkyFrame *gal = astSkyFrame( "System=Galactic" );
    AstSpecFrame *wave = astSpecFrame( "System=AWAV,Unit=nm" );
    AstCmpFrame *cube, *bodycube;
    AstFrameSet *there, *back, *cc;
@@ -27,7 +28,7 @@ int main( int c, char **v ) {
       astTran2( ab, 1, &p, &q, 1, &t, &w );
       astTran2( bb, 1, &t, &w, 1, &t, &w );
       if( t == AST__BAD ) t = w = NAN;
-      printf( "%.12f %.12f %.12f %.12f\n", r*AST__DR2D, s*AST__DR2D, t*AST__DR2D, w*AST__DR2D );
+      printf( "%.17g %.17g %.17g %.17g\n", r*AST__DR2D, s*AST__DR2D, t*AST__DR2D, w*AST__DR2D );
    }
    there = astConvert( fa, car, " " );
    back = astConvert( astGetFrame( there, AST__CURRENT ), fa, " " );
@@ -41,7 +42,7 @@ int main( int c, char **v ) {
            kind( (AstFrame *) mars, (AstFrame *) graphic ), kind( (AstFrame *) mars, (AstFrame *) moon ),
            kind( (AstFrame *) mars, (AstFrame *) car ), kind( (AstFrame *) mars, (AstFrame *) gal ) );
    cube = astCmpFrame( fa, wave, " " );
-   bodycube = astCmpFrame( astSpecFrame( "System=FREQ,Unit=THz" ), astBodyFrame( "BodySystem=Stonyhurst" ), " " );
+   bodycube = astCmpFrame( astSpecFrame( "System=FREQ,Unit=THz" ), astBodyFrame( "System=Stonyhurst" ), " " );
    cc = astConvert( cube, bodycube, " " );
    printf( "# (HPC, wavelength) -> (frequency, Stonyhurst): %s\n", cc ? "converts" : "no conversion" );
    if( cc ) {

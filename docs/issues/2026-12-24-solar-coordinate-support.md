@@ -16,10 +16,15 @@ The proposal has two parts:
 2. **Heliographic and planetary coordinates are positions on a body, so they get a new class**, called `BodyFrame` here.
    The Sun, the Moon and the planets differ only in the numbers supplied to it.
 
-A throwaway prototype of this design reads real solar headers and agrees closely with wcslib, sunpy and SPICE.
-It also exposed some choices that need a decision; see [What a prototype showed](#what-a-prototype-showed).
+Stages 1 to 4 of the [suggested stages](#suggested-stages) have been added to AST, as option 2 below, with `BodyFrame` derived from `SkyFrame`.
+The result agrees closely with wcslib, sunpy and SPICE; see [Final comparison](#final-comparison).
+A throwaway prototype came first, and led to several of the choices; see [What a prototype showed](#what-a-prototype-showed).
 
-**Comments are wanted on that split in particular**, and on the questions at the end.
+This text is the proposal, with notes added in several places on what has been done since.
+The final comparison, the [proposed design](#proposed-design-under-option-2) and the answers that follow the [questions](#questions) describe AST as it is now.
+Elsewhere, statements about what AST does describe it before this work (commit 68ece4ad), and so do the words "today" and "current".
+
+**Comments are wanted on the split into two parts in particular**, and on the questions at the end.
 Views from anyone who works with planetary data would be especially useful.
 
 ## What the solar community uses
@@ -27,7 +32,7 @@ Views from anyone who works with planetary data would be especially useful.
 Solar images are normally FITS files.
 The convention is Thompson (2006), [Coordinate systems for solar image data](https://ui.adsabs.harvard.edu/abs/2006A%26A...449..791T/abstract), and the [SOLARNET recommendations](https://solarnet-metadata.readthedocs.io/en/v3.1.0/) build on it.
 DKIST declares SOLARNET compliance in its headers.
-The projections are the ordinary FITS-WCS ones, which AST supports; it is the coordinate systems that are missing.
+The projections are the ordinary FITS-WCS ones, which AST already supported; it was the coordinate systems that were missing.
 
 | System | CTYPE | What a position means |
 |---|---|---|
@@ -117,7 +122,7 @@ The Sun's entry is Carrington longitude.
 
 ## What AST does today
 
-All of this was measured with the current master, using wcslib (through astropy 8.0.3) and sunpy 8.0.2 as references.
+All of this was measured with commit 68ece4ad of master, using wcslib (through astropy 8.0.3) and sunpy 8.0.2 as references.
 
 ### Reading
 
@@ -326,7 +331,9 @@ It exists only to test the design and is not proposed for merging.
 - The planetary images were simulated, with the planet's position taken from Horizons and between 257 and 293 points on each disc.
 - Points off the disc became `AST__BAD` exactly where sunpy and SPICE found no surface.
 - The header left out of the third row, from Aditya-L1, gives `DSUN_OBS` and `RSUN_REF` in km instead of m.
-  AST could warn about an observer who appears to be inside the Sun.
+  AST was changed to ignore such values, with a warning.
+- The prototype held the direction of the solar pole to four decimals of a degree, which causes most of the differences from sunpy.
+  The library was given eight; see [Final comparison](#final-comparison).
 
 ### Behaviour
 
@@ -374,16 +381,91 @@ It exists only to test the design and is not proposed for merging.
 
 HPR, writing FITS or native files, Regions, the Moon's orientation, bodies with three radii, Fortran, and use from several threads.
 
+## Final comparison
+
+These are the largest differences between AST, after stages 1 to 4, and other software: wcslib 8.6 (in astropy 8.0.3), sunpy 8.0.2 and SPICE (CSPICE N0067).
+
+### Solar headers
+
+The headers are the 35 described above.
+Twenty images in HPC and two maps in Carrington coordinates could be compared.
+Each was compared at 81 points in a grid over the disc of the Sun, whether or not the image covers it, and at 81 in a grid over the whole image.
+One image (STEREO HI) reaches 91° from the Sun.
+For a map, "disc" means the part within 36° of its reference longitude and of the equator.
+
+| Check | Reference | Disc: points | Disc: largest difference | Image: points | Image: largest difference |
+|---|---|---|---|---|---|
+| Pixel → HPC, 20 headers | wcslib | 1620 | 3.2e-8″ | 1620 | 5.7e-8″ |
+| Pixel → Carrington, 2 maps | wcslib | 162 | 2.3e-10″ | 162 | 2.7e-10″ |
+| HPC → ICRS, 20 headers | sunpy | 1620 | 0.0010″ | 1620 | 0.0010″ |
+| HPC → Carrington, 20 headers (19 for the image) | sunpy | 1220 | 0.0024″ of heliographic angle | 600 | 0.0012″ of heliographic angle |
+| HPC → Stonyhurst, 20 headers (19 for the image) | sunpy | 1220 | 0.0017″ of heliographic angle | 600 | 0.0010″ of heliographic angle |
+| Carrington → Stonyhurst, 2 maps | sunpy | 162 | 0.0010″ of heliographic angle | 162 | 0.0010″ of heliographic angle |
+| Carrington → HPC, 2 maps | sunpy | 93 | 9e-7″ | 126 | 4e-6″ |
+| Carrington → ICRS, 2 maps | sunpy | 93 | 0.0001″ | 126 | 0.0001″ |
+| DKIST: HPC → RA/Dec | the RA/Dec alternate in the same header | 81 | 1.22″ to 2.41″ | 81 | 1.41″ to 1.44″ |
+
+- Points off the disc have no heliographic position, and points on the far side of the Sun have no direction, so these are not counted.
+  AST and sunpy always agreed about which they were.
+- The remaining 0.001″ is mostly a difference of time scale.
+  The IAU gives the rotation of the Sun in TDB, which AST uses, and sunpy uses TT.
+  The two differ by up to 1.7 ms.
+  For DKIST, sunpy also puts the telescope 459 m from where AST does.
+- sunpy differs from the RA/Dec alternate of DKIST by the same amount as AST, to 0.001″, and the cause is not known.
+  Most of the points on the disc are far outside that image.
+
+Thirteen headers could not be compared:
+
+- the ten with non-WCS axis names;
+- IRIS, which wcslib rejects because its `CDELT3` is zero;
+- the HMI and MDI synoptic maps, which wcslib rejects because of the unit `Sine Latitude`.
+
+Two others needed care.
+The GONG synoptic map was read with `IgnoreBadAlt=1`, because of its alternate description.
+The Aditya-L1 header gives the distance of the observer in km, so AST ignores it, with a warning, and assumes 1 au; sunpy was given the same distance.
+
+### Other checks
+
+| Check | Reference | Points | Largest difference |
+|---|---|---|---|
+| Pixel positions in the headers that AST writes for the 22 solar headers, each to an empty `FitsChan` and over the original header | wcslib, reading the original | 7128, half of them on the disc | 4.3e-7 pixels |
+| Position of the observer in the same written headers | sunpy, from the original | 44 headers | 5e-9 of the distance from the Sun |
+| Solar Orbiter image → image from the Earth, 21.8° apart, through the surface of the Sun | sunpy | 60 on the disc, visible to both | 0.51″, or 3e-8″ if the rotation of the Sun is added to sunpy |
+| RA/Dec → Carrington, for the Sun seen from the Earth in 1996 and 2035 | SPICE | 586 on the disc | 0.012″ in the image, 0.008° on the surface |
+| Maps of Mars in the 13 projections listed by Marmo et al., with three forms of `WCSNAME` | wcslib | 3159 over the maps | 3.1e-10″ |
+| The same maps → planetocentric, east-positive | astropy | 3159 | 3.1e-10″ |
+| Maps of the Moon and eight planets in the same projections, 702 made-up headers | wcslib | 21059 over the maps | 6.2e-8″ |
+| The same maps → planetocentric, east-positive | the IAU rule for longitude, and the formula for an ellipsoid | 21059 | 6.5e-8″ |
+| The same maps, written by AST | wcslib | 21059 | 6.9e-8″ |
+| Direction of longitude for 16 bodies, and planetographic ↔ planetocentric latitude for the 7 of them that were not given as spheres | SPICE | 2880 over the bodies | 5.7e-13° |
+| Maps in the `CAR` projection, 3554 made-up headers | the definition of the projection in FITS-WCS | 31424 over the maps, and 562 left out | 2.5e-7″ |
+
+- **Solar Orbiter.**
+  The light that reached the two observers left the Sun 183 s apart.
+  AST follows the surface as it rotates in that time, and sunpy does not.
+- **SPICE.**
+  The direction of the Sun was taken from JPL Horizons, which allows for the motion of the Sun while its light travels.
+  AST does not, and neither does sunpy.
+  With the direction that AST uses, the differences are 0.0018″ and 0.0004°.
+- **Direction of planetographic longitude.**
+  astropy takes it as east for every body, and AST follows the IAU rule, which is west for Mars.
+  So the sign of the longitude from astropy was changed for the planetographic maps with a `WCSNAME` that does not give the direction.
+- **Latitude.**
+  The seven bodies are the Earth, Mars, Jupiter, Saturn, Uranus, Neptune and Phobos, which was given made-up radii.
+  The two types of latitude are the same on a sphere.
+- **`CAR` maps.**
+  The points left out are beyond a pole, or 179.99° or more from the reference longitude.
+
 ## Proposed design under Option 2
 
-Names are provisional.
+AST follows this design, with these names.
 
 **SkyFrame**
 
 | Attribute | Meaning | Default |
 |---|---|---|
 | `System` | adds `HPC` and `HPR` | – |
-| `SunObsLon`, `SunObsLat`, `SunObsDist` | observer's Stonyhurst longitude and latitude, and distance from Sun centre | from Epoch and `ObsLon`/`ObsLat`/`ObsAlt` if set, otherwise the Earth's centre |
+| `SunObsLon`, `SunObsLat`, `SunObsDist` | observer's Stonyhurst longitude and latitude, and distance from Sun centre | 0, 0 and 1 au; if none of the three is set, the observer is at `ObsLon`, `ObsLat` and `ObsAlt` if both `ObsLon` and `ObsLat` are set, otherwise at the Earth's centre |
 | `SunRadius` | solar radius to use when converting to a `BodyFrame` | 695 700 km |
 
 **BodyFrame**
@@ -395,7 +477,7 @@ Names are provisional.
 | `LatType` | `Centric` or `Graphic` | `Centric` |
 | `LonDir` | `East` or `West` | the IAU rule for the body and `LatType` |
 | `RadiusA`, `RadiusB`, `RadiusC` | reference ellipsoid | IAU values for known bodies |
-| Observer | as for `SkyFrame`, but relative to the body | the Earth, for the Sun only |
+| Observer | as for `SkyFrame`, for the Sun only | as for `SkyFrame` |
 
 **Alignment.**
 There is more than one sensible way to align two solar images, and `AlignSystem` can express them:
@@ -403,17 +485,19 @@ There is more than one sensible way to align two solar images, and `AlignSystem`
 | Align in | Class | Meaning |
 |---|---|---|
 | ICRS (`SkyFrame` default) | `SkyFrame` | Same direction in space. Images a day apart do not overlap, because the Sun moves about 1° a day. |
-| HPC (proposed default for two HPC images) | `SkyFrame` | Same offset from disc centre as each observer sees it. In effect what happens today. |
+| HPC (default for two HPC images) | `SkyFrame` | Same offset from disc centre as each observer sees it. In effect what happened before this work. |
 | Stonyhurst | `BodyFrame` | Same point on the photosphere, relative to the Earth-facing meridian. |
 | Fixed (Carrington) | `BodyFrame` | Same point on a surface that rotates rigidly. |
 
 **Missing information.**
-`UseDefs=0` already makes `SkyFrame` report an error naming the missing attribute instead of using a default.
-The new attributes would follow that rule, so an application can ask for a conversion to succeed only if the header supports it.
+`UseDefs=0` makes `SkyFrame` report an error naming the missing attribute instead of using a default.
+`UseDefs=0` also stops the observer being assumed when none is given.
+So an application can ask for a conversion to succeed only if the header supports it.
+If only some of `SunObsLon`, `SunObsLat` and `SunObsDist` are set, the others still take their defaults.
 
 **Presentation.**
 HPC is formatted in arcsec, with west to the right.
-`SkyFrame` currently reverses every longitude axis by default.
+`SkyFrame` reverses the longitude axis of every other system by default.
 
 **FITS**
 
@@ -421,15 +505,17 @@ HPC is formatted in arcsec, with west to the right.
 - Planetary `CTYPE` codes set `Body`, with `OBJECT` naming moons, asteroids and comets.
 - The convention has no keyword for `LatType` or `LonDir`.
   astropy looks for "bodycentric" in `WCSNAME` and otherwise assumes planetographic.
-  AST would do the same, but accept any name containing "centric", because Marmo et al. suggest "ocentric".
+  AST does the same, but accepts any name containing "centric", because Marmo et al. suggest "ocentric".
 - `LonDir` follows the IAU rule for the body unless `WCSNAME` contains "east" or "west", with a warning when the direction had to be assumed.
   AST always writes the direction in `WCSNAME`.
 - All of these are written back.
 
 **Existing data.**
-Older versions of AST would not be able to read native dumps that use the new class or systems.
+Older versions of AST cannot read native dumps that use the new class or systems.
 
 ## Suggested stages
+
+Stages 1 to 4 are done.
 
 1. **Fixes that are needed whatever is decided here.**
    - **Read `DATE-AVG` and `DATE-BEG`** in addition to `DATE-OBS`; see below.
@@ -471,8 +557,9 @@ sunpy's WCS code tries `DATE-AVG`, then `DATE-OBS`, then `DATE-BEG`.
 Both orders give the same time for all 35 headers.
 
 Writing needs care too.
-AST leaves the `DATE-AVG` and `DATE-BEG` cards in the header, and writes the Epoch to `MJD-OBS` and `DATE-OBS`.
-If the Epoch has changed, the old `DATE-AVG` would be used when the header is read again, so AST must bring it up to date.
+AST left the `DATE-AVG` and `DATE-BEG` cards in the header, and wrote the Epoch to `MJD-OBS` and `DATE-OBS`.
+If the Epoch had changed, the old date would then have been used when the header was read again.
+So AST was changed to bring `DATE-AVG` up to date, and to add it if the header has only `DATE-BEG`.
 
 ## Not proposed
 
@@ -485,17 +572,26 @@ If the Epoch has changed, the old `DATE-AVG` would be used when the header is re
 
 ## Questions
 
+The answers are those that AST uses, and can still be changed.
+
 1. **Is the split in Option 2 right**, or is the convenience of one class worth more?
+   *Answer used:* the split in Option 2.
 2. **Would anyone use the planetary part?**
    No AST issue has asked for it, but wcslib, astropy and GDAL support the convention.
    If nobody would, Option 1 becomes attractive again.
+   *Answer used:* it is included.
 3. **Should `BodyFrame` be derived from `SkyFrame` or from `Frame`?**
+   *Answer used:* from `SkyFrame`.
 4. **Should two HPC images align in HPC by default?**
    It keeps the whole image, and is good to 0.3″ for observers no further away than geosynchronous orbit and to about 10″ at L1, but it is meaningless on the disc for observers far apart.
    Aligning on the surface is right for both, but loses everything off the disc.
    Should AST refuse, or report an error, when the observers are far apart?
+   *Answer used:* they align in HPC, whatever the distance between the observers, and the manual says when that is useful.
 5. **Should a conversion fail, rather than return mostly bad values,** when it can never be useful, such as a night-time RA/Dec image to Carrington?
+   *Answer used:* it succeeds, and returns bad values.
 6. **How should AST handle changes to the IAU values?** They are revised every few years, and maps made with older ones remain in use.
+   *Answer used:* the 2015 values are built in.
+   The radii can be changed, and are read from headers, but the rotation of the Sun cannot.
 7. **Is there real data that breaks the IAU rule for planetographic longitude?**
    AST would follow the rule, so that longitude increases westwards on Mars and most other planets, unless `WCSNAME` gives the direction.
    astropy always uses east, and GDAL nearly always does, and neither says so in the header, so by the rule alone AST would read their planetographic maps of those planets the other way round, with a warning.
@@ -504,9 +600,13 @@ If the Epoch has changed, the old `DATE-AVG` would be used when the header is re
    A `FitsChan` attribute could select the opposite convention if there is a need for it.
    [Duxbury et al. (2002)](https://www.isprs.org/proceedings/XXXIV/Part4/pdfpapers/521.pdf) noted that some software already combined planetographic latitude with east longitude, and called it "nonIAU-approved".
    astropy has an [open issue](https://github.com/astropy/astropy/issues/15438) about west longitudes.
+   *Answer used:* the IAU rule, unless `WCSNAME` gives the direction, with a warning when it had to be assumed.
+   AST always writes the direction in `WCSNAME`.
 8. **Should AST use the midpoint when a header has `DATE-BEG` and `DATE-END` but no `DATE-AVG`?**
    The COBE header is one: its data run from December 1989 to September 1990.
+   *Answer used:* no, it uses `DATE-BEG`.
 9. **Is `CUNIT` support acceptable as a change of behaviour,** or should a `FitsChan` attribute control it? Should AST write HPC in arcsec, which is normal solar practice?
+   *Answer used:* `CUNIT` is always honoured, and AST writes degrees.
 10. **Which older solar headers should AST handle next?**
     AST tries to cope with the headers that turn up in public archives, so this is intended as later work, after the standard headers.
     Ten of the 35 solar headers have non-WCS axis names.
@@ -517,6 +617,7 @@ If the Epoch has changed, the old `DATE-AVG` would be used when the header is re
     HMI and MDI give the latitude step in units of `Sine Latitude`, so a reader that assumes degrees squeezes the map to within 1° of the equator, and sunpy ignores the sign of their longitude step.
     GONG gives the same kind of latitude step with no units, and has a second description with the axes `CRN-CEA` and `CRLT-CEA`, for which `astRead` reports an error.
     Examples from other archives would be welcome.
+    *Answer used:* none of them yet.
 
 ## Testing
 
