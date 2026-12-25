@@ -11,13 +11,14 @@ As recorded in that pull request, this gives almost nothing with the conda-forge
 
 The Rust port (`starlink-astrs`) gets its speed-up from branchless kernels, in ordinary code that the compiler vectorises.
 This change ports those kernels to C and uses them in SphMap.
-Every user gets the speed-up on every platform, and the kernels give the same bits everywhere.
+Every user gets the speed-up on every platform, and the kernels give the same bits on every processor with a fused multiply-add.
 
 ## Goals
 
 - SphMap is faster in both directions on Linux and macOS, on arm64 and on x86-64 with AVX2 and FMA, with GCC and Clang, in a default optimised build from CMake or Autotools.
   On x86-64 without AVX2 (mostly processors from before 2013) the forward direction may be about 20 per cent slower than before.
-- Values computed by the kernels are bit-for-bit the same on every platform, and for every number of points in the call.
+- Values computed by the kernels are bit-for-bit the same on every platform whose processor has a fused multiply-add, and for every number of points in the call.
+  x86-64 processors without one (from before about 2013) give a second set of values, which differ from the first by at most 3 ULP.
 - Each arctangent, sine and cosine is within 1 ULP of the exact value, rounded.
 - The treatment of bad values, the poles, the zero vector, signed zeros, infinities and NaN is unchanged.
 - A bad value never enters the arithmetic, so a program that traps floating-point exceptions sees no new ones from it.
@@ -89,8 +90,8 @@ Four things differ from the Rust source:
   A vector with a component of magnitude 2^511 or more is rejected before anything is squared.
   Below that limit the C predicate accepts exactly the pairs that Rust's does.
 - **Fused multiply-add.**
-  `fma` is used for the quotient's residual only where the compiler target has it in hardware (arm64, or x86-64 with FMA enabled).
-  Dekker's product is used elsewhere and gives the same bits.
+  `fma` is used throughout the kernels, by explicit calls, where the processor has it in hardware (arm64, or x86-64 with FMA).
+  Elsewhere each operation is rounded separately, and the quotient's residual comes from Dekker's product, which gives the same bits as `fma`.
 - **Unsuitable arithmetic.**
   The kernels need `FLT_EVAL_METHOD == 0` and arithmetic that the compiler does not rearrange.
   On a target without the first (32-bit x86 using x87), or where `__FAST_MATH__` is defined, the single-value forms call libm for everything and the block functions use only those.
@@ -134,12 +135,14 @@ NumPy uses the same technique: one binary holds several builds of a loop and pic
 The wrappers are written so that another build, such as AVX-512, can be added in a few lines.
 If the owner's benchmark host has AVX-512, time such a build and report the result; adding it is a separate decision.
 
-### Fused arithmetic throughout (trial)
+### Fused arithmetic throughout (adopted after a trial)
 
 The owner is willing to accept differences of a few ULP between processors with and without FMA, here and in the Rust port, if that gives a worthwhile further speed-up.
 After stage 2, time kernels that use explicit fused multiply-adds in the polynomials and reductions too.
 Explicit calls are used rather than the compiler's own contraction, so that every processor with FMA, on arm64 or x86-64, still gives the same bits with any compiler.
-The owner decides from the figures; until then the kernels give the same bits everywhere.
+The gain over stage 2 was 10 per cent forward and 31 per cent inverse on an M-series Mac, and 6 and 23 per cent on an EPYC 7702P, so the owner adopted it on 2026-12-25.
+About one per cent of SphMap values or fewer differ from those without it, by at most 1 ULP for longitude, latitude and z and 3 ULP for x and y.
+The Rust port needs the same change to keep giving the same bits: `docs/superpowers/plans/2026-12-25-rust-fused-kernels.patch` changes its kernels, whose callers must then pass the `FMA` parameter to `sin_cos`.
 
 ### Compiler options
 
@@ -160,7 +163,7 @@ A user's `-ffp-contract=fast` cannot be detected; `testvmath` fails in such a bu
 ## Testing
 
 - **`testvmath`** compiles `vmath.c` into the test.
-  It checks each function against a double-double reference to 1 ULP, ported from the Rust `test_inputs.rs`, over random inputs, the interval boundaries and multiples of pi/4; the limits of each predicate; and, in stage 2, that the baseline and AVX2 builds agree bit for bit.
+  It checks each function against a double-double reference to 1 ULP, ported from the Rust `test_inputs.rs`, over random inputs, the interval boundaries and multiples of pi/4; the limits of each predicate; and, in stage 2, that the AVX2 build agrees bit for bit with fused arithmetic in the baseline build.
 - **A fixture of kernel results from the Rust port**, a few thousand inputs and outputs in hexadecimal, compared bit for bit.
   This proves the port is faithful and, run in CI, that the platforms agree.
 - **`testsphmapblock`** uses the public interface.

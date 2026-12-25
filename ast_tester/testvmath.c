@@ -229,12 +229,13 @@ static double atan2_ref( double y, double x ) {
    return dd_round( dd_add( dd( t, 0.0 ), dd( num.hi/den.hi, 0.0 ) ) );
 }
 
-/* The kernels give the bits that the Rust port gives. */
+/* The kernels give the bits that the Rust port gives, both with and without
+   fused arithmetic. */
 static void test_rust_bits( void ) {
    const char *dir = getenv( "srcdir" );
    char path[ 1024 ], line[ 256 ];
-   uint64_t a, b, c;
-   double s, co;
+   uint64_t a, b, w[ 4 ];
+   double s, c;
    int n = 0;
 
    snprintf( path, sizeof( path ), "%s/fixtures/vmath/kernels.txt",
@@ -246,32 +247,37 @@ static void test_rust_bits( void ) {
       return;
    }
    while( fgets( line, sizeof( line ), fd ) ) {
-      if( sscanf( line, "A %" SCNx64 " %" SCNx64 " %" SCNx64, &a, &b, &c )
-          == 3 ) {
-         double y = from_bits( a ), x = from_bits( b ), want = from_bits( c );
-         double got = Atan2Kernel( y, x, 0 );
-         if( !same( got, want ) ) {
-            fail( "test_rust_bits", "atan2", y, x, got, want );
+      if( sscanf( line, "A %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64,
+                  &a, &b, w, w + 1 ) == 4 ) {
+         double y = from_bits( a ), x = from_bits( b );
+         for( int fused = 0; fused < 2; fused++ ) {
+            double want = from_bits( w[ fused ] );
+            double got = Atan2Kernel( y, x, fused );
+            if( !same( got, want ) ) {
+               fail( "test_rust_bits", fused ? "atan2 (fused)" : "atan2", y,
+                     x, got, want );
+            }
          }
-#if VMATH_HAS_FMA
-         got = Atan2Kernel( y, x, 1 );
-         if( !same( got, want ) ) {
-            fail( "test_rust_bits", "atan2 (fma)", y, x, got, want );
-         }
-#endif
          if( !Atan2Covers( y, x ) ) {
             fail( "test_rust_bits", "Atan2Covers", y, x, 0.0, 1.0 );
          }
          n++;
-      } else if( sscanf( line, "S %" SCNx64 " %" SCNx64 " %" SCNx64, &a, &b,
-                         &c ) == 3 ) {
+      } else if( sscanf( line, "S %" SCNx64 " %" SCNx64 " %" SCNx64 " %"
+                         SCNx64 " %" SCNx64, &a, w, w + 1, w + 2, w + 3 )
+                 == 5 ) {
          double x = from_bits( a );
-         SinCosKernel( x, &s, &co );
-         if( bits( s ) != b ) {
-            fail( "test_rust_bits", "sin", x, 0.0, s, from_bits( b ) );
-         }
-         if( bits( co ) != c ) {
-            fail( "test_rust_bits", "cos", x, 0.0, co, from_bits( c ) );
+         for( int fused = 0; fused < 2; fused++ ) {
+            double ws = from_bits( w[ 2*fused ] );
+            double wc = from_bits( w[ 2*fused + 1 ] );
+            SinCosKernel( x, &s, &c, fused );
+            if( !same( s, ws ) ) {
+               fail( "test_rust_bits", fused ? "sin (fused)" : "sin", x, 0.0,
+                     s, ws );
+            }
+            if( !same( c, wc ) ) {
+               fail( "test_rust_bits", fused ? "cos (fused)" : "cos", x, 0.0,
+                     c, wc );
+            }
          }
          if( !SinCosCovers( x ) ) {
             fail( "test_rust_bits", "SinCosCovers", x, 0.0, 0.0, 1.0 );
@@ -286,11 +292,14 @@ static void test_rust_bits( void ) {
 }
 
 static double check_atan2( double y, double x ) {
-   double got = Atan2Kernel( y, x, VMATH_HAS_FMA );
-   double want = atan2_ref( y, x );
-   double d = ulps( got, want );
-   if( d > 1.0 ) fail( "test_atan2_ulp", "atan2", y, x, got, want );
-   return d;
+   double want = atan2_ref( y, x ), total = 0.0;
+   for( int fused = 0; fused < 2; fused++ ) {
+      double got = Atan2Kernel( y, x, fused );
+      double d = ulps( got, want );
+      if( d > 1.0 ) fail( "test_atan2_ulp", "atan2", y, x, got, want );
+      total += d;
+   }
+   return total;
 }
 
 /* The arctangent is within one ULP of the exact value. */
@@ -324,14 +333,18 @@ static void test_atan2_ulp( void ) {
 }
 
 static double check_sincos( double x ) {
-   double s, c;
+   double s, c, total = 0.0;
    Dd sd, cd;
-   SinCosKernel( x, &s, &c );
    sincos_dd( x, &sd, &cd );
-   double ds = ulps( s, dd_round( sd ) ), dc = ulps( c, dd_round( cd ) );
-   if( ds > 1.0 ) fail( "test_sincos_ulp", "sin", x, 0.0, s, dd_round( sd ) );
-   if( dc > 1.0 ) fail( "test_sincos_ulp", "cos", x, 0.0, c, dd_round( cd ) );
-   return ds + dc;
+   double ws = dd_round( sd ), wc = dd_round( cd );
+   for( int fused = 0; fused < 2; fused++ ) {
+      SinCosKernel( x, &s, &c, fused );
+      double ds = ulps( s, ws ), dc = ulps( c, wc );
+      if( ds > 1.0 ) fail( "test_sincos_ulp", "sin", x, 0.0, s, ws );
+      if( dc > 1.0 ) fail( "test_sincos_ulp", "cos", x, 0.0, c, wc );
+      total += ds + dc;
+   }
+   return total;
 }
 
 /* The sine and cosine are within one ULP of the exact values. */
@@ -349,6 +362,12 @@ static void test_sincos_ulp( void ) {
       for( int d = -2; d <= 2; d++ ) {
          worst += check_sincos( step( k*( PIBY2/2.0 ), d ) );
       }
+   }
+
+/* Large multiples of pi/2, where the reduction cancels most heavily. */
+   for( int i = 0; i < 100000; i++ ) {
+      int k = 1 + (int)( 636000.0*uniform() );
+      worst += check_sincos( step( k*PIBY2, i % 5 - 2 ) );
    }
    if( worst == 0.0 ) {
       fail( "test_sincos_ulp", "total difference", 0.0, 0.0, 0.0, 1.0 );
@@ -389,9 +408,10 @@ static void test_atan2_limits( void ) {
                   cases[ i ].ok );
          }
          if( cases[ i ].ok ) {
-            double a = Atan2Kernel( y, x, 0 ), b = Atan2Kernel( y, x, 1 );
+            double a = Residual( y, y/x, x, 0 ), b = Residual( y, y/x, x, 1 );
             if( !same( a, b ) ) {
-               fail( "test_atan2_limits", "atan2 (fused or not)", y, x, a, b );
+               fail( "test_atan2_limits", "residual (fused or not)", y, x, a,
+                     b );
             }
          }
       }
@@ -439,42 +459,54 @@ static void test_single_value( void ) {
    static const double v[] = { 0.0, -0.0, 1.0, -1.0, 0.3, -2.5, 1.0E7, -1.0E7,
                                1.0E-310, 1.0E200, HUGE_VAL, -HUGE_VAL, NAN };
    int nv = (int)( sizeof( v )/sizeof( v[ 0 ] ) );
-   double s, c, ws, wc;
+   double s, c;
 
-   for( int i = 0; i < nv; i++ ) {
-      for( int j = 0; j < nv; j++ ) {
-         double want = atan2( v[ i ], v[ j ] );
+   for( int fused = 0; fused < 2; fused++ ) {
+      for( int i = 0; i < nv; i++ ) {
+         for( int j = 0; j < nv; j++ ) {
+            double want = atan2( v[ i ], v[ j ] );
 #if !VMATH_LIBM_ONLY
-         if( Atan2Covers( v[ i ], v[ j ] ) ) {
-            want = Atan2Kernel( v[ i ], v[ j ], 0 );
-         }
+            if( Atan2Covers( v[ i ], v[ j ] ) ) {
+               want = Atan2Kernel( v[ i ], v[ j ], fused );
+            }
 #endif
-         double got = astVmathAtan2( v[ i ], v[ j ] );
-         if( !same( got, want ) ) {
-            fail( "test_single_value", "atan2", v[ i ], v[ j ], got, want );
+            double got = Atan2Value( v[ i ], v[ j ], fused );
+            if( !same( got, want ) ) {
+               fail( "test_single_value", "atan2", v[ i ], v[ j ], got, want );
+            }
          }
-      }
 
-      ws = sin( v[ i ] );
-      wc = cos( v[ i ] );
+         double ws = sin( v[ i ] ), wc = cos( v[ i ] );
 #if !VMATH_LIBM_ONLY
-      if( SinCosCovers( v[ i ] ) ) SinCosKernel( v[ i ], &ws, &wc );
+         if( SinCosCovers( v[ i ] ) ) {
+            SinCosKernel( v[ i ], &ws, &wc, fused );
+         }
 #endif
 
 /* The sine of a zero has its sign. That is not left to libm, since a compiler
    may replace calls of sin and cos by one of a function that loses it. */
-      if( v[ i ] == 0.0 ) {
-         ws = v[ i ];
-         wc = 1.0;
-      }
-      astVmathSinCos( v[ i ], &s, &c );
-      if( !same( s, ws ) ) {
-         fail( "test_single_value", "sin", v[ i ], 0.0, s, ws );
-      }
-      if( !same( c, wc ) ) {
-         fail( "test_single_value", "cos", v[ i ], 0.0, c, wc );
+         if( v[ i ] == 0.0 ) {
+            ws = v[ i ];
+            wc = 1.0;
+         }
+         SinCosValue( v[ i ], &s, &c, fused );
+         if( !same( s, ws ) ) {
+            fail( "test_single_value", "sin", v[ i ], 0.0, s, ws );
+         }
+         if( !same( c, wc ) ) {
+            fail( "test_single_value", "cos", v[ i ], 0.0, c, wc );
+         }
       }
    }
+}
+
+/* Whether the block functions use fused arithmetic on this processor. */
+static int fused_blocks( void ) {
+#if VMATH_USE_AVX2
+   return VMATH_HAS_FMA || HaveAvx2();
+#else
+   return VMATH_HAS_FMA;
+#endif
 }
 
 #define BAD ( -DBL_MAX )
@@ -484,15 +516,17 @@ static void test_single_value( void ) {
 static void one_forward( double x, double y, double z, double *lon,
                          double *lat ) {
    double d2 = x*x + y*y;
-   *lon = d2 == 0.0 ? 0.0 : astVmathAtan2( y, x );
-   *lat = z == 0.0 ? 0.0 : astVmathAtan2( z, sqrt( d2 ) );
+   int fused = fused_blocks();
+   *lon = d2 == 0.0 ? 0.0 : Atan2Value( y, x, fused );
+   *lat = z == 0.0 ? 0.0 : Atan2Value( z, sqrt( d2 ), fused );
 }
 
 static void one_inverse( double lon, double lat, double *x, double *y,
                          double *z ) {
    double sa, ca, sb, cb;
-   astVmathSinCos( lon, &sa, &ca );
-   astVmathSinCos( lat, &sb, &cb );
+   int fused = fused_blocks();
+   SinCosValue( lon, &sa, &ca, fused );
+   SinCosValue( lat, &sb, &cb, fused );
    *x = ca*cb;
    *y = sa*cb;
    *z = sb;
@@ -608,17 +642,24 @@ static void test_block_poles( void ) {
    }
 }
 
-#if HAVE_VMATH_AVX2 && VMATH_USE_AVX2
+#if !VMATH_LIBM_ONLY
 
-/* The build for AVX2 and FMA gives the same bits as the baseline build. */
-static void test_builds_agree( void ) {
+/* The block functions give results with and without fused arithmetic that
+   differ by no more than a few ULP, and the build for AVX2 and FMA gives the
+   same bits as fused arithmetic on any other processor. */
+static void test_builds( void ) {
    static double p[ 3 ][ NB ], a[ 3 ][ NB ], b[ 3 ][ NB ];
+   static const double limit[ 5 ] = { 1.0, 1.0, 3.0, 3.0, 1.0 };
+   static const char *name[ 5 ] = { "longitude", "latitude", "x", "y", "z" };
+   int ndiff = 0;
+#if VMATH_USE_AVX2
+   static double c[ 3 ][ NB ];
+   int avx2 = HaveAvx2();
+   printf( avx2 ? " The AVX2 build was tested\n" :
+           " This processor has no AVX2 and FMA, so that build was not "
+           "tested\n" );
+#endif
 
-   if( !HaveAvx2() ) {
-      printf( " This processor has no AVX2 and FMA, so the two builds were "
-              "not compared\n" );
-      return;
-   }
    seed = 3;
    for( int k = 0; k < 4000; k++ ) {
       for( int j = 0; j < 3; j++ ) {
@@ -630,24 +671,50 @@ static void test_builds_agree( void ) {
 /* Include some special points. */
       p[ k % 3 ][ k % NB ] = BAD;
       p[ ( k + 1 ) % 3 ][ ( k + 100 ) % NB ] = 0.0;
-      CartToSphBase( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], a[ 0 ], a[ 1 ] );
-      CartToSphAvx2( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], b[ 0 ], b[ 1 ] );
-      for( int i = 0; i < NB; i++ ) {
-         expect( "test_builds_agree", "longitude", k, i, b[ 0 ][ i ],
-                 a[ 0 ][ i ] );
-         expect( "test_builds_agree", "latitude", k, i, b[ 1 ][ i ],
-                 a[ 1 ][ i ] );
-      }
-      SphToCartBase( NB, BAD, p[ 0 ], p[ 1 ], a[ 0 ], a[ 1 ], a[ 2 ] );
-      SphToCartAvx2( NB, BAD, p[ 0 ], p[ 1 ], b[ 0 ], b[ 1 ], b[ 2 ] );
-      for( int j = 0; j < 3; j++ ) {
-         for( int i = 0; i < NB; i++ ) {
-            expect( "test_builds_agree", j == 0 ? "x" : j == 1 ? "y" : "z",
-                    k, i, b[ j ][ i ], a[ j ][ i ] );
+      for( int fwd = 0; fwd < 2; fwd++ ) {
+         int nout = fwd ? 2 : 3;
+         if( fwd ) {
+            CartToSph( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], a[ 0 ], a[ 1 ],
+                       0 );
+            CartToSph( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], b[ 0 ], b[ 1 ],
+                       1 );
+         } else {
+            SphToCart( NB, BAD, p[ 0 ], p[ 1 ], a[ 0 ], a[ 1 ], a[ 2 ], 0 );
+            SphToCart( NB, BAD, p[ 0 ], p[ 1 ], b[ 0 ], b[ 1 ], b[ 2 ], 1 );
          }
+         for( int j = 0; j < nout; j++ ) {
+            int m = fwd ? j : 2 + j;
+            for( int i = 0; i < NB; i++ ) {
+               if( same( a[ j ][ i ], b[ j ][ i ] ) ) continue;
+               ndiff++;
+               if( !( ulps( a[ j ][ i ], b[ j ][ i ] ) <= limit[ m ] ) ) {
+                  fail( "test_builds", name[ m ], k, i, b[ j ][ i ],
+                        a[ j ][ i ] );
+               }
+            }
+         }
+#if VMATH_USE_AVX2
+         if( avx2 ) {
+            if( fwd ) {
+               CartToSphAvx2( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], c[ 0 ],
+                              c[ 1 ] );
+            } else {
+               SphToCartAvx2( NB, BAD, p[ 0 ], p[ 1 ], c[ 0 ], c[ 1 ],
+                              c[ 2 ] );
+            }
+            for( int j = 0; j < nout; j++ ) {
+               for( int i = 0; i < NB; i++ ) {
+                  expect( "test_builds (AVX2)", name[ fwd ? j : 2 + j ], k, i,
+                          c[ j ][ i ], b[ j ][ i ] );
+               }
+            }
+         }
+#endif
       }
    }
-   printf( " The AVX2 and baseline builds were compared\n" );
+
+/* The two would be the same if "use_fma" were ignored. */
+   if( ndiff == 0 ) fail( "test_builds", "differences", 0.0, 0.0, 0.0, 1.0 );
 }
 #endif
 
@@ -659,9 +726,7 @@ int main( void ) {
    test_atan2_limits();
    test_sincos_limits();
    test_covers_quiet();
-#if HAVE_VMATH_AVX2 && VMATH_USE_AVX2
-   test_builds_agree();
-#endif
+   test_builds();
 #else
    printf( " This build uses the platform's libm in place of the kernels\n" );
 #endif

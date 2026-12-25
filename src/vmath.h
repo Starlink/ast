@@ -12,7 +12,8 @@
 *     These functions are for use within the AST library only. They give
 *     the arctangent, sine and cosine without calling the platform's libm
 *     for any but unusual arguments, so their results are the same on every
-*     platform. See vmath.c for their accuracy.
+*     platform that has a fused multiply-add instruction. See vmath.c for
+*     their accuracy.
 
 *  Copyright:
 *     Copyright (C) 2026 Association of Universities for Research in
@@ -50,8 +51,6 @@
 
 /* Function prototypes. */
 /* ==================== */
-double astVmathAtan2( double, double );
-void astVmathSinCos( double, double *, double * );
 void astVmathCartToSph( int, double, double, const double *, const double *,
                         const double *, double *, double * );
 void astVmathSphToCart( int, double, const double *, const double *,

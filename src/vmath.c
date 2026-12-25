@@ -14,15 +14,22 @@
 *     Each kernel is valid for a stated range of arguments, and has a
 *     companion "Covers" function that is true for exactly those arguments.
 *     Within that range its result is within 1 ULP of the exact result,
-*     rounded. The kernels never use the platform's libm, so their results
-*     are the same on every platform. Other arguments must be given to libm.
+*     rounded. The kernels never use the platform's libm. Other arguments
+*     must be given to libm.
+*
+*     The kernels use fused multiply-adds if the processor has them, for
+*     speed. Every such processor gives the same results, whatever its type
+*     and whatever the compiler. A processor without them gives a second set
+*     of results, which differ from the first in the last bit of a few of
+*     them. Almost all processors in use have them: every arm64 one, and
+*     x86-64 ones since about 2013.
 *
 *     On x86-64 the loops are compiled twice, for any processor and for those
 *     with AVX2 and FMA, and the choice is made when they are used.
 *
 *     The kernels are a translation of those in the Rust port of AST
-*     (starlink-astrs, crates/starlink-ast/src/vmath), and give the same
-*     bits. Both use the algorithms and constants of fdlibm, by way of musl,
+*     (starlink-astrs, crates/starlink-ast/src/vmath), and without fused
+*     arithmetic give the same bits. Both use the algorithms and constants of fdlibm, by way of musl,
 *     with each branch replaced by a selection:
 *
 *       - s_atan.c and e_atan2.c for the arctangent;
@@ -31,7 +38,8 @@
 *  Notes:
 *     - The arithmetic must be done exactly as it is written. In particular
 *     a compiler must not fuse a multiplication and an addition, other than
-*     where VMATH_FMA is used, or change the order of a sum. The build
+*     where VMATH_FMA is used, or change the order of a sum. Which operations
+*     a compiler chooses to fuse differs between compilers. The build
 *     systems give this file the compiler options needed for that.
 *     - This file uses no other part of AST, not even the inherited status,
 *     so that a test program can include it.
@@ -139,6 +147,12 @@
 #define VMATH_FMA(a,b,c) fma( (a), (b), (c) )
 #endif
 
+/* a*b + c, rounded once if the local variable "use_fma" is non-zero and twice
+   otherwise. In a loop to be vectorised "use_fma" should be a constant, and
+   zero for a processor without the instruction, where VMATH_FMA is a call to
+   a function. */
+#define MA(a,b,c) ( use_fma ? VMATH_FMA( (a), (b), (c) ) : (a)*(b) + (c) )
+
 /* Powers of two used to test the ranges of arguments. */
 #define TWO_511    6.703903964971298549787012499102923e+153
 #define TWO_M511   1.491668146240041348658193063092585e-154
@@ -166,6 +180,11 @@ static const double PIO2_1 = 1.57079632673412561417e+00;
 static const double PIO2_2 = 6.07710050630396597660e-11;
 static const double PIO2_3 = 2.02226624871116645580e-21;
 static const double PIO2_3T = 8.47842766036889956997e-32;
+
+/* What remains of pi/2 after PIO2_1, in two parts of 53 bits. These are not
+   from fdlibm. */
+static const double PIO2_2F = 6.077100506506192e-11;
+static const double PIO2_3F = 3.5215598651832e-27;
 
 /* The largest argument for a sine or cosine. fdlibm's medium-size reduction,
    in which the product of the quadrant number and each part of pi/2 is
@@ -224,7 +243,8 @@ static VMATH_INLINE double Residual( double y, double q, double x,
    }
 }
 
-static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail ) {
+static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail,
+                                       int use_fma ) {
 /*
 *  Name:
 *     AtanNonNeg
@@ -248,7 +268,7 @@ static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail ) {
 /* Find every alternative before choosing one of them, which is what a
    vectorised loop does. */
    double n1 = 2.0*a - 1.0, n2 = a - 1.0, n3 = a - 1.5;
-   double d1 = 2.0 + a, d2 = a + 1.0, d3 = 1.0 + 1.5*a;
+   double d1 = 2.0 + a, d2 = a + 1.0, d3 = MA( 1.5, a, 1.0 );
    double num = c3 ? n3 : -1.0;
    double den = c3 ? d3 : a;
    num = c2 ? n2 : num;
@@ -270,30 +290,30 @@ static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail ) {
 /* The polynomial for the arctangent on the reduced interval. */
    double z = x*x;
    double w = z*z;
-   double s1 = z*( 3.33333333333329318027e-01 +
-               w*( 1.42857142725034663711e-01 +
-               w*( 9.09088713343650656196e-02 +
-               w*( 6.66107313738753120669e-02 +
-               w*( 4.97687799461593236017e-02 +
-               w*1.62858201153657823623e-02 ) ) ) ) );
-   double s2 = w*( -1.99999999998764832476e-01 +
-               w*( -1.11111104054623557880e-01 +
-               w*( -7.69187620504482999495e-02 +
-               w*( -5.83357013379057348645e-02 +
-               w*-3.65315727442169155270e-02 ) ) ) );
-   double p = x*( s1 + s2 );
+   double s1 = z*MA( w, MA( w, MA( w, MA( w, MA( w, 1.62858201153657823623e-02,
+               4.97687799461593236017e-02 ),
+               6.66107313738753120669e-02 ),
+               9.09088713343650656196e-02 ),
+               1.42857142725034663711e-01 ),
+               3.33333333333329318027e-01 );
+   double s2 = w*MA( w, MA( w, MA( w, MA( w, -3.65315727442169155270e-02,
+               -5.83357013379057348645e-02 ),
+               -7.69187620504482999495e-02 ),
+               -1.11111104054623557880e-01 ),
+               -1.99999999998764832476e-01 );
+   double s12 = s1 + s2;
 
 /* atan( a + da ) - atan( a ) is da/( 1 + a^2 ) to far more than the
    precision of "da". It is zero where that is not finite. */
-   double d = da/( 1.0 + a*a );
+   double d = da/MA( a, a, 1.0 );
    d = fabs( d ) <= DBL_MAX ? d : 0.0;
 
 /* fdlibm's hi - ( ( p - lo ) - x ) rounds twice. Here hi + x is kept
    exact. */
    double e;
    double h = TwoSum( hi, x, &e );
-   double t0 = d - p;
-   double t1 = e + ( ( lo + d ) - p );
+   double t0 = MA( -x, s12, d );
+   double t1 = e + MA( -x, s12, lo + d );
    *tail = c0 ? t0 : t1;
    return c0 ? x : h;
 }
@@ -316,14 +336,15 @@ static VMATH_INLINE double Atan2Kernel( double y, double x, int use_fma ) {
 *     carried as a correction, and the final additions, including that of pi,
 *     round once.
 *
-*     "use_fma" says whether to use a fused multiply-add, and should be a
-*     constant. The result is the same either way.
+*     "use_fma" says whether to use fused multiply-adds, and should be a
+*     constant. The result may differ in the last bit.
 */
    double t, e;
    double q = y/x;
    double eq = Residual( y, q, x, use_fma )/x;
    eq = fabs( eq ) <= DBL_MAX ? eq : 0.0;
-   double h = AtanNonNeg( fabs( q ), q < 0.0 ? -eq : eq, &t );
+   double h = AtanNonNeg( fabs( q ), q < 0.0 ? -eq : eq, &t,
+                          use_fma );
    double s = TwoSum( PI_HI, -h, &e );
    double r1 = h + t;
    double r2 = s + ( e + ( PI_LO - t ) );
@@ -381,7 +402,7 @@ static VMATH_INLINE int Atan2Covers( double y, double x ) {
    return ax < TWO_511 && ay < TWO_511 && Atan2InRange( ay, ax );
 }
 
-static VMATH_INLINE double KernelSin( double x, double y ) {
+static VMATH_INLINE double KernelSin( double x, double y, int use_fma ) {
 /*
 *  Name:
 *     KernelSin
@@ -392,16 +413,17 @@ static VMATH_INLINE double KernelSin( double x, double y ) {
 */
    double z = x*x;
    double w = z*z;
-   double r = 8.33333333332248946124e-03 +
-              z*( -1.98412698298579493134e-04 +
-              z*2.75573137070700676789e-06 ) +
-              z*w*( -2.50507602534068634195e-08 +
-              z*1.58969099521155010221e-10 );
+   double ra = MA( z, 2.75573137070700676789e-06, -1.98412698298579493134e-04 );
+   double rb = MA( z, 1.58969099521155010221e-10, -2.50507602534068634195e-08 );
+   double r = use_fma ? VMATH_FMA( z, VMATH_FMA( w, rb, ra ),
+                                   8.33333333332248946124e-03 ) :
+              8.33333333332248946124e-03 + z*ra + z*w*rb;
    double v = z*x;
-   return x - ( ( z*( 0.5*y - v*r ) - y ) - v*-1.66666666666666324348e-01 );
+   double t = MA( z, MA( -v, r, 0.5*y ), -y );
+   return x - MA( v, 1.66666666666666324348e-01, t );
 }
 
-static VMATH_INLINE double KernelCos( double x, double y ) {
+static VMATH_INLINE double KernelCos( double x, double y, int use_fma ) {
 /*
 *  Name:
 *     KernelCos
@@ -412,18 +434,20 @@ static VMATH_INLINE double KernelCos( double x, double y ) {
 */
    double z = x*x;
    double w = z*z;
-   double r = z*( 4.16666666666666019037e-02 +
-              z*( -1.38888888888741095749e-03 +
-              z*2.48015872894767294178e-05 ) ) +
-              w*w*( -2.75573143513906633035e-07 +
-              z*( 2.08757232129817482790e-09 +
-              z*-1.13596475577881948265e-11 ) );
+   double ra = MA( z, MA( z, 2.48015872894767294178e-05,
+                          -1.38888888888741095749e-03 ),
+                   4.16666666666666019037e-02 );
+   double rb = MA( z, MA( z, -1.13596475577881948265e-11,
+                          2.08757232129817482790e-09 ),
+                   -2.75573143513906633035e-07 );
+   double r = MA( z, ra, w*w*rb );
    double hz = 0.5*z;
    double u = 1.0 - hz;
-   return u + ( ( ( 1.0 - u ) - hz ) + ( z*r - x*y ) );
+   return u + ( ( ( 1.0 - u ) - hz ) + MA( z, r, -( x*y ) ) );
 }
 
-static VMATH_INLINE void SinCosKernel( double x, double *s, double *c ) {
+static VMATH_INLINE void SinCosKernel( double x, double *s, double *c,
+                                       int use_fma ) {
 /*
 *  Name:
 *     SinCosKernel
@@ -444,16 +468,26 @@ static VMATH_INLINE void SinCosKernel( double x, double *s, double *c ) {
 *     quadrant number and a 33-bit part of pi/2 is exact, and so is "x" minus
 *     the first.
 */
-   double e2, e3;
-   double fnum = ( x*INVPIO2 + TOINT ) - TOINT;
-   double r1 = x - fnum*PIO2_1;
-   double r2 = TwoSum( r1, -( fnum*PIO2_2 ), &e2 );
-   double r3 = TwoSum( r2, -( fnum*PIO2_3 ), &e3 );
-   double e = ( e2 + e3 ) - fnum*PIO2_3T;
+   double e2, e3, r3, e;
+   double fnum = MA( x, INVPIO2, TOINT ) - TOINT;
+   double r1 = MA( -fnum, PIO2_1, x );
+   if( use_fma ) {
+
+/* The second part need not be short, as the rounding error of its product can
+   be found, so two parts are enough. */
+      double w = fnum*PIO2_2F;
+      double ew = VMATH_FMA( fnum, PIO2_2F, -w );
+      r3 = TwoSum( r1, -w, &e2 );
+      e = VMATH_FMA( -fnum, PIO2_3F, e2 - ew );
+   } else {
+      double r2 = TwoSum( r1, -( fnum*PIO2_2 ), &e2 );
+      r3 = TwoSum( r2, -( fnum*PIO2_3 ), &e3 );
+      e = ( e2 + e3 ) - fnum*PIO2_3T;
+   }
    double y0 = r3 + e;
    double y1 = ( r3 - y0 ) + e;
-   double ks = KernelSin( y0, y1 );
-   double kc = KernelCos( y0, y1 );
+   double ks = KernelSin( y0, y1, use_fma );
+   double kc = KernelCos( y0, y1, use_fma );
 
 /* The quadrant, as a floating-point number between -2 and 2 so that the
    selections can be vectorised. -1 is the same quadrant as 3, and -2 the
@@ -480,31 +514,35 @@ static VMATH_INLINE int SinCosCovers( double x ) {
 }
 #endif
 
-double astVmathAtan2( double y, double x ) {
+static VMATH_INLINE double Atan2Value( double y, double x, int use_fma ) {
 /*
 *  Name:
-*     astVmathAtan2
+*     Atan2Value
 
 *  Purpose:
-*     Return the arctangent of y/x in the quadrant of (x,y).
+*     Return the arctangent of y/x in the quadrant of (x,y), for any
+*     arguments.
 
 *  Description:
 *     The kernel is used if it accepts the arguments, and the platform's libm
 *     otherwise.
 */
 #if !VMATH_LIBM_ONLY
-   if( Atan2Covers( y, x ) ) return Atan2Kernel( y, x, VMATH_HAS_FMA );
+   if( Atan2Covers( y, x ) ) return Atan2Kernel( y, x, use_fma );
+#else
+   (void) use_fma;
 #endif
    return atan2( y, x );
 }
 
-void astVmathSinCos( double x, double *s, double *c ) {
+static VMATH_INLINE void SinCosValue( double x, double *s, double *c,
+                                      int use_fma ) {
 /*
 *  Name:
-*     astVmathSinCos
+*     SinCosValue
 
 *  Purpose:
-*     Return the sine and cosine of an angle in radians.
+*     Return the sine and cosine of any angle in radians.
 
 *  Description:
 *     The kernel is used if it accepts the argument, and the platform's libm
@@ -519,9 +557,11 @@ void astVmathSinCos( double x, double *s, double *c ) {
    }
 #if !VMATH_LIBM_ONLY
    if( SinCosCovers( x ) ) {
-      SinCosKernel( x, s, c );
+      SinCosKernel( x, s, c, use_fma );
       return;
    }
+#else
+   (void) use_fma;
 #endif
    *s = sin( x );
    *c = cos( x );
@@ -539,9 +579,9 @@ static VMATH_INLINE int NearPole( double x, double y, double z ) {
    return ( fabs( x ) < mxerr ) & ( fabs( y ) < mxerr );
 }
 
-static VMATH_NOINLINE void SphPoint( double x, double y, double z,
-                                     double polarlong, double *lon,
-                                     double *lat ) {
+static VMATH_INLINE void SphPoint( double x, double y, double z,
+                                   double polarlong, double *lon, double *lat,
+                                   int use_fma ) {
 /*
 *  Name:
 *     SphPoint
@@ -559,8 +599,8 @@ static VMATH_NOINLINE void SphPoint( double x, double y, double z,
 *     coordinate which is zero does not make the other result depend on the
 *     platform.
 *
-*     This is never inlined, so that a compiler cannot do its arithmetic
-*     before the caller's test for bad values.
+*     The arithmetic is that of the kernels in the caller's loop, so that a
+*     point has the same result however it is found.
 */
 
 /* This test is false for a vector that is entirely zero. */
@@ -569,13 +609,13 @@ static VMATH_NOINLINE void SphPoint( double x, double y, double z,
       *lat = z < 0.0 ? -1.57079632679489661923 : 1.57079632679489661923;
    } else {
       double d2 = x*x + y*y;
-      *lon = ( d2 == 0.0 ) ? 0.0 : astVmathAtan2( y, x );
-      *lat = ( z == 0.0 ) ? 0.0 : astVmathAtan2( z, sqrt( d2 ) );
+      *lon = ( d2 == 0.0 ) ? 0.0 : Atan2Value( y, x, use_fma );
+      *lat = ( z == 0.0 ) ? 0.0 : Atan2Value( z, sqrt( d2 ), use_fma );
    }
 }
 
-static VMATH_NOINLINE void CartPoint( double lon, double lat, double *x,
-                                      double *y, double *z ) {
+static VMATH_INLINE void CartPoint( double lon, double lat, double *x,
+                                    double *y, double *z, int use_fma ) {
 /*
 *  Name:
 *     CartPoint
@@ -584,12 +624,52 @@ static VMATH_NOINLINE void CartPoint( double lon, double lat, double *x,
 *     Convert one longitude and latitude in radians to a unit vector.
 */
    double slon, clon, slat, clat;
-   astVmathSinCos( lon, &slon, &clon );
-   astVmathSinCos( lat, &slat, &clat );
+   SinCosValue( lon, &slon, &clon, use_fma );
+   SinCosValue( lat, &slat, &clat, use_fma );
    *x = clon*clat;
    *y = slon*clat;
    *z = slat;
 }
+
+/* Builds of the two functions above, for each value of "use_fma" that is
+   given to the bodies of the block functions: 0 for no fused multiply-adds, 1
+   for fused multiply-adds, and FMA_AVX2 for the same compiled for AVX2 and
+   FMA. They are never inlined, so that a compiler cannot do their arithmetic
+   before the caller's test for bad values. */
+#define FMA_AVX2 2
+
+static VMATH_NOINLINE void SphPointBase( double x, double y, double z,
+                                         double polarlong, double *lon,
+                                         double *lat, int use_fma ) {
+   if( use_fma ) {
+      SphPoint( x, y, z, polarlong, lon, lat, 1 );
+   } else {
+      SphPoint( x, y, z, polarlong, lon, lat, 0 );
+   }
+}
+
+static VMATH_NOINLINE void CartPointBase( double lon, double lat, double *x,
+                                          double *y, double *z, int use_fma ) {
+   if( use_fma ) {
+      CartPoint( lon, lat, x, y, z, 1 );
+   } else {
+      CartPoint( lon, lat, x, y, z, 0 );
+   }
+}
+
+#if VMATH_USE_AVX2
+static VMATH_NOINLINE __attribute__((target("avx2,fma")))
+void SphPointAvx2( double x, double y, double z, double polarlong,
+                   double *lon, double *lat ) {
+   SphPoint( x, y, z, polarlong, lon, lat, 1 );
+}
+
+static VMATH_NOINLINE __attribute__((target("avx2,fma")))
+void CartPointAvx2( double lon, double lat, double *x, double *y,
+                    double *z ) {
+   CartPoint( lon, lat, x, y, z, 1 );
+}
+#endif
 
 static VMATH_INLINE void CartToSph( int n, double bad, double polarlong,
                                     const double *x, const double *y,
@@ -608,7 +688,8 @@ static VMATH_INLINE void CartToSph( int n, double bad, double polarlong,
 *     are held in local arrays until the end, so the output arrays may be the
 *     input arrays.
 *
-*     "use_fma" is passed to the kernels, and should be a constant.
+*     "use_fma" is 0, 1 or FMA_AVX2, and should be a constant. FMA_AVX2 may
+*     be used only in a function compiled for AVX2 and FMA.
 */
    double wlon[ AST__VMATH_BLOCK ], wlat[ AST__VMATH_BLOCK ];
    int i;
@@ -667,14 +748,21 @@ static VMATH_INLINE void CartToSph( int n, double bad, double polarlong,
       if( !special[ i ] ) continue;
       nspecial--;
 #else
-   (void) use_fma;
    for( i = 0; i < n; i++ ) {
 #endif
       if( x[ i ] == bad || y[ i ] == bad || z[ i ] == bad ) {
          wlon[ i ] = bad;
          wlat[ i ] = bad;
       } else {
-         SphPoint( x[ i ], y[ i ], z[ i ], polarlong, wlon + i, wlat + i );
+#if VMATH_USE_AVX2
+         if( use_fma == FMA_AVX2 ) {
+            SphPointAvx2( x[ i ], y[ i ], z[ i ], polarlong, wlon + i,
+                          wlat + i );
+            continue;
+         }
+#endif
+         SphPointBase( x[ i ], y[ i ], z[ i ], polarlong, wlon + i, wlat + i,
+                       use_fma );
       }
    }
 
@@ -686,7 +774,7 @@ static VMATH_INLINE void CartToSph( int n, double bad, double polarlong,
 
 static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
                                     const double *lat, double *x, double *y,
-                                    double *z ) {
+                                    double *z, int use_fma ) {
 /*
 *  Name:
 *     SphToCart
@@ -723,8 +811,8 @@ static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
    if( nspecial < n ) {
       for( i = 0; i < n; i++ ) {
          double slon, clon, slat, clat;
-         SinCosKernel( wlon[ i ], &slon, &clon );
-         SinCosKernel( wlat[ i ], &slat, &clat );
+         SinCosKernel( wlon[ i ], &slon, &clon, use_fma );
+         SinCosKernel( wlat[ i ], &slat, &clat, use_fma );
          wx[ i ] = clon*clat;
          wy[ i ] = slon*clat;
          wz[ i ] = slat;
@@ -743,7 +831,13 @@ static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
          wy[ i ] = bad;
          wz[ i ] = bad;
       } else {
-         CartPoint( lon[ i ], lat[ i ], wx + i, wy + i, wz + i );
+#if VMATH_USE_AVX2
+         if( use_fma == FMA_AVX2 ) {
+            CartPointAvx2( lon[ i ], lat[ i ], wx + i, wy + i, wz + i );
+            continue;
+         }
+#endif
+         CartPointBase( lon[ i ], lat[ i ], wx + i, wy + i, wz + i, use_fma );
       }
    }
 
@@ -755,9 +849,9 @@ static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
 }
 
 /* The builds of the two block functions. Each has the body inlined in it, and
-   so compiled for its own processors. They give the same bits. To add another
-   build, define a pair of functions like the "Avx2" ones, and choose it in
-   astVmathCartToSph and astVmathSphToCart. */
+   so compiled for its own processors. To add another build, define a pair of
+   functions like the "Avx2" ones, and choose it in astVmathCartToSph and
+   astVmathSphToCart. */
 static void CartToSphBase( int n, double bad, double polarlong,
                            const double *x, const double *y, const double *z,
                            double *lon, double *lat ) {
@@ -767,7 +861,7 @@ static void CartToSphBase( int n, double bad, double polarlong,
 static void SphToCartBase( int n, double bad, const double *lon,
                            const double *lat, double *x, double *y,
                            double *z ) {
-   SphToCart( n, bad, lon, lat, x, y, z );
+   SphToCart( n, bad, lon, lat, x, y, z, VMATH_HAS_FMA );
 }
 
 #if VMATH_USE_AVX2
@@ -775,13 +869,13 @@ static __attribute__((target("avx2,fma")))
 void CartToSphAvx2( int n, double bad, double polarlong, const double *x,
                     const double *y, const double *z, double *lon,
                     double *lat ) {
-   CartToSph( n, bad, polarlong, x, y, z, lon, lat, 1 );
+   CartToSph( n, bad, polarlong, x, y, z, lon, lat, FMA_AVX2 );
 }
 
 static __attribute__((target("avx2,fma")))
 void SphToCartAvx2( int n, double bad, const double *lon, const double *lat,
                     double *x, double *y, double *z ) {
-   SphToCart( n, bad, lon, lat, x, y, z );
+   SphToCart( n, bad, lon, lat, x, y, z, FMA_AVX2 );
 }
 
 static int HaveAvx2( void ) {

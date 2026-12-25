@@ -12,7 +12,8 @@
 *
 *       - results that are the same, bit for bit, as those of the Rust port
 *         of AST, which shows that the library was compiled with the options
-*         that the functions need, and that platforms agree;
+*         that the functions need, and that platforms agree. Processors with
+*         a fused multiply-add have one set of results and others another;
 *       - the same points transformed in one call and in calls of 1, 7 and
 *         256 points, with special points at the edges of the blocks;
 *       - bad values, poles, zeros of both signs, infinities and NaN, whose
@@ -136,14 +137,17 @@ static void expect_rust( const char *what, int i, double got, double want ) {
 #endif
 }
 
-/* The values from the Rust port. */
+/* The values from the Rust port. There are two sets of them, one from
+   arithmetic without fused multiply-adds and one with. A processor must give
+   all of one set, and it must be the second if this program was compiled for
+   processors that all have the instruction. */
 static void test_rust_bits( AstMapping *map ) {
    const char *dir = getenv( "srcdir" );
    char path[ 1024 ], line[ 256 ], type;
-   uint64_t u[ 5 ];
-   double v[ 5 ];
-   static double fin[ 3 ][ 300 ], fwant[ 2 ][ 300 ], fout[ 2 ][ 300 ];
-   static double iin[ 2 ][ 300 ], iwant[ 3 ][ 300 ], iout[ 3 ][ 300 ];
+   uint64_t u[ 8 ];
+   double v[ 8 ];
+   static double fin[ 3 ][ 300 ], fout[ 2 ][ 300 ], fwant[ 2 ][ 2 ][ 300 ];
+   static double iin[ 2 ][ 300 ], iout[ 3 ][ 300 ], iwant[ 2 ][ 3 ][ 300 ];
    double *const f_in[ 3 ] = { fin[ 0 ], fin[ 1 ], fin[ 2 ] };
    double *const f_out[ 2 ] = { fout[ 0 ], fout[ 1 ] };
    double *const i_in[ 2 ] = { iin[ 0 ], iin[ 1 ] };
@@ -160,17 +164,17 @@ static void test_rust_bits( AstMapping *map ) {
    }
    while( fgets( line, sizeof( line ), fd ) ) {
       if( line[ 0 ] == '#' ) continue;
-      if( sscanf( line, "%c %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64
-                  " %" SCNx64, &type, u, u + 1, u + 2, u + 3, u + 4 ) != 6 )
-         continue;
+      int nv = sscanf( line, "%c %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64
+                       " %" SCNx64 " %" SCNx64 " %" SCNx64 " %" SCNx64, &type,
+                       u, u + 1, u + 2, u + 3, u + 4, u + 5, u + 6, u + 7 );
       memcpy( v, u, sizeof( v ) );
-      if( type == 'F' && nf < 300 ) {
+      if( type == 'F' && nv == 8 && nf < 300 ) {
          for( int j = 0; j < 3; j++ ) fin[ j ][ nf ] = v[ j ];
-         for( int j = 0; j < 2; j++ ) fwant[ j ][ nf ] = v[ 3 + j ];
+         for( int j = 0; j < 4; j++ ) fwant[ j/2 ][ j%2 ][ nf ] = v[ 3 + j ];
          nf++;
-      } else if( type == 'I' && ni < 300 ) {
+      } else if( type == 'I' && nv == 9 && ni < 300 ) {
          for( int j = 0; j < 2; j++ ) iin[ j ][ ni ] = v[ j ];
-         for( int j = 0; j < 3; j++ ) iwant[ j ][ ni ] = v[ 2 + j ];
+         for( int j = 0; j < 6; j++ ) iwant[ j/3 ][ j%3 ][ ni ] = v[ 2 + j ];
          ni++;
       }
    }
@@ -181,14 +185,22 @@ static void test_rust_bits( AstMapping *map ) {
    }
    tran( map, 300, 3, f_in, 1, 2, f_out, 300 );
    tran( map, 300, 2, i_in, 0, 3, i_out, 300 );
+
+/* Choose the set to compare with. */
+#if defined( __aarch64__ ) || defined( __FMA__ )
+   int set = 1;
+#else
+   int set = memcmp( fout, fwant[ 0 ], sizeof( fout ) ) ||
+             memcmp( iout, iwant[ 0 ], sizeof( iout ) );
+#endif
    for( int i = 0; i < 300; i++ ) {
       for( int j = 0; j < 2; j++ ) {
-         expect_rust( j ? "latitude" : "longitude", i,
-                      fout[ j ][ i ], fwant[ j ][ i ] );
+         expect_rust( j ? "latitude" : "longitude", i, fout[ j ][ i ],
+                      fwant[ set ][ j ][ i ] );
       }
       for( int j = 0; j < 3; j++ ) {
-         expect_rust( j == 0 ? "x" : j == 1 ? "y" : "z", i,
-                      iout[ j ][ i ], iwant[ j ][ i ] );
+         expect_rust( j == 0 ? "x" : j == 1 ? "y" : "z", i, iout[ j ][ i ],
+                      iwant[ set ][ j ][ i ] );
       }
    }
 }

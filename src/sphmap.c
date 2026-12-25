@@ -100,7 +100,8 @@ f     The SphMap class does not define any new routines beyond those
 *        Transform points in blocks, using the vectorisable functions in
 *        vmath.c in place of the PAL functions palDcc2s and palDcs2c. Each
 *        arctangent, sine and cosine may differ from its previous value by
-*        an ULP or so, but no longer depends on the platform.
+*        an ULP or so, but no longer depends on the platform, other than on
+*        whether the processor has a fused multiply-add instruction.
 *class--
 */
 
