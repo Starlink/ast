@@ -48,6 +48,9 @@
 *  History:
 *     24-DEC-2026 (TIMJ):
 *        Original version.
+*     24-DEC-2026 (TIMJ):
+*        Added attributes BodyCode, LatType, LonDir, RadiusA, RadiusB and
+*        RadiusC, and method astBodyHasSky. The Body can have any name.
 *-
 */
 
@@ -74,6 +77,14 @@
 #define AST__BODYFIX     101
 #define AST__STONYHURST  102
 
+/* Values of the LatType attribute. */
+#define AST__CENTRIC     0       /* Planetocentric latitudes */
+#define AST__GRAPHIC     1       /* Planetographic latitudes */
+
+/* Values of the LonDir attribute. */
+#define AST__EASTLON     0       /* Longitudes increase to the east */
+#define AST__WESTLON     1       /* Longitudes increase to the west */
+
 /* Values returned by astBodyVersusSky. */
 #define AST__NOPAIR      0       /* A Frame is on neither the sky nor a body */
 #define AST__NOBODY      1       /* Both Frames are on the sky only */
@@ -81,6 +92,8 @@
 #define AST__UNLIKE      3       /* A body would be matched with the sky */
 
 /* Define constants used to size global arrays in this module. */
+#define AST__BODYFRAME_GETATTRIB_BUFF_LEN 50
+#define AST__BODYFRAME_GETLABEL_BUFF_LEN 200
 #define AST__BODYFRAME_GETTITLE_BUFF_LEN 200
 
 #endif
@@ -97,7 +110,13 @@ typedef struct AstBodyFrame {
    AstSkyFrame skyframe;         /* Parent class structure */
 
 /* Attributes specific to objects in this class. */
-   const char *body;             /* Name of the body (a static string) */
+   char *body;                   /* Name of the body */
+   char *bodycode;               /* Two letter code for the body */
+   double radiusa;               /* First equatorial radius (m) */
+   double radiusb;               /* Second equatorial radius (m) */
+   double radiusc;               /* Polar radius (m) */
+   int lattype;                  /* Type of latitude */
+   int londir;                   /* Direction in which longitude increases */
 } AstBodyFrame;
 
 /* Virtual function table. */
@@ -118,6 +137,36 @@ typedef struct AstBodyFrameVtab {
    int (* TestBody)( AstBodyFrame *, int * );
    void (* ClearBody)( AstBodyFrame *, int * );
    void (* SetBody)( AstBodyFrame *, const char *, int * );
+
+   const char *(* GetBodyCode)( AstBodyFrame *, int * );
+   int (* TestBodyCode)( AstBodyFrame *, int * );
+   void (* ClearBodyCode)( AstBodyFrame *, int * );
+   void (* SetBodyCode)( AstBodyFrame *, const char *, int * );
+
+   int (* GetLatType)( AstBodyFrame *, int * );
+   int (* TestLatType)( AstBodyFrame *, int * );
+   void (* ClearLatType)( AstBodyFrame *, int * );
+   void (* SetLatType)( AstBodyFrame *, int, int * );
+
+   int (* GetLonDir)( AstBodyFrame *, int * );
+   int (* TestLonDir)( AstBodyFrame *, int * );
+   void (* ClearLonDir)( AstBodyFrame *, int * );
+   void (* SetLonDir)( AstBodyFrame *, int, int * );
+
+   double (* GetRadiusA)( AstBodyFrame *, int * );
+   int (* TestRadiusA)( AstBodyFrame *, int * );
+   void (* ClearRadiusA)( AstBodyFrame *, int * );
+   void (* SetRadiusA)( AstBodyFrame *, double, int * );
+
+   double (* GetRadiusB)( AstBodyFrame *, int * );
+   int (* TestRadiusB)( AstBodyFrame *, int * );
+   void (* ClearRadiusB)( AstBodyFrame *, int * );
+   void (* SetRadiusB)( AstBodyFrame *, double, int * );
+
+   double (* GetRadiusC)( AstBodyFrame *, int * );
+   int (* TestRadiusC)( AstBodyFrame *, int * );
+   void (* ClearRadiusC)( AstBodyFrame *, int * );
+   void (* SetRadiusC)( AstBodyFrame *, double, int * );
 } AstBodyFrameVtab;
 
 #if defined(THREAD_SAFE)
@@ -127,6 +176,8 @@ typedef struct AstBodyFrameVtab {
 typedef struct AstBodyFrameGlobals {
    AstBodyFrameVtab Class_Vtab;
    int Class_Init;
+   char GetAttrib_Buff[ AST__BODYFRAME_GETATTRIB_BUFF_LEN + 1 ];
+   char GetLabel_Buff[ AST__BODYFRAME_GETLABEL_BUFF_LEN + 1 ];
    char GetTitle_Buff[ AST__BODYFRAME_GETTITLE_BUFF_LEN + 1 ];
 } AstBodyFrameGlobals;
 
@@ -175,6 +226,31 @@ const char *astGetBody_( AstBodyFrame *, int * );
 int astTestBody_( AstBodyFrame *, int * );
 void astClearBody_( AstBodyFrame *, int * );
 void astSetBody_( AstBodyFrame *, const char *, int * );
+const char *astGetBodyCode_( AstBodyFrame *, int * );
+int astTestBodyCode_( AstBodyFrame *, int * );
+void astClearBodyCode_( AstBodyFrame *, int * );
+void astSetBodyCode_( AstBodyFrame *, const char *, int * );
+int astGetLatType_( AstBodyFrame *, int * );
+int astTestLatType_( AstBodyFrame *, int * );
+void astClearLatType_( AstBodyFrame *, int * );
+void astSetLatType_( AstBodyFrame *, int, int * );
+int astGetLonDir_( AstBodyFrame *, int * );
+int astTestLonDir_( AstBodyFrame *, int * );
+void astClearLonDir_( AstBodyFrame *, int * );
+void astSetLonDir_( AstBodyFrame *, int, int * );
+double astGetRadiusA_( AstBodyFrame *, int * );
+int astTestRadiusA_( AstBodyFrame *, int * );
+void astClearRadiusA_( AstBodyFrame *, int * );
+void astSetRadiusA_( AstBodyFrame *, double, int * );
+double astGetRadiusB_( AstBodyFrame *, int * );
+int astTestRadiusB_( AstBodyFrame *, int * );
+void astClearRadiusB_( AstBodyFrame *, int * );
+void astSetRadiusB_( AstBodyFrame *, double, int * );
+double astGetRadiusC_( AstBodyFrame *, int * );
+int astTestRadiusC_( AstBodyFrame *, int * );
+void astClearRadiusC_( AstBodyFrame *, int * );
+void astSetRadiusC_( AstBodyFrame *, double, int * );
+int astBodyHasSky_( AstBodyFrame *, int * );
 int astBodyVersusSky_( AstFrame *, AstFrame *, int * );
 #endif
 
@@ -236,6 +312,56 @@ astINVOKE(V,astTestBody_(astCheckBodyFrame(this),STATUS_PTR))
 astINVOKE(V,astClearBody_(astCheckBodyFrame(this),STATUS_PTR))
 #define astSetBody(this,value) \
 astINVOKE(V,astSetBody_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetBodyCode(this) \
+astINVOKE(V,astGetBodyCode_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestBodyCode(this) \
+astINVOKE(V,astTestBodyCode_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearBodyCode(this) \
+astINVOKE(V,astClearBodyCode_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetBodyCode(this,value) \
+astINVOKE(V,astSetBodyCode_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetLatType(this) \
+astINVOKE(V,astGetLatType_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestLatType(this) \
+astINVOKE(V,astTestLatType_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearLatType(this) \
+astINVOKE(V,astClearLatType_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetLatType(this,value) \
+astINVOKE(V,astSetLatType_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetLonDir(this) \
+astINVOKE(V,astGetLonDir_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestLonDir(this) \
+astINVOKE(V,astTestLonDir_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearLonDir(this) \
+astINVOKE(V,astClearLonDir_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetLonDir(this,value) \
+astINVOKE(V,astSetLonDir_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetRadiusA(this) \
+astINVOKE(V,astGetRadiusA_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestRadiusA(this) \
+astINVOKE(V,astTestRadiusA_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearRadiusA(this) \
+astINVOKE(V,astClearRadiusA_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetRadiusA(this,value) \
+astINVOKE(V,astSetRadiusA_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetRadiusB(this) \
+astINVOKE(V,astGetRadiusB_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestRadiusB(this) \
+astINVOKE(V,astTestRadiusB_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearRadiusB(this) \
+astINVOKE(V,astClearRadiusB_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetRadiusB(this,value) \
+astINVOKE(V,astSetRadiusB_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astGetRadiusC(this) \
+astINVOKE(V,astGetRadiusC_(astCheckBodyFrame(this),STATUS_PTR))
+#define astTestRadiusC(this) \
+astINVOKE(V,astTestRadiusC_(astCheckBodyFrame(this),STATUS_PTR))
+#define astClearRadiusC(this) \
+astINVOKE(V,astClearRadiusC_(astCheckBodyFrame(this),STATUS_PTR))
+#define astSetRadiusC(this,value) \
+astINVOKE(V,astSetRadiusC_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astBodyHasSky(this) \
+astINVOKE(V,astBodyHasSky_(astCheckBodyFrame(this),STATUS_PTR))
 #define astBodyVersusSky(frame1,frame2) \
 astINVOKE(V,astBodyVersusSky_(astCheckFrame(frame1),astCheckFrame(frame2),STATUS_PTR))
 

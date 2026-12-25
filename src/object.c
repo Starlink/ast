@@ -279,7 +279,8 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        use the calling thread's global data, rather than that of the
 *        thread that locked the Object, in astUnlock and astDelete.
 *     24-DEC-2026 (TIMJ):
-*        UseDefs: list the attributes needed by a BodyFrame.
+*        UseDefs: list the attributes needed by a BodyFrame, and say how to
+*        set a missing value in the current Frame of a FrameSet.
 *class--
 */
 
@@ -5466,7 +5467,13 @@ f     AST_TEST
 *        as described below for individual classes.
 *     FrameSet
 *        The default value of UseDefs for a FrameSet is redefined to be
-*        the UseDefs value of its current Frame.
+*        the UseDefs value of its current Frame. If this is zero, and no
+*        value has been set for an attribute that is needed to align the
+*        current Frame, then changing any attribute of that Frame through a
+*        FrameSet that contains other Frames gives an error, so set the
+*        missing value using a pointer to the Frame itself, as returned by
+c        astGetFrame.
+f        AST_GETFRAME.
 *     CmpFrame
 *        The default value of UseDefs for a CmpFrame is redefined to be
 *        the UseDefs value of its first component Frame.

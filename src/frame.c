@@ -390,6 +390,9 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *     24-DEC-2026 (TIMJ):
 *        astConvert, astFindFrame: describe the choice between Frames in a
 *        FrameSet that describe the sky and those that describe a body.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction and System: describe the values used by a
+*        BodyFrame for any body.
 *class--
 */
 
@@ -12574,9 +12577,10 @@ static int ValidateSystem( AstFrame *this, AstSystemType system, const char *met
 *        plotted in reverse when appropriate.
 *     BodyFrame
 *        The BodyFrame class re-defines the default Direction value to be 1
-*        for both axes, because longitudes on the surface of a body increase
-*        from left to right when the body is seen from the outside with north
-*        at the top.
+*        for both axes, unless longitudes increase to the west (see attribute
+*        LonDir), when it is zero for the longitude axis. This is the
+*        direction in which longitudes increase when the body is seen from the
+*        outside with north at the top.
 *     FrameSet
 *        The Direction attribute of a FrameSet axis is the same as
 *        that of its current Frame (as specified by the Current
@@ -13953,11 +13957,12 @@ f        Note, AST_EQUAL only tests whether two Frames are related by a unit
 *        of the attributes to find out if they differ.
 *     BodyFrame
 *        The default AlignSystem attribute for a BodyFrame is "FIXED", so that
-*        each point on the surface of the Sun is aligned with itself. If the
-*        two BodyFrames have different Epochs, this allows for the rotation of
-*        the Sun between them. If AlignSystem is set to "STONYHURST",
-*        positions are aligned if they have the same longitude relative to
-*        the Earth, and no allowance is made for the rotation.
+*        each point on the surface of the body is aligned with itself. If two
+*        BodyFrames that describe the Sun have different Epochs, this allows
+*        for the rotation of the Sun between them. If AlignSystem is set to
+*        "STONYHURST", which can only be used for the Sun, positions are
+*        aligned if they have the same longitude relative to the Earth, and no
+*        allowance is made for the rotation.
 *     SpecFrame
 *        The default AlignSystem attribute for a SpecFrame is "Wave"
 *        (wavelength).
@@ -14171,16 +14176,19 @@ f        AST_SET.
 *        indefinitely, then you should specify it explicitly.
 *     BodyFrame
 *        The BodyFrame class supports the following System values, which
-*        differ in the meridian from which longitudes on the surface of the
-*        Sun are measured (the default is "FIXED"). None of the systems of a
+*        differ in the meridian from which longitudes on the surface of a
+*        body are measured (the default is "FIXED"). None of the systems of a
 *        SkyFrame can be used:
 *
-*        - "FIXED" or "CARRINGTON": The meridian rotates with the Sun, so
+*        - "FIXED" or "CARRINGTON": The meridian rotates with the body, so
 *        that a feature on the surface keeps nearly the same longitude. The
 *        value is returned as "FIXED", whichever name is used to set it.
-*        These are Carrington longitudes.
+*        On the Sun, these are Carrington longitudes. On any other body, they
+*        are measured from its prime meridian.
 *
 *        - "STONYHURST": The meridian is the one that faces the Earth. This
+*        can only be used for the Sun. An error is reported if the
+*        coordinates of any other body have to be converted. This
 *        system should be qualified with an Epoch value, and with the
 *        position of the observer (see attribute SunObsDist). The latter
 *        gives the time taken by light to travel from the Sun, during which

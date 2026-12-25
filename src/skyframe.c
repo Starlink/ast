@@ -457,6 +457,9 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        axes that belong to another sort of SkyFrame.
 *        SunObsDist, SunObsLat, SunObsLon and SunRadius: say how they relate a
 *        BodyFrame to other SkyFrames.
+*     24-DEC-2026 (TIMJ):
+*        Match: ignore the axes of a BodyFrame that describes any body except
+*        the Sun.
 *class--
 */
 
@@ -7509,14 +7512,16 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 
 /* If OK so far, obtain pointers to the primary Frames which underlie
    all target axes. Stop when a SkyFrame axis is found. Ignore the axes of a
-   BodyFrame if there are any others. */
+   BodyFrame if there are any others, or if positions on the body cannot be
+   converted to directions on the sky. */
    if ( match && astOK ) {
 
       match = 0;
       for( iaxis = 0; iaxis < target_naxes; iaxis++ ) {
          astPrimaryFrame( target, iaxis, &frame0, &iaxis0 );
          if( astIsASkyFrame( frame0 ) &&
-             !( hassky && astIsABodyFrame( frame0 ) ) ) {
+             ( !astIsABodyFrame( frame0 ) ||
+               ( !hassky && astBodyHasSky( frame0 ) ) ) ) {
             target_axis0 = iaxis;
             match = 1;
             break;

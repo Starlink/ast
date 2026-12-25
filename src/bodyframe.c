@@ -4,7 +4,7 @@
 *     BodyFrame
 
 *  Purpose:
-*     Description of positions on the surface of the Sun.
+*     Description of positions on the surface of a body in the solar system.
 
 *  Constructor Function:
 c     astBodyFrame
@@ -13,19 +13,57 @@ f     AST_BODYFRAME
 *  Description:
 *     A BodyFrame is a specialised form of SkyFrame which describes
 *     positions on the surface of a body in the solar system, rather than
-*     directions on the sky. The only body that is currently supported is
-*     the Sun.
+*     directions on the sky. The Body attribute gives the name of the body. It
+*     can be the Sun, which is the default, a planet, a moon, or anything else
+*     that has a system of longitude and latitude. AST knows the shape of the
+*     Sun, the planets and the Moon, and the direction in which longitude
+*     increases on these and on many other moons (see attribute Body).
 *
 *     A position is given by a longitude and a latitude, in radians, much as
 *     a place on the Earth is. The first axis is the longitude, unless the
 *     axes have been permuted. Latitude is zero on the equator of the body
-*     and is positive to the north. Longitude increases in the direction in
-*     which the surface is carried by the rotation of the Sun. When the Sun is
-*     seen from the Earth with its north pole at the top, this is from left to
-*     right.
+*     and is positive to the north. Longitude is measured from the prime
+*     meridian of the body, and is normally given in the range zero to 360
+*     degrees.
+*
+*     Two types of latitude are in use on bodies that are not spheres, and the
+*     LatType attribute selects one of them. The planetocentric latitude of a
+*     point is the angle, at the centre of the body, between the point and the
+*     equator. The planetographic latitude is the angle between the plane of
+*     the equator and the line that is perpendicular to the surface at the
+*     point. The two are the same at the equator and at the poles, and differ
+*     by up to about 0.34 degrees on Mars and 3.84 degrees on Jupiter.
+*     Conversion between them uses the radii of the body, which are given by
+*     the RadiusA, RadiusB and RadiusC attributes.
+*
+*     Longitude can increase to the east or to the west, and the LonDir
+*     attribute selects one of these. East is to the right when the body is
+*     seen from the outside with its north pole at the top. By convention,
+*     longitudes that are used with planetocentric latitudes increase to the
+*     east on every body. Those that are used with planetographic latitudes
+*     increase to the west on most bodies that rotate in the same direction as
+*     the Earth, such as Mars and Jupiter, and to the east on those that rotate
+*     in the opposite direction, such as Venus and Uranus. The Sun, the Earth
+*     and the Moon are exceptions, for which they increase to the east. They
+*     also increase to the east on dwarf planets, asteroids and comets. The
+*     default values of LonDir and of the radii follow the report for 2015 of
+*     the IAU Working Group on Cartographic Coordinates and Rotational Elements
+*     (Archinal et al. 2018, "Celestial Mechanics and Dynamical Astronomy",
+*     130, 22).
+*
+*     Positions can be converted from one BodyFrame to another only if both
+*     describe the same body. The case of the names is ignored. A BodyFrame
+*     with no value for its Body describes the Sun. However, if it is used as
+c     the template for astFindFrame, it finds a BodyFrame for any body, unless
+f     the template for AST_FINDFRAME, it finds a BodyFrame for any body, unless
+*     its System is "STONYHURST". Only positions on the Sun can be converted to
+*     directions on the sky.
 *
 *     The System attribute selects the meridian from which longitudes are
-*     measured:
+*     measured. All bodies except the Sun have only one system, which is
+*     "FIXED", and an error is reported if the coordinates of such a body have
+*     to be converted when the System is "STONYHURST". The systems used on the
+*     Sun are:
 *
 *     - "FIXED", or "CARRINGTON": The meridian rotates with the Sun, so that
 *     a feature on the surface, such as a sunspot, keeps nearly the same
@@ -39,8 +77,10 @@ f     AST_BODYFRAME
 *     about 13.2 degrees a day. These are known as Stonyhurst longitudes.
 *     They are normally given in the range -180 to 180 degrees.
 *
-*     The two systems have the same latitudes. Conversion between them needs
-*     the date of the observation, in the TDB timescale, which is given by
+*     On the Sun, longitude increases by default in the direction in which the
+*     surface is carried by the rotation, which is to the east as described
+*     above. The two systems have the same latitudes. Conversion between them
+*     needs the date of the observation, in the TDB timescale, which is given by
 *     the Epoch attribute. This is the date on which the light from the Sun
 *     reached the observer. The light left the Sun earlier, by a time that
 *     depends on the distance of the observer, so conversion also uses the
@@ -48,20 +88,34 @@ f     AST_BODYFRAME
 *     SkyFrame (see attribute SunObsDist), and is the centre of the Earth by
 *     default.
 *
-*     If the System is changed, any values that have been set for the Title,
-*     and for the Label and Symbol of each axis, are cleared, since they may
-*     not describe the new system. So the System should be set before these
-*     attributes. For instance, "System=STONYHURST,Title=My map" sets both
-*     attributes, but "Title=My map,System=STONYHURST" sets only the System.
+*     If the Body, System, LatType or LonDir is changed, any values that have
+*     been set for the Title, and for the Label and Symbol of each axis, are
+*     cleared, since they may not describe the new coordinates. So those four
+*     attributes should be set before these. For instance,
+*     "System=STONYHURST,Title=My map" sets both attributes, but
+*     "Title=My map,System=STONYHURST" sets only the System.
 *
 *     All the facilities of a SkyFrame that depend only on the geometry of a
 *     sphere can be used with a BodyFrame. For instance, the distance between
 *     two positions is measured along a great circle, as an angle at the
-*     centre of the body, and Regions can be defined within a BodyFrame. The
-*     inside of a Polygon is found from the order of its vertices in the same
-*     way as in a SkyFrame, so the vertices should go clockwise around it when
-*     the body is seen from the outside. Offset coordinates (see attribute
-*     SkyRefIs) are not supported.
+*     centre of the body, and Regions can be defined within a BodyFrame. These
+*     facilities treat every body as a sphere, whatever its radii are. Offset
+*     coordinates (see attribute SkyRefIs) are not supported, so the SkyRef
+*     and SkyRefP attributes have no use in a BodyFrame and should not be set.
+*
+*     The inside of a Polygon is found from the order of its vertices in the
+*     same way as in a SkyFrame. When the body is seen from the outside, the
+*     vertices should go clockwise around the Polygon if longitude increases to
+*     the east, and anti-clockwise if it increases to the west. The edges are
+*     great circles in the Frame in which the Polygon is defined, but a great
+c     circle on the surface is not a great circle on the sky. The astMapRegion
+c     and astSimplify functions normally keep only the vertices of a Polygon,
+f     circle on the surface is not a great circle on the sky. The AST_MAPREGION
+f     and AST_SIMPLIFY routines normally keep only the vertices of a Polygon,
+*     and join them again by great circles in the new Frame. If a Polygon that
+*     covers more than a few degrees is to be converted between the surface and
+*     an image, set its SimpVertices attribute to zero, so that the exact shape
+*     is kept.
 *
 *     A BodyFrame and a SkyFrame describe different things, even though the
 *     BodyFrame class inherits from the SkyFrame class. The Mapping between
@@ -103,6 +157,12 @@ f     the template for AST_FINDFRAME and add the Frame which that finds instead.
 *     BodyFrame also has the following attributes:
 *
 *     - Body: The body whose surface is described.
+*     - BodyCode: The two letter FITS code for the body.
+*     - LatType: The type of latitude, "Centric" or "Graphic".
+*     - LonDir: The direction in which longitude increases, "East" or "West".
+*     - RadiusA: The equatorial radius of the body, in metres.
+*     - RadiusB: The second equatorial radius of the body, in metres.
+*     - RadiusC: The polar radius of the body, in metres.
 
 *  Functions:
 c     The BodyFrame class does not define any new functions beyond those
@@ -142,6 +202,9 @@ f     The BodyFrame class does not define any new routines beyond those
 *     24-DEC-2026 (TIMJ):
 *        SetAttrib, ClearAttrib: a new System clears the Title, Label and
 *        Symbol attributes, which may have been read from a FITS header.
+*     24-DEC-2026 (TIMJ):
+*        Describe positions on any body. Added attributes BodyCode, LatType,
+*        LonDir, RadiusA, RadiusB and RadiusC, and function astBodyHasSky.
 *class--
 
 *  Implementation Notes:
@@ -150,6 +213,12 @@ f     The BodyFrame class does not define any new routines beyond those
 *     of a BodyFrame to that system, and a conversion is one of these Mappings
 *     followed by the inverse of another. A new system needs only a new case
 *     in that function.
+*
+*     Within this module, coordinates in the "FIXED" system always have
+*     longitudes that increase to the east and planetocentric latitudes. The
+*     ToEastCentric function returns the Mapping that takes the LonDir and
+*     LatType attributes into account, and ToFixed uses it before it changes
+*     the meridian.
 *
 *     Every conversion between a SkyFrame and a BodyFrame goes through
 *     astrometric ICRS directions and then the "FIXED" system. The FromSky
@@ -160,6 +229,14 @@ f     The BodyFrame class does not define any new routines beyond those
 
 /* Module Macros. */
 /* ============== */
+/* Set the largest number of characters of the name of a body that are used in
+   its Title and Labels. */
+#define NAMELEN 100
+
+/* The FITS codes for the two systems used on the Sun. */
+#define CRCODE "CR"
+#define HGCODE "HG"
+
 /* Set the name of the class we are implementing. This indicates to
    the header files that define class interfaces that they should make
    "protected" symbols available. */
@@ -206,6 +283,7 @@ f     The BodyFrame class does not define any new routines beyond those
 #include "channel.h"             /* I/O channels */
 #include "bodypos.h"             /* Orientation of the Sun */
 #include "cmpmap.h"              /* Compound Mappings */
+#include "matrixmap.h"           /* Matrix Mappings */
 #include "permmap.h"             /* Coordinate permutation Mappings */
 #include "shiftmap.h"            /* Change of origin Mappings */
 #include "slamap.h"              /* Celestial coordinate Mappings */
@@ -223,6 +301,8 @@ f     The BodyFrame class does not define any new routines beyond those
 /* C header files. */
 /* --------------- */
 #include <ctype.h>
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -232,10 +312,10 @@ f     The BodyFrame class does not define any new routines beyond those
 /* Module Variables. */
 /* ================= */
 
-/* The names of the supported bodies. The Body component of a BodyFrame is a
-   pointer to one of these. */
-static const char *const bodies[] = { "Sun" };
-#define NBODY ( (int)( sizeof( bodies )/sizeof( bodies[ 0 ] ) ) )
+/* The names of the LatType and LonDir values. The index of each one is the
+   value that it stands for. */
+static const char *const lattypes[ 2 ] = { "Centric", "Graphic" };
+static const char *const londirs[ 2 ] = { "East", "West" };
 
 /* Address of this static variable is used as a unique identifier for
    member of this class. */
@@ -250,6 +330,7 @@ static const char *(* parent_getdomain)( AstFrame *, int * );
 static const char *(* parent_getlabel)( AstFrame *, int, int * );
 static const char *(* parent_getsymbol)( AstFrame *, int, int * );
 static const char *(* parent_gettitle)( AstFrame *, int * );
+static size_t (* parent_getobjsize)( AstObject *, int * );
 static int (* parent_getdirection)( AstFrame *, int, int * );
 static int (* parent_getneglon)( AstSkyFrame *, int * );
 static int (* parent_subframe)( AstFrame *, AstFrame *, int, const int *, const int *, AstMapping **, AstFrame **, int * );
@@ -265,17 +346,27 @@ static void (* parent_setskyrefis)( AstSkyFrame *, int, int * );
 /* Create the function that initialises global data for this module. */
 astMAKE_INITGLOBALS(BodyFrame) {
    globals->Class_Init = 0;
+   globals->GetAttrib_Buff[ 0 ] = 0;
+   globals->GetLabel_Buff[ 0 ] = 0;
    globals->GetTitle_Buff[ 0 ] = 0;
 }
 
 /* Define macros for accessing each item of thread specific global data. */
 #define class_init astGLOBAL(BodyFrame,Class_Init)
 #define class_vtab astGLOBAL(BodyFrame,Class_Vtab)
+#define getattrib_buff astGLOBAL(BodyFrame,GetAttrib_Buff)
+#define getlabel_buff astGLOBAL(BodyFrame,GetLabel_Buff)
 #define gettitle_buff astGLOBAL(BodyFrame,GetTitle_Buff)
 
 /* If thread safety is not needed, declare and initialise globals at static
    variables. */
 #else
+
+/* Buffer for attribute values */
+static char getattrib_buff[ AST__BODYFRAME_GETATTRIB_BUFF_LEN + 1 ];
+
+/* Default Label string buffer */
+static char getlabel_buff[ AST__BODYFRAME_GETLABEL_BUFF_LEN + 1 ];
 
 /* Default Title string buffer */
 static char gettitle_buff[ AST__BODYFRAME_GETTITLE_BUFF_LEN + 1 ];
@@ -299,35 +390,50 @@ AstBodyFrame *astBodyFrameId_( const char *, ... );
 static AstMapping *FromSky( AstBodyFrame *, int * );
 static AstMapping *MakeMapping( AstBodyFrame *, AstBodyFrame *, AstSystemType, int * );
 static AstMapping *SkyToBody( AstSkyFrame *, AstBodyFrame *, int * );
-static AstMapping *ToFixed( AstBodyFrame *, int * );
-static AstMapping *ToSystem( AstBodyFrame *, AstSystemType, int * );
+static AstMapping *ToEastCentric( AstBodyFrame *, const double *, int * );
+static AstMapping *ToFixed( AstBodyFrame *, const double *, int * );
+static AstMapping *ToSystem( AstBodyFrame *, AstSystemType, const double *, int * );
 static AstObject *Cast( AstObject *, AstObject *, int * );
 static AstSystemType GetAlignSystem( AstFrame *, int * );
 static AstSystemType GetSystem( AstFrame *, int * );
 static AstSystemType MatchSystem( AstBodyFrame *, AstFrame *, AstBodyFrame *, int * );
 static AstSystemType SystemCode( AstFrame *, const char *, int * );
 static AstSystemType ValidateSystem( AstFrame *, AstSystemType, const char *, int * );
-static const char *FindBody( const char *, int * );
 static const char *GetAttrib( AstObject *, const char *, int * );
 static const char *GetDomain( AstFrame *, int * );
 static const char *GetLabel( AstFrame *, int, int * );
 static const char *GetSymbol( AstFrame *, int, int * );
 static const char *GetTitle( AstFrame *, int * );
 static const char *SystemString( AstFrame *, AstSystemType, int * );
+static double CheckRadius( AstBodyFrame *, const char *, double, double, int * );
 static double Meridian( AstBodyFrame *, int * );
 static double ObsDistance( AstBodyFrame *, int * );
+static double TableRadius( AstBodyFrame *, int, int * );
+static int AcceptBody( AstBodyFrame *, AstBodyFrame *, int * );
+static int CoordCode( AstBodyFrame *, int * );
 static int CrossMatch( AstFrame *, AstFrame *, const int *, const int *, AstMapping **, AstFrame **, int * );
+static int FindWord( const char *const[ 2 ], const char *, int * );
 static int GetDirection( AstFrame *, int, int * );
 static int GetNegLon( AstSkyFrame *, int * );
 static int Match( AstFrame *, AstFrame *, int, int **, int **, AstMapping **, AstFrame **, int * );
+static int ReadCode( const char *, char[ 3 ], int * );
+static int SameName( const char *, const char *, int * );
 static int SubFrame( AstFrame *, AstFrame *, int, const int *, const int *, AstMapping **, AstFrame **, int * );
 static int TestAttrib( AstObject *, const char *, int * );
+static int UsedRadii( AstBodyFrame *, AstBodyFrame *, double[ 2 ], int *, int * );
+static int ValidRadius( double );
+static size_t GetObjSize( AstObject *, int * );
 static void ClearAttrib( AstObject *, const char *, int * );
 static void ClearText( AstFrame *, int * );
+static void Copy( const AstObject *, AstObject *, int * );
+static void Delete( AstObject *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
+static void LoadError( AstChannel *, const char *, const char *, int * );
+static void LoadRadius( AstChannel *, const char *, const char *, double *, int * );
 static void Overlay( AstFrame *, const int *, AstFrame *, int * );
 static void SetAttrib( AstObject *, const char *, int * );
 static void SetSkyRefIs( AstSkyFrame *, int, int * );
+static void Shape( AstBodyFrame *, AstBodyFrame *, double[ 3 ], int * );
 static void TakeObservation( AstSkyFrame *, AstSkyFrame *, int * );
 static void VerifyAttrs( AstBodyFrame *, int, int * );
 
@@ -336,8 +442,81 @@ static int TestBody( AstBodyFrame *, int * );
 static void ClearBody( AstBodyFrame *, int * );
 static void SetBody( AstBodyFrame *, const char *, int * );
 
+static const char *GetBodyCode( AstBodyFrame *, int * );
+static int TestBodyCode( AstBodyFrame *, int * );
+static void ClearBodyCode( AstBodyFrame *, int * );
+static void SetBodyCode( AstBodyFrame *, const char *, int * );
+
+static int GetLatType( AstBodyFrame *, int * );
+static int TestLatType( AstBodyFrame *, int * );
+static void ClearLatType( AstBodyFrame *, int * );
+static void SetLatType( AstBodyFrame *, int, int * );
+
+static int GetLonDir( AstBodyFrame *, int * );
+static int TestLonDir( AstBodyFrame *, int * );
+static void ClearLonDir( AstBodyFrame *, int * );
+static void SetLonDir( AstBodyFrame *, int, int * );
+
+static double GetRadiusA( AstBodyFrame *, int * );
+static int TestRadiusA( AstBodyFrame *, int * );
+static void ClearRadiusA( AstBodyFrame *, int * );
+static void SetRadiusA( AstBodyFrame *, double, int * );
+
+static double GetRadiusB( AstBodyFrame *, int * );
+static int TestRadiusB( AstBodyFrame *, int * );
+static void ClearRadiusB( AstBodyFrame *, int * );
+static void SetRadiusB( AstBodyFrame *, double, int * );
+
+static double GetRadiusC( AstBodyFrame *, int * );
+static int TestRadiusC( AstBodyFrame *, int * );
+static void ClearRadiusC( AstBodyFrame *, int * );
+static void SetRadiusC( AstBodyFrame *, double, int * );
+
 /* Member functions. */
 /* ================= */
+int astBodyHasSky_( AstBodyFrame *this, int *status ) {
+/*
+*+
+*  Name:
+*     astBodyHasSky
+
+*  Purpose:
+*     See if a body can be matched with the sky.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int astBodyHasSky( AstBodyFrame *this )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns a flag that says if directions on the sky can be
+*     converted to positions on the body described by a BodyFrame. This is so
+*     only for the Sun.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+
+*  Returned Value:
+*     One if the BodyFrame describes the Sun, and zero otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with
+*     the global error status set.
+*-
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   return SameName( astGetBody( this ), "Sun", status );
+}
+
 int astBodyVersusSky_( AstFrame *frame1, AstFrame *frame2, int *status ) {
 /*
 *+
@@ -439,6 +618,63 @@ int astBodyVersusSky_( AstFrame *frame1, AstFrame *frame2, int *status ) {
    return AST__LIKE;
 }
 
+static int AcceptBody( AstBodyFrame *template, AstBodyFrame *target,
+                       int *status ) {
+/*
+*  Name:
+*     AcceptBody
+
+*  Purpose:
+*     See if a target describes the body that is wanted by a template.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int AcceptBody( AstBodyFrame *template, AstBodyFrame *target,
+*                     int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     Positions on one body cannot be converted to positions on another, so a
+*     template only matches a target that describes the same body.
+*
+*     If the template has no value for the Body, it matches any body. There are
+*     two exceptions, in which it matches only the Sun. The first is a Frame
+*     that was supplied to astConvert, since that describes the coordinates
+*     that are wanted, including any default values. The second is a template
+*     that asks for Stonyhurst coordinates, which no other body has.
+
+*  Parameters:
+*     template
+*        Pointer to the template BodyFrame.
+*     target
+*        Pointer to the target BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the target describes a body that the template accepts, and zero
+*     otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   if( !astTestBody( template ) &&
+       !( astGetFrameFlags( template ) & ( AST__TOFLAG | AST__FROMFLAG ) ) &&
+       astGetSystem( template ) != AST__STONYHURST ) return 1;
+
+   return SameName( astGetBody( template ), astGetBody( target ), status );
+}
+
 static AstObject *Cast( AstObject *this, AstObject *obj, int *status ) {
 /*
 *  Name:
@@ -485,6 +721,59 @@ static AstObject *Cast( AstObject *this, AstObject *obj, int *status ) {
    return (*parent_cast)( this, obj, status );
 }
 
+static double CheckRadius( AstBodyFrame *this, const char *attrib,
+                           double value, double old, int *status ) {
+/*
+*  Name:
+*     CheckRadius
+
+*  Purpose:
+*     Check a new value for one of the radii of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     double CheckRadius( AstBodyFrame *this, const char *attrib,
+*                         double value, double old, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the value to be stored for an attribute, and
+*     reports an error if the supplied value is not allowed.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     attrib
+*        The attribute name, for use in the error message.
+*     value
+*        The new value.
+*     old
+*        The stored value of the attribute.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     "value" if it is allowed, and "old" otherwise.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return old;
+
+   if( !ValidRadius( value ) ) {
+      astError( AST__ATTIN, "astSet(%s): Invalid value (%.*g) given for the "
+                "%s attribute.", status, astGetClass( this ), AST__DBL_DIG,
+                value, attrib );
+      return old;
+   }
+
+   return value;
+}
+
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -521,7 +810,8 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 
 /* Local Variables: */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
-   AstSystemType system;         /* The original System */
+   int code;                     /* The original kind of coordinates */
+   int newbody;                  /* Has the body changed? */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -529,19 +819,57 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 /* Obtain a pointer to the BodyFrame structure. */
    this = (AstBodyFrame *) this_object;
 
+/* Note the coordinates that are described. */
+   code = CoordCode( this, status );
+   newbody = 0;
+
 /* Check the attribute name and clear the appropriate attribute. */
 
 /* Body. */
 /* ----- */
    if ( !strcmp( attrib, "body" ) ) {
+      newbody = !astBodyHasSky( this );
       astClearBody( this );
+
+/* BodyCode. */
+/* --------- */
+   } else if ( !strcmp( attrib, "bodycode" ) ) {
+      astClearBodyCode( this );
+
+/* LatType. */
+/* -------- */
+   } else if ( !strcmp( attrib, "lattype" ) ) {
+      astClearLatType( this );
+
+/* LonDir. */
+/* ------- */
+   } else if ( !strcmp( attrib, "londir" ) ) {
+      astClearLonDir( this );
+
+/* RadiusA. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusa" ) ) {
+      astClearRadiusA( this );
+
+/* RadiusB. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusb" ) ) {
+      astClearRadiusB( this );
+
+/* RadiusC. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusc" ) ) {
+      astClearRadiusC( this );
 
 /* If the attribute is not recognised, pass it on to the parent method
    for further interpretation. */
    } else {
-      system = astGetSystem( this );
       (*parent_clearattrib)( this_object, attrib, status );
-      if( astGetSystem( this ) != system ) ClearText( (AstFrame *) this, status );
+   }
+
+/* Any text that has been set describes the original coordinates. */
+   if( newbody || CoordCode( this, status ) != code ) {
+      ClearText( (AstFrame *) this, status );
    }
 }
 
@@ -565,9 +893,9 @@ static void ClearText( AstFrame *this, int *status ) {
 
 *  Description:
 *     This function clears the Title of a BodyFrame, and the Label and Symbol
-*     of both axes. It should be used when the System changes, since any
-*     values that have been set may not describe the new coordinates. The
-*     defaults do.
+*     of both axes. It should be used when the Body, the System, the type of
+*     latitude or the direction of longitude changes, since any values that
+*     have been set may not describe the new coordinates. The defaults do.
 
 *  Parameters:
 *     this
@@ -584,6 +912,51 @@ static void ClearText( AstFrame *this, int *status ) {
       astClearLabel( this, axis );
       astClearSymbol( this, axis );
    }
+}
+
+static int CoordCode( AstBodyFrame *this, int *status ) {
+/*
+*  Name:
+*     CoordCode
+
+*  Purpose:
+*     Get a number that represents the kind of coordinates in use.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int CoordCode( AstBodyFrame *this, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns a number that depends on the System, the LatType
+*     and the LonDir of a BodyFrame. It changes if one of them does, whether
+*     it has been set or has a default value that depends on another
+*     attribute.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The number.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   return 4*astGetSystem( this ) + 2*astGetLatType( this ) +
+          astGetLonDir( this );
 }
 
 static int CrossMatch( AstFrame *target, AstFrame *template,
@@ -701,8 +1074,8 @@ static int CrossMatch( AstFrame *target, AstFrame *template,
       if( !astTestEpoch( body ) && astGetEpoch( body ) != astGetEpoch( sky ) &&
           astGetUseDefs( body ) ) astSetEpoch( body, astGetEpoch( sky ) );
 
-/* Get the Mapping between them. */
-      map2 = SkyToBody( sky, body, status );
+/* Get the Mapping between them. There is none for most bodies. */
+      if( astBodyHasSky( body ) ) map2 = SkyToBody( sky, body, status );
       if( map2 && !fromsky ) astInvert( map2 );
 
 /* Join it to the Mapping that selects the axes of the target. */
@@ -738,52 +1111,52 @@ static int CrossMatch( AstFrame *target, AstFrame *template,
    return match;
 }
 
-static const char *FindBody( const char *name, int *status ) {
+static int FindWord( const char *const words[ 2 ], const char *text,
+                     int *status ) {
 /*
 *  Name:
-*     FindBody
+*     FindWord
 
 *  Purpose:
-*     Find a body in the list of supported bodies.
+*     Find which of two words is given as an attribute value.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "bodyframe.h"
-*     const char *FindBody( const char *name, int *status )
+*     int FindWord( const char *const words[ 2 ], const char *text,
+*                   int *status )
 
 *  Class Membership:
 *     BodyFrame member function.
 
 *  Description:
-*     This function returns a pointer to the static string that holds the name
-*     of a body, spelled in the usual way.
+*     This function compares some text with each of the two words that are
+*     allowed for the LatType or the LonDir attribute.
 
 *  Parameters:
-*     name
-*        The name to find. Case, and any surrounding white space, are ignored.
+*     words
+*        The two words.
+*     text
+*        The text to find. Case, and any surrounding white space, are ignored.
 *     status
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     Pointer to the name, or NULL (without error) if the body is not
-*     supported.
+*     The index of the word, or -1 (without error) if the text is neither.
+
+*  Notes:
+*     -  A value of -1 will be returned if this function is invoked with the
+*     global error status set.
 */
 
-/* Local Variables: */
-   int i;                        /* Index of body */
-
 /* Check the global error status. */
-   if ( !astOK ) return NULL;
+   if ( !astOK ) return -1;
 
-/* astChrMatch ignores trailing white space, but not leading white space. */
-   while( isspace( (unsigned char) *name ) ) name++;
-
-   for( i = 0; i < NBODY; i++ ) {
-      if( astChrMatch( bodies[ i ], name ) ) return bodies[ i ];
-   }
-   return NULL;
+   if( SameName( words[ 0 ], text, status ) ) return 0;
+   if( SameName( words[ 1 ], text, status ) ) return 1;
+   return -1;
 }
 
 static AstMapping *FromSky( AstBodyFrame *this, int *status ) {
@@ -1003,14 +1376,22 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 */
 
 /* Local Variables: */
+   astDECLARE_GLOBALS            /* Declare the thread specific global data */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
    const char *result;           /* Pointer value to return */
+   double dval;                  /* Double attribute value */
+   int isradius;                 /* Is the attribute one of the radii? */
 
 /* Initialise. */
+   dval = AST__BAD;
+   isradius = 0;
    result = NULL;
 
 /* Check the global error status. */
    if ( !astOK ) return result;
+
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this_object);
 
 /* Obtain a pointer to the BodyFrame structure. */
    this = (AstBodyFrame *) this_object;
@@ -1022,10 +1403,50 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
    if ( !strcmp( attrib, "body" ) ) {
       result = astGetBody( this );
 
+/* BodyCode. */
+/* --------- */
+   } else if ( !strcmp( attrib, "bodycode" ) ) {
+      result = astGetBodyCode( this );
+
+/* LatType. */
+/* -------- */
+   } else if ( !strcmp( attrib, "lattype" ) ) {
+      result = lattypes[ astGetLatType( this ) ];
+
+/* LonDir. */
+/* ------- */
+   } else if ( !strcmp( attrib, "londir" ) ) {
+      result = londirs[ astGetLonDir( this ) ];
+
+/* RadiusA. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusa" ) ) {
+      dval = astGetRadiusA( this );
+      isradius = 1;
+
+/* RadiusB. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusb" ) ) {
+      dval = astGetRadiusB( this );
+      isradius = 1;
+
+/* RadiusC. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusc" ) ) {
+      dval = astGetRadiusC( this );
+      isradius = 1;
+
 /* If the attribute name was not recognised, pass it on to the parent
    method for further interpretation. */
    } else {
       result = (*parent_getattrib)( this_object, attrib, status );
+   }
+
+/* Format any radius. */
+   if( isradius && astOK ) {
+      (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                       AST__DBL_DIG, dval );
+      result = getattrib_buff;
    }
 
 /* Return the result. */
@@ -1053,10 +1474,10 @@ static int GetDirection( AstFrame *this, int axis, int *status ) {
 
 *  Description:
 *     This function returns the value of the Direction attribute for a
-*     specified axis of a BodyFrame. By default, neither axis is reversed. A
-*     sphere is seen from the outside, so with north at the top longitudes
-*     increase from left to right. On the sky, which is seen from the inside,
-*     they increase from right to left.
+*     specified axis of a BodyFrame. A sphere is seen from the outside, so
+*     with north at the top, east is on the right. So by default the longitude
+*     axis is reversed if longitudes increase to the west, and neither axis is
+*     reversed if they increase to the east.
 
 *  Parameters:
 *     this
@@ -1076,19 +1497,23 @@ static int GetDirection( AstFrame *this, int axis, int *status ) {
 */
 
 /* Local Variables: */
+   int axis_p;                   /* Permuted axis index */
    int result;                   /* Result to be returned */
 
 /* Check the global error status. */
    if ( !astOK ) return 0;
 
-/* Validate the axis index. */
-   (void) astValidateAxis( this, axis, 1, "astGetDirection" );
+/* Validate and permute the axis index. */
+   axis_p = astValidateAxis( this, axis, 1, "astGetDirection" );
 
 /* If a value has been set, invoke the parent method to obtain it. */
    if ( astTestDirection( this, axis ) ) {
       result = (*parent_getdirection)( this, axis, status );
+
+/* Otherwise, reverse a longitude that increases to the west. */
    } else {
-      result = 1;
+      result = ( axis_p != 0 ||
+                 astGetLonDir( (AstBodyFrame *) this ) == AST__EASTLON );
    }
 
 /* Return the result. */
@@ -1183,29 +1608,61 @@ static const char *GetLabel( AstFrame *this, int axis, int *status ) {
 */
 
 /* Local Variables: */
+   astDECLARE_GLOBALS            /* Declare the thread specific global data */
+   AstBodyFrame *body;           /* Pointer to BodyFrame structure */
+   const char *note;             /* What to add to the usual name */
    const char *result;           /* Pointer to label string */
    int axis_p;                   /* Permuted axis index */
+   int graphic;                  /* Is the latitude planetographic? */
+   int west;                     /* Do longitudes increase to the west? */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
 
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this);
+
 /* Validate and permute the axis index. */
    axis_p = astValidateAxis( this, axis, 1, "astGetLabel" );
+
+/* Get the conventions in use. */
+   body = (AstBodyFrame *) this;
+   graphic = ( astGetLatType( body ) == AST__GRAPHIC );
+   west = ( astGetLonDir( body ) == AST__WESTLON );
 
 /* If a value has been set, invoke the parent method to obtain a pointer to
    it. */
    if ( astTestLabel( this, axis ) ) {
       result = (*parent_getlabel)( this, axis, status );
 
-/* Otherwise, supply a default that depends on the system. */
-   } else if( axis_p == 1 ) {
-      result = "Heliographic latitude";
+/* Otherwise, supply a default. The coordinates used on the Sun have their own
+   names, which do not say which conventions are used. So add anything that is
+   unusual for the Sun. */
+   } else if( astBodyHasSky( body ) ) {
+      if( axis_p == 1 ) {
+         result = "Heliographic latitude";
+         note = graphic ? "planetographic" : NULL;
+      } else {
+         result = ( astGetSystem( this ) == AST__STONYHURST ) ?
+                  "Stonyhurst longitude" : "Carrington longitude";
+         note = west ? "west" : NULL;
+      }
+      if( note && astOK ) {
+         (void) snprintf( getlabel_buff, sizeof( getlabel_buff ), "%s (%s)",
+                          result, note );
+         result = getlabel_buff;
+      }
 
-   } else if( astGetSystem( this ) == AST__STONYHURST ) {
-      result = "Stonyhurst longitude";
-
+/* For any other body, always give the direction of the longitude. */
    } else {
-      result = "Carrington longitude";
+      if( astOK ) {
+         (void) snprintf( getlabel_buff, sizeof( getlabel_buff ),
+                          "%.*s %s %s", NAMELEN, astGetBody( body ),
+                          graphic ? "planetographic" : "planetocentric",
+                          axis_p == 1 ? "latitude" :
+                          west ? "longitude (west)" : "longitude (east)" );
+      }
+      result = getlabel_buff;
    }
 
 /* Return the result. */
@@ -1257,6 +1714,63 @@ static int GetNegLon( AstSkyFrame *this, int *status ) {
    use the default for the system. */
    return astTestNegLon( this ) ? (*parent_getneglon)( this, status ) :
                                   ( astGetSystem( this ) == AST__STONYHURST );
+}
+
+static size_t GetObjSize( AstObject *this_object, int *status ) {
+/*
+*  Name:
+*     GetObjSize
+
+*  Purpose:
+*     Return the in-memory size of an Object.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     size_t GetObjSize( AstObject *this, int *status )
+
+*  Class Membership:
+*     BodyFrame member function (over-rides the astGetObjSize protected
+*     method inherited from the parent class).
+
+*  Description:
+*     This function returns the in-memory size of the supplied BodyFrame,
+*     in bytes.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The Object size, in bytes.
+
+*  Notes:
+*     - A value of zero will be returned if this function is invoked
+*     with the global status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstBodyFrame *this;           /* Pointer to BodyFrame structure */
+   size_t result;                /* Result value to return */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+/* Obtain a pointer to the BodyFrame structure. */
+   this = (AstBodyFrame *) this_object;
+
+/* Invoke the method inherited from the parent class, and then add on the
+   components of this class that are stored in dynamically allocated memory. */
+   result = (*parent_getobjsize)( this_object, status );
+   result += astTSizeOf( this->body );
+   result += astTSizeOf( this->bodycode );
+
+/* Return the result. */
+   return astOK ? result : 0;
 }
 
 static const char *GetSymbol( AstFrame *this, int axis, int *status ) {
@@ -1398,7 +1912,8 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
 *  Description:
 *     This function returns a pointer to the Title string for a BodyFrame.
 *     The default gives the system, the Epoch if the system depends on it, and
-*     any value of the Projection attribute.
+*     any value of the Projection attribute. For any body except the Sun, it
+*     gives the body and the type of latitude in place of the system.
 
 *  Parameters:
 *     this
@@ -1438,6 +1953,19 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
       result = (*parent_gettitle)( this_frame, status );
 
 /* Otherwise, generate a default. */
+   } else if( !astBodyHasSky( this ) ) {
+      projection = astGetProjection( this );
+      if( astOK ) {
+         snprintf( gettitle_buff, sizeof( gettitle_buff ),
+                   "%.*s %s coordinates%s%s%s", NAMELEN, astGetBody( this ),
+                   astGetLatType( this ) == AST__GRAPHIC ? "planetographic" :
+                                                           "planetocentric",
+                   projection[ 0 ] ? "; " : "", projection,
+                   projection[ 0 ] ? " projection" : "" );
+      }
+      result = gettitle_buff;
+
+/* The systems used on the Sun have names of their own. */
    } else {
       ston = ( astGetSystem( this ) == AST__STONYHURST );
       projection = astGetProjection( this );
@@ -1529,6 +2057,36 @@ void astInitBodyFrameVtab_( AstBodyFrameVtab *vtab, const char *name, int *statu
    vtab->GetBody = GetBody;
    vtab->SetBody = SetBody;
 
+   vtab->ClearBodyCode = ClearBodyCode;
+   vtab->TestBodyCode = TestBodyCode;
+   vtab->GetBodyCode = GetBodyCode;
+   vtab->SetBodyCode = SetBodyCode;
+
+   vtab->ClearLatType = ClearLatType;
+   vtab->TestLatType = TestLatType;
+   vtab->GetLatType = GetLatType;
+   vtab->SetLatType = SetLatType;
+
+   vtab->ClearLonDir = ClearLonDir;
+   vtab->TestLonDir = TestLonDir;
+   vtab->GetLonDir = GetLonDir;
+   vtab->SetLonDir = SetLonDir;
+
+   vtab->ClearRadiusA = ClearRadiusA;
+   vtab->TestRadiusA = TestRadiusA;
+   vtab->GetRadiusA = GetRadiusA;
+   vtab->SetRadiusA = SetRadiusA;
+
+   vtab->ClearRadiusB = ClearRadiusB;
+   vtab->TestRadiusB = TestRadiusB;
+   vtab->GetRadiusB = GetRadiusB;
+   vtab->SetRadiusB = SetRadiusB;
+
+   vtab->ClearRadiusC = ClearRadiusC;
+   vtab->TestRadiusC = TestRadiusC;
+   vtab->GetRadiusC = GetRadiusC;
+   vtab->SetRadiusC = SetRadiusC;
+
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
@@ -1543,6 +2101,9 @@ void astInitBodyFrameVtab_( AstBodyFrameVtab *vtab, const char *name, int *statu
 
    parent_getattrib = object->GetAttrib;
    object->GetAttrib = GetAttrib;
+
+   parent_getobjsize = object->GetObjSize;
+   object->GetObjSize = GetObjSize;
 
    parent_setattrib = object->SetAttrib;
    object->SetAttrib = SetAttrib;
@@ -1590,7 +2151,9 @@ void astInitBodyFrameVtab_( AstBodyFrameVtab *vtab, const char *name, int *statu
    frame->SystemString = SystemString;
    frame->ValidateSystem = ValidateSystem;
 
-/* Declare the class dump function. */
+/* Declare the copy constructor, destructor and class dump function. */
+   astSetCopy( vtab, Copy );
+   astSetDelete( vtab, Delete );
    astSetDump( vtab, Dump, "BodyFrame",
                "Description of positions on the surface of a body" );
 
@@ -1600,6 +2163,103 @@ void astInitBodyFrameVtab_( AstBodyFrameVtab *vtab, const char *name, int *statu
    if( vtab == &class_vtab ) {
       class_init = 1;
       astSetVtabClassIdentifier( vtab, &(vtab->id) );
+   }
+}
+
+static void LoadError( AstChannel *channel, const char *attrib,
+                       const char *value, int *status ) {
+/*
+*  Name:
+*     LoadError
+
+*  Purpose:
+*     Report a loaded attribute value that is not allowed.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void LoadError( AstChannel *channel, const char *attrib,
+*                     const char *value, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function reports that a value read by astLoadBodyFrame for an
+*     attribute is not allowed.
+
+*  Parameters:
+*     channel
+*        Pointer to the Channel from which the value was read.
+*     attrib
+*        The attribute name.
+*     value
+*        The value read.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   astError( AST__BADIN, "astRead(%s): Corrupt BodyFrame contains an invalid "
+             "%s attribute value (%s).", status, astGetClass( channel ),
+             attrib, value );
+}
+
+static void LoadRadius( AstChannel *channel, const char *item,
+                        const char *attrib, double *radius, int *status ) {
+/*
+*  Name:
+*     LoadRadius
+
+*  Purpose:
+*     Load the value of one of the radii of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void LoadRadius( AstChannel *channel, const char *item,
+*                      const char *attrib, double *radius, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function reads the value of an attribute from the data for the
+*     class, and reports an error if it is not allowed.
+
+*  Parameters:
+*     channel
+*        Pointer to the Channel.
+*     item
+*        The name of the item that holds the value, in lower case.
+*     attrib
+*        The attribute name.
+*     radius
+*        Pointer to the component of the BodyFrame that holds the value. This
+*        is set to AST__BAD if there is no such item, or if an error occurs.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char text[ AST__BODYFRAME_GETATTRIB_BUFF_LEN + 1 ]; /* Formatted value */
+   double value;                 /* The value read */
+
+   *radius = AST__BAD;
+   value = astReadDouble( channel, item, AST__BAD );
+   if( !astOK || value == AST__BAD ) return;
+
+   if( ValidRadius( value ) ) {
+      *radius = value;
+   } else {
+      (void) snprintf( text, sizeof( text ), "%.*g", AST__DBL_DIG, value );
+      LoadError( channel, attrib, text, status );
    }
 }
 
@@ -1625,7 +2285,7 @@ static AstMapping *MakeMapping( AstBodyFrame *target, AstBodyFrame *result,
 
 *  Description:
 *     This function returns the Mapping that converts the coordinates of one
-*     BodyFrame into those of another.
+*     BodyFrame into those of another on the same body.
 
 *  Parameters:
 *     target
@@ -1640,9 +2300,13 @@ static AstMapping *MakeMapping( AstBodyFrame *target, AstBodyFrame *result,
 
 *  Returned Value:
 *     Pointer to the Mapping. Its inputs and outputs are (longitude,latitude)
-*     pairs in radians, whatever the order of the axes of the BodyFrames.
+*     pairs in radians, whatever the order of the axes of the BodyFrames. NULL
+*     is returned, without error, if the types of latitude differ and nothing
+*     is known about the shape of the body, or if its equator is not a circle.
 
 *  Notes:
+*     -  An error is reported if the conversion depends on Stonyhurst
+*     longitudes on any body except the Sun.
 *     -  A NULL pointer will be returned if this function is invoked with the
 *     global error status set, or if it should fail for any reason.
 */
@@ -1654,26 +2318,54 @@ static AstMapping *MakeMapping( AstBodyFrame *target, AstBodyFrame *result,
    AstMapping *ret;              /* Returned Mapping */
    AstSystemType system1;        /* System of target */
    AstSystemType system2;        /* System of result */
+   double radii1[ 2 ];           /* Radii used for latitudes in target */
+   double radii2[ 2 ];           /* Radii used for latitudes in result */
+   int use1;                     /* Does the target need the radii? */
+   int use2;                     /* Does the result need the radii? */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
 
-/* If the two BodyFrames describe the same coordinates there is nothing to do,
-   and so no need for a value to have been set for any attribute. */
+/* See if the latitudes have to be changed, and if so, whether that can be
+   done. */
+   if( !UsedRadii( target, result, radii1, &use1, status ) ||
+       !UsedRadii( result, target, radii2, &use2, status ) ) return NULL;
+
+/* If the longitudes of the two BodyFrames are measured from the same
+   meridian, they only need to be aligned in the system that they share. No
+   value is then needed for any attribute that describes the observation. */
    system1 = astGetSystem( target );
    system2 = astGetSystem( result );
    if( system1 == system2 && ( system1 == align_sys ||
        ( fabs( astGetEpoch( target ) - astGetEpoch( result ) ) < EPOCH_TOL &&
          fabs( ObsDistance( target, status ) -
                ObsDistance( result, status ) ) < DIST_TOL ) ) ) {
+      align_sys = system1;
+   }
+
+/* If the two BodyFrames describe the same coordinates there is nothing to
+   do. */
+   ret = NULL;
+   if( system1 == align_sys && system2 == align_sys && !use1 && !use2 &&
+       astGetLonDir( target ) == astGetLonDir( result ) ) {
       ret = (AstMapping *) astUnitMap( 2, "", status );
 
-/* Otherwise, go through the alignment system, using the Epoch and observer of
-   each BodyFrame for its own half of the conversion. */
+/* Stonyhurst longitudes have no meaning on other bodies. */
+   } else if( ( system1 == AST__STONYHURST || system2 == AST__STONYHURST ||
+                align_sys == AST__STONYHURST ) && !astBodyHasSky( target ) ) {
+      if( astOK ) {
+         astError( AST__ATTIN, "astSubFrame(%s): Cannot convert between the "
+                   "supplied positions on the surface of a body (%s).", status,
+                   astGetClass( target ), astGetBody( target ) );
+         astError( AST__ATTIN, "The \"STONYHURST\" system can only be used "
+                   "for the Sun.", status );
+      }
+
+/* Otherwise, go through the alignment system, using the Epoch, the observer
+   and the conventions of each BodyFrame for its own half of the conversion. */
    } else {
-      map1 = ToSystem( target, align_sys, status );
-      map2 = ToSystem( result, align_sys, status );
-      ret = NULL;
+      map1 = ToSystem( target, align_sys, use1 ? radii1 : NULL, status );
+      map2 = ToSystem( result, align_sys, use2 ? radii2 : NULL, status );
       if( astOK ) {
          astInvert( map2 );
          map3 = (AstMapping *) astCmpMap( map1, map2, 1, "", status );
@@ -1785,10 +2477,10 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
 *  Implementation Notes:
 *     This implementation addresses the matching of a BodyFrame class object
 *     to any other class of Frame. A BodyFrame will match any class of BodyFrame
-*     (i.e. possibly from a derived class). If the target contains none, a
-*     BodyFrame will match a SkyFrame from which directions on the sky can be
-*     converted to positions on the body. It will not match any other class of
-*     Frame.
+*     (i.e. possibly from a derived class) that describes the same body. If the
+*     target contains none, a BodyFrame that describes the Sun will match a
+*     SkyFrame from which directions on the sky can be converted to positions
+*     on the body. It will not match any other class of Frame.
 */
 
 /* Local Variables: */
@@ -1802,6 +2494,7 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
    int iaxis0;                   /* Index of the first axis in its Frame */
    int iaxis1;                   /* Index of the second axis in its Frame */
    int match;                    /* Coordinate conversion possible? */
+   int nkind;                    /* Number of kinds of Frame to search for */
    int preserve;                 /* Preserve the order of the target axes? */
    int sky;                      /* Search for axes that describe the sky? */
    int swap;                     /* Swap the axes of the target? */
@@ -1833,18 +2526,22 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
       domain = astFree( domain );
    }
 
-/* Find the first axis of the target that belongs to a BodyFrame, and then the
-   other axis of the same BodyFrame. If there is none, do the same for a
-   SkyFrame. */
+/* Find the first axis of the target that belongs to a BodyFrame for the right
+   body, and then the other axis of the same BodyFrame. If there is none, do
+   the same for a SkyFrame, if the body can be matched with the sky. */
    axis0 = -1;
    axis1 = -1;
    iaxis0 = 0;
-   for( sky = 0; match && astOK && sky < 2 && axis1 < 0; sky++ ) {
+   nkind = astBodyHasSky( (AstBodyFrame *) template ) ? 2 : 1;
+   for( sky = 0; match && astOK && sky < nkind && axis1 < 0; sky++ ) {
       frame0 = NULL;
       for( iaxis = 0; astOK && iaxis < target_naxes && axis1 < 0; iaxis++ ) {
          astPrimaryFrame( target, iaxis, &frame1, &iaxis1 );
          if( !frame0 && ( sky ? ISSKY( frame1 ) :
-                                astIsABodyFrame( frame1 ) ) ) {
+                                ( astIsABodyFrame( frame1 ) &&
+                                  AcceptBody( (AstBodyFrame *) template,
+                                              (AstBodyFrame *) frame1,
+                                              status ) ) ) ) {
             frame0 = astClone( frame1 );
             axis0 = iaxis;
             iaxis0 = iaxis1;
@@ -2111,11 +2808,12 @@ static void Overlay( AstFrame *template, const int *template_axes,
 *     retains its original attributes (as the default) if new values have not
 *     previously been explicitly set in the template.
 *
-*     Note that if the result Frame is a BodyFrame and a change of system
-*     occurs as a result of overlaying its System attribute, then some of its
-*     original attribute values may no longer be appropriate (e.g. the Title,
-*     or attributes describing its axes). In this case, these will be cleared
-*     before overlaying the new values.
+*     Note that if the result Frame is a BodyFrame and its Body, its System, or
+*     the type of latitude or direction of longitude that it uses, is changed
+*     by the overlaid attributes, then some of its original attribute values
+*     may no longer be appropriate (e.g. the Title, or attributes describing
+*     its axes). In this case, these will be cleared before overlaying the new
+*     values.
 
 *  Parameters:
 *     template
@@ -2144,8 +2842,12 @@ static void Overlay( AstFrame *template, const int *template_axes,
 */
 
 /* Local Variables: */
+   AstBodyFrame *from;           /* Pointer to the template structure */
+   AstBodyFrame *to;             /* Pointer to the result structure */
    AstSkyFrame *temp;            /* Copy of the template */
    int axis;                     /* Loop counter for result axes */
+   int changed;                  /* Will the coordinates be different? */
+   int code;                     /* The original kind of coordinates */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -2167,11 +2869,27 @@ static void Overlay( AstFrame *template, const int *template_axes,
       return;
    }
 
-/* If the system will change, the text that describes the result and its axes
-   is no longer appropriate, so clear it. Note, the system value will only be
-   changed in the result if it has been set in the template. */
-   if( astTestSystem( template ) &&
-       astGetSystem( template ) != astGetSystem( result ) ) {
+/* Transfer the attributes of this class. This may change the default value of
+   LonDir. */
+   from = (AstBodyFrame *) template;
+   to = (AstBodyFrame *) result;
+   code = CoordCode( to, status );
+   changed = ( astTestBody( from ) &&
+               !SameName( astGetBody( from ), astGetBody( to ), status ) );
+   if( astTestBody( from ) ) astSetBody( to, astGetBody( from ) );
+   if( astTestBodyCode( from ) ) astSetBodyCode( to, from->bodycode );
+   if( astTestLatType( from ) ) astSetLatType( to, astGetLatType( from ) );
+   if( astTestLonDir( from ) ) astSetLonDir( to, astGetLonDir( from ) );
+   if( astTestRadiusA( from ) ) astSetRadiusA( to, astGetRadiusA( from ) );
+   if( astTestRadiusB( from ) ) astSetRadiusB( to, astGetRadiusB( from ) );
+   if( astTestRadiusC( from ) ) astSetRadiusC( to, astGetRadiusC( from ) );
+
+/* If the coordinates will change, the text that describes the result and its
+   axes is no longer appropriate, so clear it. Note, the system value will only
+   be changed in the result if it has been set in the template. */
+   if( changed || CoordCode( to, status ) != code ||
+       ( astTestSystem( template ) &&
+         astGetSystem( template ) != astGetSystem( result ) ) ) {
       ClearText( result, status );
    }
 
@@ -2187,9 +2905,103 @@ static void Overlay( AstFrame *template, const int *template_axes,
 /* Invoke the parent class astOverlay method to transfer attributes inherited
    from the parent class. */
    (*parent_overlay)( template, template_axes, result, status );
+}
 
-/* Transfer the attributes of this class. */
-   if( astTestBody( template ) ) astSetBody( result, astGetBody( template ) );
+static int ReadCode( const char *text, char code[ 3 ], int *status ) {
+/*
+*  Name:
+*     ReadCode
+
+*  Purpose:
+*     Read a value for the BodyCode attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int ReadCode( const char *text, char code[ 3 ], int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function checks that some text is a code of two letters, and
+*     returns the code in upper case.
+
+*  Parameters:
+*     text
+*        The text. Any surrounding white space is ignored.
+*     code
+*        Returned holding the code, as a null-terminated string.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the text is a code, and zero (without error) if it is not.
+*/
+
+/* Local Variables: */
+   int i;                        /* Index of character */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   while( isspace( (unsigned char) *text ) ) text++;
+   for( i = 0; i < 2; i++, text++ ) {
+      if( !isalpha( (unsigned char) *text ) ) return 0;
+      code[ i ] = (char) toupper( (unsigned char) *text );
+   }
+   code[ 2 ] = '\0';
+   while( isspace( (unsigned char) *text ) ) text++;
+   return *text == '\0';
+}
+
+static int SameName( const char *name1, const char *name2, int *status ) {
+/*
+*  Name:
+*     SameName
+
+*  Purpose:
+*     See if two names are the same.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int SameName( const char *name1, const char *name2, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function compares two names. Case, and any white space around
+*     either of them, are ignored.
+
+*  Parameters:
+*     name1
+*        The first name.
+*     name2
+*        The second name.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the names are the same, and zero otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+/* astChrMatch ignores trailing white space, but not leading white space. */
+   while( isspace( (unsigned char) *name1 ) ) name1++;
+   while( isspace( (unsigned char) *name2 ) ) name2++;
+   return astChrMatch( name1, name2 );
 }
 
 static void SetAttrib( AstObject *this_object, const char *setting, int *status ) {
@@ -2236,10 +3048,13 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 
 /* Local Variables: */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
-   AstSystemType system;         /* The original System */
-   int body;                     /* Offset of Body value string */
+   double dval;                  /* Double attribute value */
+   int code;                     /* The original kind of coordinates */
+   int ival;                     /* Integer attribute value */
    int len;                      /* Length of setting string */
    int nc;                       /* Number of characters read by astSscanf */
+   int newbody;                  /* Has the body changed? */
+   int offset;                   /* Offset of start of attribute value */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -2250,6 +3065,10 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 /* Obtain the length of the setting string. */
    len = (int) strlen( setting );
 
+/* Note the coordinates that are described. */
+   code = CoordCode( this, status );
+   newbody = 0;
+
 /* Test for each recognised attribute in turn, using "astSscanf" to parse
    the setting string and extract the attribute value (or an offset to it in
    the case of string values). In each case, use the value set in "nc" to
@@ -2258,16 +3077,79 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 
 /* Body. */
 /* ----- */
-   if ( nc = 0, ( 0 == astSscanf( setting, "body=%n%*[^\n]%n", &body, &nc ) )
-                && ( nc >= len ) ) {
-      astSetBody( this, setting + body );
+   if ( nc = 0,
+        ( 0 == astSscanf( setting, "body=%n%*[^\n]%n", &offset, &nc ) )
+        && ( nc >= len ) ) {
+      newbody = !SameName( setting + offset, astGetBody( this ), status );
+      astSetBody( this, setting + offset );
+
+/* BodyCode. */
+/* --------- */
+   } else if ( nc = 0,
+        ( 0 == astSscanf( setting, "bodycode=%n%*[^\n]%n", &offset, &nc ) )
+        && ( nc >= len ) ) {
+      astSetBodyCode( this, setting + offset );
+
+/* LatType. */
+/* -------- */
+   } else if ( nc = 0,
+        ( 0 == astSscanf( setting, "lattype=%n%*[^\n]%n", &offset, &nc ) )
+        && ( nc >= len ) ) {
+      ival = FindWord( lattypes, setting + offset, status );
+      if( ival >= 0 ) {
+         astSetLatType( this, ival );
+      } else {
+         astError( AST__ATTIN, "astSet(%s): Invalid value \"%s\" given for "
+                   "the LatType attribute. It should be \"%s\" or \"%s\".",
+                   status, astGetClass( this ), setting + offset,
+                   lattypes[ 0 ], lattypes[ 1 ] );
+      }
+
+/* LonDir. */
+/* ------- */
+   } else if ( nc = 0,
+        ( 0 == astSscanf( setting, "londir=%n%*[^\n]%n", &offset, &nc ) )
+        && ( nc >= len ) ) {
+      ival = FindWord( londirs, setting + offset, status );
+      if( ival >= 0 ) {
+         astSetLonDir( this, ival );
+      } else {
+         astError( AST__ATTIN, "astSet(%s): Invalid value \"%s\" given for "
+                   "the LonDir attribute. It should be \"%s\" or \"%s\".",
+                   status, astGetClass( this ), setting + offset,
+                   londirs[ 0 ], londirs[ 1 ] );
+      }
+
+/* RadiusA. */
+/* -------- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "radiusa= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetRadiusA( this, dval );
+
+/* RadiusB. */
+/* -------- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "radiusb= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetRadiusB( this, dval );
+
+/* RadiusC. */
+/* -------- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "radiusc= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetRadiusC( this, dval );
 
 /* If the attribute is not recognised, pass it on to the parent method for
    further interpretation. */
    } else {
-      system = astGetSystem( this );
       (*parent_setattrib)( this_object, setting, status );
-      if( astGetSystem( this ) != system ) ClearText( (AstFrame *) this, status );
+   }
+
+/* Any text that has been set describes the original coordinates. */
+   if( newbody || CoordCode( this, status ) != code ) {
+      ClearText( (AstFrame *) this, status );
    }
 }
 
@@ -2317,6 +3199,79 @@ static void SetSkyRefIs( AstSkyFrame *this, int value, int *status ) {
    }
 }
 
+static void Shape( AstBodyFrame *this, AstBodyFrame *other,
+                   double radii[ 3 ], int *status ) {
+/*
+*  Name:
+*     Shape
+
+*  Purpose:
+*     Get the radii to use for a BodyFrame that is matched with another.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void Shape( AstBodyFrame *this, AstBodyFrame *other,
+*                 double radii[ 3 ], int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the three radii that describe the shape of the
+*     body for a BodyFrame that is being matched with another BodyFrame for the
+*     same body. A radius that has been set in only one of the two is used for
+*     both. This includes the SunRadius attribute, which gives the default
+*     radii of the Sun.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     other
+*        Pointer to the BodyFrame with which it is matched.
+*     radii
+*        Returned holding the values to use in place of RadiusA, RadiusB and
+*        RadiusC. A value that is not known is AST__BAD.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Get the default values. */
+   if( astBodyHasSky( this ) ) {
+      radii[ 0 ] = astGetSunRadius( astTestSunRadius( this ) ? this : other );
+      radii[ 2 ] = radii[ 0 ];
+   } else {
+      radii[ 0 ] = TableRadius( this, 0, status );
+      radii[ 2 ] = TableRadius( this, 1, status );
+   }
+
+/* Replace them by any values that have been set. The default for the second
+   is the value of the first. */
+   if( astTestRadiusA( this ) ) {
+      radii[ 0 ] = astGetRadiusA( this );
+   } else if( astTestRadiusA( other ) ) {
+      radii[ 0 ] = astGetRadiusA( other );
+   }
+
+   radii[ 1 ] = radii[ 0 ];
+   if( astTestRadiusB( this ) ) {
+      radii[ 1 ] = astGetRadiusB( this );
+   } else if( astTestRadiusB( other ) ) {
+      radii[ 1 ] = astGetRadiusB( other );
+   }
+
+   if( astTestRadiusC( this ) ) {
+      radii[ 2 ] = astGetRadiusC( this );
+   } else if( astTestRadiusC( other ) ) {
+      radii[ 2 ] = astGetRadiusC( other );
+   }
+}
+
 static AstMapping *SkyToBody( AstSkyFrame *sky, AstBodyFrame *body,
                               int *status ) {
 /*
@@ -2357,7 +3312,8 @@ static AstMapping *SkyToBody( AstSkyFrame *sky, AstBodyFrame *body,
 *  Returned Value:
 *     Pointer to the Mapping. Its inputs and outputs are in the order of the
 *     axes of the two Frames. NULL is returned, without error, if directions
-*     in the SkyFrame cannot be converted to ICRS.
+*     in the SkyFrame cannot be converted to ICRS, or if the BodyFrame has
+*     planetographic latitudes that cannot be found (see MakeMapping).
 
 *  Notes:
 *     -  A NULL pointer will be returned if this function is invoked with the
@@ -2407,11 +3363,12 @@ static AstMapping *SkyToBody( AstSkyFrame *sky, AstBodyFrame *body,
    frame = NULL;
    if( astSubFrame( sky, icrs, 2, axes, icrs_axes, &map1, &frame ) ) {
 
-/* Allow for a different system, or a different date, in the BodyFrame. */
+/* Allow for a different system, a different date, or different conventions, in
+   the BodyFrame. */
       map3 = MakeMapping( seen, body, astGetAlignSystem( body ), status );
 
 /* Join the three together. */
-      if( astOK ) {
+      if( astOK && map3 ) {
          tmpmap = (AstMapping *) astCmpMap( map1, map2, 1, "", status );
          result = (AstMapping *) astCmpMap( tmpmap, map3, 1, "", status );
          tmpmap = astAnnul( tmpmap );
@@ -2579,6 +3536,10 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
                                  target_axes, template_axes, map, result,
                                  status );
    }
+
+/* A BodyFrame for another body describes different things. */
+   if( template && astIsABodyFrame( template ) &&
+       !AcceptBody( (AstBodyFrame *) template, target, status ) ) return 0;
 
 /* Form the result from a copy of the target and then permute its axes
    into the order required. */
@@ -2768,6 +3729,47 @@ static const char *SystemString( AstFrame *this, AstSystemType system, int *stat
    return NULL;
 }
 
+static double TableRadius( AstBodyFrame *this, int polar, int *status ) {
+/*
+*  Name:
+*     TableRadius
+
+*  Purpose:
+*     Get the usual value of one of the radii of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     double TableRadius( AstBodyFrame *this, int polar, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns a radius from the table of known bodies.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame, which gives the name of the body.
+*     polar
+*        Non-zero for the polar radius, and zero for the equatorial radius.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The radius in metres. AST__BAD is returned (without error) if it is not
+*     known.
+*/
+
+/* Local Variables: */
+   const AstBodyInfo *info;      /* What is known about the body */
+
+   info = astBodyByName( astGetBody( this ) );
+   return info ? ( polar ? info->c : info->a ) : AST__BAD;
+}
+
 static void TakeObservation( AstSkyFrame *this, AstSkyFrame *other,
                              int *status ) {
 /*
@@ -2914,6 +3916,36 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
    if ( !strcmp( attrib, "body" ) ) {
       result = astTestBody( this );
 
+/* BodyCode. */
+/* --------- */
+   } else if ( !strcmp( attrib, "bodycode" ) ) {
+      result = astTestBodyCode( this );
+
+/* LatType. */
+/* -------- */
+   } else if ( !strcmp( attrib, "lattype" ) ) {
+      result = astTestLatType( this );
+
+/* LonDir. */
+/* ------- */
+   } else if ( !strcmp( attrib, "londir" ) ) {
+      result = astTestLonDir( this );
+
+/* RadiusA. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusa" ) ) {
+      result = astTestRadiusA( this );
+
+/* RadiusB. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusb" ) ) {
+      result = astTestRadiusB( this );
+
+/* RadiusC. */
+/* -------- */
+   } else if ( !strcmp( attrib, "radiusc" ) ) {
+      result = astTestRadiusC( this );
+
 /* If the attribute is not recognised, pass it on to the parent method
    for further interpretation. */
    } else {
@@ -2924,34 +3956,37 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
    return result;
 }
 
-static AstMapping *ToFixed( AstBodyFrame *this, int *status ) {
+static AstMapping *ToEastCentric( AstBodyFrame *this, const double *radii,
+                                  int *status ) {
 /*
 *  Name:
-*     ToFixed
+*     ToEastCentric
 
 *  Purpose:
-*     Get the Mapping from a BodyFrame to coordinates fixed in the body.
+*     Get the Mapping from a BodyFrame to the usual conventions.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "bodyframe.h"
-*     AstMapping *ToFixed( AstBodyFrame *this, int *status )
+*     AstMapping *ToEastCentric( AstBodyFrame *this, const double *radii,
+*                                int *status )
 
 *  Class Membership:
 *     BodyFrame member function.
 
 *  Description:
 *     This function returns the Mapping from the coordinates described by a
-*     BodyFrame to the "FIXED" system of its body. The latter has
-*     planetocentric latitudes (the angle at the centre of the body between
-*     the position and the equator), and longitudes that increase
-*     anti-clockwise when seen from above the north pole.
+*     BodyFrame to longitudes that increase to the east and planetocentric
+*     latitudes. Longitudes are still measured from the same meridian.
 
 *  Parameters:
 *     this
 *        Pointer to the BodyFrame.
+*     radii
+*        Pointer to an array holding the equatorial and polar radii of the
+*        body, or NULL if the latitudes are not to be changed.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -2966,31 +4001,114 @@ static AstMapping *ToFixed( AstBodyFrame *this, int *status ) {
 */
 
 /* Local Variables: */
+   AstMapping *map1;             /* Mapping that changes the longitude */
    AstMapping *result;           /* Returned Mapping */
+   AstSlaMap *slamap;            /* Mapping that changes the latitude */
+   const double diag[ 2 ] = { -1.0, 1.0 }; /* Change the sign of longitude */
+
+/* Check the global error status. */
+   if ( !astOK ) return NULL;
+
+/* Change the sign of longitudes that increase to the west. */
+   if( astGetLonDir( this ) == AST__WESTLON ) {
+      result = (AstMapping *) astMatrixMap( 2, 2, 1, diag, "", status );
+   } else {
+      result = (AstMapping *) astUnitMap( 2, "", status );
+   }
+
+/* Convert planetographic latitudes. */
+   if( radii ) {
+      map1 = result;
+      slamap = astSlaMap( 0, "", status );
+      astSlaAdd( slamap, "GRACEN", 2, radii );
+      result = (AstMapping *) astCmpMap( map1, slamap, 1, "", status );
+      map1 = astAnnul( map1 );
+      slamap = astAnnul( slamap );
+   }
+
+/* If an error occurred, annul the returned Mapping. */
+   if( !astOK && result ) result = astAnnul( result );
+
+/* Return the result. */
+   return result;
+}
+
+static AstMapping *ToFixed( AstBodyFrame *this, const double *radii,
+                            int *status ) {
+/*
+*  Name:
+*     ToFixed
+
+*  Purpose:
+*     Get the Mapping from a BodyFrame to coordinates fixed in the body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     AstMapping *ToFixed( AstBodyFrame *this, const double *radii,
+*                          int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the Mapping from the coordinates described by a
+*     BodyFrame to the "FIXED" system of its body. The latter has
+*     planetocentric latitudes (the angle at the centre of the body between
+*     the position and the equator), and longitudes that increase
+*     anti-clockwise when seen from above the north pole, whatever values the
+*     BodyFrame has for LatType and LonDir.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     radii
+*        Pointer to an array holding the equatorial and polar radii of the
+*        body, or NULL if the latitudes are not to be changed.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Pointer to the Mapping. Its inputs and outputs are (longitude,latitude)
+*     pairs in radians, whatever the order of the axes of the BodyFrame.
+*     Longitudes are not normalised.
+
+*  Notes:
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstMapping *map1;             /* Mapping to the usual conventions */
+   AstMapping *result;           /* Returned Mapping */
+   AstShiftMap *shiftmap;        /* Mapping that changes the meridian */
    AstSystemType system;         /* Code identifying type of coordinates */
    double shift[ 2 ];            /* Difference in longitude and latitude */
 
-/* Initialise. */
-   result = NULL;
-
 /* Check the global error status. */
-   if ( !astOK ) return result;
+   if ( !astOK ) return NULL;
 
-   system = astGetSystem( this );
-   if( system == AST__BODYFIX ) {
-      result = (AstMapping *) astUnitMap( 2, "", status );
+/* Start with longitudes to the east and planetocentric latitudes. */
+   result = ToEastCentric( this, radii, status );
 
 /* Stonyhurst longitudes are measured from the meridian that faces the Earth.
    A plain shift, rather than a Mapping that also normalises the result, can be
    merged with, or cancelled by, another one. */
-   } else if( system == AST__STONYHURST ) {
+   system = astGetSystem( this );
+   if( system == AST__STONYHURST ) {
       VerifyAttrs( this, 0, status );
       shift[ 0 ] = Meridian( this, status );
       shift[ 1 ] = 0.0;
-      result = (AstMapping *) astShiftMap( 2, shift, "", status );
+      map1 = result;
+      shiftmap = astShiftMap( 2, shift, "", status );
+      result = (AstMapping *) astCmpMap( map1, shiftmap, 1, "", status );
+      if( map1 ) map1 = astAnnul( map1 );
+      if( shiftmap ) shiftmap = astAnnul( shiftmap );
 
 /* Report an error if the coordinate system was not recognised. */
-   } else if( astOK ) {
+   } else if( system != AST__BODYFIX && astOK ) {
       astError( AST__SCSIN, "astSubFrame(%s): Corrupt %s contains invalid "
                 "coordinate system identification code (%d).", status,
                 astGetClass( this ), astGetClass( this ), (int) system );
@@ -3004,7 +4122,7 @@ static AstMapping *ToFixed( AstBodyFrame *this, int *status ) {
 }
 
 static AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
-                             int *status ) {
+                             const double *radii, int *status ) {
 /*
 *  Name:
 *     ToSystem
@@ -3018,21 +4136,25 @@ static AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
 *  Synopsis:
 *     #include "bodyframe.h"
 *     AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
-*                           int *status )
+*                           const double *radii, int *status )
 
 *  Class Membership:
 *     BodyFrame member function.
 
 *  Description:
 *     This function returns the Mapping from the coordinates described by a
-*     BodyFrame to those that it would describe if its System attribute were
-*     changed and all its other attributes were left as they are.
+*     BodyFrame to those of another system, for the Epoch and the observer of
+*     the BodyFrame. In that system, longitudes always increase to the east
+*     and latitudes are always planetocentric.
 
 *  Parameters:
 *     this
 *        Pointer to the BodyFrame.
 *     system
 *        The other system.
+*     radii
+*        Pointer to an array holding the equatorial and polar radii of the
+*        body, or NULL if the latitudes are not to be changed.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -3055,9 +4177,10 @@ static AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
 /* Check the global error status. */
    if ( !astOK ) return NULL;
 
-/* If the system is the same, no attribute value is needed. */
+/* If the system is the same, no value is needed for any attribute that
+   describes the observation. */
    if( astGetSystem( this ) == system ) {
-      return (AstMapping *) astUnitMap( 2, "", status );
+      return ToEastCentric( this, radii, status );
    }
 
 /* Take a copy that uses the other system. Clear any reference position, to
@@ -3068,10 +4191,12 @@ static AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
       astClearSkyRefP( other, axis );
    }
    astSetSystem( other, system );
+   astSetLatType( other, AST__CENTRIC );
+   astSetLonDir( other, AST__EASTLON );
 
 /* Go through the fixed system. */
-   map1 = ToFixed( this, status );
-   map2 = ToFixed( other, status );
+   map1 = ToFixed( this, radii, status );
+   map2 = ToFixed( other, NULL, status );
    result = NULL;
    if( astOK ) {
       astInvert( map2 );
@@ -3085,6 +4210,117 @@ static AstMapping *ToSystem( AstBodyFrame *this, AstSystemType system,
 
 /* Return the result. */
    return result;
+}
+
+static int UsedRadii( AstBodyFrame *this, AstBodyFrame *other,
+                      double radii[ 2 ], int *used, int *status ) {
+/*
+*  Name:
+*     UsedRadii
+
+*  Purpose:
+*     See if the radii of a body are needed to convert latitudes.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int UsedRadii( AstBodyFrame *this, AstBodyFrame *other,
+*                    double radii[ 2 ], int *used, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     Two BodyFrames for the same body are matched by converting the latitudes
+*     of each to planetocentric latitudes. This function says whether that
+*     would change the latitudes of the first one, and returns the radii that
+*     are needed if so.
+*
+*     Nothing is changed if the latitudes are planetocentric already, or if
+*     the body is a sphere. Nor is it changed if both BodyFrames have
+*     planetographic latitudes and use the same radii, or if neither knows
+*     them, since the two changes would then cancel.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame whose latitudes are to be converted.
+*     other
+*        Pointer to the other BodyFrame.
+*     radii
+*        Returned holding the equatorial and polar radii if "*used" is
+*        non-zero.
+*     used
+*        Address of a flag that is returned as one if the latitudes have to be
+*        changed, and zero otherwise.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Zero if the latitudes have to be changed but cannot be, because a radius
+*     is not known or because the equator is not a circle. One otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   double shape1[ 3 ];           /* The radii used for "this" */
+   double shape2[ 3 ];           /* The radii used for "other" */
+
+/* Initialise. */
+   *used = 0;
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   if( astGetLatType( this ) == AST__CENTRIC ) return 1;
+
+/* Is the body a sphere? */
+   Shape( this, other, shape1, status );
+   if( !astOK ) return 0;
+   if( shape1[ 0 ] != AST__BAD && shape1[ 1 ] == shape1[ 0 ] &&
+       shape1[ 2 ] == shape1[ 0 ] ) return 1;
+
+/* Do both BodyFrames have the same latitudes? */
+   if( astGetLatType( other ) == AST__GRAPHIC ) {
+      Shape( other, this, shape2, status );
+      if( !astOK ) return 0;
+      if( shape1[ 0 ] == shape2[ 0 ] && shape1[ 1 ] == shape2[ 1 ] &&
+          shape1[ 2 ] == shape2[ 2 ] ) return 1;
+   }
+
+/* The radii are needed. */
+   *used = 1;
+   radii[ 0 ] = shape1[ 0 ];
+   radii[ 1 ] = shape1[ 2 ];
+   return shape1[ 0 ] != AST__BAD && shape1[ 2 ] != AST__BAD &&
+          shape1[ 1 ] == shape1[ 0 ];
+}
+
+static int ValidRadius( double value ) {
+/*
+*  Name:
+*     ValidRadius
+
+*  Purpose:
+*     Test if a value is allowed for one of the radii of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int ValidRadius( double value )
+
+*  Description:
+*     Returns non-zero if "value", in metres, is greater than zero and is
+*     small enough for its square to be calculated.
+*/
+
+   return value > 0.0 && value < sqrt( DBL_MAX );
 }
 
 static AstSystemType ValidateSystem( AstFrame *this, AstSystemType system,
@@ -3259,10 +4495,33 @@ static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
 
 *  Description:
 *     This attribute gives the name of the body in the solar system to whose
-*     surface the coordinates described by a BodyFrame refer. The only value
-*     that is currently supported is "Sun", which is also the default. An
-*     error is reported if any other value is set. Case is ignored when a
-*     value is set.
+*     surface the coordinates described by a BodyFrame refer. The default is
+*     "Sun". Positions can only be converted from one BodyFrame to another if
+*     both have the same Body, and only positions on the Sun can be converted
+*     to directions on the sky.
+*
+*     Any name can be given, except a blank one. Case, and any spaces around
+*     the name, are ignored when two names are compared. The bodies listed
+*     below are known to AST, which has default values for some of the other
+*     attributes of the BodyFrame if one of these names is used. The value
+*     returned for one of them is always spelled as it is here:
+*
+*     - The Sun, Mercury, Venus, Earth, the Moon, Mars, Jupiter, Saturn,
+*     Uranus and Neptune (without "the"). There are default values for their
+*     radii (see attribute RadiusA), FITS codes (see attribute BodyCode) and
+*     direction of longitude (see attribute LonDir).
+*
+*     - Phobos, Deimos, Metis, Adrastea, Amalthea, Thebe, Io, Europa,
+*     Ganymede, Callisto, Pan, Atlas, Prometheus, Pandora, Epimetheus, Janus,
+*     Mimas, Enceladus, Tethys, Telesto, Calypso, Dione, Helene, Rhea, Titan,
+*     Iapetus, Phoebe, Cordelia, Ophelia, Bianca, Cressida, Desdemona, Juliet,
+*     Portia, Rosalind, Belinda, Puck, Miranda, Ariel, Umbriel, Titania,
+*     Oberon, Naiad, Thalassa, Despina, Galatea, Larissa, Proteus, Triton and
+*     Charon. There are default values for their FITS codes and direction of
+*     longitude, but not for their radii.
+*
+*     If the body is changed, any values that have been set for the Title, and
+*     for the Label and Symbol of each axis, are cleared.
 
 *  Applicability:
 *     BodyFrame
@@ -3270,9 +4529,8 @@ static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
 *att--
 */
 /* The Body value is NULL if it is not set. */
-astMAKE_CLEAR(BodyFrame,Body,body,NULL)
-astMAKE_GET(BodyFrame,Body,const char *,NULL,( this->body ? this->body :
-                                                            bodies[ 0 ] ))
+astMAKE_CLEAR(BodyFrame,Body,body,astFree( this->body ))
+astMAKE_GET(BodyFrame,Body,const char *,NULL,( this->body ? this->body : "Sun" ))
 astMAKE_TEST(BodyFrame,Body,( this->body != NULL ))
 
 static void SetBody( AstBodyFrame *this, const char *value, int *status ) {
@@ -3295,8 +4553,10 @@ static void SetBody( AstBodyFrame *this, const char *value, int *status ) {
 *     BodyFrame method.
 
 *  Description:
-*     This function sets a new value for the Body attribute. If the body is
-*     not supported, an error is reported and the attribute is left unchanged.
+*     This function sets a new value for the Body attribute. If the name is
+*     that of a known body, the usual spelling is stored. Otherwise, the name
+*     is stored without any surrounding white space. If the name is blank, an
+*     error is reported and the attribute is left unchanged.
 
 *  Parameters:
 *     this
@@ -3307,18 +4567,29 @@ static void SetBody( AstBodyFrame *this, const char *value, int *status ) {
 */
 
 /* Local Variables: */
-   const char *body;             /* Name in the list of supported bodies */
+   char *body;                   /* The name to be stored */
+   const AstBodyInfo *info;      /* What is known about the body */
+   int len;                      /* Length of the name */
 
 /* Check the global error status. */
    if ( !astOK ) return;
 
-   body = FindBody( value, status );
-   if( body ) {
-      this->body = body;
+/* Use the name of a known body. Otherwise, remove surrounding spaces. */
+   info = astBodyByName( value );
+   if( info ) value = info->name;
+   while( isspace( (unsigned char) *value ) ) value++;
+   len = (int) strlen( value );
+   while( len > 0 && isspace( (unsigned char) value[ len - 1 ] ) ) len--;
+
+   if( len > 0 ) {
+      body = astString( value, len );
+      if( astOK ) {
+         (void) astFree( this->body );
+         this->body = body;
+      }
    } else {
-      astError( AST__ATTIN, "astSetBody(%s): The body \"%s\" is not "
-                "supported by the %s class.", status, astGetClass( this ),
-                value, astGetClass( this ) );
+      astError( AST__ATTIN, "astSetBody(%s): A blank name was given for the "
+                "Body attribute.", status, astGetClass( this ) );
    }
 }
 void astSetBody_( AstBodyFrame *this, const char *value, int *status ) {
@@ -3326,13 +4597,545 @@ void astSetBody_( AstBodyFrame *this, const char *value, int *status ) {
    (**astMEMBER(this,BodyFrame,SetBody))( this, value, status );
 }
 
+/*
+*att++
+*  Name:
+*     BodyCode
+
+*  Purpose:
+*     The two letter FITS code for the body described by a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     String.
+
+*  Description:
+*     This attribute gives the two letters that stand for a body in the names
+*     of the axes of a FITS image, such as "MA" for Mars. The value is always
+*     in upper case, and an error is reported if a value that is set is
+*     anything but two letters.
+*
+*     A body that is known to AST (see attribute Body) has a fixed code, and
+*     any value that is set for this attribute is then ignored. This makes
+*     sure that a map of Mars cannot be labelled as one of the Moon. The codes
+*     are ME, VE, EA, SE, MA, JU, SA, UR and NE for Mercury, Venus, the Earth,
+*     the Moon, Mars, Jupiter, Saturn, Uranus and Neptune, and ST for all other
+*     known moons. The code for the Sun is "CR" if the System is "FIXED" and
+*     "HG" if it is "STONYHURST".
+*
+*     Any other body can be given a code. The default is blank. A blank value
+*     is also returned if the code that has been set belongs to the Sun, or to
+*     one of the other bodies above that have a code of their own.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+/* The BodyCode value is NULL if it is not set. */
+astMAKE_CLEAR(BodyFrame,BodyCode,bodycode,astFree( this->bodycode ))
+astMAKE_TEST(BodyFrame,BodyCode,( this->bodycode != NULL ))
+
+static const char *GetBodyCode( AstBodyFrame *this, int *status ) {
+/*
+*+
+*  Name:
+*     astGetBodyCode
+
+*  Purpose:
+*     Get the BodyCode attribute for a BodyFrame.
+
+*  Type:
+*     Protected virtual function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     const char *astGetBodyCode( AstBodyFrame *this )
+
+*  Class Membership:
+*     BodyFrame method.
+
+*  Description:
+*     This function returns the code of a known body if the BodyFrame
+*     describes one. Otherwise, it returns any value that has been set, unless
+*     that is the code of a known body.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+
+*  Returned Value:
+*     Pointer to a null-terminated string, which is empty if there is no code.
+
+*  Notes:
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   const AstBodyInfo *info;      /* What is known about the body */
+   const char *result;           /* Returned pointer */
+
+/* Check the global error status. */
+   if ( !astOK ) return NULL;
+
+/* The code of the Sun depends on the System. */
+   if( astBodyHasSky( this ) ) {
+      result = ( astGetSystem( this ) == AST__STONYHURST ) ? HGCODE : CRCODE;
+
+/* Any other known body has just one. */
+   } else {
+      info = astBodyByName( astGetBody( this ) );
+      if( info ) {
+         result = info->code;
+
+/* Do not let one body have the code of another. */
+      } else if( this->bodycode && strcmp( this->bodycode, HGCODE ) &&
+                 !astBodyByCode( this->bodycode ) ) {
+         result = this->bodycode;
+      } else {
+         result = "";
+      }
+   }
+
+/* Return the result. */
+   return astOK ? result : NULL;
+}
+const char *astGetBodyCode_( AstBodyFrame *this, int *status ) {
+   if ( !astOK ) return NULL;
+   return (**astMEMBER(this,BodyFrame,GetBodyCode))( this, status );
+}
+
+static void SetBodyCode( AstBodyFrame *this, const char *value, int *status ) {
+/*
+*+
+*  Name:
+*     astSetBodyCode
+
+*  Purpose:
+*     Set the BodyCode attribute for a BodyFrame.
+
+*  Type:
+*     Protected virtual function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void astSetBodyCode( AstBodyFrame *this, const char *value )
+
+*  Class Membership:
+*     BodyFrame method.
+
+*  Description:
+*     This function sets a new value for the BodyCode attribute, in upper
+*     case. If it is not two letters, an error is reported and the attribute
+*     is left unchanged.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     value
+*        The code.
+*-
+*/
+
+/* Local Variables: */
+   char code[ 3 ];               /* The code in upper case */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   if( ReadCode( value, code, status ) ) {
+      this->bodycode = astStore( this->bodycode, code, sizeof( code ) );
+   } else {
+      astError( AST__ATTIN, "astSetBodyCode(%s): Invalid value \"%s\" given "
+                "for the BodyCode attribute. It should be two letters.",
+                status, astGetClass( this ), value );
+   }
+}
+void astSetBodyCode_( AstBodyFrame *this, const char *value, int *status ) {
+   if ( !astOK ) return;
+   (**astMEMBER(this,BodyFrame,SetBodyCode))( this, value, status );
+}
+
+/*
+*att++
+*  Name:
+*     LatType
+
+*  Purpose:
+*     The type of latitude used by a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     String.
+
+*  Description:
+*     This attribute selects how latitude is measured on the surface of a
+*     body:
+*
+*     - "Centric": Planetocentric latitude. This is the angle, at the centre
+*     of the body, between the position and the equator. It is the default.
+*
+*     - "Graphic": Planetographic latitude. This is the angle between the
+*     plane of the equator and the line that is perpendicular to the surface
+*     at the position. The latitudes on maps of the Earth are of this type.
+*     The surface is described by the radii of the body (see attribute
+*     RadiusA).
+*
+*     The two are the same on a sphere. Case is ignored when a value is set.
+*
+*     This attribute also affects the default value of the LonDir attribute,
+*     since planetographic longitudes increase to the west on many bodies. If
+*     it is changed, any values that have been set for the Title, and for the
+*     Label and Symbol of each axis, are cleared.
+*
+*     To convert from one type to the other, both the equatorial and the polar
+*     radius must be known, and the equator must be a circle. There is no
+*     conversion between two BodyFrames if this is not so. They are then
+c     treated in the same way as Frames that describe unlike things: astConvert
+c     and astFindFrame return a null pointer
+f     treated in the same way as Frames that describe unlike things:
+f     AST_CONVERT and AST_FINDFRAME return a null pointer
+*     without reporting an error, and an error is reported if LatType is
+*     changed in the current Frame of a FrameSet. In particular, this happens
+*     for a moon other than that of the Earth, or for a dwarf planet, an
+*     asteroid or a comet, until values are set for RadiusA and RadiusC. No
+*     radius is needed for a conversion that leaves all the latitudes as they
+*     are.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+astMAKE_CLEAR(BodyFrame,LatType,lattype,-INT_MAX)
+astMAKE_GET(BodyFrame,LatType,int,AST__CENTRIC,( this->lattype != -INT_MAX ? this->lattype : AST__CENTRIC ))
+astMAKE_SET(BodyFrame,LatType,int,lattype,( value == AST__GRAPHIC ? AST__GRAPHIC : AST__CENTRIC ))
+astMAKE_TEST(BodyFrame,LatType,( this->lattype != -INT_MAX ))
+
+/*
+*att++
+*  Name:
+*     LonDir
+
+*  Purpose:
+*     The direction in which longitude increases in a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     String.
+
+*  Description:
+*     This attribute says whether the longitudes described by a BodyFrame
+*     increase to the "East" or to the "West". Case is ignored when a value is
+*     set. East is to the right when the body is seen from the outside with
+*     its north pole at the top.
+*
+*     The default is "West" if LatType is "Graphic" and planetographic
+*     longitudes increase to the west on the body. This is so for Mercury,
+*     Mars, Jupiter, Saturn, Neptune, and those of their moons that are known
+*     to AST (see attribute Body), except Triton. In all other cases the
+*     default is "East".
+*
+*     Longitudes are measured from the same meridian in both directions, so a
+*     longitude of 30 degrees to the west is one of 330 degrees to the east.
+*     The value of this attribute also determines the default value of the
+*     Direction attribute for the longitude axis. If it is changed, any values
+*     that have been set for the Title, and for the Label and Symbol of each
+*     axis, are cleared.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+astMAKE_CLEAR(BodyFrame,LonDir,londir,-INT_MAX)
+astMAKE_SET(BodyFrame,LonDir,int,londir,( value == AST__WESTLON ? AST__WESTLON : AST__EASTLON ))
+astMAKE_TEST(BodyFrame,LonDir,( this->londir != -INT_MAX ))
+
+static int GetLonDir( AstBodyFrame *this, int *status ) {
+/*
+*+
+*  Name:
+*     astGetLonDir
+
+*  Purpose:
+*     Get the LonDir attribute for a BodyFrame.
+
+*  Type:
+*     Protected virtual function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int astGetLonDir( AstBodyFrame *this )
+
+*  Class Membership:
+*     BodyFrame method.
+
+*  Description:
+*     This function returns the value of the LonDir attribute, or a default
+*     that depends on the body and on the type of latitude.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+
+*  Returned Value:
+*     AST__EASTLON or AST__WESTLON.
+
+*  Notes:
+*     -  AST__EASTLON will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   const AstBodyInfo *info;      /* What is known about the body */
+   int result;                   /* Returned value */
+
+/* Check the global error status. */
+   if ( !astOK ) return AST__EASTLON;
+
+   result = AST__EASTLON;
+   if( this->londir != -INT_MAX ) {
+      result = this->londir;
+
+   } else if( astGetLatType( this ) == AST__GRAPHIC ) {
+      info = astBodyByName( astGetBody( this ) );
+      if( info && info->west ) result = AST__WESTLON;
+   }
+
+/* Return the result. */
+   return astOK ? result : AST__EASTLON;
+}
+int astGetLonDir_( AstBodyFrame *this, int *status ) {
+   if ( !astOK ) return AST__EASTLON;
+   return (**astMEMBER(this,BodyFrame,GetLonDir))( this, status );
+}
+
+/*
+*att++
+*  Name:
+*     RadiusA
+
+*  Purpose:
+*     The equatorial radius of the body described by a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     The RadiusA, RadiusB and RadiusC attributes give the radii of the body
+*     whose surface is described by a BodyFrame, in metres. RadiusA and RadiusB
+*     are the longest and the shortest radius of the equator, and RadiusC is
+*     the distance from the centre to each of the poles. They are used to
+*     convert between planetographic and planetocentric latitudes (see
+*     attribute LatType), and have no other effect on the coordinates.
+*
+*     The default values for the planets and the Moon are those recommended by
+*     the IAU Working Group on Cartographic Coordinates and Rotational Elements
+*     in its report for 2015 (Archinal et al. 2018, "Celestial Mechanics and
+*     Dynamical Astronomy", 130, 22). Those for Mercury are the sphere that the
+*     report recommends for maps. The default for RadiusB is always the value
+*     of RadiusA. There is no default for RadiusA and RadiusC if the body is
+*     anything other than a planet, the Moon or the Sun, and they then have the
+c     value AST__BAD.
+f     value AST__BAD.
+*
+*     The default for the Sun is the value of the SunRadius attribute, so that
+*     it is a sphere. The conversion between directions on the sky and
+*     positions on the Sun always uses SunRadius, and treats the Sun as a
+*     sphere. So a value set for RadiusA, RadiusB or RadiusC does not change
+*     which point on the Sun is seen in any direction, or its planetocentric
+*     latitude.
+*
+*     When two BodyFrames are aligned, a radius that has been set in only one
+*     of them is used for both. If it has been set in both, each uses its own
+*     value.
+*
+*     An error is reported if a value that is set is not greater than zero, or
+*     is too large for its square to be represented.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+astMAKE_CLEAR(BodyFrame,RadiusA,radiusa,AST__BAD)
+astMAKE_GET(BodyFrame,RadiusA,double,AST__BAD,( this->radiusa != AST__BAD ? this->radiusa : ( astBodyHasSky( this ) ? astGetSunRadius( this ) : TableRadius( this, 0, status ) ) ))
+astMAKE_SET(BodyFrame,RadiusA,double,radiusa,CheckRadius( this, "RadiusA", value, this->radiusa, status ))
+astMAKE_TEST(BodyFrame,RadiusA,( this->radiusa != AST__BAD ))
+
+/*
+*att++
+*  Name:
+*     RadiusB
+
+*  Purpose:
+*     The second equatorial radius of the body described by a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives a second radius of the equator of the body whose
+*     surface is described by a BodyFrame, in metres. The default is the value
+*     of RadiusA, which means that the equator is a circle. Some small bodies
+*     have an equator that is far from circular. If the value is not the same
+*     as that of RadiusA, planetographic latitudes cannot be converted to
+*     planetocentric latitudes (see attribute LatType).
+*
+*     See attribute RadiusA for further details.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+astMAKE_CLEAR(BodyFrame,RadiusB,radiusb,AST__BAD)
+astMAKE_GET(BodyFrame,RadiusB,double,AST__BAD,( this->radiusb != AST__BAD ? this->radiusb : astGetRadiusA( this ) ))
+astMAKE_SET(BodyFrame,RadiusB,double,radiusb,CheckRadius( this, "RadiusB", value, this->radiusb, status ))
+astMAKE_TEST(BodyFrame,RadiusB,( this->radiusb != AST__BAD ))
+
+/*
+*att++
+*  Name:
+*     RadiusC
+
+*  Purpose:
+*     The polar radius of the body described by a BodyFrame.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the distance, in metres, from the centre to each
+*     pole of the body whose surface is described by a BodyFrame. See attribute
+*     RadiusA for details, including the default value.
+
+*  Applicability:
+*     BodyFrame
+*        All BodyFrames have this attribute.
+*att--
+*/
+astMAKE_CLEAR(BodyFrame,RadiusC,radiusc,AST__BAD)
+astMAKE_GET(BodyFrame,RadiusC,double,AST__BAD,( this->radiusc != AST__BAD ? this->radiusc : ( astBodyHasSky( this ) ? astGetSunRadius( this ) : TableRadius( this, 1, status ) ) ))
+astMAKE_SET(BodyFrame,RadiusC,double,radiusc,CheckRadius( this, "RadiusC", value, this->radiusc, status ))
+astMAKE_TEST(BodyFrame,RadiusC,( this->radiusc != AST__BAD ))
+
 /* Copy constructor. */
 /* ----------------- */
-/* None needed. The Body component points to a static string. */
+static void Copy( const AstObject *objin, AstObject *objout, int *status ) {
+/*
+*  Name:
+*     Copy
+
+*  Purpose:
+*     Copy constructor for BodyFrame objects.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     void Copy( const AstObject *objin, AstObject *objout, int *status )
+
+*  Description:
+*     This function implements the copy constructor for BodyFrame objects.
+
+*  Parameters:
+*     objin
+*        Pointer to the object to be copied.
+*     objout
+*        Pointer to the object being constructed.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     -  This constructor makes a deep copy.
+*/
+
+/* Local Variables: */
+   AstBodyFrame *in;             /* Pointer to input BodyFrame */
+   AstBodyFrame *out;            /* Pointer to output BodyFrame */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain pointers to the input and output BodyFrames. */
+   in = (AstBodyFrame *) objin;
+   out = (AstBodyFrame *) objout;
+
+/* For safety, first clear any references to the input memory from the output
+   BodyFrame. */
+   out->body = NULL;
+   out->bodycode = NULL;
+
+/* Copy each string, if there is one. */
+   if( in->body ) {
+      out->body = astStore( NULL, in->body, strlen( in->body ) + 1 );
+   }
+   if( in->bodycode ) {
+      out->bodycode = astStore( NULL, in->bodycode,
+                                strlen( in->bodycode ) + 1 );
+   }
+}
 
 /* Destructor. */
 /* ----------- */
-/* None needed */
+static void Delete( AstObject *obj, int *status ) {
+/*
+*  Name:
+*     Delete
+
+*  Purpose:
+*     Destructor for BodyFrame objects.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     void Delete( AstObject *obj, int *status )
+
+*  Description:
+*     This function implements the destructor for BodyFrame objects.
+
+*  Parameters:
+*     obj
+*        Pointer to the object to be deleted.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     This function attempts to execute even if the global error status is
+*     set.
+*/
+
+/* Local Variables: */
+   AstBodyFrame *this;           /* Pointer to BodyFrame */
+
+/* Obtain a pointer to the BodyFrame structure. */
+   this = (AstBodyFrame *) obj;
+
+/* Free the memory used for each string. */
+   this->body = astFree( this->body );
+   this->bodycode = astFree( this->bodycode );
+}
 
 /* Dump function. */
 /* -------------- */
@@ -3365,7 +5168,9 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
 
 /* Local Variables: */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
-   const char *sval;             /* Attribute value */
+   const char *sval;             /* String attribute value */
+   double dval;                  /* Double attribute value */
+   int ival;                     /* Integer attribute value */
    int set;                      /* Is attribute set? */
 
 /* Check the global error status. */
@@ -3392,6 +5197,58 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    sval = set ? GetBody( this, status ) : astGetBody( this );
    astWriteString( channel, "Body", set, 1, sval,
                    "Body whose surface is described" );
+
+/* BodyCode. */
+/* --------- */
+/* Any value that is set is written, even if it is not used for this body. */
+   set = TestBodyCode( this, status );
+   sval = set ? this->bodycode : astGetBodyCode( this );
+   if( set || ( sval && sval[ 0 ] ) ) {
+      astWriteString( channel, "BodyCd", set, 0, sval,
+                      "FITS code for the body" );
+   }
+
+/* LatType. */
+/* -------- */
+   set = TestLatType( this, status );
+   ival = set ? GetLatType( this, status ) : astGetLatType( this );
+   astWriteString( channel, "LatTyp", set, 1, lattypes[ ival ],
+                   ival == AST__GRAPHIC ? "Planetographic latitudes" :
+                                          "Planetocentric latitudes" );
+
+/* LonDir. */
+/* ------- */
+   set = TestLonDir( this, status );
+   ival = set ? GetLonDir( this, status ) : astGetLonDir( this );
+   astWriteString( channel, "LonDir", set, 1, londirs[ ival ],
+                   "Direction in which longitude increases" );
+
+/* RadiusA. */
+/* -------- */
+   set = TestRadiusA( this, status );
+   dval = set ? GetRadiusA( this, status ) : astGetRadiusA( this );
+   if( dval != AST__BAD ) {
+      astWriteDouble( channel, "RadA", set, 0, dval,
+                      "First equatorial radius [m]" );
+   }
+
+/* RadiusB. */
+/* -------- */
+   set = TestRadiusB( this, status );
+   dval = set ? GetRadiusB( this, status ) : astGetRadiusB( this );
+   if( dval != AST__BAD ) {
+      astWriteDouble( channel, "RadB", set, 0, dval,
+                      "Second equatorial radius [m]" );
+   }
+
+/* RadiusC. */
+/* -------- */
+   set = TestRadiusC( this, status );
+   dval = set ? GetRadiusC( this, status ) : astGetRadiusC( this );
+   if( dval != AST__BAD ) {
+      astWriteDouble( channel, "RadC", set, 0, dval,
+                      "Polar radius [m]" );
+   }
 }
 
 /* Standard class functions. */
@@ -3428,11 +5285,13 @@ f     RESULT = AST_BODYFRAME( OPTIONS, STATUS )
 *
 *     A BodyFrame is a specialised form of SkyFrame which describes
 *     positions on the surface of a body in the solar system, rather than
-*     directions on the sky. The only body that is currently supported is
-*     the Sun. The System attribute selects between Carrington longitudes,
-*     which are measured from a meridian that rotates with the Sun, and
-*     Stonyhurst longitudes, which are measured from the meridian that faces
-*     the Earth.
+*     directions on the sky. The Body attribute gives the name of the body,
+*     which is the Sun by default. The LatType attribute selects between
+*     planetocentric and planetographic coordinates, which differ on a body
+*     that is not a sphere. For the Sun, the System attribute selects between
+*     Carrington longitudes, which are measured from a meridian that rotates
+*     with the Sun, and Stonyhurst longitudes, which are measured from the
+*     meridian that faces the Earth.
 
 *  Parameters:
 c     options
@@ -3471,6 +5330,13 @@ c        latitude on the surface of the Sun.
 c     frame = astBodyFrame( "System=STONYHURST,Epoch=2022-OCT-24 19:47:33" );
 c        Creates a BodyFrame that describes positions relative to the
 c        meridian that faced the Earth at the given time.
+c     frame = astBodyFrame( "Body=Mars,LatType=Graphic" );
+c        Creates a BodyFrame that describes planetographic coordinates on
+c        Mars, with longitudes that increase to the west.
+c     frame = astBodyFrame( "Body=Ceres,RadiusA=487300,RadiusC=454700" );
+c        Creates a BodyFrame that describes planetocentric coordinates on
+c        Ceres, and gives the radii that are needed to convert them to
+c        planetographic coordinates.
 f     FRAME = AST_BODYFRAME( ' ', STATUS )
 f        Creates a BodyFrame that describes Carrington longitude and
 f        latitude on the surface of the Sun.
@@ -3478,6 +5344,14 @@ f     FRAME = AST_BODYFRAME( 'System=STONYHURST,Epoch=2022-OCT-24 19:47:33',
 f    :                       STATUS )
 f        Creates a BodyFrame that describes positions relative to the
 f        meridian that faced the Earth at the given time.
+f     FRAME = AST_BODYFRAME( 'Body=Mars,LatType=Graphic', STATUS )
+f        Creates a BodyFrame that describes planetographic coordinates on
+f        Mars, with longitudes that increase to the west.
+f     FRAME = AST_BODYFRAME( 'Body=Ceres,RadiusA=487300,RadiusC=454700',
+f    :                       STATUS )
+f        Creates a BodyFrame that describes planetocentric coordinates on
+f        Ceres, and gives the radii that are needed to convert them to
+f        planetographic coordinates.
 
 *  Notes:
 *     - A null Object pointer (AST__NULL) will be returned if this
@@ -3683,6 +5557,12 @@ AstBodyFrame *astInitBodyFrame_( void *mem, size_t size, int init,
 /* Initialise the BodyFrame data. */
 /* ------------------------------ */
       new->body = NULL;
+      new->bodycode = NULL;
+      new->lattype = -INT_MAX;
+      new->londir = -INT_MAX;
+      new->radiusa = AST__BAD;
+      new->radiusb = AST__BAD;
+      new->radiusc = AST__BAD;
 
 /* If an error occurred, clean up by deleting the new BodyFrame. */
       if ( !astOK ) new = astDelete( new );
@@ -3767,6 +5647,8 @@ AstBodyFrame *astLoadBodyFrame_( void *mem, size_t size,
    astDECLARE_GLOBALS            /* Pointer to thread-specific global data */
    AstBodyFrame *new;            /* Pointer to the new BodyFrame */
    char *text;                   /* Pointer to string value */
+   char code[ 3 ];               /* A code of two letters */
+   int ival;                     /* Integer attribute value */
 
 /* Get a pointer to the thread specific global data structure. */
    astGET_GLOBALS(channel);
@@ -3814,14 +5696,60 @@ AstBodyFrame *astLoadBodyFrame_( void *mem, size_t size,
       new->body = NULL;
       text = astReadString( channel, "body", NULL );
       if( text ) {
-         new->body = FindBody( text, status );
-         if( !new->body && astOK ) {
-            astError( AST__ATTIN, "astRead(%s): Unsupported body \"%s\" found "
-                      "while reading a %s.", status, astGetClass( channel ),
-                      text, name );
+         if( text[ strspn( text, " \t" ) ] ) {
+            SetBody( new, text, status );
+         } else {
+            LoadError( channel, "Body", text, status );
          }
          text = astFree( text );
       }
+
+/* BodyCode. */
+/* --------- */
+      new->bodycode = NULL;
+      text = astReadString( channel, "bodycd", NULL );
+      if( text ) {
+         if( ReadCode( text, code, status ) ) {
+            SetBodyCode( new, code, status );
+         } else {
+            LoadError( channel, "BodyCode", text, status );
+         }
+         text = astFree( text );
+      }
+
+/* LatType. */
+/* -------- */
+      new->lattype = -INT_MAX;
+      text = astReadString( channel, "lattyp", NULL );
+      if( text ) {
+         ival = FindWord( lattypes, text, status );
+         if( ival >= 0 ) {
+            SetLatType( new, ival, status );
+         } else {
+            LoadError( channel, "LatType", text, status );
+         }
+         text = astFree( text );
+      }
+
+/* LonDir. */
+/* ------- */
+      new->londir = -INT_MAX;
+      text = astReadString( channel, "londir", NULL );
+      if( text ) {
+         ival = FindWord( londirs, text, status );
+         if( ival >= 0 ) {
+            SetLonDir( new, ival, status );
+         } else {
+            LoadError( channel, "LonDir", text, status );
+         }
+         text = astFree( text );
+      }
+
+/* RadiusA, RadiusB and RadiusC. */
+/* ----------------------------- */
+      LoadRadius( channel, "rada", "RadiusA", &(new->radiusa), status );
+      LoadRadius( channel, "radb", "RadiusB", &(new->radiusb), status );
+      LoadRadius( channel, "radc", "RadiusC", &(new->radiusc), status );
 
 /* The parent loader accepts offset coordinates, which this class does not
    support. */

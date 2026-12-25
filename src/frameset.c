@@ -325,6 +325,13 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        ConvertX, FindFrame: if the Frames that are found would convert between
 *        directions on the sky and positions on the surface of a body, look for
 *        others that would not, and use those instead.
+*     24-DEC-2026 (TIMJ):
+*        RestoreIntegrity: if an attribute of the current Frame is changed in a
+*        way that needs a Mapping that cannot be found, put back the original
+*        Frame. Also restore the integrity if an error occurs after some of a
+*        list of attributes have been changed. In both cases the Frame kept its
+*        new attributes but its old Mapping, so the FrameSet no longer
+*        described its coordinates correctly.
 *class--
 */
 
@@ -9564,17 +9571,37 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
 *     - The previous record of the FrameSet's integrity state (as
 *     recorded by RecordIntegrity) is deleted by this function, even
 *     if it is invoked with the global error status set.
+*     - The integrity is also restored if this function is invoked with the
+*     global error status set, since some attributes may have been changed
+*     before the error occurred. No further error is then reported.
+*     - If error reporting has been deferred using astReporting, and there is
+*     something to restore, the messages of any earlier error are lost, and so
+*     are those of an error that occurs while searching for a conversion. The
+*     status value is kept. Beginning an error context empties the stack of
+*     deferred messages, which cannot be saved, and the search for a conversion
+*     begins contexts of its own (e.g. in astSimplify).
 *     - An error will result if the previous integrity state cannot be
-*     restored.
+*     restored. The current Frame is then replaced by the copy that was
+*     recorded by RecordIntegrity, so that the FrameSet is as it was before
+*     the attributes of the Frame were changed.
+*     - The integrity cannot be restored if the recorded copy has a UseDefs
+*     value of zero and has no value for an attribute that the conversion
+*     needs, even if that value, or UseDefs itself, is what was changed.
 *-
 */
 
 /* Local Variables: */
    astDECLARE_GLOBALS            /* Declare the thread specific global data */
+   AstErrorContext error_context;/* Context for putting the old Frame back */
+   AstErrorContext prior_context = { 0, 0, 0 }; /* Holds any earlier error */
    AstFrame *current;            /* Pointer to current Frame */
    AstFrameSet *cvt;             /* Pointer to conversion FrameSet */
    AstMapping *map;              /* Pointer to conversion Mapping */
+   char *domain;                 /* Any Domain set in the recorded copy */
    int flags;                    /* Flags associated with current frame */
+   int iframe;                   /* Index of the current Frame */
+   int prior;                    /* Put aside an earlier error? */
+   int restore;                  /* Is there anything to restore? */
 
 /* Get a pointer to the structure holding thread-specific global data. */
    astGET_GLOBALS(this);
@@ -9583,9 +9610,16 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
    been made. Do not modify the FrameSet if it appears that the
    previous integrity state has not been lost (i.e. that the current
    Frame has not been modified), nor if there is only one Frame
-   present. Check the global error status. */
-   if ( integrity_frame && integrity_lost && ( astGetNframe( this ) > 1 ) &&
-        astOK ) {
+   present. An error may already have occurred, so use the number of Frames
+   directly. */
+   restore = ( integrity_frame && integrity_lost && this->nframe > 1 );
+
+/* If an error has already occurred, put it aside, but only if there is
+   something to do, since this discards any deferred messages. */
+   prior = ( restore && !astOK );
+   if( prior ) astErrorBegin( &prior_context );
+
+   if ( restore ) {
 
 /* Obtain a pointer to the current Frame. */
       current = astGetFrame( this, AST__CURRENT );
@@ -9593,7 +9627,12 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
 /* Since we need to obtain a conversion between the recorded copy of
    this Frame and the current one, we must match their Domain
    attributes (otherwise conversion cannot be performed). Do this by
-   changing the recorded copy as necessary. */
+   changing the recorded copy as necessary. Note its original value first. */
+      domain = NULL;
+      if( astTestDomain( integrity_frame ) ) {
+         domain = astStore( NULL, astGetDomain( integrity_frame ),
+                            strlen( astGetDomain( integrity_frame ) ) + 1 );
+      }
       if ( astTestDomain( current ) ) {
          astSetDomain( integrity_frame, astGetDomain( current ) );
       } else {
@@ -9609,15 +9648,37 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
       flags = astGetFrameFlags( current );
       astSetFrameFlags( current, flags | AST__INTFLAG );
 
-/* Obtain the required conversion FrameSet, restore the original frame
-   flags and annul the current Frame pointer. */
+/* Obtain the required conversion FrameSet, and restore the original frame
+   flags. */
       cvt = astConvert( integrity_frame, current, "" );
       astSetFrameFlags( current, flags );
-      current = astAnnul( current );
 
-/* If no conversion could be found, then the FrameSet's integrity
-   state cannot be restored, so report an error. */
+/* If no conversion could be found, then the FrameSet's integrity state cannot
+   be restored. The Mapping of the current Frame has not been changed, so it is
+   only correct for the recorded copy. Put that back in place of the current
+   Frame, with its original Domain and flags, and with the ID that a copy does
+   not have. */
       if ( !cvt ) {
+         astErrorBegin( &error_context );
+         if( domain ) {
+            astSetDomain( integrity_frame, domain );
+         } else {
+            astClearDomain( integrity_frame );
+         }
+         astSetFrameFlags( integrity_frame, flags );
+         if( astTestID( current ) ) {
+            astSetID( integrity_frame, astGetID( current ) );
+         }
+         iframe = astGetCurrent( this );
+         if( astOK ) {
+            (void) astAnnul( this->frame[ iframe - 1 ] );
+            this->frame[ iframe - 1 ] = integrity_frame;
+            integrity_frame = NULL;
+         }
+         astErrorEnd( &error_context );
+
+/* Report an error, unless one has been reported already. Do this last, since
+   an error context discards any deferred messages. */
          if( astOK ) {
             astError( AST__ILOST, "%s(%s): Cannot maintain %s integrity.", status,
                       integrity_method, astGetClass( this ),
@@ -9638,6 +9699,10 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
          map = astAnnul( map );
          cvt = astAnnul( cvt );
       }
+
+/* Free resources. */
+      current = astAnnul( current );
+      domain = astFree( domain );
    }
 
 /* Delete the recorded integrity information by annulling the original
@@ -9645,6 +9710,9 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
    associated modification flag. */
    if ( integrity_frame ) integrity_frame = astAnnul( integrity_frame );
    integrity_lost = 0;
+
+/* Reinstate any earlier error. */
+   if( prior ) astErrorEnd( &prior_context );
 }
 
 static int SameKind( AstFrame *frame1, AstFrame *frame2, int *status ) {

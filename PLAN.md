@@ -371,7 +371,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It reads the solar keywords from FITS headers, including incomplete, implausible and valueless ones, and writes them for every pair of observers in a primary and an alternate description, in each projection and axis order that AST can read, and to a FitsChan that already holds a header for another observer.
   Every round trip is compared through ICRS positions and the values of the attributes, because astEqual ignores the observer and the Epoch.
   It checks what the other FITS encodings and the other Channels do with these systems, and runs the C examples in the section of SUN/210 on solar coordinates.
-- testbodyframe — the BodyFrame class, which describes positions on the surface of the Sun.
+- testbodyframe — the BodyFrame class, which describes positions on the surface of the Sun, a planet or any other body.
   It checks the attributes and their defaults; conversion between the "FIXED" and "STONYHURST" systems against the reference positions of testsolar, including permuted axes, other Epochs and values of AlignSystem, and BodyFrames held in a CmpFrame or a FrameSet; and copies and dumps, comparing the values of the attributes as well as using astEqual.
   It checks the conversion between a BodyFrame and a SkyFrame against the same reference positions, for each observer and date and in both directions, including directions off the disc, positions on the far side and longitudes that change smoothly across the disc.
   It checks which of the two Frames gives the Epoch, the observer and the radius of the Sun for each combination of those that are set, that a Frame found by astFindFrame holds the values that were used, and the errors reported when UseDefs is zero.
@@ -383,6 +383,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It writes linear maps of up to 360 degrees of longitude, with either sign of the step, either order of the axes, a rotation and a size that is known or not.
   It checks the date, the observer and the title that are read and written, including a title that does not fit on a card and an equinox that is not a date, headers with missing or unusable values, the alternate descriptions that are left out because the header would give them another date or observer, and writing to a FitsChan that already holds a header for another observer.
   It runs the C examples in the section of SUN/210 on the BodyFrame and positions on the Sun.
+  It checks the known bodies, with their codes, radii and directions of longitude, and bodies with any other name; conversion between planetocentric and planetographic latitudes, with longitude to the east or to the west, against independent values; and which radii are used when they are set in one Frame, in both or in neither.
+  It checks that no conversion is found between two bodies, between any body but the Sun and the sky, or when the radii that are needed are not known, and that a FrameSet is left as it was if a new attribute value would need such a conversion.
+  It checks Regions, distances, offsets and the grid drawn by a Plot when longitude increases to the west, and a large Polygon converted between the surface and the sky with and without SimpVertices.
+  It checks that no FITS-WCS header is written for coordinates that the axis types of the Sun do not describe.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,
   which includes its copy of every class vtab, is released when the thread
   exits, while Objects it created stay usable after being unlocked and handed

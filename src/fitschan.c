@@ -1983,6 +1983,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        BodyFrame are therefore celestial axes, whatever its Domain is.
 *        Do not use the equinox as a default for the date of any solar
 *        coordinates.
+*     24-DEC-2026 (TIMJ):
+*        SkySys: only write a BodyFrame if its longitudes increase to the
+*        east and its latitudes are the same as planetocentric latitudes.
 *class--
 */
 
@@ -32857,7 +32860,9 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
 *     coordinates, nothing useful is stored and zero is returned. This does
 *     not apply to the absolute form of an offset primary description.
 *
-*     Nothing is stored for a BodyFrame that no FITS axis type describes.
+*     Nothing is stored for a BodyFrame that no FITS axis type describes. The
+*     axis types that are used for the Sun have longitudes that increase to
+*     the east and planetocentric latitudes.
 
 *  Parameters:
 *     this
@@ -32971,7 +32976,14 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
          if( !strcmp( body, body_code[ i ].body ) &&
              !strcmp( sys, body_code[ i ].system ) ) code = body_code[ i ].code;
       }
-      if( !code ) return 0;
+      if( !code || astGetLonDir( skyfrm ) != AST__EASTLON ) return 0;
+
+/* Planetographic latitudes are the same as planetocentric ones only if the
+   body is a sphere. */
+      if( astGetLatType( skyfrm ) == AST__GRAPHIC &&
+          ( astGetRadiusA( skyfrm ) == AST__BAD ||
+            astGetRadiusB( skyfrm ) != astGetRadiusA( skyfrm ) ||
+            astGetRadiusC( skyfrm ) != astGetRadiusA( skyfrm ) ) ) return 0;
    }
 
 /* Convert the epoch to UTC. */
