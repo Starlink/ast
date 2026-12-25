@@ -39,6 +39,12 @@
 *         supplied. If AP and BP are the only ones and SipReplace has its
 *         default value, there must be a forward transformation that agrees
 *         with them.
+*
+*     It also checks the A_ORDER, B_ORDER, AP_ORDER and BP_ORDER keywords
+*     that astWrite puts in a header. The convention gives each a value of at
+*     least 2, even if there are no coefficients of that order, and other
+*     software may need both keywords of a pair even if one of the two axes
+*     has no coefficients at all.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -101,6 +107,9 @@ typedef struct Sip {
 } Sip;
 
 static const char *const setname[] = { "A", "B", "AP", "BP" };
+
+/* No coefficients. */
+static const Sip nosip = { 0, { { 0, 0, 0, 0.0 } } };
 
 static int failures = 0;
 
@@ -381,6 +390,84 @@ static AstMapping *ident_mapping( AstFrameSet *fs, const char *ident ) {
    return result;
 }
 
+/* The number of coefficients that a list has for one of the four sets. */
+static int count( const Sip *sip, int set ) {
+   int i;
+   int n = 0;
+   for( i = 0; i < sip->ncoeff; i++ ) n += ( sip->coeff[ i ].set == set );
+   return n;
+}
+
+/* Check the keywords that give the orders of the polynomials in a header that
+   was written by astWrite. If the header has coefficients for either axis in
+   some direction, both orders must be there. Each must be that of the highest
+   order coefficient for the axis, or 2 if that is larger. If the header has no
+   such coefficients, neither may be there. The keywords have no alternate
+   form, so they must allow for the coefficients of every axis description.
+   "sip" and "alt" hold the A and B coefficients that the primary description
+   and alternate description "A" should have. */
+static void check_orders( const char *test, AstFitsChan *fc, const Sip *sip,
+                          const Sip *alt ) {
+   char card[ 81 ];
+   char name[ 9 ];
+   int found[ 4 ];
+   int ialt;
+   int maxpow[ 4 ];
+   int ncoeff[ 4 ][ 2 ];
+   int order[ 4 ];
+   int p;
+   int q;
+   int set;
+
+   for( set = A; set <= BP; set++ ) {
+      maxpow[ set ] = 2;
+      for( ialt = 0; ialt < 2; ialt++ ) {
+         ncoeff[ set ][ ialt ] = 0;
+         for( p = 0; p <= 9; p++ ) {
+            for( q = 0; q <= 9; q++ ) {
+               snprintf( name, sizeof( name ), "%s_%d_%d%s", setname[ set ], p,
+                         q, ialt ? "A" : "" );
+               astClear( fc, "Card" );
+               if( astFindFits( fc, name, card, 0 ) ) {
+                  ncoeff[ set ][ ialt ]++;
+                  if( p + q > maxpow[ set ] ) maxpow[ set ] = p + q;
+               }
+            }
+         }
+      }
+      snprintf( name, sizeof( name ), "%s_ORDER", setname[ set ] );
+      astClear( fc, "Card" );
+      found[ set ] = astGetFitsI( fc, name, order + set );
+   }
+   if( !astOK ) return;
+
+   for( set = A; set <= BP; set++ ) {
+      int first = set - set%2;
+      if( ncoeff[ first ][ 0 ] + ncoeff[ first ][ 1 ] +
+          ncoeff[ first + 1 ][ 0 ] + ncoeff[ first + 1 ][ 1 ] == 0 ) {
+         if( found[ set ] ) {
+            fail( test, "%s_ORDER is in a header with no such coefficients",
+                  setname[ set ] );
+         }
+      } else if( !found[ set ] ) {
+         fail( test, "there is no %s_ORDER", setname[ set ] );
+      } else if( order[ set ] != maxpow[ set ] ) {
+         fail( test, "%s_ORDER is %d, not %d", setname[ set ], order[ set ],
+               maxpow[ set ] );
+      }
+   }
+
+   for( set = A; set <= B; set++ ) {
+      if( ncoeff[ set ][ 0 ] != count( sip, set ) ||
+          ncoeff[ set ][ 1 ] != count( alt, set ) ) {
+         fail( test, "there are %d and %d %s coefficients in the primary and "
+               "alternate descriptions, not %d and %d", ncoeff[ set ][ 0 ],
+               ncoeff[ set ][ 1 ], setname[ set ], count( sip, set ),
+               count( alt, set ) );
+      }
+   }
+}
+
 /* Every combination of the quadratic terms that depend on one axis, in the
    primary description. The alternate description has the terms that the
    primary one does not. */
@@ -430,6 +517,7 @@ static void test_forward( void ) {
          if( astWrite( fc, fs ) != 1 ) {
             fail( test, "the header was not written" );
          } else {
+            check_orders( test, fc, &sip, &nosip );
             astClear( fc, "Card" );
             fs = read_header( test, fc );
             if( fs ) check_forward( test, (AstMapping *) fs, &sip, FITTOL,
@@ -540,6 +628,83 @@ static void test_inverse( void ) {
    }
 }
 
+/* The keywords that give the orders of the polynomials, in other headers
+   written by astWrite. */
+static void test_orders( void ) {
+
+/* The coefficients in the primary description and in alternate description
+   "A", and the orders in an old header that is written over (zero if there is
+   none). If "linear" is set, the coefficients only change the reference pixel
+   and the matrix, so they are not in the new header. */
+   static const struct {
+      Sip sip;
+      Sip alt;
+      int old;
+      int linear;
+   } cases[] = {
+      { { 2, { { A, 1, 0, 1.0E-2 }, { B, 0, 2, 1.0E-4 } } }, { 0 }, 0, 0 },
+      { { 2, { { A, 0, 2, 1.0E-4 }, { B, 0, 1, 1.0E-2 } } }, { 0 }, 0, 0 },
+      { { 2, { { A, 1, 0, 1.0E-2 }, { B, 0, 1, -0.7E-2 } } }, { 0 }, 0, 1 },
+      { { 2, { { A, 0, 0, 1.0E-4 }, { B, 0, 2, 1.0E-4 } } }, { 0 }, 0, 0 },
+      { { 1, { { A, 0, 0, 1.0E-4 } } }, { 0 }, 0, 1 },
+      { { 1, { { A, 3, 0, 1.0E-6 } } }, { 0 }, 0, 0 },
+      { { 2, { { A, 3, 0, 1.0E-6 }, { B, 0, 2, 1.0E-4 } } }, { 0 }, 0, 0 },
+      { { 1, { { A, 2, 0, 1.0E-4 } } }, { 0 }, 5, 0 },
+      { { 0 }, { 1, { { A, 2, 0, 1.0E-4 } } }, 0, 0 },
+      { { 2, { { A, 3, 0, 1.0E-6 }, { B, 0, 3, 1.0E-6 } } },
+        { 1, { { A, 2, 0, 1.0E-4 } } }, 0, 0 },
+      { { 2, { { A, 2, 0, 1.0E-4 }, { B, 0, 3, 1.0E-6 } } },
+        { 2, { { A, 3, 0, 1.0E-6 }, { B, 0, 2, 1.0E-4 } } }, 0, 0 }
+   };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstMapping *map;
+   char test[ 200 ];
+   char text1[ 60 ];
+   char text2[ 60 ];
+   size_t i;
+
+   for( i = 0; i < sizeof( cases )/sizeof( *cases ); i++ ) {
+      const Sip *sip = &cases[ i ].sip;
+      const Sip *alt = &cases[ i ].alt;
+      astBegin;
+      describe( sip, text1, sizeof( text1 ) );
+      describe( alt, text2, sizeof( text2 ) );
+      snprintf( test, sizeof( test ), "%s, written by astWrite%s%s%s", text1,
+                cases[ i ].old ? " over an old header" : "",
+                alt->ncoeff ? ", with an alternate description that has " : "",
+                alt->ncoeff ? text2 : "" );
+
+      fs = read_header( test, header( sip, alt->ncoeff ? alt : NULL ) );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,SipOK=1" );
+      put( fc, "NAXIS1  = %d", NPIX );
+      put( fc, "NAXIS2  = %d", NPIX );
+      if( cases[ i ].old ) {
+         put( fc, "A_ORDER = %d", cases[ i ].old );
+         put( fc, "B_ORDER = %d", cases[ i ].old );
+      }
+
+      if( fs && astWrite( fc, fs ) != 1 ) {
+         fail( test, "the header was not written" );
+      } else if( fs ) {
+         check_orders( test, fc, cases[ i ].linear ? &nosip : sip, alt );
+         astClear( fc, "Card" );
+         fs = read_header( test, fc );
+         if( fs ) check_forward( test, (AstMapping *) fs, sip, FITTOL, FITTOL );
+         if( fs && alt->ncoeff ) {
+            map = ident_mapping( fs, "A" );
+            if( map ) {
+               check_forward( test, map, alt, FITTOL, FITTOL );
+            } else {
+               fail( test, "there is no Frame for the alternate description" );
+            }
+         }
+      }
+      check_status( test );
+      astEnd;
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -550,6 +715,7 @@ int main( void ) {
    test_forward();
    test_cross();
    test_inverse();
+   test_orders();
 
    astEnd;
    check_status( "testfitssip" );

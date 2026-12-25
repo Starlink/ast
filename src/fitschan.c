@@ -1924,6 +1924,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        the others when they are divided by them. The PolyMap attributes
 *        were set in a Mapping of another class, which usually caused a
 *        crash.
+*     25-DEC-2026 (TIMJ):
+*        WcsFromStore: if either axis has SIP coefficients, write both
+*        A_ORDER and B_ORDER, with values of at least 2, and the same for
+*        AP_ORDER and BP_ORDER. Other software rejected a header with only
+*        one of them or with a value of 1, or ignored the distortion. Also,
+*        do not let an alternate axis description reduce the values that the
+*        primary one needs.
 *class--
 */
 
@@ -39538,9 +39545,10 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
    int maxm;           /* Upper limit on m */
    int naxis;          /* Value of NAXIS keyword */
    int nc;             /* Length of STYPE string */
+   int nterm[ 2 ];     /* No. of SIP coefficients for each axis */
    int nwcs;           /* No. of WCS axes */
    int ok;             /* Frame created succesfully? */
-   int order;          /* Max SIP polynomial order */
+   int order[ 4 ];     /* Values for A_ORDER, B_ORDER, AP_ORDER and BP_ORDER */
    int p;              /* Power of u or U */
    int pmax;           /* Max power of u or U */
    int primok;         /* Primary axis descriptions written succesfully? */
@@ -39567,6 +39575,12 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
 
 /* Find the last WCS related card. */
    FindWcs( this, 1, 1, 0, method, class, status );
+
+/* The smallest order that the SIP convention allows for a polynomial is 2.
+   The keywords that hold the orders do not include the co-ordinate version
+   character, so each value must allow for the polynomials of all the axis
+   descriptions that have been written. */
+   for( i = 0; i < 4; i++ ) order[ i ] = 2;
 
 /* Loop round all co-ordinate versions */
    sup = GetMaxS( &(store->crval), status );
@@ -39983,7 +39997,7 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
          qmax = GetMaxJM( item, s, status );
 
 /* Loop round all combination of powers. */
-         order = 0;
+         nterm[ i ] = 0;
          for( p = 0; p <= pmax; p++ ){
             for( q = 0; q <= qmax; q++ ){
 
@@ -39993,12 +40007,23 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
                if( val != AST__BAD ) {
                   SetValue( this, FormatKey( parprefix, p, q, s, status ), &val,
                             AST__FLOAT, "SIP forward distortion coeff", status );
-                  if( p + q > order ) order = p + q;
+                  if( p + q > order[ i ] ) order[ i ] = p + q;
+                  nterm[ i ]++;
                }
             }
          }
-         if( order > 0 ) SetValue( this, order_kwd, &order, AST__INT,
-                                   "SIP max order", status );
+         if( nterm[ i ] ) SetValue( this, order_kwd, order + i, AST__INT,
+                                    "SIP max order", status );
+      }
+
+/* Other software may need both orders, so if only one axis has coefficients,
+   store the order for the other axis too. It needs no coefficients, as those
+   that are not in the header are zero. */
+      if( nterm[ 0 ] && !nterm[ 1 ] ) {
+         SetValue( this, "B_ORDER", order + 1, AST__INT, "SIP max order",
+                   status );
+      } else if( nterm[ 1 ] && !nterm[ 0 ] ) {
+         SetValue( this, "A_ORDER", order, AST__INT, "SIP max order", status );
       }
 
 /* Inverse SIP distortion keywords. Loop over the two spatial axes. */
@@ -40021,7 +40046,7 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
          qmax = GetMaxJM( item, s, status );
 
 /* Loop round all combination of powers. */
-         order = 0;
+         nterm[ i ] = 0;
          for( p = 0; p <= pmax; p++ ){
             for( q = 0; q <= qmax; q++ ){
 
@@ -40031,12 +40056,22 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
                if( val != AST__BAD ) {
                   SetValue( this, FormatKey( parprefix, p, q, s, status ), &val,
                             AST__FLOAT, "SIP inverse distortion coeff", status );
-                  if( p + q > order ) order = p + q;
+                  if( p + q > order[ i + 2 ] ) order[ i + 2 ] = p + q;
+                  nterm[ i ]++;
                }
             }
          }
-         if( order > 0 ) SetValue( this, order_kwd, &order, AST__INT,
-                                   "SIP inverse max order", status );
+         if( nterm[ i ] ) SetValue( this, order_kwd, order + i + 2, AST__INT,
+                                    "SIP inverse max order", status );
+      }
+
+/* Again, store both orders if only one axis has coefficients. */
+      if( nterm[ 0 ] && !nterm[ 1 ] ) {
+         SetValue( this, "BP_ORDER", order + 3, AST__INT,
+                   "SIP inverse max order", status );
+      } else if( nterm[ 1 ] && !nterm[ 0 ] ) {
+         SetValue( this, "AP_ORDER", order + 2, AST__INT,
+                   "SIP inverse max order", status );
       }
 
 /* See if a Frame was sucessfully written to the FitsChan. */

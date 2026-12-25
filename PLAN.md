@@ -274,6 +274,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers cross terms, terms that are linear in the other axis, and headers that have coefficients for only one of the two axes.
   It covers every combination of AP_2_0, AP_0_2, BP_2_0 and BP_0_2, used as they are supplied, with and without coefficients for the forward direction, which must be undefined if there are none.
   It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead fits the forward transformation.
+  It checks that a header written by astWrite has both A_ORDER and B_ORDER if either axis has coefficients, and the same for AP_ORDER and BP_ORDER.
+  The values must be at least 2, must allow for the coefficients of every axis description, and must replace those of an old header.
 - testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
   Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
   It covers images, slits and spectra that are slices through a cube, with axes that are aligned with the pixel axes or tilted, that are constant, or that have a single pixel, two real slit spectrometers, and the fixtures `ifu.head`, `degen1.ast` and `degen-wcsaxes.head`.
