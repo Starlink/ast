@@ -7264,7 +7264,7 @@ Domain value for a SkyFrame is SKY. Since there is only one sky, you
 probably won't need to change this very often.
 
 \item[BODY]\mbox{}\\
-Identifies the domain used to describe positions on the surface of a body in the solar system, such as the Sun.
+Identifies the domain used to describe positions on the surface of a body in the solar system, such as the Sun, the Moon or a planet.
 The AST BodyFrame (\secref{ss:solarsystem}) class describes positions within this domain.
 The default Domain value for a BodyFrame is BODY, and not SKY, because these positions are not directions on the sky.
 
@@ -9262,7 +9262,8 @@ value is later set so that they become relevant.
 
 Images of the Sun use their own coordinate systems, which depend on where the observer was.
 This section describes these systems, and how to convert between them and the other celestial coordinate systems supported by the SkyFrame (\secref{ss:skyframes}).
-It also describes the BodyFrame, which represents positions on the surface of the Sun, and how to find the position that is seen in each pixel of an image.
+It also describes the BodyFrame, which represents positions on the surface of the Sun, the Moon, a planet or any other body in the solar system.
+It shows how to find the position on the Sun that is seen in each pixel of an image, and how to use maps of the Moon and planets.
 
 \subsection{\label{ss:directionsandpositions}Directions and Positions}
 
@@ -9301,12 +9302,14 @@ Because it holds a direction, a SkyFrame does not say which point on the Sun is 
 The same spot on the surface of the Sun has different helioprojective coordinates for each observer.
 
 A BodyFrame describes a position instead.
-Its two axis values give a longitude and a latitude on the surface of the Sun, in the same way as those that describe a place on the Earth.
-These are called \emph{heliographic} coordinates, and are the same for every observer.
+Its two axis values give a longitude and a latitude on the surface of a body, in the same way as those that describe a place on the Earth.
+On the Sun these are called \emph{heliographic} coordinates.
+They are the same for every observer.
 
-So use a SkyFrame to say in which direction something is seen, and a BodyFrame to say where it is on the Sun.
+So use a SkyFrame to say in which direction something is seen, and a BodyFrame to say where it is on the Sun or on another body.
 Only a SkyFrame can describe things that are seen beside the Sun and not on it, such as its outer atmosphere (the \emph{corona}), planets and stars.
-AST can convert between the two if it knows the date of the observation and the position of the observer (\secref{ss:positionsonthesun}).
+For the Sun, AST can convert between the two if it knows the date of the observation and the position of the observer (\secref{ss:positionsonthesun}).
+It cannot do this for any other body.
 
 \subsection{\label{ss:solarimages}Solar Images}
 
@@ -9565,13 +9568,47 @@ A BodyFrame is a specialised form of SkyFrame (\secref{ss:skyframes}), so it is 
 When used as a Mapping, it implements a unit transformation, exactly like a basic Frame (\secref{ss:frameasmapping}).
 
 When used as a Frame, a BodyFrame represents positions on the surface of a body in the solar system.
-The body is given by the Body attribute, and the only one that is currently supported is the Sun.
-Like a SkyFrame, it has two axes, which are a longitude and a latitude in radians, and distances are measured along great circles.
+The Body attribute holds the name of the body, which is the Sun by default.
+Any name can be given.
+AST knows the shapes of the Sun, the Moon and the planets, and the conventions that are used for them and for most of the larger moons of the other planets.
+Positions on one body cannot be converted to positions on another.
+
+Like a SkyFrame, a BodyFrame has two axes, which are a longitude and a latitude in radians, and distances are measured along great circles.
 But its positions are not directions on the sky, so the default value of its Domain attribute is ``BODY'' and not ``SKY''.
 
-Latitude is measured from the equator of the Sun, and is positive to the north.
-Longitude increases in the direction in which the Sun rotates.
-When the Sun is seen from the Earth with its north pole at the top, that is from left to right.
+Latitude is measured from the equator of the body, and is positive to the north.
+Most bodies are slightly flattened by their rotation, so there are two ways to measure it, which are selected using the LatType attribute:
+
+\begin{quote}
+\begin{description}
+
+\item[Centric]\mbox{}\\
+Planetocentric latitude, which is the default.
+This is the angle at the centre of the body between the point and the equator.
+
+\item[Graphic]\mbox{}\\
+Planetographic latitude.
+This is the angle between the plane of the equator and the line that is perpendicular to the surface at the point.
+The latitudes on maps of the Earth are of this type.
+
+\end{description}
+\end{quote}
+
+The two types are the same at the equator and at the poles.
+Between these they differ by up to 0.34 degrees on Mars, which is 20 kilometres on the surface, and by up to 3.84 degrees on Jupiter.
+AST converts one to the other using the radii of the body, which are given by the RadiusA, RadiusB and RadiusC attributes and have default values for the Sun, the Moon and the planets.
+For any other body, set the radii before you convert latitudes.
+
+Longitude can increase to the east or to the west, as given by the LonDir attribute.
+When a body is seen from the outside with its north pole at the top, east on its surface is to the right.
+The default value of LonDir depends on the body and on the type of latitude (see \secref{ss:planetarymaps}).
+
+The System attribute selects the meridian from which longitude is measured.
+Bodies other than the Sun have only one system, which is called ``FIXED'' because the meridian is fixed to the surface.
+
+The Sun is taken to be a sphere, so both types of latitude are the same, and its longitudes increase to the east, which is the direction in which it rotates.
+As seen from the Earth with north at the top, this is from left to right.
+The right hand edge of the disc is nevertheless known as the west limb, because it is on the west side of the Sun on the sky.
 There is no landmark on the Sun from which to measure longitude, like the one at Greenwich on the Earth.
 Two systems are in common use, and are selected using the System attribute:
 
@@ -9635,8 +9672,9 @@ f+
 f-
 
 Such a BodyFrame would represent Carrington longitude and latitude on the Sun.
+To describe another body, set the Body attribute, and LatType if the latitudes are planetographic, for instance with ``Body=Mars, LatType=Graphic''.
 
-The date of the observation is needed to convert between the two systems, because the Sun rotates.
+The date of the observation is needed to convert between the two systems that are used on the Sun, because the Sun rotates.
 It is given by the Epoch attribute, and is the date on which the light from the Sun reached the observer.
 The light left the Sun some minutes earlier, so the distance of the observer is needed as well.
 It is given by the attributes described in \secref{ss:solarobserver}.
@@ -9796,6 +9834,80 @@ f+
 f-
 
 The lines of the grid end at the edge of the disc.
+
+You can also outline a part of the surface, such as the area covered by a map.
+The following creates a Polygon, which is a type of Region, from the Carrington coordinates of its four corners, and draws its outline over the image:
+
+c+
+\small
+\begin{terminalv}
+AstPolygon *region;
+AstRegion *outline;
+
+...
+
+/* The Carrington coordinates of the corners, in radians. */
+const double corners[ 2 ][ 4 ] = {
+   { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
+};
+
+/* Create the region, and convert it to the pixel coordinates of the image. */
+region = astPolygon( astGetFrame( carrinfo, AST__CURRENT ), 4, 4,
+                     (const double *) corners, NULL, "SimpVertices=0" );
+outline = astMapRegion( region,
+                        astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                        astGetFrame( carrinfo, AST__BASE ) );
+
+/* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
+astAddFrame( plot, 2, astUnitMap( 2, "" ), outline );
+astBorder( plot );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      DOUBLE PRECISION CORNERS( 4, 2 )
+      INTEGER OUTLINE, REGION
+      LOGICAL HOLES
+
+*  The Carrington coordinates of the corners, in radians.
+      DATA CORNERS / 2.62D0, 2.62D0, 3.04D0, 3.04D0,
+     :               0.10D0, 0.32D0, 0.32D0, 0.10D0 /
+
+      ...
+
+*  Create the region, and convert it to the pixel coordinates of the
+*  image.
+      REGION = AST_POLYGON( AST_GETFRAME( CARRINFO, AST__CURRENT,
+     :                                    STATUS ),
+     :                      4, 4, CORNERS, AST__NULL,
+     :                      'SimpVertices=0', STATUS )
+      OUTLINE = AST_MAPREGION( REGION,
+     :                         AST_GETMAPPING( CARRINFO, AST__CURRENT,
+     :                                         AST__BASE, STATUS ),
+     :                         AST_GETFRAME( CARRINFO, AST__BASE,
+     :                                       STATUS ), STATUS )
+
+*  Draw the outline. Frame 2 in the Plot has the pixel coordinates.
+      CALL AST_ADDFRAME( PLOT, 2, AST_UNITMAP( 2, ' ', STATUS ),
+     :                   OUTLINE, STATUS )
+      HOLES = AST_BORDER( PLOT, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+List the corners in clockwise order, as seen on the Sun with north at the top.
+Listed the other way round, they describe the rest of the surface.
+The edges of the region are great circles on the Sun, which are curved in the image.
+c+
+By default, astMapRegion converts only the corners, and joins them again with straight lines.
+c-
+f+
+By default, AST\_MAPREGION converts only the corners, and joins them again with straight lines.
+f-
+For this small region, that would put the northern edge about 8 pixels away from its correct place.
+Setting the SimpVertices attribute to zero keeps the exact shape.
 
 The current Frame of the new calibration is a BodyFrame that has the date and the observer of the image, so you can change it to Stonyhurst coordinates:
 
@@ -10094,11 +10206,228 @@ f+
 To put the whole image on to the pixels of the map, give the same Mapping to AST\_RESAMPLE$<$X$>$ (see \appref{ss:functiondescriptions}).
 f-
 
+\subsection{\label{ss:planetarymaps}Maps of the Moon and Planets}
+
+A map of the surface of a planet, a moon or another small body is described by a BodyFrame in the same way as a map of the Sun.
+Here is the header of a simple map of Mars, with four pixels to a degree:
+
+\small
+\begin{terminalv}
+NAXIS   = 2
+NAXIS1  = 1440
+NAXIS2  = 720
+CTYPE1  = 'MALN-CAR'
+CTYPE2  = 'MALT-CAR'
+CUNIT1  = 'deg'
+CUNIT2  = 'deg'
+CRPIX1  = 720.5
+CRPIX2  = 360.5
+CRVAL1  = 180.0
+CRVAL2  = 0.0
+CDELT1  = -0.25
+CDELT2  = 0.25
+WCSNAME = 'Mars planetographic, positive west'
+A_RADIUS= 3396190.0
+B_RADIUS= 3396190.0
+C_RADIUS= 3376200.0
+\end{terminalv}
+\normalsize
+
+The first two letters of the CTYPE values stand for the body.
+Those for the Moon are ``SE'', and the others are listed in \secref{ss:fitswcsplanets}.
+The last three keywords give the radii of the body in metres.
+WCSNAME is only a name in most headers, but it is important here.
+Nothing else in the header says which type of latitude was used, or in which direction longitude increases.
+
+If you read this header as described in \secref{ss:howtoreadwcs}, the current Frame of the FrameSet is a BodyFrame with a Body value of ``Mars'', a LatType of ``Graphic'' and a LonDir of ``West''.
+You can use the FrameSet to find the coordinates of a pixel, and set these attributes to convert them to planetocentric coordinates:
+
+c+
+\small
+\begin{terminalv}
+const char *xtext, *ytext;
+double x, y, xw, yw;
+
+...
+
+/* Find the planetographic coordinates of the pixel. */
+x = 905.5;
+y = 436.5;
+astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( mapinfo, 1, xw );
+ytext = astFormat( mapinfo, 2, yw );
+
+...
+
+/* Change the calibration to planetocentric coordinates, and transform the
+   pixel again. */
+astSet( mapinfo, "LatType=Centric, LonDir=East" );
+astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( mapinfo, 1, xw );
+ytext = astFormat( mapinfo, 2, yw );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CHARACTER * ( 20 ) XTEXT, YTEXT
+      DOUBLE PRECISION X( 1 ), Y( 1 ), XW( 1 ), YW( 1 )
+
+      ...
+
+*  Find the planetographic coordinates of the pixel.
+      X( 1 ) = 905.5D0
+      Y( 1 ) = 436.5D0
+      CALL AST_TRAN2( MAPINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( MAPINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( MAPINFO, 2, YW( 1 ), STATUS )
+
+      ...
+
+*  Change the calibration to planetocentric coordinates, and transform
+*  the pixel again.
+      CALL AST_SET( MAPINFO, 'LatType=Centric, LonDir=East', STATUS )
+      CALL AST_TRAN2( MAPINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( MAPINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( MAPINFO, 2, YW( 1 ), STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The first pair of strings is ``133.7500'' and ``19.0000'', which is a longitude of 133.75 degrees west, close to the volcano Olympus Mons.
+The second is ``-133.7500'' and ``18.7927''.
+This longitude is a whole turn less than 226.25 degrees east.
+c+
+Use astNorm if you want longitudes between 0 and 360 degrees.
+c-
+f+
+Use AST\_NORM if you want longitudes between 0 and 360 degrees.
+f-
+The latitude was converted using the radii in the header.
+
+A map with equal steps in planetographic latitude does not have equal steps in planetocentric latitude, unless the body is a sphere, so a FITS header cannot describe it with planetocentric latitudes.
+c+
+If you give the calibration that was changed above to astWrite, and the Encoding attribute of the FitsChan is FITS-WCS, it writes nothing and returns zero.
+c-
+f+
+If you give the calibration that was changed above to AST\_WRITE, and the Encoding attribute of the FitsChan is FITS-WCS, it writes nothing and returns zero.
+f-
+This is so even for the few maps that a header could describe, such as a gnomonic map centred on a pole, unless the FitsChan has the NAXIS$i$ cards that give the size of the map.
+With the NATIVE encoding, which is the default for an empty FitsChan, any calibration can be written, but only AST can read it.
+To write a FITS-WCS header, first change it back to the type of latitude with which the map was made:
+
+c+
+\small
+\begin{terminalv}
+astSet( mapinfo, "LatType=Graphic, LonDir=West" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( MAPINFO, 'LatType=Graphic, LonDir=West', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The header that AST writes for such a map always gives the type of latitude and the direction of longitude in the value of WCSNAME.
+
+To draw a grid over a map, give its calibration to a Plot as described in \secref{ss:howtoplotgrid}.
+Two maps of the same body are aligned in the ``BODY'' domain, which is the Domain of a BodyFrame.
+If
+c+
+``mapinfo1'' and ``mapinfo2''
+c-
+f+
+MAPINFO1 and MAPINFO2
+f-
+are the calibrations of the maps, the following finds the pixel in the second map that corresponds to a given pixel in the first:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Make the pixel coordinates of each map current. */
+astInvert( mapinfo1 );
+astInvert( mapinfo2 );
+
+/* Align the maps on the surface of the body, and transform a position. */
+cvt = astConvert( mapinfo1, mapinfo2, "BODY" );
+if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Make the pixel coordinates of each map current.
+      CALL AST_INVERT( MAPINFO1, STATUS )
+      CALL AST_INVERT( MAPINFO2, STATUS )
+
+*  Align the maps on the surface of the body, and transform a position.
+      CVT = AST_CONVERT( MAPINFO1, MAPINFO2, 'BODY', STATUS )
+      IF( CVT .NE. AST__NULL ) THEN
+         CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+AST allows for any difference in the type of latitude or in the direction of longitude.
+c+
+If the maps are of different bodies, astConvert returns a null pointer.
+c-
+f+
+If the maps are of different bodies, AST\_CONVERT returns AST\_\_NULL.
+f-
+This is only so if ``BODY'' is the only domain in the list.
+Do not use the list ``SKY,PIXEL,GRID'' that is given for images of the sky in \secref{ss:registeringimages}.
+It does not contain ``BODY'', so each pixel of the first map would be matched with the pixel that has the same coordinates in the second, even if both maps are of the same body.
+
+\subsubsection{The Direction of Longitude}
+
+If LonDir is not set, AST follows the recommendations of the International Astronomical Union (IAU), which depend on the type of latitude:
+
+\begin{itemize}
+
+\item Longitudes that are used with planetocentric latitudes increase to the east on every body.
+
+\item Longitudes that are used with planetographic latitudes increase in the direction that makes the longitude at the centre of the disc grow with time, as seen by a distant observer.
+So the direction depends on which way the body rotates.
+It is to the west for Mercury, Mars, Jupiter, Saturn, Neptune and most of their moons, and to the east for Venus, Uranus and its moons, which rotate the other way.
+
+\item The Sun, the Earth and the Moon are exceptions to this rule.
+Their longitudes increase to the east with both types of latitude.
+
+\item The rule is not used for dwarf planets, asteroids and comets.
+Their longitudes also increase to the east with both types of latitude.
+
+\end{itemize}
+
+The same place on Mars therefore has a planetographic longitude of 133.75 degrees and a planetocentric longitude of 226.25 degrees.
+The direction is part of the coordinates, and not only a matter of how they are displayed.
+Always state it when you give a planetographic longitude.
+
+When AST reads a header, it takes the latitudes to be planetocentric if WCSNAME contains ``centric'', as in ``planetocentric'' or ``bodycentric'', and planetographic if it does not.
+It takes the direction from the word ``east'' or ``west'' in WCSNAME.
+If neither word is there, or if both are, LonDir is left unset, and the direction is the one given above.
+
 \subsection{\label{ss:solarpitfalls}Points to Watch}
 
 \begin{itemize}
 
-\item \textbf{Positions off the disc.}
+\item \textbf{Positions off the disc of the Sun.}
 A pixel that does not show the surface of the Sun has no position on it, so its heliographic coordinates are returned as AST\_\_BAD.
 In the other direction, the same value is returned for a point on the far side of the Sun, which the observer cannot see.
 What is seen in every other pixel is taken to be on the surface, at the distance from the centre of the Sun given by the SunRadius attribute.
@@ -10176,6 +10505,69 @@ f-
 \item \textbf{Writing more than one description.}
 A FITS header has room for only one date and one observer.
 When a FrameSet is written to a FITS header, any Frame that holds helioprojective or Stonyhurst coordinates, other than the current Frame, is left out if its date or observer would be changed by this (see \secref{ss:fitswcssolar}).
+In the same way, a header has room for the radii and the name of only one body (see \secref{ss:fitswcsplanets}).
+
+\item \textbf{Maps that do not give the direction of longitude.}
+Some software writes maps with planetographic latitudes in which longitude increases to the east, and does not say so in the header.
+AST then uses the direction that the IAU recommends, which is to the west on Mars, and gives a longitude that is wrong when it is converted to another direction or aligned with another map.
+When a header has planetographic latitudes and does not give the direction, AST issues a ``NoLonDir'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}) if the recommended direction is to the west, or if the body is a satellite that it does not know.
+The warning begins with this text:
+
+\small
+\begin{terminalv}
+The header does not say whether longitudes on Mars increase to the east
+or to the west, which should be stated by keyword WCSNAME.
+\end{terminalv}
+\normalsize
+
+If you know that the longitudes in the header increase to the east, correct the BodyFrame:
+
+c+
+\small
+\begin{terminalv}
+AstFrame *frame;
+
+...
+
+frame = astGetFrame( mapinfo, AST__CURRENT );
+astSet( frame, "LonDir=East" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER FRAME
+
+      ...
+
+      FRAME = AST_GETFRAME( MAPINFO, AST__CURRENT, STATUS )
+      CALL AST_SET( FRAME, 'LonDir=East', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+This changes the meaning of the longitudes, and leaves the longitude of each pixel as it was.
+Do not set LonDir in the FrameSet itself.
+That has the opposite effect, because a FrameSet converts the coordinates of its pixels when one of these attributes is changed.
+In the example, it would change 133.75 degrees west to 226.25 degrees east, which is the same place.
+
+\item \textbf{Maps of dwarf planets, asteroids and comets.}
+Longitudes on these bodies always increase to the east by default, whichever way the body rotates.
+Some older maps of them do not follow this, and AST does not issue a warning about them.
+So check how such a map was made if its header does not give the direction.
+
+\item \textbf{Maps with no name for the body.}
+The CTYPE values of a map of an asteroid begin with ``ASLN'' and ``ASLT'', and only the OBJECT keyword says which asteroid it is.
+Without this keyword, AST sets the Body attribute to ``AS''.
+Two maps like this appear to be of the same body and can be aligned with each other, even if they show different asteroids.
+The same is true of maps of satellites, dwarf planets and comets.
+
+\item \textbf{The longitude systems of Jupiter.}
+Three systems of longitude are used for Jupiter, known as System I, II and III.
+They rotate at different rates, because the clouds near the equator move faster than those elsewhere, and faster than the interior of the planet.
+A FITS header does not say which of them was used, so AST cannot tell them apart, and aligns two maps that use different ones as if they were the same.
+The same is true of the systems used for Saturn.
 
 \end{itemize}
 
@@ -19222,8 +19614,8 @@ celestial axes to degrees, unless the axis uses the ``-TAB'' algorithm.
 Assumed to be 'degrees' if absent, or, with a ``BadUnit'' warning, if not
 a unit of angle.}{Not written for celestial axes, whose values are always
 in degrees, except that a card already present is changed to ``deg'', and
-that it is always written for solar axes (see
-\secref{ss:fitswcssolar}).}
+that it is always written for solar and planetary axes (see
+\secref{ss:fitswcssolar} and \secref{ss:fitswcsplanets}).}
 
 \fitskey{PV\emph{i\_ma}}{Used to create the pixel to WCS Mapping (values
 are stored as attributes of a WcsMap within this Mapping).}{Values are
@@ -19336,6 +19728,82 @@ If the primary description has Carrington coordinates, the observer that is writ
 
 If the FitsChan already has cards for another observer, they are changed to describe the observer that is written, or removed if that observer is on the Earth.
 OBSGEO-X, OBSGEO-Y and OBSGEO-Z cards are removed as well if it is the centre of the Earth.
+But if the header in the FitsChan has not been read, any alternate description in it that is not replaced stays there, and is then read with the new observer.
+To avoid this, read the old header first, or write to an empty FitsChan.
+
+\subsubsection{\label{ss:fitswcsplanets}Planetary Coordinates}
+Maps of the Moon, the planets and other bodies use the CTYPE values and the keywords for the radii that were proposed by Marmo et al.\ (2018, \emph{Earth and Space Science}, 5, 640).
+The first two characters of CTYPE identify the body:
+
+\begin{center}
+\begin{tabular}{|l|l||l|l||l|l|}
+\hline
+\textbf{Code} & \textbf{Body} & \textbf{Code} & \textbf{Body} &
+\textbf{Code} & \textbf{Body} \\ \hline
+ME & Mercury & JU & Jupiter & ST & A satellite other than the Moon \\
+VE & Venus & SA & Saturn & AS & An asteroid \\
+EA & The Earth & UR & Uranus & DW & A dwarf planet \\
+SE & The Moon & NE & Neptune & CO & A comet \\
+MA & Mars & & & & \\ \hline
+\end{tabular}
+\end{center}
+
+They are followed by ``LN'' for a longitude axis or ``LT'' for a latitude axis.
+Table \ref{tab:fitsplanets} describes the use made by AST of the keywords that have a special meaning for these axes (see also \secref{ss:planetarymaps}).
+
+\begin{table}[htbp]
+\begin{tabular}{|l|p{1.65in}|p{1.65in}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Read}}
+& \multicolumn{1}{c|}{\textbf{Write}} \\ \hline
+
+\fitskey{CTYPE\emph{ia}}{Gives a BodyFrame with a System of ``FIXED'', and
+sets its Body and BodyCode attributes.}{Determined by the BodyCode attribute.
+Nothing is written for a BodyFrame whose BodyCode is not one of those listed
+above.}
+
+\fitskey{CUNIT\emph{ia}}{Used as for any celestial axis.}{Always written.}
+
+\fitskey{WCSNAME\emph{a}}{Used to set the Title and LatType attributes of the
+BodyFrame, and LonDir if it gives a direction. The Domain is not set.}{Always written. Holds the
+Title, if it has been set and gives the correct LatType and LonDir. Otherwise
+holds text such as ``Mars planetographic, positive west''.}
+
+\fitskey{A\_RADIUS, B\_RADIUS, C\_RADIUS}{Used to set the RadiusA, RadiusB and
+RadiusC attributes. Ignored if A\_RADIUS or C\_RADIUS is missing. If only
+B\_RADIUS is missing, A\_RADIUS is used in its place.}{Written, in
+metres, if all three radii are known. If they are not, any cards already present
+are removed.}
+
+\fitskey{OBJECT}{Gives the name of the body if the code is ST, AS, DW or CO.
+Not used for any other code.}{Written only for these four codes, if the header
+does not already hold the name of the body.}
+
+\hline
+\end{tabular}
+\vspace{3.mm}
+\caption{Use of keywords for maps of the Moon, planets and other bodies}
+\label{tab:fitsplanets}
+\end{table}
+
+If the value of a radius is not usable, or if some of the radii are missing, a ``BadBody'' warning is issued.
+The same warning is issued if OBJECT is needed but is blank, or is the name of a known body that has another code.
+The Body attribute is then set to the two letters of the code, as it is if there is no OBJECT keyword.
+
+Any date in the header sets the Epoch attribute, but no conversion depends on it.
+RADESYS and EQUINOX are not written, and have no effect when they are read.
+The keywords that describe an observer of the Sun are neither read nor written.
+
+The text that is written to WCSNAME always contains ``bodycentric'' if the latitudes are planetocentric, because some other software looks for this word.
+So a Title such as ``Planetocentric, positive east'' is replaced by the standard text.
+
+The radii and OBJECT have no alternate form, so when writing a FrameSet, an alternate description of a body is left out if the header would give it other radii or another name.
+An alternate description of the same body with another type of latitude or another direction of longitude can be written, and has its own WCSNAME.
+
+If the FitsChan already holds a header that has not been read, any alternate description in it that is not replaced stays there, and is then read with the new radii and the new OBJECT.
+To avoid this, read the old header first, or write to an empty FitsChan.
+
+A map in which the Mapping from pixel coordinates to the BodyFrame is linear is written with a ``CAR'' projection, as described for the Sun in \secref{ss:fitswcssolar}.
 
 \subsubsection{Requirements for a Successful Write Operation}
 When writing a FrameSet in which the WCS
