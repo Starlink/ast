@@ -74,6 +74,12 @@
 #define AST__BODYFIX     101
 #define AST__STONYHURST  102
 
+/* Values returned by astBodyVersusSky. */
+#define AST__NOPAIR      0       /* A Frame is on neither the sky nor a body */
+#define AST__NOBODY      1       /* Both Frames are on the sky only */
+#define AST__LIKE        2       /* Like can be matched with like */
+#define AST__UNLIKE      3       /* A body would be matched with the sky */
+
 /* Define constants used to size global arrays in this module. */
 #define AST__BODYFRAME_GETTITLE_BUFF_LEN 200
 
@@ -169,6 +175,7 @@ const char *astGetBody_( AstBodyFrame *, int * );
 int astTestBody_( AstBodyFrame *, int * );
 void astClearBody_( AstBodyFrame *, int * );
 void astSetBody_( AstBodyFrame *, const char *, int * );
+int astBodyVersusSky_( AstFrame *, AstFrame *, int * );
 #endif
 
 /* Function interfaces. */
@@ -229,6 +236,8 @@ astINVOKE(V,astTestBody_(astCheckBodyFrame(this),STATUS_PTR))
 astINVOKE(V,astClearBody_(astCheckBodyFrame(this),STATUS_PTR))
 #define astSetBody(this,value) \
 astINVOKE(V,astSetBody_(astCheckBodyFrame(this),value,STATUS_PTR))
+#define astBodyVersusSky(frame1,frame2) \
+astINVOKE(V,astBodyVersusSky_(astCheckFrame(frame1),astCheckFrame(frame2),STATUS_PTR))
 
 #endif
 #endif
