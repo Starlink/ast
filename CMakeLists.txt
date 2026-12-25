@@ -992,6 +992,7 @@ set(AST_SOURCES
     src/unit.c
     src/unitmap.c
     src/unitnormmap.c
+    src/vmath.c
     src/wcsmap.c
     src/winmap.c
     src/xml.c
@@ -1083,6 +1084,28 @@ if(AST_BUILD_FORTRAN)
             PROPERTIES COMPILE_OPTIONS "-Wno-missing-prototypes")
     endif()
 endif()
+
+# The kernels in vmath.c need the compiler to follow their arithmetic exactly
+# as written, without fusing or rearranging it, and to be free to vectorise
+# it.  Each option is used if the compiler accepts it.  -fno-fast-math comes
+# first because it resets the others in Clang.  AST_VMATH_FLAGS is also used
+# by the test program that compiles vmath.c for itself.
+set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
+    -ffp-contract=off -ftree-vectorize)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # GCC's -O2 otherwise vectorises only the simplest loops.
+    list(APPEND _ast_vmath_candidates -fvect-cost-model=dynamic)
+endif()
+set(AST_VMATH_FLAGS)
+foreach(_flag IN LISTS _ast_vmath_candidates)
+    string(MAKE_C_IDENTIFIER "AST_HAVE${_flag}" _have)
+    check_c_compiler_flag(${_flag} ${_have})
+    if(${_have})
+        list(APPEND AST_VMATH_FLAGS ${_flag})
+    endif()
+endforeach()
+set_source_files_properties(src/vmath.c PROPERTIES
+    COMPILE_OPTIONS "${AST_VMATH_FLAGS}")
 
 add_library(ast SHARED ${AST_SOURCES})
 add_library(ast-static STATIC ${AST_SOURCES})

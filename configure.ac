@@ -322,6 +322,28 @@ AC_CHECK_SIZEOF(long)
 AC_CHECK_SIZEOF(long long)
 
 
+# The kernels in src/vmath.c need the compiler to follow their arithmetic
+# exactly as written, without fusing or rearranging it, and to be free to
+# vectorise it. Use each of these options that the compiler accepts.
+# -fno-fast-math comes first because it resets the others in Clang. Options
+# in the user's CFLAGS follow these on the command line and so override them:
+# vmath.c detects -ffast-math and uses the platform's libm, but it cannot
+# detect -ffp-contract=fast, with which the testvmath test fails.
+VMATH_CFLAGS=
+ast_vmath_save_CFLAGS="$CFLAGS"
+for ast_flag in -fno-fast-math -fno-math-errno -fno-trapping-math \
+                -ffp-contract=off -ftree-vectorize \
+                -fvect-cost-model=dynamic; do
+  AC_MSG_CHECKING([whether $CC accepts $ast_flag])
+  CFLAGS="$ast_vmath_save_CFLAGS -Werror $ast_flag"
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+    [AC_MSG_RESULT([yes])
+     VMATH_CFLAGS="$VMATH_CFLAGS $ast_flag"],
+    [AC_MSG_RESULT([no])])
+done
+CFLAGS="$ast_vmath_save_CFLAGS"
+AC_SUBST([VMATH_CFLAGS])
+
 # Decide how to get the name of the curently executing function.
 # -------------------------------------------------------------
 AC_DEFUN([CIT_FUNCTIONSTRING], [

@@ -24,6 +24,10 @@ DIST_MANIFEST
 # Inputs for the C and Fortran test programs.
 programs/
 
+# The results of the Rust port's trigonometric kernels, which testvmath and
+# testsphmapblock compare with this library's.
+vmath/
+
 # The STC-S corpus: each document, its reading expectations and, for those
 # the CDS MOC library reads, its MOC.  The StcsChan tests read it.
 stcs/

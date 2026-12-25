@@ -108,6 +108,7 @@ C_TESTS = \
     testchanroundtrip \
     testplotclip \
     testplotcopy \
+    testvmath \
     testpolymapblock \
     testmatrixmapblock \
     testchebymapblock \
@@ -210,6 +211,11 @@ testplotclip_SOURCES   = testplotclip.c
 testplotclip_LDADD     = $(CTEST_LDADD)
 testplotcopy_SOURCES   = testplotcopy.c
 testplotcopy_LDADD     = $(CTEST_LDADD)
+# testvmath compiles src/vmath.c for itself, to reach its private kernels, and
+# so needs the options the library's copy has.
+testvmath_SOURCES = testvmath.c
+testvmath_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
+testvmath_LDADD = $(LIBM)
 testpolymapblock_SOURCES = testpolymapblock.c
 testpolymapblock_LDADD   = $(CTEST_LDADD)
 testmatrixmapblock_SOURCES = testmatrixmapblock.c

@@ -328,6 +328,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   Check B samples every line found across the plotting area and requires a segment of the same line within 2 Tol of each visible sample, and requires every multiple of the gap between the outermost lines to be a line.
   The row's level (gate, residual, report) says which checks may fail it; GRIDGEOM_DROP removes the longest polyline first as a self-test of check B.
 - gen_proj_heads — writes the headers of the projection sweep under fixtures/plot/proj and prints the matching rows of geometry.txt; the headers are committed and this program exists so that they can be regenerated.
+- testvmath — the vectorisable arctangent, sine and cosine in src/vmath.c.
+  It compares them bit for bit with the Rust port's (fixtures/vmath/kernels.txt) and to 1 ULP with double-double references, and checks the limits of the arguments they accept.
 - testpolymapblock — a PolyMap must give the same results however many points it transforms at once.
   Sixteen or more points go through the blocked loop (points innermost) and fewer through the per-point loop; the test transforms the same points both ways and requires bit-for-bit agreement for a degree-2 PolyMap over several blocks, bad inputs at block edges and the rule that an output is bad only if a term uses a non-zero power of the bad input, an unused input full of bad values, a one-dimensional PolyMap, a bad coefficient, the inverse coefficients through Invert, the iterative inverse, a ChebyMap, fifteen and sixteen points, and a transformation in place.
 - testmatrixmapblock — a MatrixMap must give the same results however many points it transforms at once.
