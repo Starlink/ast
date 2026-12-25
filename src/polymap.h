@@ -116,6 +116,10 @@
 *        Add the protected virtual methods astGetJacobian, astLinearGuess
 *        and astIterInverse, so that a subclass can supply its own
 *        Jacobian, initial guess and iterative inverse algorithm.
+*     2-DEC-2026 (TIMJ):
+*        The astPolyPowers macro names its point argument "point", as its
+*        expansion does. It was named "offset", so the macro could only be
+*        used where a variable called "point" was in scope.
 *-
 */
 
@@ -369,7 +373,7 @@ astShowPoly_(astCheckPolyMap(this),STATUS_PTR)
         astINVOKE(V,astIterInverse_(astCheckPolyMap(this),out,result,STATUS_PTR))
 #define astMergeShift(this,shift,before,force) \
         astINVOKE(O,astMergeShift_(astCheckPolyMap(this),astCheckShiftMap(shift),before,force,STATUS_PTR))
-#define astPolyPowers(this,work,ncoord,mxpow,ptr,offset,fwd) \
+#define astPolyPowers(this,work,ncoord,mxpow,ptr,point,fwd) \
         astINVOKE(V,astPolyPowers_(astCheckPolyMap(this),work,ncoord,mxpow,ptr,point,fwd,STATUS_PTR))
 #define astFitPoly1DInit(this,forward,table,data,scales) \
         astINVOKE(V,astFitPoly1DInit_(astCheckPolyMap(this),forward,table,data,scales,STATUS_PTR))
