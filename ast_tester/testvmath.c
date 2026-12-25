@@ -380,14 +380,14 @@ static void test_sincos_ulp( void ) {
 static void test_atan2_limits( void ) {
    double big = ldexp( 1.0, 511 ), least = ldexp( 1.0, -967 );
    double p55 = ldexp( 1.0, 55 ), p62 = ldexp( 1.0, 62 );
-   double m960 = ldexp( 1.0, -960 ), q996 = ldexp( 1.0, 510 - 996 );
+   double m960 = ldexp( 1.0, -960 ), p510 = ldexp( 1.0, 510 );
    struct { double y, x; int ok; } cases[] = {
       { big, 1.0, 0 }, { 1.0, big, 0 },
       { step( big, -1 ), 1.0, 1 }, { 1.0, step( big, -1 ), 1 },
       { least, 1.0, 1 }, { step( least, -1 ), 1.0, 0 },
 
-/* The quotient at 2^996. */
-      { ldexp( 1.0, 510 ), q996, 0 }, { step( ldexp( 1.0, 510 ), -1 ), q996, 1 },
+/* The quotient at 2^511. */
+      { p510, 0.5, 0 }, { step( p510, -1 ), 0.5, 1 },
 
 /* The quotient at the least normal double. */
       { least, p55, 1 }, { least, step( p55, -1 ), 1 },
@@ -395,7 +395,7 @@ static void test_atan2_limits( void ) {
       { m960, step( p62, 1 ), 0 },
 
       { 1.0E-300, -1.0E300, 0 }, { 1.0E-300, 1.0, 0 }, { 1.0, 1.0E300, 0 },
-      { 1.0E300, 1.0, 0 }, { 1.0E-280, -1.0E10, 1 }, { 1.0E150, 1.0E-5, 1 },
+      { 1.0E300, 1.0, 0 }, { 1.0E-280, -1.0E10, 1 }, { 1.0E150, 1.0E-3, 1 },
       { 0.0, 1.0, 0 }, { 1.0, 0.0, 0 }, { HUGE_VAL, 1.0, 0 },
       { 1.0, HUGE_VAL, 0 }, { NAN, 1.0, 0 }, { 1.0, NAN, 0 } };
 
@@ -628,6 +628,22 @@ static void test_block_bad( void ) {
    }
 }
 
+/* Good points raise no exception that a program may trap, however large the
+   ratio of their coordinates. */
+static void test_block_quiet( void ) {
+   static const double v[ 7 ] = { 0.0, 5.0E-324, 1.0E-300, 1.0E-160, 0.5, 1.0,
+                                  1.0E150 };
+   for( int i = 0; i < 7*7*7; i++ ) {
+      volatile double x = v[ i % 7 ], y = v[ ( i/7 ) % 7 ], z = v[ i/49 ];
+      double vx = x, vy = y, vz = z, lon, lat;
+      feclearexcept( FE_ALL_EXCEPT );
+      astVmathCartToSph( 1, BAD, 1.5, &vx, &vy, &vz, &lon, &lat );
+      if( fetestexcept( TRAPS ) ) {
+         fail( "test_block_quiet", "exceptions", vx, vy, 1.0, 0.0 );
+      }
+   }
+}
+
 /* The poles have the supplied longitude. The zero vector is at (0,0). */
 static void test_block_poles( void ) {
    double x[ 4 ] = { 0.0, 1.0E-14, 0.0, 0.0 }, y[ 4 ] = { 0.0 };
@@ -733,6 +749,7 @@ int main( void ) {
    test_single_value();
    test_block_values();
    test_block_bad();
+   test_block_quiet();
    test_block_poles();
 
    if( nfail == 0 ) {

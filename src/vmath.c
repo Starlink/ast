@@ -161,8 +161,6 @@
 /* Powers of two used to test the ranges of arguments. */
 #define TWO_511    6.703903964971298549787012499102923e+153
 #define TWO_M511   1.491668146240041348658193063092585e-154
-#define TWO_498    8.183476519740354675033950804568998e+149
-#define TWO_M498   1.221974545399841872820791757285446e-150
 #define TWO_M967   8.016673440035891e-292
 
 #if !VMATH_LIBM_ONLY
@@ -369,9 +367,9 @@ static VMATH_INLINE int Atan2InRange( double ay, double ax ) {
 *  Description:
 *     "ay" and "ax" are the magnitudes of the arguments. No test depends on
 *     another, so that a loop can be vectorised, which means that all of them
-*     are evaluated. None overflows if both arguments are below 2^512.
+*     are evaluated. None overflows if both arguments are below 2^511.
 */
-   return ( ay >= TWO_M967 ) & ( ay*TWO_M498 < ax*TWO_498 ) &
+   return ( ay >= TWO_M967 ) & ( ay < ax*TWO_511 ) &
           ( ay*TWO_511 >= ax*TWO_M511 );
 }
 
@@ -394,11 +392,15 @@ static VMATH_INLINE int Atan2Covers( double y, double x ) {
 *     for the rounding of "q", and "q" must be a normal number, and so at
 *     least 2^-1022.
 *
+*     "q" must also be below 2^511, which is lower than the split needs, so
+*     that its square does not overflow in AtanNonNeg.
+*
 *     The limits on "q" are tested without a division, by scaling |y| and |x|
-*     by powers of two. Each scale factor is divided between the two sides so
-*     that neither can overflow, given that both arguments are below 2^511.
-*     That limit is lower than the kernel needs, but is the one above which
-*     the square of a coordinate may overflow.
+*     by powers of two. The scale factor for the lower limit is divided
+*     between the two sides, so that nothing can overflow given that both
+*     arguments are below 2^511. That limit too is lower than the split
+*     needs, but is the one above which the square of a coordinate may
+*     overflow.
 *
 *     Zeros, infinities and NaNs fail these tests.
 */

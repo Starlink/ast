@@ -88,7 +88,7 @@ Four things differ from the Rust source:
   Rust's `atan2_covers` multiplies by 2^996 and 2^1022, which overflows for ordinary values and would raise an exception.
   Split each scale factor between the two sides of the comparison.
   A vector with a component of magnitude 2^511 or more is rejected before anything is squared.
-  Below that limit the C predicate accepts exactly the pairs that Rust's does.
+  Below that limit the C predicate accepts the pairs that Rust's does, except that |y/x| must be below 2^511 rather than 2^996, so that its square does not overflow.
 - **Fused multiply-add.**
   `fma` is used throughout the kernels, by explicit calls, where the processor has it in hardware (arm64, or x86-64 with FMA).
   Elsewhere each operation is rounded separately, and the quotient's residual comes from Dekker's product, which gives the same bits as `fma`.
