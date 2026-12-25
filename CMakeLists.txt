@@ -334,6 +334,24 @@ check_c_source_compiles("
     int main() { const char* name = __FUNCTION__; return 0; }
 " HAVE___FUNCTION__)
 
+# Can a function be compiled for AVX2 and FMA, and the processor asked whether
+# it has them? If so, vmath.c holds a second build of its loops for x86-64
+# processors that do.
+check_c_source_compiles("
+    #if !defined( __x86_64__ )
+    #error not x86-64
+    #endif
+    static __attribute__((target(\"avx2,fma\"))) double f( double a ) {
+        return __builtin_fma( a, a, a );
+    }
+    int main( int argc, char **argv ) {
+        (void) argv;
+        if( __builtin_cpu_supports( \"avx2\" ) &&
+            __builtin_cpu_supports( \"fma\" ) ) return f( argc ) < 0.0;
+        return 0;
+    }
+" HAVE_VMATH_AVX2)
+
 # Test for the non-ANSI sscanf behaviour
 check_c_source_compiles("
     #include <stdio.h>

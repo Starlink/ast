@@ -51,6 +51,10 @@
 /* The sscanf shows the non-ANSI behaviour reported by Bill Joye */
 #cmakedefine HAVE_NONANSI_SSCANF 1
 
+/* Define if functions can be compiled for AVX2 and FMA, and chosen at run
+   time */
+#cmakedefine HAVE_VMATH_AVX2 1
+
 /* Variable holding current function name. */
 #cmakedefine01 HAVE___FUNC__
 #cmakedefine01 HAVE___FUNCTION__

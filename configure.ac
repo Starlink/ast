@@ -347,6 +347,25 @@ done
 CFLAGS="$ast_vmath_save_CFLAGS"
 AC_SUBST([VMATH_CFLAGS])
 
+# Can a function be compiled for AVX2 and FMA, and the processor asked whether
+# it has them? If so, vmath.c holds a second build of its loops for x86-64
+# processors that do.
+AC_MSG_CHECKING([whether $CC can choose AVX2 and FMA at run time])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#if !defined( __x86_64__ )
+#error not x86-64
+#endif
+static __attribute__((target("avx2,fma"))) double f( double a ) {
+  return __builtin_fma( a, a, a );
+}]], [[
+  if( __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" ) )
+    return f( 2.0 ) < 0.0;]])],
+  [AC_MSG_RESULT([yes])
+   AC_DEFINE([HAVE_VMATH_AVX2], [1],
+             [Define if functions can be compiled for AVX2 and FMA, and
+              chosen at run time])],
+  [AC_MSG_RESULT([no])])
+
 # Decide how to get the name of the curently executing function.
 # -------------------------------------------------------------
 AC_DEFUN([CIT_FUNCTIONSTRING], [

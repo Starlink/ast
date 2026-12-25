@@ -608,6 +608,49 @@ static void test_block_poles( void ) {
    }
 }
 
+#if HAVE_VMATH_AVX2 && VMATH_USE_AVX2
+
+/* The build for AVX2 and FMA gives the same bits as the baseline build. */
+static void test_builds_agree( void ) {
+   static double p[ 3 ][ NB ], a[ 3 ][ NB ], b[ 3 ][ NB ];
+
+   if( !HaveAvx2() ) {
+      printf( " This processor has no AVX2 and FMA, so the two builds were "
+              "not compared\n" );
+      return;
+   }
+   seed = 3;
+   for( int k = 0; k < 4000; k++ ) {
+      for( int j = 0; j < 3; j++ ) {
+         for( int i = 0; i < NB; i++ ) {
+            p[ j ][ i ] = ( k & 1 ) ? spread() : 6.0*( uniform() - 0.5 );
+         }
+      }
+
+/* Include some special points. */
+      p[ k % 3 ][ k % NB ] = BAD;
+      p[ ( k + 1 ) % 3 ][ ( k + 100 ) % NB ] = 0.0;
+      CartToSphBase( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], a[ 0 ], a[ 1 ] );
+      CartToSphAvx2( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], b[ 0 ], b[ 1 ] );
+      for( int i = 0; i < NB; i++ ) {
+         expect( "test_builds_agree", "longitude", k, i, b[ 0 ][ i ],
+                 a[ 0 ][ i ] );
+         expect( "test_builds_agree", "latitude", k, i, b[ 1 ][ i ],
+                 a[ 1 ][ i ] );
+      }
+      SphToCartBase( NB, BAD, p[ 0 ], p[ 1 ], a[ 0 ], a[ 1 ], a[ 2 ] );
+      SphToCartAvx2( NB, BAD, p[ 0 ], p[ 1 ], b[ 0 ], b[ 1 ], b[ 2 ] );
+      for( int j = 0; j < 3; j++ ) {
+         for( int i = 0; i < NB; i++ ) {
+            expect( "test_builds_agree", j == 0 ? "x" : j == 1 ? "y" : "z",
+                    k, i, b[ j ][ i ], a[ j ][ i ] );
+         }
+      }
+   }
+   printf( " The AVX2 and baseline builds were compared\n" );
+}
+#endif
+
 int main( void ) {
 #if !VMATH_LIBM_ONLY
    test_rust_bits();
@@ -616,6 +659,9 @@ int main( void ) {
    test_atan2_limits();
    test_sincos_limits();
    test_covers_quiet();
+#if HAVE_VMATH_AVX2 && VMATH_USE_AVX2
+   test_builds_agree();
+#endif
 #else
    printf( " This build uses the platform's libm in place of the kernels\n" );
 #endif

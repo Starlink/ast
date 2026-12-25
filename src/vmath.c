@@ -17,6 +17,9 @@
 *     rounded. The kernels never use the platform's libm, so their results
 *     are the same on every platform. Other arguments must be given to libm.
 *
+*     On x86-64 the loops are compiled twice, for any processor and for those
+*     with AVX2 and FMA, and the choice is made when they are used.
+*
 *     The kernels are a translation of those in the Rust port of AST
 *     (starlink-astrs, crates/starlink-ast/src/vmath), and give the same
 *     bits. Both use the algorithms and constants of fdlibm, by way of musl,
@@ -117,6 +120,16 @@
 #define VMATH_HAS_FMA 1
 #else
 #define VMATH_HAS_FMA 0
+#endif
+
+/* Whether to hold a second build of the loops, for x86-64 processors with AVX2
+   and FMA. There is no need if this file is being compiled for only such
+   processors. */
+#if HAVE_VMATH_AVX2 && defined( __x86_64__ ) && !VMATH_LIBM_ONLY && \
+    !( defined( __AVX2__ ) && defined( __FMA__ ) )
+#define VMATH_USE_AVX2 1
+#else
+#define VMATH_USE_AVX2 0
 #endif
 
 /* A fused multiply-add: a single instruction where the processor has one. */
@@ -741,6 +754,52 @@ static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
    }
 }
 
+/* The builds of the two block functions. Each has the body inlined in it, and
+   so compiled for its own processors. They give the same bits. To add another
+   build, define a pair of functions like the "Avx2" ones, and choose it in
+   astVmathCartToSph and astVmathSphToCart. */
+static void CartToSphBase( int n, double bad, double polarlong,
+                           const double *x, const double *y, const double *z,
+                           double *lon, double *lat ) {
+   CartToSph( n, bad, polarlong, x, y, z, lon, lat, VMATH_HAS_FMA );
+}
+
+static void SphToCartBase( int n, double bad, const double *lon,
+                           const double *lat, double *x, double *y,
+                           double *z ) {
+   SphToCart( n, bad, lon, lat, x, y, z );
+}
+
+#if VMATH_USE_AVX2
+static __attribute__((target("avx2,fma")))
+void CartToSphAvx2( int n, double bad, double polarlong, const double *x,
+                    const double *y, const double *z, double *lon,
+                    double *lat ) {
+   CartToSph( n, bad, polarlong, x, y, z, lon, lat, 1 );
+}
+
+static __attribute__((target("avx2,fma")))
+void SphToCartAvx2( int n, double bad, const double *lon, const double *lat,
+                    double *x, double *y, double *z ) {
+   SphToCart( n, bad, lon, lat, x, y, z );
+}
+
+static int HaveAvx2( void ) {
+/*
+*  Name:
+*     HaveAvx2
+
+*  Purpose:
+*     Does the processor running this have AVX2 and FMA?
+
+*  Description:
+*     The compiler's support library asks the processor once and keeps the
+*     answer, so this is cheap enough to ask for each block.
+*/
+   return __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" );
+}
+#endif
+
 void astVmathCartToSph( int n, double bad, double polarlong, const double *x,
                         const double *y, const double *z, double *lon,
                         double *lat ) {
@@ -771,7 +830,13 @@ void astVmathCartToSph( int n, double bad, double polarlong, const double *x,
 *     number of points.
 *     - A vector of zero length gives a longitude and latitude of zero.
 */
-   CartToSph( n, bad, polarlong, x, y, z, lon, lat, VMATH_HAS_FMA );
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      CartToSphAvx2( n, bad, polarlong, x, y, z, lon, lat );
+      return;
+   }
+#endif
+   CartToSphBase( n, bad, polarlong, x, y, z, lon, lat );
 }
 
 void astVmathSphToCart( int n, double bad, const double *lon,
@@ -800,5 +865,11 @@ void astVmathSphToCart( int n, double bad, const double *lon,
 *     - The results for a point do not depend on the other points or on the
 *     number of points.
 */
-   SphToCart( n, bad, lon, lat, x, y, z );
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      SphToCartAvx2( n, bad, lon, lat, x, y, z );
+      return;
+   }
+#endif
+   SphToCartBase( n, bad, lon, lat, x, y, z );
 }
