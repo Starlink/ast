@@ -103,6 +103,7 @@ C_TESTS = \
     testmatrixinv \
     testalign \
     testfitswrite \
+    testfitssip \
     testfitsaxes \
     testcast \
     testchanroundtrip \
@@ -200,6 +201,8 @@ testalign_SOURCES     = testalign.c
 testalign_LDADD       = $(CTEST_LDADD)
 testfitswrite_SOURCES  = testfitswrite.c
 testfitswrite_LDADD    = $(CTEST_LDADD)
+testfitssip_SOURCES    = testfitssip.c
+testfitssip_LDADD      = $(CTEST_LDADD)
 testfitsaxes_SOURCES   = testfitsaxes.c transform_oracle_util.c transform_oracle.h
 testfitsaxes_LDADD     = $(CTEST_LDADD)
 testcast_SOURCES  = testcast.c

@@ -1912,6 +1912,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        could not be read.
 *        - SpectralAxes: write SSYSSRC and ZSOURCE for a spectrum in the rest
 *        frame of the source if SourceVRF is set but SourceVel is not.
+*     25-DEC-2026 (TIMJ):
+*        SIPMapping: always include the term that a SIP polynomial is a
+*        correction to. It was only included if the header had coefficients
+*        with powers that reached it, so an axis was constant, or nearly so,
+*        if for instance A_2_0 was the only coefficient, or if there were
+*        coefficients for only one of the two axes.
 *class--
 */
 
@@ -31363,9 +31369,14 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    output. */
       item = ( iout == 0 ) ? &(store->asip) : &(store->bsip);
 
-/* Get the largest powers used of u and v. */
+/* Get the largest powers used of u and v. The loops below must always reach
+   the term that corresponds to the current output axis ("u" for U and "v"
+   for V), even if no coefficient has such a power, since that term is
+   included in the returned Mapping whatever the header contains. */
       pmax = GetMaxI( item, s, status );
       qmax = GetMaxJM( item, s, status );
+      pmax = astMAX( pmax, 1 - iout );
+      qmax = astMAX( qmax, iout );
 
 /* Loop round all combination of powers. */
       for( p = 0; p <= pmax; p++ ){
@@ -31440,9 +31451,12 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    output. */
       item = ( iin == 0 ) ? &(store->apsip) : &(store->bpsip);
 
-/* Get the largest powers used of U and V. */
+/* Get the largest powers used of U and V. As above, the loops below must
+   always reach the term that corresponds to the current input axis. */
       pmax = GetMaxI( item, s, status );
       qmax = GetMaxJM( item, s, status );
+      pmax = astMAX( pmax, 1 - iin );
+      qmax = astMAX( qmax, iin );
 
 /* Loop round all combination of powers. */
       for( p = 0; p <= pmax; p++ ){
