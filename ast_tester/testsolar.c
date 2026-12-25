@@ -1576,6 +1576,13 @@ static void test_read_dates( void ) {
       "MJD-OBS = 'nan'\n", "MJD-OBS = 'inf'\n", "MJD-OBS = 1.0E200\n",
       "MJD-OBS = 1.0E300\n"
    };
+   static const char *const equinox[ 3 ] = {
+      "EQUINOX = 1950.0\n", "RADESYS = 'FK5'\n", "EQUINOX = 1.0E300\n"
+   };
+   static const char *const radec =
+      "CTYPE1  = 'RA---TAN'\nCTYPE2  = 'DEC--TAN'\nCRPIX1  = 512.5\n"
+      "CRPIX2  = 512.5\nCRVAL1  = 189.8\nCRVAL2  = -0.9\n"
+      "CDELT1  = -0.0003\nCDELT2  = 0.0003\n";
    AstFitsChan *fc;
    AstFrameSet *fs;
    char cards[ 200 ];
@@ -1595,10 +1602,23 @@ static void test_read_dates( void ) {
              observer_cards[ 2 ] );
    check( "TAI", obs_lon( cards ), -63.500847, 1.0E-5 );
 
-/* With no date, an equinox gives the Epoch, which may be unusable. */
-   snprintf( cards, sizeof( cards ), "%sEQUINOX = 1.0E300\n",
-             observer_cards[ 2 ] );
-   fs = read_header( HPC_CARDS, cards, &fc );
+/* The equinox says nothing about the date, since these coordinates do not
+   have one. */
+   for( i = 0; i < 3; i++ ) {
+      snprintf( cards, sizeof( cards ), "%s%s", observer_cards[ 2 ],
+                equinox[ i ] );
+      fs = read_header( HPC_CARDS, cards, &fc );
+      check( equinox[ i ], fs && !astTest( fs, "Epoch" ), 1, 0.0 );
+      check( equinox[ i ], astWarnings( fc ) == NULL, 1, 0.0 );
+      check( equinox[ i ], obs_lon( cards ), obs_lon( observer_cards[ 2 ] ),
+             1.0E-9 );
+   }
+
+/* For equatorial coordinates with no date, the equinox gives the Epoch, which
+   may be unusable. */
+   snprintf( cards, sizeof( cards ), "%s%s", observer_cards[ 2 ],
+             equinox[ 2 ] );
+   fs = read_header( radec, cards, &fc );
    check( "equinox", fs != NULL, 1, 0.0 );
    check_error( "equinox", 0 );
    check( "equinox", warnings_about( fc, "equinox of the header" ) > 0, 1, 0.0 );

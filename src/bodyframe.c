@@ -48,6 +48,12 @@ f     AST_BODYFRAME
 *     SkyFrame (see attribute SunObsDist), and is the centre of the Earth by
 *     default.
 *
+*     If the System is changed, any values that have been set for the Title,
+*     and for the Label and Symbol of each axis, are cleared, since they may
+*     not describe the new system. So the System should be set before these
+*     attributes. For instance, "System=STONYHURST,Title=My map" sets both
+*     attributes, but "Title=My map,System=STONYHURST" sets only the System.
+*
 *     All the facilities of a SkyFrame that depend only on the geometry of a
 *     sphere can be used with a BodyFrame. For instance, the distance between
 *     two positions is measured along a great circle, as an angle at the
@@ -73,8 +79,9 @@ f     them, which is found by AST_CONVERT or AST_FINDFRAME,
 *     Sun is seen in a given direction. The date and the position of the
 *     observer that are set in the BodyFrame have a different purpose. They
 *     decide the date for which the Stonyhurst longitude of that point is
-*     wanted, so they have no effect on Carrington longitudes. Any of the
-*     three that is set in only one of the two Frames is used for both
+*     wanted, so they have no effect on Carrington longitudes, unless the
+*     AlignSystem attribute of the BodyFrame has been set to "STONYHURST". Any
+*     of the three that is set in only one of the two Frames is used for both
 *     purposes.
 *
 c     The Frames in a FrameSet returned by astConvert are copies of those
@@ -132,6 +139,9 @@ f     The BodyFrame class does not define any new routines beyond those
 *        Match, SubFrame: convert between directions on the sky, described by
 *        a SkyFrame, and positions on the surface of a body. Added
 *        astBodyVersusSky.
+*     24-DEC-2026 (TIMJ):
+*        SetAttrib, ClearAttrib: a new System clears the Title, Label and
+*        Symbol attributes, which may have been read from a FITS header.
 *class--
 
 *  Implementation Notes:
@@ -313,6 +323,7 @@ static int Match( AstFrame *, AstFrame *, int, int **, int **, AstMapping **, As
 static int SubFrame( AstFrame *, AstFrame *, int, const int *, const int *, AstMapping **, AstFrame **, int * );
 static int TestAttrib( AstObject *, const char *, int * );
 static void ClearAttrib( AstObject *, const char *, int * );
+static void ClearText( AstFrame *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void Overlay( AstFrame *, const int *, AstFrame *, int * );
 static void SetAttrib( AstObject *, const char *, int * );
@@ -510,6 +521,7 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 
 /* Local Variables: */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
+   AstSystemType system;         /* The original System */
 
 /* Check the global error status. */
    if ( !astOK ) return;
@@ -527,7 +539,50 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 /* If the attribute is not recognised, pass it on to the parent method
    for further interpretation. */
    } else {
+      system = astGetSystem( this );
       (*parent_clearattrib)( this_object, attrib, status );
+      if( astGetSystem( this ) != system ) ClearText( (AstFrame *) this, status );
+   }
+}
+
+static void ClearText( AstFrame *this, int *status ) {
+/*
+*  Name:
+*     ClearText
+
+*  Purpose:
+*     Clear the text that describes a BodyFrame and its axes.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void ClearText( AstFrame *this, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function clears the Title of a BodyFrame, and the Label and Symbol
+*     of both axes. It should be used when the System changes, since any
+*     values that have been set may not describe the new coordinates. The
+*     defaults do.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   int axis;                     /* Loop count */
+
+   astClearTitle( this );
+   for( axis = 0; axis < 2; axis++ ) {
+      astClearLabel( this, axis );
+      astClearSymbol( this, axis );
    }
 }
 
@@ -2117,11 +2172,7 @@ static void Overlay( AstFrame *template, const int *template_axes,
    changed in the result if it has been set in the template. */
    if( astTestSystem( template ) &&
        astGetSystem( template ) != astGetSystem( result ) ) {
-      astClearTitle( result );
-      for( axis = 0; axis < 2; axis++ ) {
-         astClearLabel( result, axis );
-         astClearSymbol( result, axis );
-      }
+      ClearText( result, status );
    }
 
 /* If the template needs an observer, and has one on the Earth, that observer
@@ -2185,6 +2236,7 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 
 /* Local Variables: */
    AstBodyFrame *this;           /* Pointer to the BodyFrame structure */
+   AstSystemType system;         /* The original System */
    int body;                     /* Offset of Body value string */
    int len;                      /* Length of setting string */
    int nc;                       /* Number of characters read by astSscanf */
@@ -2213,7 +2265,9 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
 /* If the attribute is not recognised, pass it on to the parent method for
    further interpretation. */
    } else {
+      system = astGetSystem( this );
       (*parent_setattrib)( this_object, setting, status );
+      if( astGetSystem( this ) != system ) ClearText( (AstFrame *) this, status );
    }
 }
 
