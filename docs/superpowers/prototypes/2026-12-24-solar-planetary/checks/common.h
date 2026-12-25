@@ -1,15 +1,13 @@
-/* Shared by the drivers: the prototype's constructor and a FITS header reader. */
+/* Shared by the drivers: a FITS header reader and writer. */
 #include <stdio.h>
 #include <string.h>
 #include "ast.h"
 
-AstSkyFrame *astBodyFrameId_( const char *, ... );
-#define astBodyFrame astINVOKE(F,astBodyFrameId_)
-
-static AstFrameSet *read_header( const char *file ) {
+/* Put the cards of a text file into a new FitsChan. */
+static AstFitsChan *open_header( const char *file, const char *options ) {
    char line[ 400 ];
    FILE *fp = fopen( file, "r" );
-   AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   AstFitsChan *fc = astFitsChan( NULL, NULL, "%s", options );
    if( !fp ) return NULL;
    while( fgets( line, sizeof line, fp ) ) {
       line[ strcspn( line, "\r\n" ) ] = 0;
@@ -18,5 +16,26 @@ static AstFrameSet *read_header( const char *file ) {
    }
    fclose( fp );
    astClear( fc, "Card" );
-   return astRead( fc );
+   return fc;
+}
+
+/* Read a header with the default settings. */
+static inline AstFrameSet *read_header( const char *file ) {
+   AstFitsChan *fc = open_header( file, " " );
+   return fc ? astRead( fc ) : NULL;
+}
+
+/* Write a FrameSet as FITS-WCS keywords into a FitsChan, and all the cards of that FitsChan to a text file. */
+static inline int write_header( AstFitsChan *fc, AstFrameSet *fs, const char *file ) {
+   char card[ 81 ];
+   FILE *fp = fopen( file, "w" );
+   int n;
+   if( !fp ) return 0;
+   astSet( fc, "Encoding=FITS-WCS" );
+   astClear( fc, "Card" );
+   n = astWrite( fc, fs );
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "%f", card, 1 ) ) fprintf( fp, "%s\n", card );
+   fclose( fp );
+   return n;
 }
