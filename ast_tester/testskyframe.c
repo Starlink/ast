@@ -1,8 +1,8 @@
 /*
  *  Test the SkyFrame class.
  *  Converted from the Fortran test testskyframe.f.
- *  The Fortran original has no equivalent of test_template, test_order or
- *  test_site.
+ *  The Fortran original has no equivalent of test_template, test_order,
+ *  test_site or test_axnorm.
  */
 #include "ast.h"
 #include <stdio.h>
@@ -312,6 +312,211 @@ static void test_site( int *status ) {
 #undef PACHON
 }
 
+/* The text of the errors reported since it was last emptied. */
+static char error_text[ 1000 ];
+
+static void save_error( int status_value, const char *message ) {
+   size_t used = strlen( error_text );
+   (void) status_value;
+   snprintf( error_text + used, sizeof( error_text ) - used, "%s\n", message );
+}
+
+/* Normalise two values on one axis of a Frame, and compare the results with
+   those expected. */
+static void check_norm( int *status, const char *what, void *frm, int axis,
+                        int oper, double in1, double in2, double want1,
+                        double want2 ) {
+   double got[ 2 ];
+
+   if( *status != 0 ) return;
+   got[ 0 ] = in1;
+   got[ 1 ] = in2;
+   astAxNorm( frm, axis, oper, 2, got );
+   if( *status != 0 || !( fabs( got[ 0 ] - want1 ) <= 1.0E-14 ) ||
+       !( fabs( got[ 1 ] - want2 ) <= 1.0E-14 ) ) {
+      printf( "astAxNorm: %s, axis %d, oper %d: %.17g and %.17g gave %.17g "
+              "and %.17g, not %.17g and %.17g\n", what, axis, oper, in1, in2,
+              got[ 0 ], got[ 1 ], want1, want2 );
+      stopit( status, "Error N0" );
+   }
+}
+
+/* Check that astAxNorm reports an error that names the function and a
+   class. */
+static void check_norm_error( int *status, void *frm, int axis, int oper,
+                              int code, const char *text ) {
+   double value = -0.5;
+   int got;
+
+   if( *status != 0 ) return;
+   error_text[ 0 ] = 0;
+   astSetPutErr( save_error );
+   astAxNorm( frm, axis, oper, 1, &value );
+   got = astStatus;
+   astClearStatus;
+   astSetPutErr( NULL );
+   if( got != code || !strstr( error_text, text ) || value != -0.5 ) {
+      printf( "astAxNorm: axis %d, oper %d: status %d, value %g\n%s", axis,
+              oper, got, value, error_text );
+      stopit( status, "Error N1" );
+   }
+}
+
+/* Normalise values on each axis of a Frame that has a longitude axis, a
+   latitude axis and perhaps an axis ("other") of some other sort. */
+static void check_sky_norm( int *status, const char *what, void *frm, int lon,
+                            int lat, int other ) {
+   static const double lats[] = { -1.5, -0.5, 0.0, 0.5, 1.5, 7.0, AST__BAD };
+   static const double lons[] = { -0.5, 0.5, 3.0, 4.0, 7.0, -7.0, 100.0, 0.0,
+                                  -1.0E-17, AST__DPI, -AST__DPI,
+                                  2.0*AST__DPI, AST__BAD };
+   const int nlat = sizeof( lats )/sizeof( lats[ 0 ] );
+   const int nlon = sizeof( lons )/sizeof( lons[ 0 ] );
+   const double twopi = 2.0*AST__DPI;
+   double got;
+   double value;
+   double want[ 3 ];
+   int axis;
+   int i;
+   int j;
+   int oper;
+
+   for( oper = 0; oper < 2; oper++ ) {
+
+/* Latitudes. One that is beyond a pole stays there. */
+      check_norm( status, what, frm, lat, oper, -0.5, -0.6, -0.5, -0.6 );
+      check_norm( status, what, frm, lat, oper, -0.5, 0.6, -0.5, 0.6 );
+      check_norm( status, what, frm, lat, oper, twopi - 0.5, 0.5 - twopi,
+                  -0.5, 0.5 );
+      check_norm( status, what, frm, lat, oper, 2.0, -2.0, 2.0, -2.0 );
+
+/* Bad and very large values are left as they are. */
+      check_norm( status, what, frm, lat, oper, AST__BAD, 1.0E7, AST__BAD,
+                  1.0E7 );
+      check_norm( status, what, frm, lon, oper, AST__BAD, -1.0E7, AST__BAD,
+                  -1.0E7 );
+
+/* Values on any other axis never change. */
+      if( other ) {
+         check_norm( status, what, frm, other, oper, -0.5, 5000.0, -0.5,
+                     5000.0 );
+      }
+   }
+
+/* Longitudes that are close together, in each of the two ranges. */
+   check_norm( status, what, frm, lon, 1, twopi - 0.1, 0.2, -0.1, 0.2 );
+   check_norm( status, what, frm, lon, 1, -0.1, 0.2, -0.1, 0.2 );
+   check_norm( status, what, frm, lon, 1, 3.0, -3.0, 3.0, twopi - 3.0 );
+
+/* With "oper" set to zero, the results are exactly those of astNorm. */
+   for( i = 0; i < nlat + nlon && *status == 0; i++ ) {
+      axis = ( i < nlat ) ? lat : lon;
+      value = ( i < nlat ) ? lats[ i ] : lons[ i - nlat ];
+      for( j = 0; j < 3; j++ ) want[ j ] = 0.1;
+      want[ axis - 1 ] = value;
+      got = value;
+      astNorm( frm, want );
+      astAxNorm( frm, axis, 0, 1, &got );
+      if( got != want[ axis - 1 ] ) {
+         printf( "astAxNorm: %s, axis %d: %.17g gave %.17g, not %.17g\n",
+                 what, axis, value, got, want[ axis - 1 ] );
+         stopit( status, "Error N2" );
+      }
+   }
+}
+
+/* Normalising the values on one axis at a time. */
+static void test_axnorm( int *status ) {
+   static const char *settings[ 4 ] = { " ", "NegLon=1", "SkyRefIs=Origin",
+                                        "SkyRefIs=Origin,NegLon=0" };
+   static const int swap[ 2 ] = { 2, 1 };
+   static const int cycle[ 3 ] = { 2, 3, 1 };
+   AstCmpFrame *cmp;
+   AstCmpFrame *deep;
+   AstFrame *pixel;
+   AstFrame *spec;
+   AstFrameSet *fs;
+   AstSkyFrame *sky;
+   AstSkyFrame *swapped;
+   double centre[ 2 ] = { 1.0, -0.5 };
+   double radius = 0.1;
+   int i;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   spec = (AstFrame *) astSpecFrame( " " );
+   pixel = astFrame( 1, " " );
+   for( i = 0; i < 4; i++ ) {
+      sky = astSkyFrame( "%s", settings[ i ] );
+      check_sky_norm( status, settings[ i ], sky, 1, 2, 0 );
+      swapped = astCopy( sky );
+      astPermAxes( swapped, swap );
+      check_sky_norm( status, "swapped axes", swapped, 2, 1, 0 );
+
+/* In a FrameSet and a Region. */
+      fs = astFrameSet( pixel, " " );
+      astAddFrame( fs, AST__BASE, astPermMap( 1, NULL, 2, NULL, NULL, " " ),
+                   sky );
+      check_sky_norm( status, "FrameSet", fs, 1, 2, 0 );
+      check_sky_norm( status, "Region",
+                      astCircle( swapped, 1, centre, &radius, NULL, " " ), 2,
+                      1, 0 );
+
+/* In a CmpFrame. The axes of the CmpFrame are then put into the order
+   latitude, other, longitude. */
+      check_sky_norm( status, "CmpFrame of a FrameSet",
+                      astCmpFrame( pixel, fs, " " ), 2, 3, 1 );
+      check_sky_norm( status, "second in a CmpFrame",
+                      astCmpFrame( spec, swapped, " " ), 3, 2, 1 );
+      cmp = astCmpFrame( sky, spec, " " );
+      check_sky_norm( status, "first in a CmpFrame", cmp, 1, 2, 3 );
+      astPermAxes( cmp, cycle );
+      check_sky_norm( status, "CmpFrame with permuted axes", cmp, 3, 1, 2 );
+
+/* In a CmpFrame inside another, both with permuted axes. */
+      deep = astCmpFrame( cmp, pixel, " " );
+      check_norm( status, "nested", deep, 1, 1, -0.5, -0.6, -0.5, -0.6 );
+      check_norm( status, "nested", deep, 4, 1, -0.5, 9.0, -0.5, 9.0 );
+      deep = astCmpFrame( astFrame( 0, " " ), cmp, " " );
+      astPermAxes( deep, cycle );
+      check_sky_norm( status, "nested, with permuted axes", deep, 2, 3, 1 );
+   }
+
+/* An IsLatitude value that has been set in the longitude axis makes no
+   difference, and is still there afterwards. */
+   sky = astSkyFrame( " " );
+   astSet( sky, "IsLatitude(1)=1" );
+   check_sky_norm( status, "IsLatitude(1)=1", sky, 1, 2, 0 );
+   if( *status == 0 && ( !astTest( sky, "IsLatitude(1)" ) ||
+                         !astGetI( sky, "IsLatitude(1)" ) ||
+                         astTest( sky, "IsLatitude(2)" ) ) ) {
+      stopit( status, "Error N3" );
+   }
+
+/* A Frame that has only the latitude axis of a SkyFrame. */
+   i = 2;
+   check_norm( status, "latitude alone", astPickAxes( sky, 1, &i, NULL ), 1, 1,
+               -0.5, -0.6, -0.5, -0.6 );
+
+/* An axis or an operation that does not exist. */
+   sky = astSkyFrame( " " );
+   cmp = astCmpFrame( spec, astCmpFrame( sky, pixel, " " ), " " );
+   for( i = -1; i < 4; i += 3 ) {
+      check_norm_error( status, sky, 2, i, AST__OPRIN, "astAxNorm(SkyFrame)" );
+      check_norm_error( status, cmp, 3, i, AST__OPRIN, "astAxNorm(CmpFrame)" );
+      check_norm_error( status, cmp, 1, i, AST__OPRIN, "astAxNorm(CmpFrame)" );
+   }
+   for( i = 0; i < 2; i++ ) {
+      check_norm_error( status, sky, 3*i, 1, AST__AXIIN,
+                        "astAxNorm(SkyFrame)" );
+      check_norm_error( status, cmp, 5*i, 1, AST__AXIIN,
+                        "astAxNorm(CmpFrame)" );
+   }
+
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -375,6 +580,7 @@ int main( void ) {
    test_template( status );
    test_order( status );
    test_site( status );
+   test_axnorm( status );
 
    if( *status == 0 ) {
       printf( " All SkyFrame tests passed\n" );

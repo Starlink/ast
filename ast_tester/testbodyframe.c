@@ -2889,6 +2889,109 @@ static void test_regions( void ) {
    astEnd;
 }
 
+/* The bounds of a Circle on Mars after the direction of longitude has been
+   changed, north and south of the equator and at longitudes all round the
+   planet. */
+static void test_bounds( void ) {
+   AstBodyFrame *east;
+   AstBodyFrame *west;
+   AstRegion *circle;
+   AstRegion *reg;
+   char what[ 100 ];
+   double centre[ 2 ];
+   double lbnd[ 2 ];
+   double radius = 5.0*D2R;
+   double ubnd[ 2 ];
+   double width;
+   int i;
+   int lat;
+   int lon;
+
+   astBegin;
+   west = planet( "Mars", "LonDir=West" );
+   east = planet( "Mars", "LonDir=East" );
+   for( lat = -70; lat <= 70; lat += 35 ) {
+
+/* Half the range of longitude covered by the Circle. */
+      width = asin( sin( radius )/cos( lat*D2R ) );
+      for( lon = 0; lon < 360; lon += 15 ) {
+         centre[ 0 ] = lon*D2R;
+         centre[ 1 ] = lat*D2R;
+         circle = (AstRegion *) astCircle( west, 1, centre, &radius, NULL,
+                                           " " );
+         for( i = 0; i < 2; i++ ) {
+            snprintf( what, sizeof( what ), "bounds at %d W, latitude %d (%d)",
+                      lon, lat, i );
+            if( i == 0 ) {
+               reg = astMapRegion( circle, convert( west, east ), east );
+            } else {
+               reg = astCopy( circle );
+               astSet( reg, "LonDir=East" );
+            }
+            astGetRegionBounds( reg, lbnd, ubnd );
+            check( what, lbnd[ 1 ], centre[ 1 ] - radius, 1.0E-4 );
+            check( what, ubnd[ 1 ], centre[ 1 ] + radius, 1.0E-4 );
+            check( what, remainder( lbnd[ 0 ] + centre[ 0 ] + width,
+                                    2.0*AST__DPI ), 0.0, 1.0E-3 );
+            check( what, ubnd[ 0 ] - lbnd[ 0 ], 2.0*width, 1.0E-3 );
+         }
+      }
+   }
+   check_error( "bounds", 0 );
+   astEnd;
+}
+
+/* Normalising the values on one axis of a Frame. */
+static void test_axnorm( void ) {
+   static const char *const settings[] = { "HPC", "HPR", "FIXED",
+                                           "STONYHURST" };
+   static const int perm[ 2 ] = { 2, 1 };
+   AstFrame *frm;
+   char what[ 100 ];
+   double lat[ 2 ];
+   double lon[ 2 ];
+   double want;
+   int i;
+   int oper;
+   int swap;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      for( swap = 0; swap < 2; swap++ ) {
+         frm = ( i < 2 ) ? (AstFrame *) astSkyFrame( " " )
+                         : (AstFrame *) astBodyFrame( " " );
+         astSetC( frm, "System", settings[ i ] );
+         if( swap ) astPermAxes( frm, perm );
+
+/* The default NegLon value is one for HPC and Stonyhurst longitudes. */
+         want = ( i == 0 || i == 3 ) ? -0.5 : 2.0*AST__DPI - 0.5;
+         for( oper = 0; oper < 2; oper++ ) {
+            snprintf( what, sizeof( what ), "astAxNorm, %s, axes %s, oper %d",
+                      settings[ i ], swap ? "swapped" : "in order", oper );
+            lat[ 0 ] = -0.5;
+            lat[ 1 ] = 2.0*AST__DPI - 0.6;
+            astAxNorm( frm, 2 - swap, oper, 2, lat );
+            check( what, lat[ 0 ], -0.5, 1.0E-14 );
+            check( what, lat[ 1 ], -0.6, 1.0E-14 );
+            lon[ 0 ] = -0.5;
+            lon[ 1 ] = 0.4;
+            astAxNorm( frm, 1 + swap, oper, 2, lon );
+            check( what, lon[ 0 ], oper ? -0.5 : want, 1.0E-14 );
+            check( what, lon[ 1 ], 0.4, 1.0E-14 );
+         }
+      }
+   }
+
+/* The error names the class of the Frame. */
+   lat[ 0 ] = -0.5;
+   astAxNorm( astBodyFrame( " " ), 2, 2, 1, lat );
+   check( "astAxNorm", holds( errors, "astAxNorm(BodyFrame)" ), 1, 0.0 );
+   check( "astAxNorm", lat[ 0 ], -0.5, 0.0 );
+   check_error( "astAxNorm", AST__OPRIN );
+   check_error( "astAxNorm", 0 );
+   astEnd;
+}
+
 /* A Box on the Sun that reaches beyond the limb can be mapped on to the sky,
    although some of its corners have no direction there. Where it is on the
    disc, the same positions are inside it. */
@@ -9484,6 +9587,8 @@ int main( void ) {
    test_text();
    test_sphere();
    test_regions();
+   test_bounds();
+   test_axnorm();
    test_limb();
    test_west();
    test_simpvertices();
