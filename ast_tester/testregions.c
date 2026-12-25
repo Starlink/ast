@@ -32,6 +32,7 @@ static void checkPointListMaskOutside( int *status );
 static void checkBoxTransformAfterBounds( int *status );
 static void checkSinglePointBoxMesh( int *status );
 static void checkBoxPermMapSlices( int *status );
+static void checkBoxBadCorners( int *status );
 static void checkEllipseAxisRules( int *status );
 static void checkIntervalCentreFrame( int *status );
 static void checkNullRegionDefUnc( int *status );
@@ -73,6 +74,7 @@ int main(void) {
    checkBoxTransformAfterBounds( status );
    checkSinglePointBoxMesh( status );
    checkBoxPermMapSlices( status );
+   checkBoxBadCorners( status );
    checkEllipseAxisRules( status );
    checkIntervalCentreFrame( status );
    checkNullRegionDefUnc( status );
@@ -1846,6 +1848,48 @@ static void checkBoxPermMapSlices( int *status ) {
       astEnd;
       if( *status != 0 ) return;
    }
+}
+
+/* A Box can be simplified if some of its corners have no position in the
+   current Frame. It cannot be replaced by a Polygon, and is left as it is. */
+static void checkBoxBadCorners( int *status ) {
+   AstMathMap *map;
+   AstRegion *box;
+   AstRegion *mapped;
+   AstRegion *simp;
+   const char *fwd[ 2 ] = { "p=qif(x+y>5,x+0.1*y*y,<bad>)", "q=y" };
+   const char *inv[ 2 ] = { "x=p-0.1*q*q", "y=q" };
+   double lbnd[ 2 ] = { 0.0, 0.0 };
+   double ubnd[ 2 ] = { 10.0, 10.0 };
+   double x[ 2 ] = { 6.6, 26.6 };
+   double y[ 2 ] = { 4.0, 4.0 };
+   double xout[ 2 ];
+   double yout[ 2 ];
+
+   if( *status != 0 ) return;
+   astBegin;
+
+/* One corner, at (0,0), is bad. The points that define the Box, which are
+   its centre and the corner at (10,10), are good. */
+   map = astMathMap( 2, 2, 2, fwd, 2, inv, " " );
+   box = (AstRegion *) astBox( astFrame( 2, "Domain=A" ), 1, lbnd, ubnd, NULL,
+                               " " );
+   mapped = astMapRegion( box, map, astFrame( 2, "Domain=B" ) );
+   simp = astSimplify( mapped );
+   if( !astOK ) {
+      stopit( status, "checkBoxBadCorners: error simplifying the Box" );
+   } else if( strcmp( astGetC( simp, "Class" ), "Box" ) ) {
+      printf( "checkBoxBadCorners: got a %s, expected a Box\n",
+              astGetC( simp, "Class" ) );
+      stopit( status, "checkBoxBadCorners: wrong simplified class" );
+   } else {
+      astTran2( simp, 2, x, y, 1, xout, yout );
+      if( xout[ 0 ] == AST__BAD || xout[ 1 ] != AST__BAD ) {
+         stopit( status, "checkBoxBadCorners: wrong positions are inside" );
+      }
+   }
+
+   astEnd;
 }
 
 static void checkIntervalPointListMerge( int *status ) {
