@@ -43,6 +43,7 @@ static void checkIntervalPointListMerge( int *status );
 static void checkDefaultUncAtOrigin( int *status );
 static void checkStcNegated( int *status );
 static void checkStcObsDump( int *status );
+static void checkSkyBounds( int *status );
 static void sink1( const char *line );
 
 int main(void) {
@@ -85,6 +86,7 @@ int main(void) {
    checkDefaultUncAtOrigin( status );
    checkStcNegated( status );
    checkStcObsDump( status );
+   checkSkyBounds( status );
    astEnd;
    // astActivememory( "testregions" )
    // astFlushmemory( 1 );
@@ -3520,4 +3522,150 @@ static void checkStcObsDump( int *status ) {
    }
 
    astEnd;
+}
+
+/* Compare the bounds of a Region on two sky axes with those of positions on
+   its edge. The longitudes in the bounds may differ from those supplied by
+   any number of turns. */
+static int badSkyBounds( AstRegion *reg, int lon, int lat, int n,
+                         const double *lons, const double *lats, double tol ) {
+   const double twopi = 2.0*AST__DPI;
+   double d, lbnd[ 3 ], ubnd[ 3 ], xhi, xlo, yhi, ylo;
+   int bad, i;
+
+   xlo = 0.0;
+   xhi = 0.0;
+   ylo = lats[ 0 ];
+   yhi = lats[ 0 ];
+   for( i = 1; i < n; i++ ) {
+      d = remainder( lons[ i ] - lons[ 0 ], twopi );
+      if( d < xlo ) xlo = d;
+      if( d > xhi ) xhi = d;
+      if( lats[ i ] < ylo ) ylo = lats[ i ];
+      if( lats[ i ] > yhi ) yhi = lats[ i ];
+   }
+
+   astGetRegionBounds( reg, lbnd, ubnd );
+   if( !astOK ) return 0;
+   lon--;
+   lat--;
+   d = remainder( lbnd[ lon ] - lons[ 0 ] - xlo, twopi );
+   bad = !( fabs( lbnd[ lat ] - ylo ) <= tol &&
+            fabs( ubnd[ lat ] - yhi ) <= tol &&
+            fabs( d )*cos( ylo ) <= tol &&
+            fabs( ubnd[ lon ] - lbnd[ lon ] - xhi + xlo )*cos( ylo ) <= tol );
+   if( bad ) {
+      printf( "latitude %.8g to %.8g, not %.8g to %.8g; longitude %.8g to "
+              "%.8g, not %.8g to %.8g\n", lbnd[ lat ], ubnd[ lat ], ylo, yhi,
+              lbnd[ lon ], ubnd[ lon ], lons[ 0 ] + xlo, lons[ 0 ] + xhi );
+   }
+   return bad;
+}
+
+/* The bounds of a Region that has been mapped on to the sky, north and south
+   of the equator and at longitudes all round the sky. */
+static void checkSkyBounds( int *status ) {
+#define NEDGE 500
+   static const char *const cards[ 8 ] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CRPIX1  = 500.5",
+      "CRPIX2  = 500.5", "CDELT1  = -0.0003", "CDELT2  = 0.0003",
+      "RADESYS = 'ICRS'", "EQUINOX = 2000.0" };
+   static const int perm[ 3 ] = { 2, 3, 1 };
+   static const double flip[ 2 ] = { -1.0, 1.0 };
+   static double x[ NEDGE ], y[ NEDGE ], xout[ NEDGE ], yout[ NEDGE ];
+   const double d2r = AST__DPI/180.0;
+   AstFitsChan *fc;
+   AstFrame *cube;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstRegion *reg;
+   AstSkyFrame *sky;
+   char card[ 81 ];
+   double angle, centre[ 3 ], dec, lbnd[ 3 ], radius, ubnd[ 3 ];
+   int i, idec, ira;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   for( idec = 0; idec < 4 && *status == 0; idec++ ) {
+      dec = 24.0*idec - ( idec < 2 ? 72.0 : 0.0 );
+      for( ira = 0; ira < 360 && *status == 0; ira += 10 ) {
+         astBegin;
+
+/* A Circle in the pixels of a TAN image. */
+         fc = astFitsChan( NULL, NULL, " " );
+         for( i = 0; i < 8; i++ ) astPutFits( fc, cards[ i ], 0 );
+         snprintf( card, sizeof( card ), "CRVAL1  = %d.0", ira );
+         astPutFits( fc, card, 0 );
+         snprintf( card, sizeof( card ), "CRVAL2  = %.1f", dec );
+         astPutFits( fc, card, 0 );
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         centre[ 0 ] = 300.0;
+         centre[ 1 ] = 200.0;
+         centre[ 2 ] = 5.0;
+         radius = 100.0;
+         for( i = 0; i < NEDGE; i++ ) {
+            angle = 2.0*AST__DPI*i/NEDGE;
+            x[ i ] = centre[ 0 ] + radius*cos( angle );
+            y[ i ] = centre[ 1 ] + radius*sin( angle );
+         }
+         astTran2( fs, NEDGE, x, y, 1, xout, yout );
+         sky = astGetFrame( fs, AST__CURRENT );
+         reg = (AstRegion *) astCircle( astFrame( 2, " " ), 1, centre, &radius,
+                                        NULL, " " );
+         reg = astMapRegion( reg, fs, sky );
+         if( badSkyBounds( reg, 1, 2, NEDGE, xout, yout, 1.0E-7 ) ) {
+            printf( "(TAN image at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 1" );
+         }
+
+/* A sphere in the pixels of a cube, the axes of which are declination,
+   wavelength and right ascension. */
+         cube = (AstFrame *) astCmpFrame( sky, astSpecFrame( "System=WAVE" ),
+                                          " " );
+         map = (AstMapping *) astCmpMap( astGetMapping( fs, AST__BASE,
+                                                        AST__CURRENT ),
+                                         astZoomMap( 1, -2.0, " " ), 0, " " );
+         astPermAxes( cube, perm );
+         map = (AstMapping *) astCmpMap( map, astPermMap( 3, NULL, 3, perm,
+                                                          NULL, " " ), 1,
+                                         " " );
+         reg = (AstRegion *) astCircle( astFrame( 3, " " ), 1, centre, &radius,
+                                        NULL, " " );
+         reg = astMapRegion( reg, map, cube );
+         if( badSkyBounds( reg, 3, 1, NEDGE, xout, yout, 1.0E-5 ) ) {
+            printf( "(cube at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 2" );
+         }
+         astGetRegionBounds( reg, lbnd, ubnd );
+         if( astOK && ( fabs( lbnd[ 1 ] + 210.0 ) > 2.0 ||
+                        fabs( ubnd[ 1 ] - 190.0 ) > 2.0 ) ) {
+            printf( "(wavelength %g to %g)\n", lbnd[ 1 ], ubnd[ 1 ] );
+            stopit( status, "checkSkyBounds: Error 3" );
+         }
+
+/* A Circle on the sky, after a Mapping that reverses longitude. */
+         sky = astSkyFrame( " " );
+         centre[ 0 ] = ira*d2r;
+         centre[ 1 ] = dec*d2r;
+         radius = 5.0*d2r;
+         for( i = 0; i < NEDGE; i++ ) {
+            double edge[ 2 ];
+            astOffset2( sky, centre, 2.0*AST__DPI*i/NEDGE, radius, edge );
+            xout[ i ] = -edge[ 0 ];
+            yout[ i ] = edge[ 1 ];
+         }
+         reg = (AstRegion *) astCircle( sky, 1, centre, &radius, NULL, " " );
+         reg = astMapRegion( reg, astMatrixMap( 2, 2, 1, flip, " " ), sky );
+         if( badSkyBounds( reg, 1, 2, NEDGE, xout, yout, 1.0E-4 ) ) {
+            printf( "(longitude reversed, at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 4" );
+         }
+         astEnd;
+      }
+   }
+   if( !astOK ) stopit( status, "checkSkyBounds: error finding bounds" );
+   astEnd;
+#undef NEDGE
 }

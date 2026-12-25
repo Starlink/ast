@@ -393,6 +393,9 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *     24-DEC-2026 (TIMJ):
 *        AlignSystem, Direction and System: describe the values used by a
 *        BodyFrame for any body.
+*     25-DEC-2026 (TIMJ):
+*        astAxNorm: describe the effect of the NegLon attribute, and the use
+*        of the method by a CmpFrame, a FrameSet and a Region.
 *class--
 */
 
@@ -1742,13 +1745,25 @@ f        The global status.
 *     SkyFrame
 c        If "oper"
 f        If OPER
-*        is 0, longitude values are returned in the range [0,2*PI].
+*        is 0, longitude values are returned in the range [-PI,PI] if the
+*        NegLon attribute is non-zero, and in the range [0,2*PI] otherwise.
 c        If "oper"
 f        If OPER
 *        is 1, longitude values are returned in either the range
-*        [0,2*PI] or [-PI,PI]. The choice is made so that that the
+*        [0,2*PI] or [-PI,PI]. The choice is made so that the
 *        resulting list has the smallest range. Latitude values are
-*        always returned in the range [-PI,PI].
+*        always returned in the range [-PI,PI]. A latitude that is beyond
+*        a pole is left there, because
+c        astNorm
+f        AST_NORM
+*        can only bring it back by changing the longitude as well.
+*     CmpFrame
+*        The supplied axis values are normalised by the component Frame
+*        that contains the axis.
+*     FrameSet
+*        The supplied axis values are normalised by the current Frame.
+*     Region
+*        The supplied axis values are normalised by the encapsulated Frame.
 *     All other classes of Frame
 *        The supplied axis values are returned unchanged.
 

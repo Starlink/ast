@@ -271,6 +271,10 @@ f     The CmpFrame class does not define any new routines beyond those
 *     24-DEC-2026 (TIMJ):
 *        Match: do not match the axes of a BodyFrame with those of any other
 *        sort of SkyFrame if each could be matched with its own kind.
+*     25-DEC-2026 (TIMJ):
+*        Override astAxNorm, so that values are normalised by the component
+*        Frame that contains the axis. The Frame method uses only the Axis,
+*        which does not know if it is the latitude axis of a SkyFrame.
 *class--
 */
 
@@ -822,6 +826,7 @@ static int TestUnit( AstFrame *, int, int * );
 static int Unformat( AstFrame *, int, const char *, double *, int * );
 static AstPointSet *NormalPoints( AstFrame *, AstPointSet *, int, AstPointSet *, int * );
 static void AddExtraAxes( int, int [], int, int, int, int * );
+static void AxNorm( AstFrame *, int, int, int, double *, int * );
 static void ClearDirection( AstFrame *, int, int * );
 static void ClearFormat( AstFrame *, int, int * );
 static void ClearLabel( AstFrame *, int, int * );
@@ -1318,6 +1323,90 @@ static double Angle( AstFrame *this_frame, const double a[],
 
 /* Return the result. */
    return result;
+}
+
+static void AxNorm( AstFrame *this_frame, int axis, int oper, int nval,
+                    double *values, int *status ) {
+/*
+*  Name:
+*     AxNorm
+
+*  Purpose:
+*     Normalise an array of axis values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "cmpframe.h"
+*     void AxNorm( AstFrame *this, int axis, int oper, int nval,
+*                  double *values, int *status )
+
+*  Class Membership:
+*     CmpFrame member function (over-rides the astAxNorm method inherited
+*     from the Frame class).
+
+*  Description:
+*     This function modifies a supplied array of axis values so that
+*     they are normalised in the manner indicated by parameter "oper".
+*
+*     The values are normalised by the component Frame that contains the
+*     axis.
+
+*  Parameters:
+*     this
+*        Pointer to the CmpFrame.
+*     axis
+*        The index of the axis to which the supplied values refer. The
+*        first axis has index 1.
+*     oper
+*        Indicates the type of normalisation to be applied. If zero is
+*        supplied, the normalisation will be the same as that performed by
+*        function astNorm. If 1 is supplied, the normalisation will be
+*        chosen automatically so that the resulting list has the smallest
+*        range.
+*     nval
+*        The number of points in the values array.
+*     values
+*        On entry, the axis values to be normalised. Modified on exit to
+*        hold the normalised values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstCmpFrame *this;            /* Pointer to CmpFrame structure */
+   int naxes1;                   /* Number of axes in frame1 */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain a pointer to the CmpFrame structure. */
+   this = (AstCmpFrame *) this_frame;
+
+/* Validate and permute the axis index supplied. This gives a zero-based
+   index. */
+   axis = astValidateAxis( this, axis - 1, 1, "astAxNorm" );
+
+/* Validate the "oper" value here, so that any error message contains the
+   class of the CmpFrame rather than that of the component Frame. */
+   if ( ( oper < 0 || oper > 1 ) && astOK ) {
+      astError( AST__OPRIN, "astAxNorm(%s): Invalid operation %d.", status,
+                astGetClass( this ), oper );
+   }
+
+/* Determine the number of axes in the first component Frame. */
+   naxes1 = astGetNaxes( this->frame1 );
+   if ( astOK ) {
+
+/* Decide which component Frame contains the axis and invoke its astAxNorm
+   method, which uses one-based axis indices. */
+      if ( axis < naxes1 ) {
+         astAxNorm( this->frame1, axis + 1, oper, nval, values );
+      } else {
+         astAxNorm( this->frame2, axis - naxes1 + 1, oper, nval, values );
+      }
+   }
 }
 
 static AstObject *Cast( AstObject *this_object, AstObject *obj, int *status ) {
@@ -4959,6 +5048,7 @@ void astInitCmpFrameVtab_(  AstCmpFrameVtab *vtab, const char *name, int *status
    object->Cast = Cast;
    mapping->Decompose = Decompose;
    frame->Abbrev = Abbrev;
+   frame->AxNorm = AxNorm;
    frame->ClearDirection = ClearDirection;
    frame->ClearFormat = ClearFormat;
    frame->ClearLabel = ClearLabel;

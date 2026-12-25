@@ -460,6 +460,12 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     24-DEC-2026 (TIMJ):
 *        Match: ignore the axes of a BodyFrame that describes any body except
 *        the Sun.
+*     25-DEC-2026 (TIMJ):
+*        Override astAxNorm, so that latitudes are returned in the range
+*        [-PI,PI], and longitudes in the range used by astNorm if "oper" is
+*        zero. The Axis does not know which axis of the SkyFrame it is, and
+*        so 2*PI was added to negative latitudes. This affected the bounds
+*        returned by astGetRegionBounds.
 *class--
 */
 
@@ -1153,6 +1159,7 @@ static int TestProjection( AstSkyFrame *, int * );
 static int TestSlaUnit( AstSkyFrame *, AstSkyFrame *, AstSlaMap *, int * );
 static int Unformat( AstFrame *, int, const char *, double *, int * );
 static AstPointSet *NormalPoints( AstFrame *, AstPointSet *, int, AstPointSet *, int * );
+static void AxNorm( AstFrame *, int, int, int, double *, int * );
 static void ClearAsTime( AstSkyFrame *, int, int * );
 static void ClearAttrib( AstObject *, const char *, int * );
 static void ClearDtai( AstFrame *, int * );
@@ -1369,6 +1376,124 @@ static double Angle( AstFrame *this_frame, const double a[],
 
 /* Return the result. */
    return result;
+}
+
+static void AxNorm( AstFrame *this_frame, int axis, int oper, int nval,
+                    double *values, int *status ) {
+/*
+*  Name:
+*     AxNorm
+
+*  Purpose:
+*     Normalise an array of axis values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void AxNorm( AstFrame *this, int axis, int oper, int nval,
+*                  double *values, int *status )
+
+*  Class Membership:
+*     SkyFrame member function (over-rides the astAxNorm method inherited
+*     from the Frame class).
+
+*  Description:
+*     This function modifies a supplied array of axis values so that
+*     they are normalised in the manner indicated by parameter "oper".
+*
+*     If "oper" is 0, longitude values are returned in the range used by
+*     astNorm, which is [-PI,PI] if the NegLon attribute is non-zero and
+*     [0,2*PI] otherwise. If "oper" is 1, longitude values are returned in
+*     either the range [0,2*PI] or [-PI,PI]. The choice is made so that the
+*     resulting list has the smallest range.
+*
+*     Latitude values are always returned in the range [-PI,PI].
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     axis
+*        The index of the axis to which the supplied values refer. The
+*        first axis has index 1.
+*     oper
+*        Indicates the type of normalisation to be applied. If zero is
+*        supplied, the normalisation will be the same as that performed by
+*        function astNorm. If 1 is supplied, the normalisation will be
+*        chosen automatically so that the resulting list has the smallest
+*        range.
+*     nval
+*        The number of points in the values array.
+*     values
+*        On entry, the axis values to be normalised. Modified on exit to
+*        hold the normalised values.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     - A latitude that is beyond a pole is left there. The astNorm method
+*     reflects such a latitude through the pole, but it also adds PI to the
+*     longitude, which is not possible here because the values on the other
+*     axis are not known.
+*     - Bad axis values, and axis values outside the range -1E6 to +1E6
+*     radians, are returned unchanged.
+*/
+
+/* Local Variables: */
+   AstAxis *ax;                  /* Pointer to Axis object */
+   AstSkyFrame *this;            /* Pointer to the SkyFrame structure */
+   double pos[ 2 ];              /* Position with only one good axis value */
+   int i;                        /* Index of next axis value */
+   int is_latitude;              /* Is IsLatitude set for a longitude axis? */
+   int latitude;                 /* Do the values refer to the latitude axis? */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain a pointer to the SkyFrame structure. */
+   this = (AstSkyFrame *) this_frame;
+
+/* Validate and permute the axis index. The second axis of an unpermuted
+   SkyFrame is always the latitude axis. */
+   latitude = ( astValidateAxis( this, axis - 1, 1, "astAxNorm" ) == 1 );
+
+/* Validate the "oper" value. */
+   if ( ( oper < 0 || oper > 1 ) && astOK ) {
+      astError( AST__OPRIN, "astAxNorm(%s): Invalid operation %d.", status,
+                astGetClass( this ), oper );
+   }
+
+/* The SkyAxis class chooses the best range for a list of longitudes. It
+   does something else if the IsLatitude attribute of the SkyAxis has been
+   set to a non-zero value, so over-ride any such value temporarily. No error
+   can be reported before it is restored. */
+   if ( astOK && oper == 1 && !latitude ) {
+      ax = astGetAxis( this, axis - 1 );
+      is_latitude = astIsASkyAxis( ax ) && astGetAxisIsLatitude( ax );
+      if ( is_latitude ) astSetAxisIsLatitude( ax, 0 );
+      astAxisNormValues( ax, oper, nval, values );
+      if ( is_latitude ) astSetAxisIsLatitude( ax, 1 );
+      ax = astAnnul( ax );
+
+/* Otherwise, each value is normalised on its own. Skip values that are bad
+   (AST__BAD is also outside this range) or unusually large. */
+   } else if ( astOK ) {
+      for ( i = 0; i < nval; i++ ) {
+         if ( fabs( values[ i ] ) < 1.0E6 ) {
+            if ( latitude ) {
+               values[ i ] = palDrange( values[ i ] );
+
+/* Use astNorm for a longitude, with no latitude. */
+            } else {
+               pos[ axis - 1 ] = values[ i ];
+               pos[ 2 - axis ] = AST__BAD;
+               astNorm( this, pos );
+               values[ i ] = pos[ axis - 1 ];
+            }
+         }
+      }
+   }
 }
 
 static void AddHelio( AstSlaMap *slamap, AstSkyFrame *frm,
@@ -5602,6 +5727,7 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
 /* Store replacement pointers for methods which will be over-ridden by new
    member functions implemented here. */
    frame->Angle = Angle;
+   frame->AxNorm = AxNorm;
    frame->Distance = Distance;
    frame->FrameGrid = FrameGrid;
    frame->Intersect = Intersect;
