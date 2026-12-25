@@ -3104,6 +3104,12 @@ static void test_channels( void ) {
    systems. The statements between each pair of lines below are those of the
    manual, so change both together. */
 static void test_manual( void ) {
+   static const char *const image_cards =
+      "NAXIS   = 2\nNAXIS1  = 1024\nNAXIS2  = 1024\n"
+      "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\nCUNIT1  = 'arcsec'\n"
+      "CUNIT2  = 'arcsec'\nCRPIX1  = 512.5\nCRPIX2  = 512.5\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 3.75\nCDELT2  = 3.75\n"
+      "DATE-AVG= '2022-10-24T19:47:33'\n";
    static const char *const cube_cards =
       "CTYPE1  = 'HPLT-TAN'\nCTYPE2  = 'AWAV'\nCTYPE3  = 'HPLN-TAN'\n"
       "CUNIT1  = 'arcsec'\nCUNIT2  = 'nm'\nCUNIT3  = 'arcsec'\n"
@@ -3131,13 +3137,12 @@ static void test_manual( void ) {
    astBegin;
 
 /* Convert the coordinates of an image. */
-   wcsinfo = read_header( HPC_CARDS "DATE-AVG= '2022-10-24T19:47:33'\n",
-                          observer_cards[ 1 ], &fc );
+   wcsinfo = read_header( image_cards, observer_cards[ 1 ], &fc );
 
 /* ---- */
 /* Find the helioprojective coordinates of the pixel. */
-   x = 812.5;
-   y = 62.5;
+   x = 592.5;
+   y = 392.5;
    astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
    xtext = astFormat( wcsinfo, 1, xw );
    ytext = astFormat( wcsinfo, 2, yw );
@@ -3154,21 +3159,21 @@ static void test_manual( void ) {
 /* ---- */
    check_text( "manual", xtext, "12:39:17.6" );
    check_text( "manual", ytext, "-0:56:53" );
-   check_pixel( "manual", wcsinfo, 0, cases[ 1 ].icrs[ 0 ][ 0 ],
-                cases[ 1 ].icrs[ 0 ][ 1 ], REFTOL );
+   got[ 0 ] = xw/D2R;
+   got[ 1 ] = yw/D2R;
+   check_sky( "manual", got, cases[ 1 ].icrs[ 0 ][ 0 ],
+              cases[ 1 ].icrs[ 0 ][ 1 ], REFTOL );
 
 /* Align two images, by offset from the Sun and then by direction. The second
-   was taken from the Earth and has pixels of two arcseconds. */
+   was taken from the Earth and has pixels of twice the size. */
    for( i = 0; i < 2; i++ ) {
-      wcsinfo1 = read_header( HPC_CARDS "DATE-AVG= '2022-10-24T19:47:33'\n",
-                              observer_cards[ 1 ], &fc );
-      wcsinfo2 = read_header( HPC_CARDS "DATE-AVG= '2022-10-24T19:47:33'\n",
-                              observer_cards[ 0 ], &fc );
+      wcsinfo1 = read_header( image_cards, observer_cards[ 1 ], &fc );
+      wcsinfo2 = read_header( image_cards, observer_cards[ 0 ], &fc );
       astRemapFrame( wcsinfo2, AST__BASE, astZoomMap( 2, 0.5, " " ) );
       copy = astCopy( wcsinfo2 );
       astSet( copy, "System=ICRS" );
-      x1 = pixel_x[ 0 ];
-      y1 = pixel_y[ 0 ];
+      x1 = 592.5;
+      y1 = 392.5;
       x2 = AST__BAD;
       y2 = AST__BAD;
 
@@ -3220,16 +3225,20 @@ static void test_manual( void ) {
    }
 
 /* Set the observer of an image whose header does not give one. */
-   wcsinfo = read_header( HPC_CARDS "DATE-AVG= '2022-10-24T19:47:33'\n", "",
-                          &fc );
+   wcsinfo = read_header( image_cards, "", &fc );
 
 /* ---- */
    astSet( wcsinfo, "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
    astSet( wcsinfo, "System=ICRS" );
 /* ---- */
    for( i = 0; i < 2; i++ ) {
-      check_pixel( "manual", wcsinfo, i, cases[ 1 ].icrs[ i ][ 0 ],
-                   cases[ 1 ].icrs[ i ][ 1 ], REFTOL );
+      x = 512.5 + ( pixel_x[ i ] - 512.5 )/3.75;
+      y = 512.5 + ( pixel_y[ i ] - 512.5 )/3.75;
+      astTran2( wcsinfo, 1, &x, &y, 1, got, got + 1 );
+      got[ 0 ] /= D2R;
+      got[ 1 ] /= D2R;
+      check_sky( "manual", got, cases[ 1 ].icrs[ i ][ 0 ],
+                 cases[ 1 ].icrs[ i ][ 1 ], REFTOL );
    }
 
 /* Convert between two SkyFrames. */

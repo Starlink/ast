@@ -9329,8 +9329,8 @@ CRPIX1  = 512.5
 CRPIX2  = 512.5
 CRVAL1  = 0.0
 CRVAL2  = 0.0
-CDELT1  = 1.0
-CDELT2  = 1.0
+CDELT1  = 3.75
+CDELT2  = 3.75
 DATE-AVG= '2022-10-24T19:47:33'
 DSUN_OBS= 9.3489464E10
 HGLN_OBS= -21.8
@@ -9352,8 +9352,8 @@ double x, y, xw, yw;
 ...
 
 /* Find the helioprojective coordinates of the pixel. */
-x = 812.5;
-y = 62.5;
+x = 592.5;
+y = 392.5;
 astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
 xtext = astFormat( wcsinfo, 1, xw );
 ytext = astFormat( wcsinfo, 2, yw );
@@ -9377,8 +9377,8 @@ f+
       ...
 
 *  Find the helioprojective coordinates of the pixel.
-      X( 1 ) = 812.5D0
-      Y( 1 ) = 62.5D0
+      X( 1 ) = 592.5D0
+      Y( 1 ) = 392.5D0
       CALL AST_TRAN2( WCSINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
       XTEXT = AST_FORMAT( WCSINFO, 1, XW( 1 ), STATUS )
       YTEXT = AST_FORMAT( WCSINFO, 2, YW( 1 ), STATUS )
@@ -9775,8 +9775,8 @@ carrinfo = astFindFrame( wcsinfo, astBodyFrame( "System=CARRINGTON" ), "" );
 
 /* Find the position on the Sun that is seen in a pixel. */
 if( carrinfo != AST__NULL ) {
-   x = 812.5;
-   y = 62.5;
+   x = 592.5;
+   y = 392.5;
    astTran2( carrinfo, 1, &x, &y, 1, &xw, &yw );
    xtext = astFormat( carrinfo, 1, xw );
    ytext = astFormat( carrinfo, 2, yw );
@@ -9800,8 +9800,8 @@ f+
 
 *  Find the position on the Sun that is seen in a pixel.
       IF( CARRINFO .NE. AST__NULL ) THEN
-         X( 1 ) = 812.5D0
-         Y( 1 ) = 62.5D0
+         X( 1 ) = 592.5D0
+         Y( 1 ) = 392.5D0
          CALL AST_TRAN2( CARRINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
          XTEXT = AST_FORMAT( CARRINFO, 1, XW( 1 ), STATUS )
          YTEXT = AST_FORMAT( CARRINFO, 2, YW( 1 ), STATUS )
@@ -9813,13 +9813,31 @@ f-
 The strings are ``173.1841'' and ``-13.4973'', which are the Carrington longitude and latitude in degrees.
 The result is a second calibration of the same image, and the original one is not changed.
 
-To draw a grid of Carrington longitude and latitude over the image, give the new calibration to the Plot in place of the original one.
-Apart from this, the grid is drawn as described in \secref{ss:howtoplotgrid}:
+To draw a grid of Carrington longitude and latitude over the image, give the new calibration to a Plot in place of the original one.
+Apart from this, the grid is drawn as described in \secref{ss:howtoplotgrid}.
+You can draw it over the axes of another Plot that has the same values of
+c+
+``gbox'' and ``pbox''.
+c-
+f+
+GBOX and PBOX.
+f-
+Here, the first Plot labels the edges of the image with helioprojective coordinates:
 
 c+
 \small
 \begin{terminalv}
-plot = astPlot( carrinfo, gbox, pbox, "Grid=1" );
+AstPlot *plot, *skyplot;
+
+...
+
+/* Label the edges of the image with helioprojective coordinates. */
+skyplot = astPlot( wcsinfo, gbox, pbox, "Title=The Sun on 2022 October 24" );
+astGrid( skyplot );
+
+/* Draw a grid of Carrington longitude and latitude over the image. */
+plot = astPlot( carrinfo, gbox, pbox, "Grid=1, Border=1, Gap=0.5236,"
+                "DrawTitle=0, Tol=0.003, Colour=2" );
 astGrid( plot );
 \end{terminalv}
 \normalsize
@@ -9827,16 +9845,48 @@ c-
 f+
 \small
 \begin{terminalv}
-      PLOT = AST_PLOT( CARRINFO, GBOX, PBOX, 'Grid=1', STATUS )
+      INTEGER PLOT, SKYPLOT
+
+      ...
+
+*  Label the edges of the image with helioprojective coordinates.
+      SKYPLOT = AST_PLOT( WCSINFO, GBOX, PBOX,
+     :                    'Title=The Sun on 2022 October 24', STATUS )
+      CALL AST_GRID( SKYPLOT, STATUS )
+
+*  Draw a grid of Carrington longitude and latitude over the image.
+      PLOT = AST_PLOT( CARRINFO, GBOX, PBOX,
+     :                 'Grid=1, Border=1, Gap=0.5236, '//
+     :                 'DrawTitle=0, Tol=0.003, Colour=2', STATUS )
       CALL AST_GRID( PLOT, STATUS )
 \end{terminalv}
 \normalsize
 f-
 
-The lines of the grid end at the edge of the disc.
+The result is shown in Figure~\ref{fig:solargrid}.
+\begin{figure}[tb]
+\begin{center}
+c+
+\includegraphics[width=0.65\textwidth]{sun211_figures/solargrid}
+c-
+f+
+\includegraphics[width=0.65\textwidth]{sun210_figures/solargrid}
+f-
+\caption[Helioprojective axes and a grid of Carrington coordinates for an image of the Sun.]{Helioprojective axes and a grid of Carrington coordinates for an image of the Sun.
+The edges of the image are labelled with helioprojective longitude and latitude.
+The lines on the disc are 30 degrees apart in Carrington longitude and latitude, which are labelled in degrees.
+The thick line is the outline of a region of the surface.}
+\label{fig:solargrid}
+\end{center}
+\end{figure}
+The lines of the grid end at the edge of the disc, and those on the far side of the Sun are not drawn.
+Setting the Border attribute draws the edge itself, and a value of Tol that is smaller than the default makes it smoother.
+The Gap attribute is the interval between the lines, in radians.
+AST rounds it to a convenient value, so the lines may not be at the spacing that you ask for.
+The value used here gives 30 degrees, but 0.2618, which is 15 degrees, would give 10 degrees.
 
 You can also outline a part of the surface, such as the area covered by a map.
-The following creates a Polygon, which is a type of Region, from the Carrington coordinates of its four corners, and draws its outline over the image:
+The following creates a Polygon, which is a type of Region, from the Carrington coordinates of its four corners, and draws its outline, which is the thick line in the figure:
 
 c+
 \small
@@ -9848,7 +9898,7 @@ AstRegion *outline;
 
 /* The Carrington coordinates of the corners, in radians. */
 const double corners[ 2 ][ 4 ] = {
-   { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
+   { 2.30, 2.30, 2.80, 2.80 }, { 0.40, 0.70, 0.70, 0.40 }
 };
 
 /* Create the region, and convert it to the pixel coordinates of the image. */
@@ -9860,6 +9910,7 @@ outline = astMapRegion( region,
 
 /* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
 astAddFrame( plot, 2, astUnitMap( 2, "" ), outline );
+astSet( plot, "Colour(border)=3, Width(border)=2" );
 astBorder( plot );
 \end{terminalv}
 \normalsize
@@ -9872,8 +9923,8 @@ f+
       LOGICAL HOLES
 
 *  The Carrington coordinates of the corners, in radians.
-      DATA CORNERS / 2.62D0, 2.62D0, 3.04D0, 3.04D0,
-     :               0.10D0, 0.32D0, 0.32D0, 0.10D0 /
+      DATA CORNERS / 2.30D0, 2.30D0, 2.80D0, 2.80D0,
+     :               0.40D0, 0.70D0, 0.70D0, 0.40D0 /
 
       ...
 
@@ -9892,6 +9943,8 @@ f+
 *  Draw the outline. Frame 2 in the Plot has the pixel coordinates.
       CALL AST_ADDFRAME( PLOT, 2, AST_UNITMAP( 2, ' ', STATUS ),
      :                   OUTLINE, STATUS )
+      CALL AST_SET( PLOT, 'Colour(border)=3, Width(border)=2',
+     :              STATUS )
       HOLES = AST_BORDER( PLOT, STATUS )
 \end{terminalv}
 \normalsize
@@ -9906,7 +9959,7 @@ c-
 f+
 By default, AST\_MAPREGION converts only the corners, and joins them again with straight lines.
 f-
-For this small region, that would put the northern edge about 8 pixels away from its correct place.
+For this region, that would put the northern edge up to 4.5 pixels away from its correct place.
 Setting the SimpVertices attribute to zero keeps the exact shape.
 
 The current Frame of the new calibration is a BodyFrame that has the date and the observer of the image, so you can change it to Stonyhurst coordinates:
@@ -10176,7 +10229,7 @@ f+
 \normalsize
 f-
 
-The pixel at (812.5, 62.5) falls at (173.68, 77.00) on the map.
+The pixel at (592.5, 392.5) falls at (173.68, 77.00) on the map.
 
 The list of domains is blank here, because the Domain of the image is ``SKY'' and that of the map is ``BODY''.
 This lets
@@ -10335,6 +10388,66 @@ f-
 The header that AST writes for such a map always gives the type of latitude and the direction of longitude in the value of WCSNAME.
 
 To draw a grid over a map, give its calibration to a Plot as described in \secref{ss:howtoplotgrid}.
+For example, suppose that these lines replace the ones with the same keywords in the header above, which gives a map with an orthographic projection:
+
+\small
+\begin{terminalv}
+NAXIS1  = 480
+NAXIS2  = 480
+CTYPE1  = 'MALN-SIN'
+CTYPE2  = 'MALT-SIN'
+CRPIX1  = 240.5
+CRPIX2  = 240.5
+CRVAL1  = 135.0
+CRVAL2  = 25.0
+\end{terminalv}
+\normalsize
+
+If
+c+
+``mapinfo''
+c-
+f+
+MAPINFO
+f-
+is the FrameSet that is read from the new header, the following draws the grid in Figure~\ref{fig:marsgrid}:
+
+c+
+\small
+\begin{terminalv}
+plot = astPlot( mapinfo, gbox, pbox,
+                "Grid=1, Border=1, Gap=0.5236, Tol=0.003" );
+astGrid( plot );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      PLOT = AST_PLOT( MAPINFO, GBOX, PBOX,
+     :                 'Grid=1, Border=1, Gap=0.5236, Tol=0.003',
+     :                 STATUS )
+      CALL AST_GRID( PLOT, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+\begin{figure}[tb]
+\begin{center}
+c+
+\includegraphics[width=0.55\textwidth]{sun211_figures/marsgrid}
+c-
+f+
+\includegraphics[width=0.55\textwidth]{sun210_figures/marsgrid}
+f-
+\caption[A grid of planetographic coordinates on a map of Mars.]{A grid of planetographic coordinates on a map of Mars with an orthographic projection.
+The lines are 30 degrees apart, and are labelled in degrees.
+Longitude increases to the west, which is to the left.}
+\label{fig:marsgrid}
+\end{center}
+\end{figure}
+The title is the value of WCSNAME.
+
 Two maps of the same body are aligned in the ``BODY'' domain, which is the Domain of a BodyFrame.
 If
 c+

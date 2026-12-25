@@ -2,6 +2,7 @@
  *  Tests of the BodyFrame class.
  */
 #include "ast.h"
+#include "grf.h"
 #include "solar_reference.h"
 #include <ctype.h>
 #include <float.h>
@@ -7625,9 +7626,26 @@ static void test_refpos( void ) {
    astEnd;
 }
 
-/* The ends of the straight lines drawn by a Plot. */
+/* The graphics attributes that were last set by a Plot, indexed by the GRF__
+   constants. */
+static double attribs[ 5 ];
+
+static int record_attrib( AstKeyMap *grfcon, int attr, double value,
+                          double *old_value, int prim ) {
+   (void) grfcon;
+   (void) prim;
+   if( old_value ) *old_value = attribs[ attr ];
+   if( value != AST__BAD ) attribs[ attr ] = value;
+   return 1;
+}
+
+/* The ends of the straight lines drawn by a Plot, the colour and width of each,
+   and whether it is the first position in a series of lines. */
 #define MAXLINE 20000
 static float lines[ MAXLINE ][ 2 ];
+static double colours[ MAXLINE ];
+static double widths[ MAXLINE ];
+static int starts[ MAXLINE ];
 static int nline = 0;
 
 static int record_line( AstKeyMap *grfcon, int n, const float *x,
@@ -7637,6 +7655,9 @@ static int record_line( AstKeyMap *grfcon, int n, const float *x,
    for( i = 0; i < n && nline < MAXLINE; i++, nline++ ) {
       lines[ nline ][ 0 ] = x[ i ];
       lines[ nline ][ 1 ] = y[ i ];
+      colours[ nline ] = attribs[ GRF__COLOUR ];
+      widths[ nline ] = attribs[ GRF__WIDTH ];
+      starts[ nline ] = ( i == 0 );
    }
    return 1;
 }
@@ -8023,6 +8044,107 @@ static double outline_error( AstFrameSet *fs, const double corners[ 2 ][ 4 ] ) {
    return worst;
 }
 
+/* The distance in pixels from a position to the nearest line drawn by a Plot,
+   for a square image that fills the plotting area. */
+static double line_distance( double npix, double x, double y ) {
+   double dx;
+   double dy;
+   double length;
+   double result = DBL_MAX;
+   double t;
+   int i;
+
+   x = ( x - 0.5 )/npix;
+   y = ( y - 0.5 )/npix;
+   for( i = 1; i < nline; i++ ) {
+      if( starts[ i ] ) continue;
+      dx = lines[ i ][ 0 ] - lines[ i - 1 ][ 0 ];
+      dy = lines[ i ][ 1 ] - lines[ i - 1 ][ 1 ];
+      length = dx*dx + dy*dy;
+      t = 0.0;
+      if( length > 0.0 ) t = ( ( x - lines[ i - 1 ][ 0 ] )*dx +
+                               ( y - lines[ i - 1 ][ 1 ] )*dy )/length;
+      t = fmax( 0.0, fmin( 1.0, t ) );
+      result = fmin( result, hypot( lines[ i - 1 ][ 0 ] + t*dx - x,
+                                    lines[ i - 1 ][ 1 ] + t*dy - y ) );
+   }
+   return npix*result;
+}
+
+/* Check the lines drawn by a Plot on a globe at the centre of a square image
+   that fills the plotting area. The edge of the globe should be drawn, and a
+   line at every 30 degrees of longitude and latitude, but no others. The
+   FrameSet converts pixel coordinates to longitude and latitude, and the radius
+   of the globe is in pixels. The tolerance on a position is smaller than the
+   errors that the default value of Tol gives. */
+static void check_globe( const char *what, AstFrameSet *fs, double npix,
+                         double radius ) {
+   double centre = 0.5*( npix + 1.0 );
+   double edge = 0.0;
+   double extra = 0.0;
+   double lat;
+   double lon;
+   double missing = 0.0;
+   double r;
+   double rmax = 0.0;
+   double tol = npix/2000.0;
+   double x;
+   double y;
+   int i;
+   int j;
+   int nseen = 0;
+
+   check( what, nline > 100 && nline < MAXLINE, 1, 0.0 );
+   for( i = 0; i < 360; i += 5 ) {
+      edge = fmax( edge, line_distance( npix, centre + radius*cos( i*D2R ),
+                                        centre + radius*sin( i*D2R ) ) );
+   }
+
+/* Positions on the lines that should be drawn. Those on the far side have no
+   pixel coordinates. */
+   for( i = 0; i < 360; i += 10 ) {
+      for( j = -80; j <= 80; j += 10 ) {
+         if( i % 30 && j % 30 ) continue;
+         lon = i*D2R;
+         lat = j*D2R;
+         astTran2( fs, 1, &lon, &lat, 0, &x, &y );
+         if( x == AST__BAD || y == AST__BAD ) continue;
+         missing = fmax( missing, line_distance( npix, x, y ) );
+         nseen++;
+      }
+   }
+
+/* The lines that are drawn. Tick marks reach a little way from them, which is
+   a larger angle near the edge. */
+   for( i = 0; i < nline; i++ ) {
+      x = 0.5 + npix*lines[ i ][ 0 ];
+      y = 0.5 + npix*lines[ i ][ 1 ];
+      r = hypot( x - centre, y - centre );
+      rmax = fmax( rmax, r );
+      if( r > 0.9*radius ) continue;
+      astTran2( fs, 1, &x, &y, 1, &lon, &lat );
+      extra = fmax( extra,
+                    fmin( fabs( remainder( lon/D2R, 30.0 ) )*cos( lat ),
+                          fabs( remainder( lat/D2R, 30.0 ) ) ) );
+   }
+   check( what, edge, 0.0, tol );
+   check( what, rmax, radius, tol );
+   check( what, nseen > 100, 1, 0.0 );
+   check( what, missing, 0.0, tol );
+   check( what, extra, 0.0, 3.0 );
+}
+
+/* Check the colour and the width of all lines drawn by a Plot. */
+static void check_style( const char *what, double colour, double width ) {
+   int i;
+   int nbad = 0;
+
+   for( i = 0; i < nline; i++ ) {
+      if( colours[ i ] != colour || widths[ i ] != width ) nbad++;
+   }
+   check( what, nbad, 0, 0.0 );
+}
+
 /* The C examples in the section of SUN/210 on solar and planetary coordinate
    systems that use a BodyFrame. The statements between each pair of lines
    below are those of the manual, so change both together. */
@@ -8031,7 +8153,7 @@ static void test_manual( void ) {
       "NAXIS   = 2\nNAXIS1  = 1024\nNAXIS2  = 1024\n"
       "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\nCUNIT1  = 'arcsec'\n"
       "CUNIT2  = 'arcsec'\nCRPIX1  = 512.5\nCRPIX2  = 512.5\n"
-      "CRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 1.0\nCDELT2  = 1.0\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 3.75\nCDELT2  = 3.75\n"
       "DATE-AVG= '2022-10-24T19:47:33'\n";
    static const char *const cube_cards =
       "CTYPE1  = 'HPLT-TAN'\nCTYPE2  = 'AWAV'\nCTYPE3  = 'HPLN-TAN'\n"
@@ -8061,14 +8183,16 @@ static void test_manual( void ) {
       "CTYPE1  = 'SELN-CAR'\nCTYPE2  = 'SELT-CAR'\n"
       "CRPIX1  = 720.5\nCRPIX2  = 360.5\nCRVAL1  = 0.0\nCRVAL2  = 0.0\n"
       "CDELT1  = 0.25\nCDELT2  = 0.25\n";
+   static const char *const globe_cards[ 8 ] = {
+      "NAXIS1  = 480", "NAXIS2  = 480", "CTYPE1  = 'MALN-SIN'",
+      "CTYPE2  = 'MALT-SIN'", "CRPIX1  = 240.5", "CRPIX2  = 240.5",
+      "CRVAL1  = 135.0", "CRVAL2  = 25.0"
+   };
    static const char *const nameless_map =
       "NAXIS   = 2\nNAXIS1  = 1440\nNAXIS2  = 720\n"
       "CTYPE1  = 'MALN-CAR'\nCTYPE2  = 'MALT-CAR'\n"
       "CRPIX1  = 720.5\nCRPIX2  = 360.5\n"
       "CRVAL1  = 180.0\nCRVAL2  = 0.0\nCDELT1  = -0.25\nCDELT2  = 0.25\n";
-   static const double corners_again[ 2 ][ 4 ] = {
-      { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
-   };
    static const char *const sine_map =
       "NAXIS   = 2\nCTYPE1  = 'CRLN-CEA'\nCTYPE2  = 'CRLT-CEA'\n"
       "CUNIT1  = 'Degree'\nCUNIT2  = 'Sine Latitude'\nCRPIX1  = 360.4\n"
@@ -8088,8 +8212,9 @@ static void test_manual( void ) {
       "CRVAL2A = 0.0\nPV2_1A  = 1.0\nCDELT1A = -0.00277777777778\n"
       "CDELT2A = 0.0111111\n";
    static const float gbox[ 4 ] = { 0.0, 0.0, 1.0, 1.0 };
-   static const double pbox[ 4 ] = { 0.5, 0.5, 1024.5, 1024.5 };
    static const double pixel[ 3 ] = { 392.5, 30.0, 592.5 };
+   static const double image_pbox[ 4 ] = { 0.5, 0.5, 1024.5, 1024.5 };
+   static const double globe_pbox[ 4 ] = { 0.5, 0.5, 480.5, 480.5 };
    AstBodyFrame *bodyframe;
    AstBodyFrame *carr, *ston;
    AstCmpFrame *carrspec;
@@ -8104,11 +8229,13 @@ static void test_manual( void ) {
    AstFrameSet *wcsinfo;
    AstFrameSet *wcsinfo1;
    AstFrameSet *wcsinfo2;
-   AstPlot *plot;
-   AstPolygon *region = NULL;
+   AstPlot *plot, *skyplot;
+   AstPolygon *region;
    AstRegion *outline;
+   char keyword[ 7 ];
    const char *text;
    const char *xtext, *ytext;
+   const double *pbox;
    double lat, lon, lat1, lon1;
    double x, y, xw, yw;
    double x1, y1, x2, y2;
@@ -8153,8 +8280,8 @@ static void test_manual( void ) {
 
 /* Find the position on the Sun that is seen in a pixel. */
    if( carrinfo != AST__NULL ) {
-      x = 812.5;
-      y = 62.5;
+      x = 592.5;
+      y = 392.5;
       astTran2( carrinfo, 1, &x, &y, 1, &xw, &yw );
       xtext = astFormat( carrinfo, 1, xw );
       ytext = astFormat( carrinfo, 2, yw );
@@ -8170,50 +8297,73 @@ static void test_manual( void ) {
    check( "manual", xw/D2R, cases[ 1 ].carr[ 0 ][ 0 ], 1.0E-4 );
    check( "manual", yw/D2R, cases[ 1 ].carr[ 0 ][ 1 ], 1.0E-4 );
 
-/* Draw a grid of Carrington longitude and latitude over the image. */
+/* Draw axes and a grid over the image. The lines of the grid are saved. The
+   angular radius of the disc follows from the radius of the Sun and the distance
+   of the observer. */
+   pbox = image_pbox;
 /* ---- */
-   plot = astPlot( carrinfo, gbox, pbox, "Grid=1" );
+/* Label the edges of the image with helioprojective coordinates. */
+   skyplot = astPlot( wcsinfo, gbox, pbox, "Title=The Sun on 2022 October 24" );
+   astGrid( skyplot );
+
+/* Draw a grid of Carrington longitude and latitude over the image. */
+   plot = astPlot( carrinfo, gbox, pbox, "Grid=1, Border=1, Gap=0.5236,"
+                   "DrawTitle=0, Tol=0.003, Colour=2" );
+/* ---- */
+   astSet( plot, "Grf=1" );
+   astGrfSet( plot, "Attr", (AstGrfFun) record_attrib );
+   astGrfSet( plot, "Line", (AstGrfFun) record_line );
+   nline = 0;
+/* ---- */
    astGrid( plot );
 /* ---- */
    check_error( "manual", 0 );
+   check_text( "manual", astGetC( skyplot, "System" ), "HPC" );
+   check_text( "manual", astGetC( skyplot, "Title" ),
+               "The Sun on 2022 October 24" );
    check_text( "manual", astGetC( plot, "System" ), "FIXED" );
+   check( "manual", astTest( wcsinfo, "Title" ), 0, 0.0 );
+   check_globe( "manual, Sun", carrinfo, 1024.0,
+                tan( asin( 6.957E8/9.3489464E10 ) )/D2R*3600.0/3.75 );
+   check_style( "manual, Sun", 2.0, 0.0 );
 
 /* Draw the outline of a region of the surface over the image. Every point of it
    should be on an edge of the region, which is not so if only the corners are
    converted. */
-   for( i = 0; i < 2; i++ ) {
+   nline = 0;
+   {
+/* ---- */
+/* The Carrington coordinates of the corners, in radians. */
+      const double corners[ 2 ][ 4 ] = {
+         { 2.30, 2.30, 2.80, 2.80 }, { 0.40, 0.70, 0.70, 0.40 }
+      };
+
+/* Create the region, and convert it to the pixel coordinates of the image. */
+      region = astPolygon( astGetFrame( carrinfo, AST__CURRENT ), 4, 4,
+                           (const double *) corners, NULL, "SimpVertices=0" );
+      outline = astMapRegion( region,
+                              astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                              astGetFrame( carrinfo, AST__BASE ) );
+
+/* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
+      astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
+      astSet( plot, "Colour(border)=3, Width(border)=2" );
+      astBorder( plot );
+/* ---- */
+      check( "manual", nline > 100, 1, 0.0 );
+      check( "manual", outline_error( carrinfo, corners ), 0.0, 0.5 );
+      check_style( "manual, outline", 3.0, 2.0 );
+
+      astClear( region, "SimpVertices" );
+      outline = astMapRegion( region,
+                              astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                              astGetFrame( carrinfo, AST__BASE ) );
       plot = astPlot( carrinfo, gbox, pbox, "Grf=1" );
       astGrfSet( plot, "Line", (AstGrfFun) record_line );
       nline = 0;
-      if( i == 0 ) {
-/* ---- */
-/* The Carrington coordinates of the corners, in radians. */
-         const double corners[ 2 ][ 4 ] = {
-            { 2.62, 2.62, 3.04, 3.04 }, { 0.10, 0.32, 0.32, 0.10 }
-         };
-
-/* Create the region, and convert it to the pixel coordinates of the image. */
-         region = astPolygon( astGetFrame( carrinfo, AST__CURRENT ), 4, 4,
-                              (const double *) corners, NULL, "SimpVertices=0" );
-         outline = astMapRegion( region,
-                                 astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
-                                 astGetFrame( carrinfo, AST__BASE ) );
-
-/* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
-         astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
-         astBorder( plot );
-/* ---- */
-         check( "manual", nline > 100, 1, 0.0 );
-         check( "manual", outline_error( carrinfo, corners ), 0.0, 0.5 );
-      } else {
-         astClear( region, "SimpVertices" );
-         outline = astMapRegion( region,
-                                 astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
-                                 astGetFrame( carrinfo, AST__BASE ) );
-         astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
-         astBorder( plot );
-         check( "manual", outline_error( carrinfo, corners_again ), 8.0, 1.0 );
-      }
+      astAddFrame( plot, 2, astUnitMap( 2, " " ), outline );
+      astBorder( plot );
+      check( "manual", outline_error( carrinfo, corners ), 4.5, 0.1 );
    }
    check_error( "manual", 0 );
 
@@ -8272,8 +8422,8 @@ static void test_manual( void ) {
    expected offset, in arcseconds, was computed with sunpy. */
    wcsinfo1 = read_header( image_cards, observer_cards[ 1 ], &fc );
    wcsinfo2 = read_header( image_cards, "", &fc );
-   x1 = 812.5;
-   y1 = 62.5;
+   x1 = 592.5;
+   y1 = 392.5;
    x2 = AST__BAD;
    y2 = AST__BAD;
 /* ---- */
@@ -8292,35 +8442,48 @@ static void test_manual( void ) {
       if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
    }
 /* ---- */
-   check( "manual", x2, 512.5 - 168.677, 0.01 );
-   check( "manual", y2, 512.5 - 307.424, 0.01 );
+   check( "manual", x2, 512.5 - 168.677/3.75, 0.01 );
+   check( "manual", y2, 512.5 - 307.424/3.75, 0.01 );
 
-/* Align the image that was used above with a map of the whole Sun. */
-   mapinfo = read_header( solar_map, "", &fc );
-   x2 = AST__BAD;
-   y2 = AST__BAD;
+/* Align the image that was used above with a map of the whole Sun. Then try a
+   map of Mars, for which the pixels are matched. */
+   for( i = 0; i < 2; i++ ) {
+      wcsinfo = read_header( image_cards, observer_cards[ 1 ], &fc );
+      mapinfo = read_header( i ? mars_map : solar_map, "", &fc );
+      x2 = AST__BAD;
+      y2 = AST__BAD;
 /* ---- */
 /* Make the pixel coordinates of the image and of the map current. */
-   astInvert( wcsinfo );
-   astInvert( mapinfo );
+      astInvert( wcsinfo );
+      astInvert( mapinfo );
 
 /* Align the image with the map. */
-   cvt = astConvert( wcsinfo, mapinfo, "" );
+      cvt = astConvert( wcsinfo, mapinfo, "" );
 
 /* Check that they were aligned on the Sun, and transform a position. */
-   used = astGetFrame( mapinfo, AST__BASE );
-   if( cvt != AST__NULL && !strcmp( astGetC( used, "Domain" ), "BODY" ) ) {
-      astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
-   }
+      used = astGetFrame( mapinfo, AST__BASE );
+      if( cvt != AST__NULL && !strcmp( astGetC( used, "Domain" ), "BODY" ) ) {
+         astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+      }
 /* ---- */
-   check( "manual", x2, cases[ 1 ].carr[ 0 ][ 0 ] + 0.5, 1.0E-4 );
-   check( "manual", y2, cases[ 1 ].carr[ 0 ][ 1 ] + 90.5, 1.0E-4 );
+      if( i == 0 ) {
+         check( "manual", x2, cases[ 1 ].carr[ 0 ][ 0 ] + 0.5, 1.0E-4 );
+         check( "manual", y2, cases[ 1 ].carr[ 0 ][ 1 ] + 90.5, 1.0E-4 );
 
 /* Inverting them again restores both calibrations. */
-   astInvert( wcsinfo );
-   astInvert( mapinfo );
-   check_text( "manual", astGetC( wcsinfo, "System" ), "HPC" );
-   check_text( "manual", astGetC( mapinfo, "System" ), "FIXED" );
+         astInvert( wcsinfo );
+         astInvert( mapinfo );
+         check_text( "manual", astGetC( wcsinfo, "System" ), "HPC" );
+         check_text( "manual", astGetC( mapinfo, "System" ), "FIXED" );
+      } else {
+         check( "manual", x2 == AST__BAD, 1, 0.0 );
+         check_text( "manual", astGetC( used, "Domain" ), "GRID" );
+         check( "manual", cvt != NULL, 1, 0.0 );
+         if( cvt ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+         check( "manual", x2, x1, 1.0E-9 );
+         check( "manual", y2, y1, 1.0E-9 );
+      }
+   }
 
 /* A map of Mars. The planetocentric latitude was computed from the radii. */
    mapinfo = read_header( mars_map, "", &fc );
@@ -8365,6 +8528,35 @@ static void test_manual( void ) {
    astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
    check_text( "manual", astFormat( mapinfo, 1, xw ), "133.7500" );
    check_text( "manual", astFormat( mapinfo, 2, yw ), "19.0000" );
+
+/* Draw a grid on a map with another projection. The planet is a globe with a
+   radius of one radian on the map, and has a title from the header. */
+   fc = astFitsChan( NULL, NULL, " " );
+   put_cards( fc, mars_map );
+   for( i = 0; i < 8; i++ ) {
+      snprintf( keyword, sizeof( keyword ), "%.6s", globe_cards[ i ] );
+      astClear( fc, "Card" );
+      check( keyword, astFindFits( fc, keyword, NULL, 0 ), 1, 0.0 );
+      astPutFits( fc, globe_cards[ i ], 1 );
+   }
+   astClear( fc, "Card" );
+   mapinfo = astRead( fc );
+   pbox = globe_pbox;
+/* ---- */
+   plot = astPlot( mapinfo, gbox, pbox,
+                   "Grid=1, Border=1, Gap=0.5236, Tol=0.003" );
+/* ---- */
+   astSet( plot, "Grf=1" );
+   astGrfSet( plot, "Line", (AstGrfFun) record_line );
+   nline = 0;
+/* ---- */
+   astGrid( plot );
+/* ---- */
+   check_error( "manual", 0 );
+   check_text( "manual", astGetC( plot, "LonDir" ), "West" );
+   check_text( "manual", astGetC( plot, "Title" ),
+               "Mars planetographic, positive west" );
+   check_globe( "manual, Mars", mapinfo, 480.0, 1.0/( 0.25*D2R ) );
 
 /* Align two maps of Mars, for which the expected latitude was computed from the
    radii, and then maps of two bodies. The last map is aligned with the list of
