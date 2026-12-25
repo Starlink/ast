@@ -13,10 +13,12 @@ on:
 
 #  Every push to a branch is checked, and so is every pull request -- the
 #  latter so that forks are covered too, since a fork's push never reaches
-#  this repository.  For a branch in this repository with an open pull request
-#  that does mean two runs of the same commit; the concurrency group below at
-#  least cancels runs a newer push has superseded, except on master where the
-#  completed record is worth keeping.
+#  this repository.  A branch in this repository with an open pull request is
+#  therefore checked twice, and master once more after the merge.  Runners for
+#  macOS are scarce, so only the first of these runs, the one for the push to
+#  the branch, has the macOS jobs.  The concurrency group below cancels runs a
+#  newer push has superseded, except on master where the completed record is
+#  worth keeping.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
@@ -35,9 +37,6 @@ jobs:
           #  files arrived and what the suite does when some are missing -- and
           #  on macOS they cost more than twice what they do here, so one job
           #  runs them and the other stops after `make check'.
-          - os: macos-latest
-            cc: clang
-            f77: flang
           - os: ubuntu-latest
             cc: gcc
             f77: gfortran
@@ -51,24 +50,8 @@ jobs:
             cc: gcc
             f77: gfortran
             configure_extra: --without-pthreads
-          #  -dead_strip_dylibs drops a dylib the program holds no direct
-          #  reference to, which is every satellite library: libast refers to
-          #  their symbols but does not link against them.  Several
-          #  distributions put it in LDFLAGS, so build one macOS job the way
-          #  they do.  Nothing else here would notice the satellite libraries
-          #  going missing until a test reported an error and segfaulted.
-          #
-          #  --without-fortran is what makes this job mean anything: libtool
-          #  reports no shared library support for flang on Darwin, so the
-          #  other macOS jobs are static throughout and have no dylib to
-          #  strip.  It also matches how the conda-forge recipe, where this
-          #  was found, configures AST.
-          - os: macos-latest
-            cc: clang
-            f77: flang
-            configure_extra: --without-fortran LDFLAGS=-Wl,-dead_strip_dylibs
 
-    steps:
+    steps: &build_and_test_steps
       - name: Checkout code
         uses: actions/checkout@v6
         with:
@@ -272,9 +255,51 @@ jobs:
             !ast-*-full.tar.gz
           if-no-files-found: error
 
+  #  The macOS builds, with the steps of the job above.  They are a job of
+  #  their own because the condition on a job cannot look at its matrix.
+  #
+  #  Each change has them once: in the run for the push to its branch or, if
+  #  that is in a fork, in the run for the pull request.  They are left out on
+  #  master, where they would test the same files again, because branch
+  #  protection only lets in a branch that is up to date.  A release tag has
+  #  them, because the release waits for both platforms, and so does a run
+  #  started by hand.
+  build-and-test-macos:
+    name: Build and run `make check`
+    if: ${{ github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref != 'refs/heads/master')
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cc: clang
+            f77: flang
+          #  -dead_strip_dylibs drops a dylib the program holds no direct
+          #  reference to, which is every satellite library: libast refers to
+          #  their symbols but does not link against them.  Several
+          #  distributions put it in LDFLAGS, so build one macOS job the way
+          #  they do.  Nothing else here would notice the satellite libraries
+          #  going missing until a test reported an error and segfaulted.
+          #
+          #  --without-fortran is what makes this job mean anything: libtool
+          #  reports no shared library support for flang on Darwin, so the
+          #  other macOS jobs are static throughout and have no dylib to
+          #  strip.  It also matches how the conda-forge recipe, where this
+          #  was found, configures AST.
+          - os: macos-latest
+            cc: clang
+            f77: flang
+            configure_extra: --without-fortran LDFLAGS=-Wl,-dead_strip_dylibs
+
+    steps: *build_and_test_steps
+
   release:
     name: Publish tagged release
-    needs: build-and-test
+    needs: [build-and-test, build-and-test-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

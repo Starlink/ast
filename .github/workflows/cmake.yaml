@@ -8,10 +8,12 @@ on:
 
 #  Every push to a branch is checked, and so is every pull request -- the
 #  latter so that forks are covered too, since a fork's push never reaches
-#  this repository.  For a branch in this repository with an open pull request
-#  that does mean two runs of the same commit; the concurrency group below at
-#  least cancels runs a newer push has superseded, except on master where the
-#  completed record is worth keeping.
+#  this repository.  A branch in this repository with an open pull request is
+#  therefore checked twice, and master once more after the merge.  Runners for
+#  macOS are scarce, so only the first of these runs, the one for the push to
+#  the branch, has the macOS jobs.  The concurrency group below cancels runs a
+#  newer push has superseded, except on master where the completed record is
+#  worth keeping.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
@@ -21,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         build_type: [Release]
         shared_libs: [ON, OFF]
         fortran: [OFF]
@@ -41,13 +43,14 @@ jobs:
             fortran: OFF
             sanitizers: OFF
             c_flags: '-march=x86-64-v3'
-          # Add a Fortran build on each platform (shared only).  These two
-          # jobs gate merging on zero C compiler warnings, so their job names
-          # are what branch protection must list as required checks, and a
-          # change to the runner or compiler pin below is a change to that
-          # setting.  The runners are named explicitly so that a new
-          # "-latest" image cannot change the compilers under the gate; the
-          # Linux job installs and selects GCC 15 for the same reason.
+          # Add a Fortran build on each platform (shared only); the one for
+          # macOS is in the build-macos job below.  These two jobs gate
+          # merging on zero C compiler warnings, so their job names are what
+          # branch protection must list as required checks, and a change to
+          # the runner or compiler pin is a change to that setting.  The
+          # runners are named explicitly so that a new "-latest" image cannot
+          # change the compilers under the gate; the Linux job installs and
+          # selects GCC 15 for the same reason.
           - os: ubuntu-26.04
             build_type: Release
             shared_libs: ON
@@ -56,12 +59,6 @@ jobs:
             gate: 'true'
             cc: gcc-15
             fc: gfortran-15
-          - os: macos-26
-            build_type: Release
-            shared_libs: ON
-            fortran: ON
-            sanitizers: OFF
-            gate: 'true'
           # Debug builds with sanitizers
           - os: ubuntu-latest
             build_type: Debug
@@ -83,11 +80,6 @@ jobs:
             shared_libs: ON
             fortran: ON
             sanitizers: ON
-          - os: macos-latest
-            build_type: Debug
-            shared_libs: ON
-            fortran: OFF
-            sanitizers: ON
           # Without pthreads the AstObject structure loses four members, so
           # the library and every test that reaches the structures through
           # the internal headers must agree about it.  Every other job here
@@ -98,14 +90,8 @@ jobs:
             fortran: OFF
             sanitizers: OFF
             pthreads: OFF
-          # Debug builds with libfyaml
+          # Debug build with libfyaml
           - os: ubuntu-latest
-            build_type: Debug
-            shared_libs: ON
-            fortran: OFF
-            sanitizers: OFF
-            yaml_backend: fyaml
-          - os: macos-latest
             build_type: Debug
             shared_libs: ON
             fortran: OFF
@@ -119,10 +105,10 @@ jobs:
     #  pull request from a fork does not apply to a push.  The secret is exposed
     #  as job-level env so the upload step's `if' can see whether there is one --
     #  `if' cannot read the secrets context, nor a step's own env block.
-    env:
+    env: &build_env
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-    steps:
+    steps: &build_steps
       - uses: actions/checkout@v6
 
       - name: Install dependencies (Ubuntu)
@@ -213,3 +199,52 @@ jobs:
           fail_ci_if_error: true
           verbose: true
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  #  The macOS builds, with the steps of the job above.  They are a job of
+  #  their own because the condition on a job cannot look at its matrix.
+  #
+  #  Each change has them once: in the run for the push to its branch or, if
+  #  that is in a fork, in the run for the pull request.  They are left out on
+  #  master, where they would test the same files again, because branch
+  #  protection only lets in a branch that is up to date.  A run started by
+  #  hand has them on any branch.
+  build-macos:
+    name: build
+    if: ${{ github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref != 'refs/heads/master')
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name != github.repository) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        build_type: [Release]
+        shared_libs: [ON, OFF]
+        fortran: [OFF]
+        sanitizers: [OFF]
+        c_flags: ['']
+        include:
+          # The Fortran build that gates merging on zero C compiler warnings
+          - os: macos-26
+            build_type: Release
+            shared_libs: ON
+            fortran: ON
+            sanitizers: OFF
+            gate: 'true'
+          # Debug build with sanitizers
+          - os: macos-latest
+            build_type: Debug
+            shared_libs: ON
+            fortran: OFF
+            sanitizers: ON
+          # Debug build with libfyaml
+          - os: macos-latest
+            build_type: Debug
+            shared_libs: ON
+            fortran: OFF
+            sanitizers: OFF
+            yaml_backend: fyaml
+
+    runs-on: ${{ matrix.os }}
+    env: *build_env
+    steps: *build_steps
