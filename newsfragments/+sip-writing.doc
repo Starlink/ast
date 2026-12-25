@@ -1,0 +1,1 @@
+SUN/210 now says that a FrameSet with a SIP distortion can be written to a FITS-WCS header, and when. It still said that the write would fail, which has not been so since the SipOK attribute was added.

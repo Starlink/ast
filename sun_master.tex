@@ -18647,12 +18647,11 @@ CTYPE1 and CTYPE2). If the ``-SIP'' distortion code is attached to other
 axes, it will be ignored. The distortion itself is represented by a
 PolyMap within the resulting FrameSet.
 
-If a FrameSet is read from a FitsChan which includes ``-SIP''
-distortion, and an attempt is then made to write this FrameSet out to a
-FitsChan, the write operation will fail unless the distortion is
-insignificant (\emph{i.e.} is so small that the tests for linearity built
-into AST are passed). In this case, no distortion code will be appended to
-the resulting CTYPE\emph{i} keyword values.
+A FrameSet that includes such a distortion can be written out to a FitsChan using the FITS-WCS encoding, whether it was read from a FitsChan or created in some other way.
+If the SipOK attribute of the FitsChan is non-zero (the default), the ``-SIP'' code is appended to the CTYPE\emph{i} keyword values and the header includes the coefficients of the polynomial.
+This requires that the Mapping from pixel to sky coordinates can be re-arranged to meet the requirements of the ``-SIP'' system, as described in the documentation of the SipOK attribute.
+If it cannot, or if SipOK is zero or another foreign encoding is used, the write operation will in general fail unless the distortion is insignificant (\emph{i.e.} is so small that the Mapping passes the test for linearity that is controlled by the FitsTol attribute).
+In this case, no distortion code will be appended to the resulting CTYPE\emph{i} keyword values.
 
 \newpage
 \section{\xlabel{changes_and_new_features}\label{ss:changes}Release Notes}
