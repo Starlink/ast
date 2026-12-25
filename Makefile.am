@@ -340,11 +340,13 @@ PDF_FIGURES = \
     gridplot.pdf \
     gridplot_bw.pdf \
     mapping.pdf \
+    marsgrid.pdf \
     overgrid.pdf \
     overgrid_bw.pdf \
     parallel.pdf \
     series.pdf \
-    simpexamp.pdf
+    simpexamp.pdf \
+    solargrid.pdf
 
 WCSLIB_FILES = \
     wcslib/proj.c \
