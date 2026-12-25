@@ -47,7 +47,7 @@ On x86-64 the same code is also compiled for AVX2 and FMA and chosen at run time
 | `ast_tester/testsphmapblock.c` | SphMap through the public interface |
 | `ast_tester/fixtures/vmath/kernels.txt`, `sphmap.txt` | Bits from the Rust kernels |
 | `CMakeLists.txt`, `configure.ac`, `Makefile.am`, `ast_tester/CMakeLists.txt`, `ast_tester/Makefile.am`, `ast_tester/fixtures/DIST_MANIFEST` | Build and distribution |
-| `src/plot.c` | Only if a CI grid fails (Task 6) |
+| `src/plot.c` | Only if a CI grid fails (Task 7) |
 
 ---
 
@@ -212,7 +212,7 @@ void astVmathSphToCart( int n, double bad, const double *lon,
 
 - [ ] **Step 6: Run the new tests, then the whole suite** in the three builds.
   Expected: only failures that `../ast-base` also has. For any fixture that changes, show that the difference is last-bit rounding before regenerating it.
-  A "Number of breaks" error from a grid goes to Task 6.
+  A "Number of breaks" error from a grid goes to Task 7.
 
 - [ ] **Step 7: Commit** `sphmap: transform points in blocks with vectorised kernels`.
 
@@ -275,7 +275,26 @@ build-sph/perf/bench_transform -t sphmap_fwd,sphmap_inv --baseline base.csv --ma
 
 ---
 
-### Task 6: Grid lines along the edge of the map (only if needed)
+### Task 6: Trial of fused arithmetic throughout the kernels
+
+The kernels so far use a fused multiply-add only for the quotient's residual, so that every processor gives the same bits.
+This trial finds what is gained by using it in the polynomials and reductions as well.
+
+**Files:** `src/vmath.c`, `ast_tester/testvmath.c`; committed only if the owner agrees at Step 4
+
+- [ ] **Step 1: On a scratch branch, add explicit `fma` calls,** selected by the `use_fma` argument, to the polynomials of `Atan2Kernel` and `SinCosKernel`, the `den` and `1 + a*a` terms, and the reduction by pi/2, where the product need no longer be exact.
+  Add `use_fma` to `SinCosKernel`.
+  Do not use `-ffp-contract=fast`: which operations it fuses depends on the compiler, so GCC and Clang would differ. Explicit calls match Rust's `mul_add`, and give arm64 and AVX2 the same bits.
+- [ ] **Step 2: Test the accuracy.** `test_atan2_ulp` and `test_sincos_ulp` must still pass at 1 ULP for `use_fma` 1. Record the largest difference in SphMap output between `use_fma` 0 and 1.
+- [ ] **Step 3: Measure** against Task 5's commit on this Mac, and add the branch to the owner's script for Milan and Turin.
+- [ ] **Step 4: Give the owner the figures and stop for a decision.**
+  Recommend it if either direction gains at least 10 per cent on both arm64 and Milan.
+  If adopted, x86-64 processors without FMA differ from all others by the amount in Step 2, and the Rust port must make the same change.
+  The fixtures then come from the changed Rust kernels, with one set of results for each value of `use_fma`; `test_builds_agree` allows the measured difference; and the spec's goals and the behaviour news fragment say so.
+
+---
+
+### Task 7: Grid lines along the edge of the map (only if needed)
 
 Skip this if every plotting test passes in every build that CI uses. Say so in the final report.
 
@@ -289,7 +308,7 @@ Skip this if every plotting test passes in every build that CI uses. Say so in t
 
 ---
 
-### Task 7: Documentation and full verification
+### Task 8: Documentation and full verification
 
 **Files:** Create `newsfragments/+sphmap-vectorised.performance`, `newsfragments/+sphmap-vectorised.behaviour`; check `PLAN.md`
 

@@ -134,6 +134,13 @@ NumPy uses the same technique: one binary holds several builds of a loop and pic
 The wrappers are written so that another build, such as AVX-512, can be added in a few lines.
 If the owner's benchmark host has AVX-512, time such a build and report the result; adding it is a separate decision.
 
+### Fused arithmetic throughout (trial)
+
+The owner is willing to accept differences of a few ULP between processors with and without FMA, here and in the Rust port, if that gives a worthwhile further speed-up.
+After stage 2, time kernels that use explicit fused multiply-adds in the polynomials and reductions too.
+Explicit calls are used rather than the compiler's own contraction, so that every processor with FMA, on arm64 or x86-64, still gives the same bits with any compiler.
+The owner decides from the figures; until then the kernels give the same bits everywhere.
+
 ### Compiler options
 
 Applied only to `vmath.c`, each tested at configure time, in both build systems:
