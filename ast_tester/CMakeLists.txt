@@ -460,6 +460,7 @@ ast_add_test(testplotcopy)
 # testvmath compiles src/vmath.c for itself, to reach its private kernels.
 ast_add_test(testvmath)
 target_compile_options(testvmath PRIVATE ${AST_VMATH_FLAGS})
+ast_add_test(testsphmapblock)
 ast_add_test(testpolymapblock)
 ast_add_test(testmatrixmapblock)
 ast_add_test(testchebymapblock)

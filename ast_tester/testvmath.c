@@ -460,6 +460,13 @@ static void test_single_value( void ) {
 #if !VMATH_LIBM_ONLY
       if( SinCosCovers( v[ i ] ) ) SinCosKernel( v[ i ], &ws, &wc );
 #endif
+
+/* The sine of a zero has its sign. That is not left to libm, since a compiler
+   may replace calls of sin and cos by one of a function that loses it. */
+      if( v[ i ] == 0.0 ) {
+         ws = v[ i ];
+         wc = 1.0;
+      }
       astVmathSinCos( v[ i ], &s, &c );
       if( !same( s, ws ) ) {
          fail( "test_single_value", "sin", v[ i ], 0.0, s, ws );

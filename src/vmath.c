@@ -495,8 +495,15 @@ void astVmathSinCos( double x, double *s, double *c ) {
 
 *  Description:
 *     The kernel is used if it accepts the argument, and the platform's libm
-*     otherwise.
+*     otherwise. A zero is dealt with here, as a compiler may replace the
+*     calls of sin and cos by one of a function that loses its sign: GCC uses
+*     cexp on macOS.
 */
+   if( x == 0.0 ) {
+      *s = x;
+      *c = 1.0;
+      return;
+   }
 #if !VMATH_LIBM_ONLY
    if( SinCosCovers( x ) ) {
       SinCosKernel( x, s, c );

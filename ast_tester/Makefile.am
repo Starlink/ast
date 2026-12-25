@@ -109,6 +109,7 @@ C_TESTS = \
     testplotclip \
     testplotcopy \
     testvmath \
+    testsphmapblock \
     testpolymapblock \
     testmatrixmapblock \
     testchebymapblock \
@@ -216,6 +217,8 @@ testplotcopy_LDADD     = $(CTEST_LDADD)
 testvmath_SOURCES = testvmath.c
 testvmath_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 testvmath_LDADD = $(LIBM)
+testsphmapblock_SOURCES = testsphmapblock.c
+testsphmapblock_LDADD   = $(CTEST_LDADD)
 testpolymapblock_SOURCES = testpolymapblock.c
 testpolymapblock_LDADD   = $(CTEST_LDADD)
 testmatrixmapblock_SOURCES = testmatrixmapblock.c

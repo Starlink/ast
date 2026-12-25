@@ -96,6 +96,11 @@ f     The SphMap class does not define any new routines beyond those
 *        astLoadSphMap now checks that the dump describes a Mapping with
 *        three inputs and two outputs. The transformation read or wrote beyond
 *        the coordinate arrays otherwise.
+*     25-DEC-2026 (TIMJ):
+*        Transform points in blocks, using the vectorisable functions in
+*        vmath.c in place of the PAL functions palDcc2s and palDcs2c. Each
+*        arctangent, sine and cosine may differ from its previous value by
+*        an ULP or so, but no longer depends on the platform.
 *class--
 */
 
@@ -121,11 +126,11 @@ f     The SphMap class does not define any new routines beyond those
 #include "channel.h"             /* I/O channels */
 #include "unitmap.h"             /* Unit (identity) Mappings */
 #include "sphmap.h"              /* Interface definition for this class */
-#include "pal.h"                 /* SLA transformations */
 #include "wcsmap.h"              /* For the AST__DPIBY2 (etc) constants */
 #include "matrixmap.h"           /* Matrix mappings */
 #include "winmap.h"              /* Shift and scale mappings */
 #include "zoommap.h"             /* Scale mappings */
+#include "vmath.h"               /* Vectorisable trigonometric functions */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -1185,16 +1190,10 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    AstSphMap *map;               /* Pointer to SphMap to be applied */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
-   int npoint;                   /* Number of points */
-   int point;                    /* Loop counter for points */
-   double *p0;                   /* Pointer to x axis value */
-   double *p1;                   /* Pointer to y axis value */
-   double *p2;                   /* Pointer to z axis value */
-   double *q0;                   /* Pointer to longitude value */
-   double *q1;                   /* Pointer to latitude value */
-   double mxerr;                 /* Largest value which is effectively zero */
    double polarlong;             /* Longitude at either pole */
-   double v[3];                  /* Vector for a single point */
+   int blen;                     /* Number of points in the current block */
+   int npoint;                   /* Number of points */
+   int start;                    /* Index of first point in the block */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
@@ -1226,88 +1225,28 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* ------------------------------ */
    if( astOK ){
 
-/* First deal with forward mappings from Cartesian to Spherical. */
+/* First deal with forward mappings from Cartesian to Spherical. Bad input
+   values give bad output values, points at either pole are given the
+   longitude in the PolarLong attribute, and a vector of zero length is given
+   a longitude and latitude of zero. */
       if( forward ){
-
-/* Get the longitude to return at either pole. */
          polarlong = astGetPolarLong( this );
-
-/* Store pointers to the input Cartesian axes. */
-         p0 = ptr_in[ 0 ];
-         p1 = ptr_in[ 1 ];
-         p2 = ptr_in[ 2 ];
-
-/* Store pointers to the output Spherical axes. */
-         q0 = ptr_out[ 0 ];
-         q1 = ptr_out[ 1 ];
-
-/* Apply the mapping to every point. */
-         for( point = 0; point < npoint; point++ ){
-            if( *p0 != AST__BAD && *p1 != AST__BAD && *p2 != AST__BAD ){
-               v[0] = *p0;
-               v[1] = *p1;
-               v[2] = *p2;
-
-/* At either pole, return the longitude equal to PolarLong attribute. */
-               mxerr = fabs( 1000.0*v[ 2 ] )*DBL_EPSILON;
-               if( fabs( v[ 0 ] ) < mxerr && fabs( v[ 1 ] ) < mxerr ) {
-                  if( v[ 2 ] < 0.0 ) {
-                     *(q0++) = polarlong;
-                     *(q1++) = -AST__DPIBY2;
-                  } else if( v[ 2 ] > 0.0 ) {
-                     *(q0++) = polarlong;
-                     *(q1++) = AST__DPIBY2;
-                  } else {
-                     *(q0++) = AST__BAD;
-                     *(q1++) = AST__BAD;
-                  }
-
-/* Otherwise use a SLALIB function to do the conversion (SLALIB always
-   returns zero at either pole which is why we make the above check). */
-               } else {
-                  palDcc2s( v, q0++, q1++ );
-               }
-
-            } else {
-               *(q0++) = AST__BAD;
-               *(q1++) = AST__BAD;
-            }
-            p0++;
-            p1++;
-            p2++;
+         for( start = 0; start < npoint; start += AST__VMATH_BLOCK ) {
+            blen = astMIN( AST__VMATH_BLOCK, npoint - start );
+            astVmathCartToSph( blen, AST__BAD, polarlong, ptr_in[ 0 ] + start,
+                               ptr_in[ 1 ] + start, ptr_in[ 2 ] + start,
+                               ptr_out[ 0 ] + start, ptr_out[ 1 ] + start );
          }
 
 /* Now deal with inverse mappings from Spherical to Cartesian. */
       } else {
-
-/* Store pointers to the input Spherical axes. */
-         q0 = ptr_in[ 0 ];
-         q1 = ptr_in[ 1 ];
-
-/* Store pointers to the output Cartesian axes. */
-         p0 = ptr_out[ 0 ];
-         p1 = ptr_out[ 1 ];
-         p2 = ptr_out[ 2 ];
-
-/* Apply the mapping to every point. */
-         for( point = 0; point < npoint; point++ ){
-            if( *q0 != AST__BAD && *q1 != AST__BAD ){
-               palDcs2c( *q0, *q1, v );
-               *(p0++) = v[ 0 ];
-               *(p1++) = v[ 1 ];
-               *(p2++) = v[ 2 ];
-            } else {
-               *(p0++) = AST__BAD;
-               *(p1++) = AST__BAD;
-               *(p2++) = AST__BAD;
-
-            }
-            q0++;
-            q1++;
+         for( start = 0; start < npoint; start += AST__VMATH_BLOCK ) {
+            blen = astMIN( AST__VMATH_BLOCK, npoint - start );
+            astVmathSphToCart( blen, AST__BAD, ptr_in[ 0 ] + start,
+                               ptr_in[ 1 ] + start, ptr_out[ 0 ] + start,
+                               ptr_out[ 1 ] + start, ptr_out[ 2 ] + start );
          }
-
       }
-
    }
 
 /* Return a pointer to the output PointSet. */
