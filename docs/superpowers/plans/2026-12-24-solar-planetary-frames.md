@@ -11,7 +11,8 @@ A small module, `bodypos`, holds the orientation of the Sun and the position of 
 **Tech Stack:** C99 library, C11 tests, CMake and ctest, clang sanitizers, the vendored ERFA and PAL.
 
 **Spec:** `docs/issues/2026-12-24-solar-coordinate-support.md` (option 2).
-The prototype in `docs/superpowers/prototypes/2026-12-24-solar-planetary/` shows every calculation working; use it for the equations, not for the code.
+The prototype shows every calculation working; use it for the equations, not for the code.
+The last commit that holds it is "Compare the library with wcslib, sunpy and SPICE".
 
 ## Five parts, five pull requests
 
@@ -50,7 +51,7 @@ The proposal left the rest open; these are the plan's answers, to be corrected i
 - Comments describe the code as it is, and never mention this plan, the prototype or earlier behaviour.
 - Each part adds news fragments named `+<slug>.<type>`; once the pull request exists, rename them `<PR>.<type>[.<n>]`.
 - New tests use only the public API in `ast.h`, need no other software, and add nothing to `DIST_MANIFEST`.
-- Reference values come from `docs/superpowers/prototypes/2026-12-24-solar-planetary/checks/anchors.txt`, called `anchors.txt` below.
+- Reference values come from `checks/anchors.txt` in the directory of the prototype, called `anchors.txt` below.
 - Angles are held in radians and distances in metres, everywhere inside the library.
 - Epochs are TDB Modified Julian Dates inside the library, as `astGetEpoch` returns them.
 - Directions on the sky are ICRS unless a function says otherwise.
@@ -1110,7 +1111,7 @@ git commit -m "Add figures of solar and planetary coordinate grids to the manual
 ### Task 17: Compare with other software, and remove the prototype
 
 **Files:**
-- Modify, then delete: `docs/superpowers/prototypes/2026-12-24-solar-planetary/`
+- Modify, then delete: the directory of the prototype
 - Modify: `docs/issues/2026-12-24-solar-coordinate-support.md`
 
 - [ ] **Step 1: Point the drivers at the library**
