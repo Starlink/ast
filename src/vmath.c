@@ -26,8 +26,9 @@
 *     about 2013. The second set is also given on x86-64 by a compiler that
 *     cannot build the loops for AVX2 (see HAVE_VMATH_AVX2).
 *
-*     On x86-64 the loops are compiled twice, for any processor and for those
-*     with AVX2 and FMA, and the choice is made when they are used.
+*     On x86-64 the loops are compiled three times, for any processor, for
+*     those with AVX2 and FMA and for those with AVX-512 as well, and the
+*     choice is made when they are used. The last two give the same results.
 *
 *     The kernels are a translation of those in the Rust port of AST
 *     (starlink-astrs, crates/starlink-ast/src/vmath), and without fused
@@ -81,6 +82,8 @@
 *  History:
 *     25-DEC-2026 (TIMJ):
 *        Original version.
+*     25-DEC-2026 (TIMJ):
+*        Add a build of the loops for x86-64 processors with AVX-512.
 */
 
 /* Include files. */
@@ -144,6 +147,22 @@
 #else
 #define VMATH_USE_AVX2 0
 #endif
+
+/* Whether to hold another build of the loops, for x86-64 processors with
+   AVX-512. Again there is no need if this file is being compiled for only
+   such processors. The build systems give this file an option that makes the
+   vectors 512 bits wide in either case. */
+#if HAVE_VMATH_AVX512 && defined( __x86_64__ ) && !VMATH_LIBM_ONLY && \
+    !( defined( __AVX512F__ ) && defined( __AVX512DQ__ ) && \
+       defined( __AVX512VL__ ) && defined( __FMA__ ) )
+#define VMATH_USE_AVX512 1
+#else
+#define VMATH_USE_AVX512 0
+#endif
+
+/* The attribute of a function compiled for AVX-512. */
+#define VMATH_AVX512 \
+   __attribute__((target("avx2,fma,avx512f,avx512dq,avx512vl")))
 
 /* A fused multiply-add: a single instruction where the processor has one. */
 #if defined( __GNUC__ )
@@ -901,6 +920,42 @@ static int HaveAvx2( void ) {
 }
 #endif
 
+#if VMATH_USE_AVX512
+/* The special points are done one at a time, for which AVX-512 has nothing to
+   offer, so these share the functions for AVX2 that do them. */
+static VMATH_AVX512
+void CartToSphAvx512( int n, double bad, double polarlong, const double *x,
+                      const double *y, const double *z, double *lon,
+                      double *lat ) {
+   CartToSph( n, bad, polarlong, x, y, z, lon, lat, FMA_AVX2 );
+}
+
+static VMATH_AVX512
+void SphToCartAvx512( int n, double bad, const double *lon,
+                      const double *lat, double *x, double *y, double *z ) {
+   SphToCart( n, bad, lon, lat, x, y, z, FMA_AVX2 );
+}
+
+static int HaveAvx512( void ) {
+/*
+*  Name:
+*     HaveAvx512
+
+*  Purpose:
+*     Does the processor running this have everything that the build for
+*     AVX-512 uses?
+
+*  Description:
+*     This is as cheap as HaveAvx2. The answer is no if the operating system
+*     does not support the wider registers.
+*/
+   return __builtin_cpu_supports( "avx512f" ) &&
+          __builtin_cpu_supports( "avx512dq" ) &&
+          __builtin_cpu_supports( "avx512vl" ) &&
+          __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" );
+}
+#endif
+
 void astVmathCartToSph( int n, double bad, double polarlong, const double *x,
                         const double *y, const double *z, double *lon,
                         double *lat ) {
@@ -931,6 +986,12 @@ void astVmathCartToSph( int n, double bad, double polarlong, const double *x,
 *     number of points.
 *     - A vector of zero length gives a longitude and latitude of zero.
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      CartToSphAvx512( n, bad, polarlong, x, y, z, lon, lat );
+      return;
+   }
+#endif
 #if VMATH_USE_AVX2
    if( HaveAvx2() ) {
       CartToSphAvx2( n, bad, polarlong, x, y, z, lon, lat );
@@ -966,6 +1027,12 @@ void astVmathSphToCart( int n, double bad, const double *lon,
 *     - The results for a point do not depend on the other points or on the
 *     number of points.
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      SphToCartAvx512( n, bad, lon, lat, x, y, z );
+      return;
+   }
+#endif
 #if VMATH_USE_AVX2
    if( HaveAvx2() ) {
       SphToCartAvx2( n, bad, lon, lat, x, y, z );

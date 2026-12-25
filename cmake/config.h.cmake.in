@@ -55,6 +55,9 @@
    time */
 #cmakedefine HAVE_VMATH_AVX2 1
 
+/* Define if functions can be compiled for AVX-512, and chosen at run time */
+#cmakedefine HAVE_VMATH_AVX512 1
+
 /* Variable holding current function name. */
 #cmakedefine01 HAVE___FUNC__
 #cmakedefine01 HAVE___FUNCTION__
