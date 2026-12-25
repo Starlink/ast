@@ -3,12 +3,13 @@
 *     bodypos.c
 
 *  Purpose:
-*     Give the orientation of the Sun and the positions of its observers.
+*     Describe the bodies of the solar system, and the observers of the Sun.
 
 *  Description:
 *     This file implements the BodyPos module, which describes the
-*     orientation of the Sun, and the positions of observers relative to
-*     the Sun. All functions have protected access.
+*     orientation of the Sun, the positions of observers relative to the Sun,
+*     and the shapes of the bodies of the solar system. All functions have
+*     protected access.
 *
 *     The following conventions are used by all functions:
 *
@@ -36,6 +37,8 @@
 *  Methods:
 *     astBodyAxes: Get the matrix that rotates ICRS axes to axes fixed in a
 *     body.
+*     astBodyByCode: Find a body from its FITS code.
+*     astBodyByName: Find a body from its name.
 *     astSunMeridian: Get the Carrington longitude of the meridian facing the
 *     Earth.
 *     astSunOrient: Get the direction of the solar pole and the rotation of
@@ -71,6 +74,8 @@
 *  History:
 *     24-DEC-2026 (TIMJ):
 *        Original version.
+*     24-DEC-2026 (TIMJ):
+*        Added astBodyByName and astBodyByCode.
 */
 
 /* Module Macros. */
@@ -85,6 +90,7 @@
 /* Interface definitions. */
 /* ---------------------- */
 #include "error.h"               /* Error reporting facilities */
+#include "memory.h"              /* Memory and string facilities */
 #include "pointset.h"            /* Definition of AST__BAD */
 #include "timemap.h"             /* Leap seconds */
 #include "pal.h"                 /* SLALIB interface */
@@ -94,7 +100,76 @@
 
 /* C header files. */
 /* --------------- */
+#include <ctype.h>
 #include <math.h>
+#include <string.h>
+
+/* Module Variables. */
+/* ================= */
+
+/* The FITS code that is shared by the moons of all the planets except the
+   Earth. */
+#define MOON_CODE "ST"
+
+/* Entries in the table below. The radii of a planet are in km. */
+#define PLANET(name,code,a,c,west) { name, code, 1.0E3*(a), 1.0E3*(c), west }
+#define MOON(name,west) { name, MOON_CODE, AST__BAD, AST__BAD, west }
+
+/* The shapes and the longitude conventions of the bodies. The radii are those
+   that are recommended by the IAU Working Group on Cartographic Coordinates
+   and Rotational Elements in its report for 2015 (Archinal et al. 2018,
+   Celestial Mechanics and Dynamical Astronomy 130, 22), tables 4 and 5. For
+   Mercury they are those of the sphere that the report recommends for maps.
+
+   Planetographic longitudes increase in the direction opposite to that of the
+   rotation of the body, with three exceptions in the same report: the Sun, the
+   Earth and the Moon. So they increase westwards for a body whose rotation is
+   direct, and eastwards for one whose rotation is retrograde. The rule is not
+   used for dwarf planets, which include Charon here. */
+static const AstBodyInfo bodies[] = {
+   { "Sun", "CR", AST__SUNRAD, AST__SUNRAD, 0 },
+   PLANET( "Mercury", "ME", 2439.4, 2439.4, 1 ),
+   PLANET( "Venus", "VE", 6051.8, 6051.8, 0 ),
+   PLANET( "Earth", "EA", 6378.1366, 6356.7519, 0 ),
+   PLANET( "Moon", "SE", 1737.4, 1737.4, 0 ),
+   PLANET( "Mars", "MA", 3396.19, 3376.20, 1 ),
+   PLANET( "Jupiter", "JU", 71492.0, 66854.0, 1 ),
+   PLANET( "Saturn", "SA", 60268.0, 54364.0, 1 ),
+   PLANET( "Uranus", "UR", 25559.0, 24973.0, 0 ),
+   PLANET( "Neptune", "NE", 24764.0, 24341.0, 1 ),
+
+/* Mars. */
+   MOON( "Phobos", 1 ), MOON( "Deimos", 1 ),
+
+/* Jupiter. */
+   MOON( "Metis", 1 ), MOON( "Adrastea", 1 ), MOON( "Amalthea", 1 ),
+   MOON( "Thebe", 1 ), MOON( "Io", 1 ), MOON( "Europa", 1 ),
+   MOON( "Ganymede", 1 ), MOON( "Callisto", 1 ),
+
+/* Saturn. */
+   MOON( "Pan", 1 ), MOON( "Atlas", 1 ), MOON( "Prometheus", 1 ),
+   MOON( "Pandora", 1 ), MOON( "Epimetheus", 1 ), MOON( "Janus", 1 ),
+   MOON( "Mimas", 1 ), MOON( "Enceladus", 1 ), MOON( "Tethys", 1 ),
+   MOON( "Telesto", 1 ), MOON( "Calypso", 1 ), MOON( "Dione", 1 ),
+   MOON( "Helene", 1 ), MOON( "Rhea", 1 ), MOON( "Titan", 1 ),
+   MOON( "Iapetus", 1 ), MOON( "Phoebe", 1 ),
+
+/* Uranus. */
+   MOON( "Cordelia", 0 ), MOON( "Ophelia", 0 ), MOON( "Bianca", 0 ),
+   MOON( "Cressida", 0 ), MOON( "Desdemona", 0 ), MOON( "Juliet", 0 ),
+   MOON( "Portia", 0 ), MOON( "Rosalind", 0 ), MOON( "Belinda", 0 ),
+   MOON( "Puck", 0 ), MOON( "Miranda", 0 ), MOON( "Ariel", 0 ),
+   MOON( "Umbriel", 0 ), MOON( "Titania", 0 ), MOON( "Oberon", 0 ),
+
+/* Neptune. */
+   MOON( "Naiad", 1 ), MOON( "Thalassa", 1 ), MOON( "Despina", 1 ),
+   MOON( "Galatea", 1 ), MOON( "Larissa", 1 ), MOON( "Proteus", 1 ),
+   MOON( "Triton", 0 ),
+
+/* Pluto. */
+   MOON( "Charon", 0 )
+};
+#define NBODY ( (int)( sizeof( bodies )/sizeof( bodies[ 0 ] ) ) )
 
 /* Prototypes for Private Functions. */
 /* ================================= */
@@ -234,6 +309,109 @@ void astBodyAxes_( double ra, double dec, double w, double mat[ 9 ],
       mat[ i + 3 ] = cosw*east[ i ] - sinw*node[ i ];
       mat[ i + 6 ] = pole[ i ];
    }
+}
+
+const AstBodyInfo *astBodyByCode_( const char *code, int *status ) {
+/*
+*+
+*  Name:
+*     astBodyByCode
+
+*  Purpose:
+*     Find a body from its FITS code.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "bodypos.h"
+*     const AstBodyInfo *astBodyByCode( const char *code )
+
+*  Description:
+*     This function finds the body that has a given two letter code. These
+*     are the codes that FITS headers use in the names of axes. The code "ST"
+*     is shared by many moons, so it matches none of them.
+
+*  Parameters:
+*     code
+*        The code. Case, and any surrounding white space, are ignored.
+
+*  Returned Value:
+*     Pointer to a static structure that describes the body, or NULL (without
+*     error) if there is none with this code.
+
+*  Notes:
+*     -  The Sun has a different code for each of its systems. This function
+*     finds it from the code for Carrington coordinates only.
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set.
+*-
+*/
+
+/* Local Variables: */
+   int i;                        /* Index of body */
+
+/* Check the global error status. */
+   if ( !astOK || !code ) return NULL;
+
+/* astChrMatch ignores trailing white space, but not leading white space. */
+   while( isspace( (unsigned char) *code ) ) code++;
+
+   for( i = 0; i < NBODY; i++ ) {
+      if( strcmp( bodies[ i ].code, MOON_CODE ) &&
+          astChrMatch( bodies[ i ].code, code ) ) return bodies + i;
+   }
+   return NULL;
+}
+
+const AstBodyInfo *astBodyByName_( const char *name, int *status ) {
+/*
+*+
+*  Name:
+*     astBodyByName
+
+*  Purpose:
+*     Find a body from its name.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "bodypos.h"
+*     const AstBodyInfo *astBodyByName( const char *name )
+
+*  Description:
+*     This function finds the body that has a given English name. The bodies
+*     are the Sun, the planets, and those of their moons for which the IAU has
+*     defined longitudes.
+
+*  Parameters:
+*     name
+*        The name. Case, and any surrounding white space, are ignored.
+
+*  Returned Value:
+*     Pointer to a static structure that describes the body, or NULL (without
+*     error) if there is none with this name.
+
+*  Notes:
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set.
+*-
+*/
+
+/* Local Variables: */
+   int i;                        /* Index of body */
+
+/* Check the global error status. */
+   if ( !astOK || !name ) return NULL;
+
+/* astChrMatch ignores trailing white space, but not leading white space. */
+   while( isspace( (unsigned char) *name ) ) name++;
+
+   for( i = 0; i < NBODY; i++ ) {
+      if( astChrMatch( bodies[ i ].name, name ) ) return bodies + i;
+   }
+   return NULL;
 }
 
 double astSunMeridian_( double mjd, double dist, int *status ) {

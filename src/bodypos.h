@@ -10,7 +10,8 @@
 
 *  Description:
 *     This module defines functions which describe the orientation of the
-*     Sun, and the positions of observers relative to the Sun.
+*     Sun, the positions of observers relative to the Sun, and the shapes of
+*     the bodies of the solar system.
 *
 *     Note that this module is not a class implementation, although it
 *     resembles one.
@@ -22,6 +23,10 @@
 *     Protected:
 *        astBodyAxes
 *           Get the matrix that rotates ICRS axes to axes fixed in a body.
+*        astBodyByCode
+*           Find a body from its FITS code.
+*        astBodyByName
+*           Find a body from its name.
 *        astSunMeridian
 *           Get the Carrington longitude of the meridian facing the Earth.
 *        astSunOrient
@@ -40,6 +45,14 @@
 *     Protected:
 *        AST__SUNRAD
 *           The nominal radius of the Sun, in metres.
+
+*  Types Defined:
+*     Public:
+*        None.
+*
+*     Protected:
+*        AstBodyInfo
+*           The name, shape and longitude convention of a body.
 
 *  Copyright:
 *     Copyright (C) 2026 Association of Universities for Research in
@@ -67,6 +80,8 @@
 *  History:
 *     24-DEC-2026 (TIMJ):
 *        Original version.
+*     24-DEC-2026 (TIMJ):
+*        Added AstBodyInfo, astBodyByName and astBodyByCode.
 *-
 */
 
@@ -81,9 +96,27 @@
 
 #endif
 
+/* Type Definitions. */
+/* ================= */
+#if defined(astCLASS)            /* Protected */
+
+/* What is known about a body. A radius that is not known is AST__BAD. */
+typedef struct AstBodyInfo {
+   const char *name;             /* English name */
+   const char *code;             /* FITS code */
+   double a;                     /* Equatorial radius (m) */
+   double c;                     /* Polar radius (m) */
+   int west;                     /* Planetographic longitude increases
+                                    westwards? */
+} AstBodyInfo;
+
+#endif
+
 /* Function prototypes. */
 /* ==================== */
 #if defined(astCLASS)            /* Protected */
+const AstBodyInfo *astBodyByCode_( const char *, int * );
+const AstBodyInfo *astBodyByName_( const char *, int * );
 double astSunMeridian_( double, double, int * );
 void astBodyAxes_( double, double, double, double[ 9 ], int * );
 void astSunOrient_( double, double *, double *, double *, int * );
@@ -98,6 +131,8 @@ void astSunToObs_( double, double, double, double, double[ 3 ], int * );
 
 #if defined(astCLASS)            /* Protected */
 #define astBodyAxes(ra,dec,w,mat) astBodyAxes_(ra,dec,w,mat,STATUS_PTR)
+#define astBodyByCode(code) astBodyByCode_(code,STATUS_PTR)
+#define astBodyByName(name) astBodyByName_(name,STATUS_PTR)
 #define astSunMeridian(mjd,dist) astSunMeridian_(mjd,dist,STATUS_PTR)
 #define astSunOrient(mjd,ra,dec,w) astSunOrient_(mjd,ra,dec,w,STATUS_PTR)
 #define astSunToEarth(mjd,vec) astSunToEarth_(mjd,vec,STATUS_PTR)
