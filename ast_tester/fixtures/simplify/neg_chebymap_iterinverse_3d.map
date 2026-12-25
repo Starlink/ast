@@ -1,0 +1,45 @@
+ Begin ChebyMap 	# Chebyshev polynomial transformation
+    Nin = 3 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 2 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 2 	# Max. power of input 2 in any forward polynomial
+    MPF3 = 2 	# Max. power of input 3 in any forward polynomial
+    NCF1 = 4 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 4 	# No. of coeff.s for forward polynomial 2
+    NCF3 = 4 	# No. of coeff.s for forward polynomial 3
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 0.050000000000000003 	# Coeff 2 of forward polynomial 1
+    CF3 = 0.02 	# Coeff 3 of forward polynomial 1
+    CF4 = 0.01 	# Coeff 4 of forward polynomial 1
+    CF5 = 1 	# Coeff 1 of forward polynomial 2
+    CF6 = 0.050000000000000003 	# Coeff 2 of forward polynomial 2
+    CF7 = 0.02 	# Coeff 3 of forward polynomial 2
+    CF8 = 0.01 	# Coeff 4 of forward polynomial 2
+    CF9 = 1 	# Coeff 1 of forward polynomial 3
+    CF10 = 0.050000000000000003 	# Coeff 2 of forward polynomial 3
+    CF11 = 0.02 	# Coeff 3 of forward polynomial 3
+    CF12 = 0.01 	# Coeff 4 of forward polynomial 3
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF5 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 1
+    PF7 = 2 	# Power of i/p 1 for coeff 3 of fwd poly 1
+    PF11 = 1 	# Power of i/p 2 for coeff 4 of fwd poly 1
+    PF12 = 1 	# Power of i/p 3 for coeff 4 of fwd poly 1
+    PF14 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    PF18 = 1 	# Power of i/p 3 for coeff 2 of fwd poly 2
+    PF20 = 2 	# Power of i/p 2 for coeff 3 of fwd poly 2
+    PF22 = 1 	# Power of i/p 1 for coeff 4 of fwd poly 2
+    PF24 = 1 	# Power of i/p 3 for coeff 4 of fwd poly 2
+    PF27 = 1 	# Power of i/p 3 for coeff 1 of fwd poly 3
+    PF28 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 3
+    PF33 = 2 	# Power of i/p 3 for coeff 3 of fwd poly 3
+    PF34 = 1 	# Power of i/p 1 for coeff 4 of fwd poly 3
+    PF35 = 1 	# Power of i/p 2 for coeff 4 of fwd poly 3
+    IterInv = 1 	# Use an iterative inverse
+ IsA PolyMap 	# Polynomial transformation
+    FSCL1 = 0.125 	# Scale factor on input 1
+    FSCL2 = 0.125 	# Scale factor on input 2
+    FSCL3 = 0.125 	# Scale factor on input 3
+    FOFF1 = 0 	# Offset on input 1
+    FOFF2 = 0 	# Offset on input 2
+    FOFF3 = 0 	# Offset on input 3
+ End ChebyMap

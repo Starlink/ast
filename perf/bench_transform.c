@@ -15,6 +15,7 @@
  *   poly1_fwd:    degree-1 2-D PolyMap (Roman WCS rotation/scale)
  *   poly5_fwd:    degree-5 2-D PolyMap, every term up to total degree 5
  *   cheby3_fwd:   degree-3 2-D ChebyMap
+ *   cheby3_inv:   the iterative inverse of cheby3_fwd
  *   matdiag2_fwd: 2x2 diagonal MatrixMap (scale)
  *   matfull2_fwd: 2x2 full MatrixMap (rotation)
  *   matfull3_fwd: 3x3 full MatrixMap (rotation)
@@ -499,9 +500,15 @@ static int bench_polymap( FILE *fout, const char *fwd_label,
     return rc;
 }
 
+/*
+ * Time the forward transformation of a degree-3 ChebyMap and its iterative
+ * inverse, fed with the forward transformation of the same points (so the
+ * inverse has a solution to find at every point).
+ */
 static int bench_chebymap( FILE *fout,
                            const double *in0, const double *in1,
                            double *out0, double *out1,
+                           double *win0, double *win1,
                            int nreps, double *rep_times ) {
     AstChebyMap *chebymap = astChebyMap( 2, 2, CHEBY3_NCOEFF, CHEBY3_COEFF_F,
                                          0, NULL, CHEBY3_LBND, CHEBY3_UBND,
@@ -516,6 +523,22 @@ static int bench_chebymap( FILE *fout,
 
     int rc = run_sweep( fout, (AstMapping *)chebymap, "cheby3_fwd", 1,
                         2, ptr_in, 2, ptr_out, nreps, rep_times );
+
+    if( !rc && selected( "cheby3_inv" ) ) {
+        double *ptr_w[2] = { win0, win1 };
+        const double *ptr_win[2] = { win0, win1 };
+        astTranP( (AstMapping *)chebymap, (int)N_SWEEP[g_nsweep - 1], 2, ptr_in,
+                  1, 2, ptr_w );
+        if( !astOK ) {
+            fprintf( stderr, "error: failed to prepare inputs for "
+                     "'cheby3_inv'\n" );
+            rc = 1;
+        } else {
+            rc = run_sweep( fout, (AstMapping *)chebymap, "cheby3_inv", 0,
+                            2, ptr_win, 2, ptr_out, nreps, rep_times );
+        }
+    }
+
     astAnnul( chebymap );
     return rc;
 }
@@ -819,7 +842,7 @@ int main( int argc, char *argv[] ) {
     if( rc )
         goto done;
 
-    rc = bench_chebymap( fout, x, y, out0, out1, nreps, rep_times );
+    rc = bench_chebymap( fout, x, y, out0, out1, lon, lat, nreps, rep_times );
     if( rc )
         goto done;
 

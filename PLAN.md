@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 144 default tests + 21 conditional (PLplot) + 1 optional huge stress test
+## Current status: 145 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (144 default + 21 conditional PLplot + 1 optional)
+### Test inventory (145 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -331,6 +331,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   Sixteen or more points go through the blocked loop (points innermost) and fewer through the per-point loop; the test transforms the same points both ways and requires bit-for-bit agreement for a degree-2 PolyMap over several blocks, bad inputs at block edges and the rule that an output is bad only if a term uses a non-zero power of the bad input, an unused input full of bad values, a one-dimensional PolyMap, a bad coefficient, the inverse coefficients through Invert, the iterative inverse, a ChebyMap, fifteen and sixteen points, and a transformation in place.
 - testmatrixmapblock — a MatrixMap must give the same results however many points it transforms at once.
   It makes the same comparison for a full matrix, with bad inputs, zero, bad and negative elements, an infinite input, unequal numbers of inputs and outputs, the inverse, and a transformation in place.
+- testchebymapblock — a ChebyMap must give the same results however many points it transforms at once, including points outside its box, which take the per-point loop.
+  The blocked loop forms the Chebyshev polynomials of each input for a whole block; the test requires bit-for-bit agreement for a degree-3 ChebyMap with bad inputs, points outside and on the edge of the box, a NaN input, an output that uses no power of an out-of-box input, three-, two- and one-dimensional shapes, a legacy dump without scales and offsets, the inverse coefficients, the iterative inverse, fifteen and sixteen points, and a transformation in place.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
   It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error through the attribute and the constructor options while a dump recording one still loads with the value unset, and that the iterative inverse of a forward-only PolyMap still inverts it.
   A dump recording a negative NiterInverse or a TolInverse that is not positive and finite also loads, with both treated as unset.
@@ -674,7 +676,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   as a number in the `byear`, `jyear` or `jd` format is read as an MJD; the
   README lists them, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1089 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1092 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

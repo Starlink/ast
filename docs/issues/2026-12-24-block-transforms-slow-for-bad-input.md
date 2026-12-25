@@ -1,42 +1,52 @@
 # Block transformations are slower than the original code for bad input
 
-**Status:** open
+**Status:** open, minor
 **Date:** 24 December 2026
-**Affects:** `src/polymap.c` and `src/matrixmap.c`, and `src/chebymap.c` as changed by pull request 128.
+**Affects:** `src/matrixmap.c`, and to a lesser extent `src/polymap.c` and `src/chebymap.c`.
 
 ## Summary
 
 Pull requests 121 (PolyMap and MatrixMap) and 128 (ChebyMap) transform points in blocks.
 A block does the same arithmetic for a point with a bad input as for any other, and sets the result bad afterwards.
-The original code stops as soon as it finds a bad input, so it is faster when most of the points are bad.
+The original code stops as soon as it finds a bad input, so it is faster when nearly all of the points are bad.
+
+A PolyMap or ChebyMap does not add up the terms of a block in which every point is bad, or outside the domain of the ChebyMap, but evaluates its points one at a time as the original code does.
+What is left of the loss is the time taken to form the powers of the block, which is where the bad points are found.
+A block with even one good point still does the arithmetic for all of its points.
+A MatrixMap always does so.
 
 ## Evidence
 
-Millions of points per second, as the median of three runs on an Apple M4 Max, before and after each pull request.
+Millions of points per second, as the median of five runs on an Apple M4 Max, before and after each pull request.
+The Mappings have two inputs and two outputs, the PolyMap and ChebyMap are of degree 3, and there are 65,536 points.
+In the rows marked "runs", 1000 good points and 1000 bad points follow each other in turn; in the rows above them the bad points are spread evenly.
 
 | Class | Input | Before | 121 | 128 |
 | --- | --- | --- | --- | --- |
-| PolyMap | all good | 20 | 84 | 75 |
-| PolyMap | 10% bad | 19 | 65 | 59 |
-| PolyMap | half bad | 23 | 35 | 32 |
-| PolyMap | all bad | 33 | 22 | 20 |
-| ChebyMap | all good | 18 | 19 | 73 |
-| ChebyMap | 10% bad | 19 | 19 | 57 |
-| ChebyMap | half bad | 23 | 24 | 30 |
-| ChebyMap | all bad | 33 | 33 | 20 |
-| ChebyMap | all outside its domain | 32 | 30 | 20 |
-| MatrixMap | all good | 260 | 1150 | 892 |
-| MatrixMap | 10% bad | 280 | 344 | 336 |
-| MatrixMap | half bad | 367 | 404 | 380 |
-| MatrixMap | all bad | 501 | 350 | 331 |
+| PolyMap | all good | 19 | 84 | 90 |
+| PolyMap | 10% bad | 19 | 64 | 63 |
+| PolyMap | half bad | 23 | 34 | 33 |
+| PolyMap | half bad, runs | 23 | 34 | 41 |
+| PolyMap | all bad | 33 | 21 | 30 |
+| ChebyMap | all good | 19 | 19 | 85 |
+| ChebyMap | 10% bad | 19 | 19 | 62 |
+| ChebyMap | half bad | 23 | 23 | 32 |
+| ChebyMap | half bad, runs | 23 | 24 | 38 |
+| ChebyMap | all bad | 32 | 32 | 28 |
+| ChebyMap | all outside its domain | 30 | 31 | 28 |
+| MatrixMap | all good | 261 | 1130 | 1125 |
+| MatrixMap | 10% bad | 280 | 344 | 345 |
+| MatrixMap | half bad | 371 | 409 | 409 |
+| MatrixMap | half bad, runs | 342 | 466 | 466 |
+| MatrixMap | all bad | 510 | 351 | 351 |
 
 ## Impact
 
 Small.
 The new code is faster unless well over half of the points are bad.
-Large areas of bad positions do occur, for example outside the domain of a ChebyMap or in the corners of an all-sky image.
+Bad positions usually come in large areas, for example outside the domain of a ChebyMap or in the corners of an all-sky image, and so in long runs of points.
 
 ## Possible fix
 
-Each block already records which of its points are bad.
-If they all are, set the output bad and go on to the next block without doing the arithmetic.
+For a MatrixMap, the scan that counts the bad input values of a block could count them for each input.
+If an input is bad at every point of the block, each output with a non-zero matrix element for that input is bad at every point, and needs no arithmetic.

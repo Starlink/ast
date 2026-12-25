@@ -19,6 +19,8 @@
 *         at the first and last point of a block, and the rule that an
 *         output is bad only if one of its terms uses a non-zero power of
 *         the bad input;
+*       - blocks in which every point has a bad input, whose terms are not
+*         added up across the block;
 *       - a PolyMap with three inputs whose third input is never used, with
 *         bad values in that input, and a one-dimensional PolyMap;
 *       - a bad coefficient, which makes its output bad at every point and
@@ -26,8 +28,8 @@
 *       - the inverse coefficients, through the Invert attribute;
 *       - the iterative inverse, which applies the forward transformation to
 *         every point at once;
-*       - a ChebyMap, whose powers are Chebyshev polynomials and which
-*         therefore always evaluates one point at a time;
+*       - a ChebyMap, whose powers are Chebyshev polynomials formed for a
+*         block by its own method (testchebymapblock covers it fully);
 *       - exactly sixteen and fifteen points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
@@ -265,6 +267,43 @@ static void test_dependence( void ) {
    pm = astAnnul( pm );
 }
 
+/* Blocks in which every point has a bad input: the first block of 256
+   points, the third, where it is the first input of one point and the second
+   input of the next, and the partial last block. The second output uses only
+   the second input, so it stays good where only the first input is bad, and
+   its values show that every point of such a block was evaluated. */
+static void test_bad_blocks( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 1000;
+   AstPolyMap *pm = astPolyMap( 2, 2, 5, DEP, 0, NULL, " " );
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   for( int i = 0; i < np; i++ ) {
+      if( i/256 == 1 ) continue;
+      if( i/256 == 2 && i % 2 ) {
+         y[ i ] = AST__BAD;
+      } else {
+         x[ i ] = AST__BAD;
+      }
+   }
+   check_agree( "bad blocks", (AstMapping *) pm, np, 2, in, 1, 2, out, 7 );
+   for( int i = 0; i < np; i++ ) {
+      if( ( o1[ i ] == AST__BAD ) != ( x[ i ] == AST__BAD || y[ i ] == AST__BAD ) ) {
+         fail( "bad blocks: the first output does not follow its inputs" );
+         break;
+      }
+      if( ( o2[ i ] == AST__BAD ) != ( y[ i ] == AST__BAD ) ) {
+         fail( "bad blocks: the second output, which uses only the second "
+               "input, does not follow it" );
+         break;
+      }
+   }
+   pm = astAnnul( pm );
+}
+
 /* Three inputs, the third unused and full of bad values; and one input. */
 static void test_shapes( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], z[ MAXPOINT ];
@@ -364,8 +403,8 @@ static void test_inverses( void ) {
    pm = astAnnul( pm );
 }
 
-/* A ChebyMap always evaluates one point at a time; the two paths must
-   still agree, trivially. */
+/* A ChebyMap forms its Chebyshev powers for a block through its own
+   method; the two paths must still agree. */
 static void test_chebymap( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
    const double lbnd[ 2 ] = { -2048.0, -2048.0 };
@@ -429,6 +468,7 @@ int main( void ) {
 
    test_poly2();
    test_dependence();
+   test_bad_blocks();
    test_shapes();
    test_bad_coefficient();
    test_inverses();
