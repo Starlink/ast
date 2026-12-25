@@ -10535,7 +10535,7 @@ Always state it when you give a planetographic longitude.
 When AST reads a header, it takes the latitudes to be planetocentric if WCSNAME contains ``centric'', as in ``planetocentric'' or ``bodycentric'', and planetographic if it does not.
 It takes the direction from the word ``east'' or ``west'' in WCSNAME.
 If neither word is there, or if both are, LonDir is left unset, and the direction is the one given above.
-Maps written by the GDAL library are an exception (see \secref{ss:gdalmaps}).
+Maps written by astropy or by GDAL are exceptions (see \secref{ss:solarpitfalls}).
 
 \subsection{\label{ss:solarpitfalls}Points to Watch}
 
@@ -10623,9 +10623,12 @@ In the same way, a header has room for the radii and the name of only one body (
 
 \item \textbf{Maps that do not give the direction of longitude.}
 Some software writes maps with planetographic latitudes in which longitude increases to the east, and does not say so in the header.
-AST then uses the direction that the IAU recommends, which is to the west on Mars, and gives a longitude that is wrong when it is converted to another direction or aligned with another map.
+AST recognises two sources of such maps.
+The astropy library sets WCSNAME to ``Planetographic Body-Fixed'' or ``Bodycentric Body-Fixed'', and its longitudes always increase to the east.
+So AST sets LonDir to ``East'' if WCSNAME is exactly one of these, including the case of each letter.
+The other source is the GDAL library (see \secref{ss:gdalmaps}).
+For any other such map, AST uses the direction that the IAU recommends, which is to the west on Mars, and gives a longitude that is wrong when it is converted to another direction or aligned with another map.
 When a header has planetographic latitudes and does not give the direction, AST issues a ``NoLonDir'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}) if the recommended direction is to the west, or if the body is a satellite that it does not know.
-Maps written by the GDAL library are treated differently (see \secref{ss:gdalmaps}).
 The warning begins with this text:
 
 \small
@@ -10666,6 +10669,12 @@ This changes the meaning of the longitudes, and leaves the longitude of each pix
 Do not set LonDir in the FrameSet itself.
 That has the opposite effect, because a FrameSet converts the coordinates of its pixels when one of these attributes is changed.
 In the example, it would change 133.75 degrees west to 226.25 degrees east, which is the same place.
+
+\item \textbf{Maps that astropy reads.}
+The astropy library takes the longitudes in every map of a body to increase to the east, and ignores the direction that AST writes in WCSNAME.
+So it reads a west-positive map written by AST as east-positive: a longitude of 44 degrees west is taken to be 44 degrees east.
+If a map is to be read by astropy, set LonDir to ``East'' in the FrameSet before writing it.
+Unlike the correction above, this converts the longitudes, so that each pixel still shows the same place.
 
 \item \textbf{Maps of dwarf planets, asteroids and comets.}
 Longitudes on these bodies always increase to the east by default, whichever way the body rotates.
@@ -19980,8 +19989,8 @@ above.}
 \fitskey{CUNIT\emph{ia}}{Used as for any celestial axis.}{Always written.}
 
 \fitskey{WCSNAME\emph{a}}{Used to set the Title and LatType attributes of the
-BodyFrame, and LonDir if it gives a direction. The Domain is not set.}{Always written. Holds the
-Title, if it has been set and gives the correct LatType and LonDir. Otherwise
+BodyFrame, and LonDir if it gives a direction or is a name that astropy writes (see \secref{ss:solarpitfalls}). The Domain is not set.}{Always written. Holds the
+Title, if it has been set and states the correct LatType and LonDir in words. Otherwise
 holds text such as ``Mars planetographic, positive west''.}
 
 \fitskey{A\_RADIUS, B\_RADIUS, C\_RADIUS}{Used to set the RadiusA, RadiusB and
