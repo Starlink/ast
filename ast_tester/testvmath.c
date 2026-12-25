@@ -415,13 +415,13 @@ static void test_sincos_limits( void ) {
 }
 
 /* Asking whether arguments are accepted raises no exception that a program
-   may trap. */
+   may trap. (test_block_bad checks bad values, which are never given to
+   Atan2Covers.) */
 static void test_covers_quiet( void ) {
-   volatile double pairs[ 4 ][ 2 ] = { { 1000.0, 1000.0 }, { 0.0, 0.0 },
-                                       { -DBL_MAX, 1.0 }, { 1.0, -DBL_MAX } };
+   volatile double pairs[ 2 ][ 2 ] = { { 1000.0, 1000.0 }, { 0.0, 0.0 } };
    pairs[ 1 ][ 0 ] = ldexp( 1.0, 510 );
    pairs[ 1 ][ 1 ] = ldexp( 1.0, -900 );
-   for( int i = 0; i < 4; i++ ) {
+   for( int i = 0; i < 2; i++ ) {
       feclearexcept( FE_ALL_EXCEPT );
       volatile int covers = Atan2Covers( pairs[ i ][ 0 ], pairs[ i ][ 1 ] );
       (void) covers;
@@ -470,6 +470,137 @@ static void test_single_value( void ) {
    }
 }
 
+#define BAD ( -DBL_MAX )
+#define NB AST__VMATH_BLOCK
+
+/* What a point with no bad values, away from the poles, should give. */
+static void one_forward( double x, double y, double z, double *lon,
+                         double *lat ) {
+   double d2 = x*x + y*y;
+   *lon = d2 == 0.0 ? 0.0 : astVmathAtan2( y, x );
+   *lat = z == 0.0 ? 0.0 : astVmathAtan2( z, sqrt( d2 ) );
+}
+
+static void one_inverse( double lon, double lat, double *x, double *y,
+                         double *z ) {
+   double sa, ca, sb, cb;
+   astVmathSinCos( lon, &sa, &ca );
+   astVmathSinCos( lat, &sb, &cb );
+   *x = ca*cb;
+   *y = sa*cb;
+   *z = sb;
+}
+
+/* Fill arrays with directions, with vectors of several lengths. */
+static double bx[ NB ], by[ NB ], bz[ NB ], blon[ NB ], blat[ NB ];
+static void fill_block( void ) {
+   for( int i = 0; i < NB; i++ ) {
+      blon[ i ] = -3.0 + 6.1*i/NB;
+      blat[ i ] = -1.5 + 3.02*( ( 37*i ) % NB )/NB;
+      double r = i % 3 == 0 ? 1.0 : i % 3 == 1 ? 1000.0 : 0.02;
+      bx[ i ] = r*cos( blon[ i ] )*cos( blat[ i ] );
+      by[ i ] = r*sin( blon[ i ] )*cos( blat[ i ] );
+      bz[ i ] = r*sin( blat[ i ] );
+   }
+}
+
+static void expect( const char *test, const char *what, int n, int i,
+                    double got, double want ) {
+   if( !same( got, want ) ) fail( test, what, n, i, got, want );
+}
+
+/* Each point of a block, of whatever size, has the value that the functions
+   for a single value give, including points with a zero coordinate. */
+static void test_block_values( void ) {
+   static const int sizes[] = { 1, 2, 3, 7, 255, 256 };
+   double a[ NB ], b[ NB ], c[ NB ], x, y, z;
+
+   fill_block();
+   by[ 2 ] = 0.0;
+   bz[ 5 ] = 0.0;
+   bx[ 6 ] = 0.0;
+   blat[ 1 ] = 0.0;
+   blon[ 4 ] = -0.0;
+   blon[ 100 ] = 1.0E7;
+   for( int k = 0; k < 6; k++ ) {
+      int n = sizes[ k ];
+      for( int i = 0; i < NB; i++ ) a[ i ] = b[ i ] = c[ i ] = 99.0;
+      astVmathCartToSph( n, BAD, 1.5, bx, by, bz, a, b );
+      for( int i = 0; i < NB; i++ ) {
+         x = y = 99.0;
+         if( i < n ) one_forward( bx[ i ], by[ i ], bz[ i ], &x, &y );
+         expect( "test_block_values", "longitude", n, i, a[ i ], x );
+         expect( "test_block_values", "latitude", n, i, b[ i ], y );
+      }
+      for( int i = 0; i < NB; i++ ) a[ i ] = b[ i ] = c[ i ] = 99.0;
+      astVmathSphToCart( n, BAD, blon, blat, a, b, c );
+      for( int i = 0; i < NB; i++ ) {
+         x = y = z = 99.0;
+         if( i < n ) one_inverse( blon[ i ], blat[ i ], &x, &y, &z );
+         expect( "test_block_values", "x", n, i, a[ i ], x );
+         expect( "test_block_values", "y", n, i, b[ i ], y );
+         expect( "test_block_values", "z", n, i, c[ i ], z );
+      }
+   }
+}
+
+/* A bad coordinate makes its own point bad, leaves the others alone, and
+   raises no exception that a program may trap. */
+static void test_block_bad( void ) {
+   static const int where[] = { 0, 1, 254, 255 };
+   double a[ NB ], b[ NB ], c[ NB ], a0[ NB ], b0[ NB ], c0[ NB ];
+
+   fill_block();
+   for( int axis = 0; axis < 5; axis++ ) {
+      double *in = axis == 0 ? bx : axis == 1 ? by : axis == 2 ? bz :
+                   axis == 3 ? blon : blat;
+      int fwd = axis < 3;
+      for( int k = 0; k < 4; k++ ) {
+         int bad = where[ k ];
+         double save = in[ bad ];
+         if( fwd ) {
+            astVmathCartToSph( NB, BAD, 1.5, bx, by, bz, a0, b0 );
+         } else {
+            astVmathSphToCart( NB, BAD, blon, blat, a0, b0, c0 );
+         }
+         in[ bad ] = BAD;
+         feclearexcept( FE_ALL_EXCEPT );
+         if( fwd ) {
+            astVmathCartToSph( NB, BAD, 1.5, bx, by, bz, a, b );
+         } else {
+            astVmathSphToCart( NB, BAD, blon, blat, a, b, c );
+         }
+         if( fetestexcept( TRAPS ) ) {
+            fail( "test_block_bad", "exceptions", axis, bad, 1.0, 0.0 );
+         }
+         in[ bad ] = save;
+         a0[ bad ] = b0[ bad ] = c0[ bad ] = BAD;
+         for( int i = 0; i < NB; i++ ) {
+            expect( "test_block_bad", "output 1", axis, i, a[ i ], a0[ i ] );
+            expect( "test_block_bad", "output 2", axis, i, b[ i ], b0[ i ] );
+            if( !fwd ) {
+               expect( "test_block_bad", "output 3", axis, i, c[ i ],
+                       c0[ i ] );
+            }
+         }
+      }
+   }
+}
+
+/* The poles have the supplied longitude. The zero vector is at (0,0). */
+static void test_block_poles( void ) {
+   double x[ 4 ] = { 0.0, 1.0E-14, 0.0, 0.0 }, y[ 4 ] = { 0.0 };
+   double z[ 4 ] = { 1.0, 1.0, -1.0, 0.0 }, a[ 4 ], b[ 4 ];
+   static const double lon[ 4 ] = { 1.5, 1.5, 1.5, 0.0 };
+   static const double lat[ 4 ] = { PIBY2, PIBY2, -PIBY2, 0.0 };
+
+   astVmathCartToSph( 4, BAD, 1.5, x, y, z, a, b );
+   for( int i = 0; i < 4; i++ ) {
+      expect( "test_block_poles", "longitude", 4, i, a[ i ], lon[ i ] );
+      expect( "test_block_poles", "latitude", 4, i, b[ i ], lat[ i ] );
+   }
+}
+
 int main( void ) {
 #if !VMATH_LIBM_ONLY
    test_rust_bits();
@@ -482,6 +613,9 @@ int main( void ) {
    printf( " This build uses the platform's libm in place of the kernels\n" );
 #endif
    test_single_value();
+   test_block_values();
+   test_block_bad();
+   test_block_poles();
 
    if( nfail == 0 ) {
       printf( " All vmath tests passed\n" );

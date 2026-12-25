@@ -102,11 +102,13 @@
 #endif
 
 /* Functions that must be inlined for the loops that use them to be
-   vectorised. */
+   vectorised, and functions that must not be. */
 #if defined( __GNUC__ )
 #define VMATH_INLINE inline __attribute__((always_inline))
+#define VMATH_NOINLINE __attribute__((noinline))
 #else
 #define VMATH_INLINE inline
+#define VMATH_NOINLINE
 #endif
 
 /* Whether every processor this file is being compiled for has a fused
@@ -230,17 +232,27 @@ static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail ) {
    int c2 = a < 1.1875;
    int c3 = a < 2.4375;
 
-   double num = c0 ? a : c1 ? 2.0*a - 1.0 : c2 ? a - 1.0 : c3 ? a - 1.5 : -1.0;
-   double den = c0 ? 1.0 : c1 ? 2.0 + a : c2 ? a + 1.0 : c3 ? 1.0 + 1.5*a : a;
+/* Find every alternative before choosing one of them, which is what a
+   vectorised loop does. */
+   double n1 = 2.0*a - 1.0, n2 = a - 1.0, n3 = a - 1.5;
+   double d1 = 2.0 + a, d2 = a + 1.0, d3 = 1.0 + 1.5*a;
+   double num = c3 ? n3 : -1.0;
+   double den = c3 ? d3 : a;
+   num = c2 ? n2 : num;
+   den = c2 ? d2 : den;
+   num = c1 ? n1 : num;
+   den = c1 ? d1 : den;
+   num = c0 ? a : num;
+   den = c0 ? 1.0 : den;
    double x = num/den;
 
 /* The arctangent of 0.5, 1, 1.5 and infinity, in two parts. */
-   double hi = c1 ? 4.63647609000806093515e-01 :
-               c2 ? 7.85398163397448278999e-01 :
-               c3 ? 9.82793723247329054082e-01 : 1.57079632679489655800e+00;
-   double lo = c1 ? 2.26987774529616870924e-17 :
-               c2 ? 3.06161699786838301793e-17 :
-               c3 ? 1.39033110312309984516e-17 : 6.12323399573676603587e-17;
+   double hi = c3 ? 9.82793723247329054082e-01 : 1.57079632679489655800e+00;
+   double lo = c3 ? 1.39033110312309984516e-17 : 6.12323399573676603587e-17;
+   hi = c2 ? 7.85398163397448278999e-01 : hi;
+   lo = c2 ? 3.06161699786838301793e-17 : lo;
+   hi = c1 ? 4.63647609000806093515e-01 : hi;
+   lo = c1 ? 2.26987774529616870924e-17 : lo;
 
 /* The polynomial for the arctangent on the reduced interval. */
    double z = x*x;
@@ -267,7 +279,9 @@ static VMATH_INLINE double AtanNonNeg( double a, double da, double *tail ) {
    exact. */
    double e;
    double h = TwoSum( hi, x, &e );
-   *tail = c0 ? d - p : e + ( ( lo + d ) - p );
+   double t0 = d - p;
+   double t1 = e + ( ( lo + d ) - p );
+   *tail = c0 ? t0 : t1;
    return c0 ? x : h;
 }
 
@@ -298,8 +312,28 @@ static VMATH_INLINE double Atan2Kernel( double y, double x, int use_fma ) {
    eq = fabs( eq ) <= DBL_MAX ? eq : 0.0;
    double h = AtanNonNeg( fabs( q ), q < 0.0 ? -eq : eq, &t );
    double s = TwoSum( PI_HI, -h, &e );
-   double r = x > 0.0 ? h + t : s + ( e + ( PI_LO - t ) );
+   double r1 = h + t;
+   double r2 = s + ( e + ( PI_LO - t ) );
+   double r = x > 0.0 ? r1 : r2;
    return y < 0.0 ? -r : r;
+}
+
+static VMATH_INLINE int Atan2InRange( double ay, double ax ) {
+/*
+*  Name:
+*     Atan2InRange
+
+*  Purpose:
+*     The tests in Atan2Covers on the least size of the arguments and on
+*     their quotient.
+
+*  Description:
+*     "ay" and "ax" are the magnitudes of the arguments. No test depends on
+*     another, so that a loop can be vectorised, which means that all of them
+*     are evaluated. None overflows if both arguments are below 2^512.
+*/
+   return ( ay >= TWO_M967 ) & ( ay*TWO_M498 < ax*TWO_498 ) &
+          ( ay*TWO_511 >= ax*TWO_M511 );
 }
 
 static VMATH_INLINE int Atan2Covers( double y, double x ) {
@@ -331,8 +365,7 @@ static VMATH_INLINE int Atan2Covers( double y, double x ) {
 */
    double ay = fabs( y );
    double ax = fabs( x );
-   return ax < TWO_511 && ay < TWO_511 && ay >= TWO_M967 &&
-          ay*TWO_M498 < ax*TWO_498 && ay*TWO_511 >= ax*TWO_M511;
+   return ax < TWO_511 && ay < TWO_511 && Atan2InRange( ay, ax );
 }
 
 static VMATH_INLINE double KernelSin( double x, double y ) {
@@ -472,4 +505,293 @@ void astVmathSinCos( double x, double *s, double *c ) {
 #endif
    *s = sin( x );
    *c = cos( x );
+}
+
+static VMATH_INLINE int NearPole( double x, double y, double z ) {
+/*
+*  Name:
+*     NearPole
+
+*  Purpose:
+*     Are "x" and "y" effectively zero compared with "z"?
+*/
+   double mxerr = fabs( 1000.0*z )*DBL_EPSILON;
+   return ( fabs( x ) < mxerr ) & ( fabs( y ) < mxerr );
+}
+
+static VMATH_NOINLINE void SphPoint( double x, double y, double z,
+                                     double polarlong, double *lon,
+                                     double *lat ) {
+/*
+*  Name:
+*     SphPoint
+
+*  Purpose:
+*     Convert one vector, with no bad values, to a longitude and latitude in
+*     radians.
+
+*  Description:
+*     A vector at either pole is given the longitude "polarlong". Otherwise
+*     this follows ERFA's eraC2s: the longitude is zero if x and y are, and
+*     the latitude is zero if z is, whatever the signs of the zeros.
+*
+*     Each arctangent uses the kernel if its own arguments allow, so that a
+*     coordinate which is zero does not make the other result depend on the
+*     platform.
+*
+*     This is never inlined, so that a compiler cannot do its arithmetic
+*     before the caller's test for bad values.
+*/
+
+/* This test is false for a vector that is entirely zero. */
+   if( NearPole( x, y, z ) ) {
+      *lon = polarlong;
+      *lat = z < 0.0 ? -1.57079632679489661923 : 1.57079632679489661923;
+   } else {
+      double d2 = x*x + y*y;
+      *lon = ( d2 == 0.0 ) ? 0.0 : astVmathAtan2( y, x );
+      *lat = ( z == 0.0 ) ? 0.0 : astVmathAtan2( z, sqrt( d2 ) );
+   }
+}
+
+static VMATH_NOINLINE void CartPoint( double lon, double lat, double *x,
+                                      double *y, double *z ) {
+/*
+*  Name:
+*     CartPoint
+
+*  Purpose:
+*     Convert one longitude and latitude in radians to a unit vector.
+*/
+   double slon, clon, slat, clat;
+   astVmathSinCos( lon, &slon, &clon );
+   astVmathSinCos( lat, &slat, &clat );
+   *x = clon*clat;
+   *y = slon*clat;
+   *z = slat;
+}
+
+static VMATH_INLINE void CartToSph( int n, double bad, double polarlong,
+                                    const double *x, const double *y,
+                                    const double *z, double *lon, double *lat,
+                                    int use_fma ) {
+/*
+*  Name:
+*     CartToSph
+
+*  Purpose:
+*     The body of astVmathCartToSph.
+
+*  Description:
+*     Any point that the kernels cannot deal with is replaced by a harmless
+*     one while they are used, and then done again on its own. All the values
+*     are held in local arrays until the end, so the output arrays may be the
+*     input arrays.
+*
+*     "use_fma" is passed to the kernels, and should be a constant.
+*/
+   double wlon[ AST__VMATH_BLOCK ], wlat[ AST__VMATH_BLOCK ];
+   int i;
+
+#if !VMATH_LIBM_ONLY
+   double cx[ AST__VMATH_BLOCK ], cy[ AST__VMATH_BLOCK ];
+   double cz[ AST__VMATH_BLOCK ];
+   double wx[ AST__VMATH_BLOCK ], wy[ AST__VMATH_BLOCK ];
+   double wz[ AST__VMATH_BLOCK ], wr[ AST__VMATH_BLOCK ];
+   long long special[ AST__VMATH_BLOCK ];
+   long long nspecial = 0;
+
+/* Take a copy of each point, with any that has a bad or very large value
+   replaced. A NaN fails the tests on size. This loop does no arithmetic, so
+   that a compiler which is free to do arithmetic before the test that guards
+   it never does any on a bad value, which could overflow. */
+   for( i = 0; i < n; i++ ) {
+      double xi = x[ i ], yi = y[ i ], zi = z[ i ];
+      int ok = ( xi != bad ) & ( yi != bad ) & ( zi != bad ) &
+               ( fabs( xi ) < TWO_511 ) & ( fabs( yi ) < TWO_511 ) &
+               ( fabs( zi ) < TWO_511 );
+      cx[ i ] = ok ? xi : 1.0;
+      cy[ i ] = ok ? yi : 1.0;
+      cz[ i ] = ok ? zi : 1.0;
+      special[ i ] = !ok;
+   }
+
+/* Find and replace the other points that need special treatment. */
+   for( i = 0; i < n; i++ ) {
+      double xi = cx[ i ], yi = cy[ i ], zi = cz[ i ];
+      double r = sqrt( xi*xi + yi*yi );
+      int ok = ( NearPole( xi, yi, zi ) == 0 ) &
+               Atan2InRange( fabs( yi ), fabs( xi ) ) &
+               Atan2InRange( fabs( zi ), r );
+      wx[ i ] = ok ? xi : 1.0;
+      wy[ i ] = ok ? yi : 1.0;
+      wz[ i ] = ok ? zi : 1.0;
+      wr[ i ] = ok ? r : 1.0;
+      special[ i ] |= !ok;
+      nspecial += special[ i ];
+   }
+
+/* Transform every point, unless they are all special. Bad points often come
+   in long runs. */
+   if( nspecial < n ) {
+      for( i = 0; i < n; i++ ) {
+         wlon[ i ] = Atan2Kernel( wy[ i ], wx[ i ], use_fma );
+      }
+      for( i = 0; i < n; i++ ) {
+         wlat[ i ] = Atan2Kernel( wz[ i ], wr[ i ], use_fma );
+      }
+   }
+
+/* Do the special points again. */
+   for( i = 0; nspecial > 0 && i < n; i++ ) {
+      if( !special[ i ] ) continue;
+      nspecial--;
+#else
+   (void) use_fma;
+   for( i = 0; i < n; i++ ) {
+#endif
+      if( x[ i ] == bad || y[ i ] == bad || z[ i ] == bad ) {
+         wlon[ i ] = bad;
+         wlat[ i ] = bad;
+      } else {
+         SphPoint( x[ i ], y[ i ], z[ i ], polarlong, wlon + i, wlat + i );
+      }
+   }
+
+   for( i = 0; i < n; i++ ) {
+      lon[ i ] = wlon[ i ];
+      lat[ i ] = wlat[ i ];
+   }
+}
+
+static VMATH_INLINE void SphToCart( int n, double bad, const double *lon,
+                                    const double *lat, double *x, double *y,
+                                    double *z ) {
+/*
+*  Name:
+*     SphToCart
+
+*  Purpose:
+*     The body of astVmathSphToCart.
+
+*  Description:
+*     This has the same structure as CartToSph.
+*/
+   double wx[ AST__VMATH_BLOCK ], wy[ AST__VMATH_BLOCK ];
+   double wz[ AST__VMATH_BLOCK ];
+   int i;
+
+#if !VMATH_LIBM_ONLY
+   double wlon[ AST__VMATH_BLOCK ], wlat[ AST__VMATH_BLOCK ];
+   long long special[ AST__VMATH_BLOCK ];
+   long long nspecial = 0;
+
+/* Zero is replaced because the kernel does not keep its sign, and a bad
+   value because it may not be used in arithmetic. NaNs fail the tests on
+   size. */
+   for( i = 0; i < n; i++ ) {
+      double a = lon[ i ], b = lat[ i ];
+      int ok = ( a != bad ) & ( b != bad ) & ( a != 0.0 ) & ( b != 0.0 ) &
+               ( fabs( a ) <= MAX_ARG ) & ( fabs( b ) <= MAX_ARG );
+      wlon[ i ] = ok ? a : 1.0;
+      wlat[ i ] = ok ? b : 1.0;
+      special[ i ] = !ok;
+      nspecial += !ok;
+   }
+
+/* Transform every point, unless they are all special. */
+   if( nspecial < n ) {
+      for( i = 0; i < n; i++ ) {
+         double slon, clon, slat, clat;
+         SinCosKernel( wlon[ i ], &slon, &clon );
+         SinCosKernel( wlat[ i ], &slat, &clat );
+         wx[ i ] = clon*clat;
+         wy[ i ] = slon*clat;
+         wz[ i ] = slat;
+      }
+   }
+
+/* Do the special points again. */
+   for( i = 0; nspecial > 0 && i < n; i++ ) {
+      if( !special[ i ] ) continue;
+      nspecial--;
+#else
+   for( i = 0; i < n; i++ ) {
+#endif
+      if( lon[ i ] == bad || lat[ i ] == bad ) {
+         wx[ i ] = bad;
+         wy[ i ] = bad;
+         wz[ i ] = bad;
+      } else {
+         CartPoint( lon[ i ], lat[ i ], wx + i, wy + i, wz + i );
+      }
+   }
+
+   for( i = 0; i < n; i++ ) {
+      x[ i ] = wx[ i ];
+      y[ i ] = wy[ i ];
+      z[ i ] = wz[ i ];
+   }
+}
+
+void astVmathCartToSph( int n, double bad, double polarlong, const double *x,
+                        const double *y, const double *z, double *lon,
+                        double *lat ) {
+/*
+*  Name:
+*     astVmathCartToSph
+
+*  Purpose:
+*     Convert a block of vectors to longitudes and latitudes in radians.
+
+*  Parameters:
+*     n
+*        The number of points, which must be no more than AST__VMATH_BLOCK.
+*     bad
+*        The value that marks a bad coordinate. If any coordinate of a point
+*        is bad, so are its longitude and latitude. Bad values are never used
+*        in arithmetic.
+*     polarlong
+*        The longitude to give a point at either pole.
+*     x, y, z
+*        The coordinates of each vector, which need not be of unit length.
+*     lon, lat
+*        Returned holding the longitudes, from -pi to +pi, and latitudes.
+*        These may be the same arrays as any of the inputs.
+
+*  Notes:
+*     - The results for a point do not depend on the other points or on the
+*     number of points.
+*     - A vector of zero length gives a longitude and latitude of zero.
+*/
+   CartToSph( n, bad, polarlong, x, y, z, lon, lat, VMATH_HAS_FMA );
+}
+
+void astVmathSphToCart( int n, double bad, const double *lon,
+                        const double *lat, double *x, double *y, double *z ) {
+/*
+*  Name:
+*     astVmathSphToCart
+
+*  Purpose:
+*     Convert a block of longitudes and latitudes in radians to unit vectors.
+
+*  Parameters:
+*     n
+*        The number of points, which must be no more than AST__VMATH_BLOCK.
+*     bad
+*        The value that marks a bad coordinate. If either coordinate of a
+*        point is bad, so are all three outputs. Bad values are never used in
+*        arithmetic.
+*     lon, lat
+*        The longitude and latitude of each point.
+*     x, y, z
+*        Returned holding the unit vectors. These may be the same arrays as
+*        any of the inputs.
+
+*  Notes:
+*     - The results for a point do not depend on the other points or on the
+*     number of points.
+*/
+   SphToCart( n, bad, lon, lat, x, y, z );
 }

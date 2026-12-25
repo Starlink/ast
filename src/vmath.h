@@ -43,9 +43,18 @@
 *-
 */
 
+/* Constants. */
+/* ========== */
+/* The largest number of points that the block functions take. */
+#define AST__VMATH_BLOCK 256
+
 /* Function prototypes. */
 /* ==================== */
 double astVmathAtan2( double, double );
 void astVmathSinCos( double, double *, double * );
+void astVmathCartToSph( int, double, double, const double *, const double *,
+                        const double *, double *, double * );
+void astVmathSphToCart( int, double, const double *, const double *,
+                        double *, double *, double * );
 
 #endif

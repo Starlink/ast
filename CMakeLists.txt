@@ -1093,8 +1093,10 @@ endif()
 set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
     -ffp-contract=off -ftree-vectorize)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-    # GCC's -O2 otherwise vectorises only the simplest loops.
-    list(APPEND _ast_vmath_candidates -fvect-cost-model=dynamic)
+    # GCC's -O2 otherwise vectorises only the simplest loops, and its jump
+    # threading turns the selections in the kernels back into branches.
+    list(APPEND _ast_vmath_candidates -fvect-cost-model=dynamic
+         -fno-thread-jumps)
 endif()
 set(AST_VMATH_FLAGS)
 foreach(_flag IN LISTS _ast_vmath_candidates)
