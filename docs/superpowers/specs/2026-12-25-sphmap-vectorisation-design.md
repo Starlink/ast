@@ -15,7 +15,8 @@ Every user gets the speed-up on every platform, and the kernels give the same bi
 
 ## Goals
 
-- SphMap is faster in both directions on Linux and macOS, x86-64 and arm64, with GCC and Clang, in a default optimised build from CMake or Autotools.
+- SphMap is faster in both directions on Linux and macOS, on arm64 and on x86-64 with AVX2 and FMA, with GCC and Clang, in a default optimised build from CMake or Autotools.
+  On x86-64 without AVX2 (mostly processors from before 2013) the forward direction may be about 20 per cent slower than before.
 - Values computed by the kernels are bit-for-bit the same on every platform, and for every number of points in the call.
 - Each arctangent, sine and cosine is within 1 ULP of the exact value, rounded.
 - The treatment of bad values, the poles, the zero vector, signed zeros, infinities and NaN is unchanged.
@@ -40,16 +41,22 @@ Every user gets the speed-up on every platform, and the kernels give the same bi
 
 1. **Baseline build only.**
    One plain C loop, two lanes on x86-64 and arm64.
-   Simplest, but the Rust port's x86-64 figures come from an AVX2 build with four lanes.
+   Simplest, but on x86-64 the Rust port's forward direction ran at 0.79 of C's speed this way.
 2. **Baseline plus an AVX2/FMA build of the same loop chosen at run time** (chosen, in two stages).
    Works with GCC and Clang on any x86-64 system and is compiled out elsewhere.
-   It costs about 30 lines and a second path to test, so it is kept only if measurement justifies it.
+   It costs about 30 lines and a second path to test, and is what makes the forward direction faster on x86-64.
 3. `libmvec`, as in pull request 51.
    Rejected: not portable.
 4. `target_clones`, or intrinsics.
    Rejected: the first needs loader support that macOS lacks, and the second needs a version for each architecture.
 
-Decided by the owner: always on with no switch; approach 2 in stages; the owner runs the x86-64 benchmarks.
+Decided by the owner:
+
+- always on, with no switch;
+- approach 2, in stages, with the CPU's features detected at run time;
+- a processor without AVX2 may be a little slower;
+- the fault in `Crv` described under Plotting may be fixed on this branch;
+- the owner runs the x86-64 benchmarks.
 
 ## Design
 
@@ -63,9 +70,12 @@ It provides, with names left to the builder:
 
 - `atan2` and its "covers" predicate;
 - `sin_cos` and its "covers" predicate;
-- an array function giving longitude and latitude from x, y and z;
-- an array function giving x, y and z from longitude and latitude;
+- a block function giving longitude and latitude from x, y and z;
+- a block function giving x, y and z from longitude and latitude;
 - a single-value form of each trigonometric function that uses the kernel where it is valid and libm elsewhere.
+
+The block functions also classify the points, so that the classification gets the same compiler options and AVX2 build as the arithmetic.
+The bad value and, for the forward direction, the longitude to use at the poles are passed as arguments.
 
 Four things differ from the Rust source:
 
@@ -81,19 +91,20 @@ Four things differ from the Rust source:
 - **Fused multiply-add.**
   `fma` is used for the quotient's residual only where the compiler target has it in hardware (arm64, or x86-64 with FMA enabled).
   Dekker's product is used elsewhere and gives the same bits.
-- **Extended precision.**
-  The kernels need `FLT_EVAL_METHOD == 0`.
-  On a target without it (32-bit x86 using x87), the single-value forms call libm for everything and SphMap uses only those.
+- **Unsuitable arithmetic.**
+  The kernels need `FLT_EVAL_METHOD == 0` and arithmetic that the compiler does not rearrange.
+  On a target without the first (32-bit x86 using x87), or where `__FAST_MATH__` is defined, the single-value forms call libm for everything and the block functions use only those.
 
 ### `sphmap.c`
 
-`Transform` keeps its validation and `Invert` handling.
-Each direction then takes the points in blocks of 256:
+`Transform` keeps its validation and `Invert` handling, and passes the points to the block functions 256 at a time.
+Each block function works as follows:
 
-1. Copy the block's inputs to local arrays.
+1. Copy the inputs to local arrays.
    A point that needs special treatment has its copy replaced by a harmless value (1.0 on every axis) and is counted.
    Special means bad, at a pole by the existing `mxerr` test, or outside a kernel's domain, which includes any zero coordinate.
-2. Run the array function from the local input arrays to local output arrays.
+   Bad values are replaced before the other tests, since `1000.0*z` overflows for one.
+2. Run the kernels from the local input arrays to local output arrays.
 3. If the count is not zero, recompute the special points from the original inputs.
 4. Copy the results to the output arrays.
 
@@ -114,10 +125,14 @@ This makes C differ from the Rust port in the last bit for such points until the
 
 ### The AVX2/FMA build (stage 2)
 
-The bodies of the two array functions become always-inline functions, each called from a baseline wrapper and from one marked `__attribute__((target("avx2,fma")))`.
+The bodies of the two block functions become always-inline functions, each called from a baseline wrapper and from one marked `__attribute__((target("avx2,fma")))`.
 The choice is made on each call with `__builtin_cpu_supports`.
 Configuration tests that a program using both links and runs its check; if not, only the baseline is built.
 It is also left out if the compiler target already has AVX2 and FMA.
+
+NumPy uses the same technique: one binary holds several builds of a loop and picks one at run time, so a single conda-forge package serves every processor.
+The wrappers are written so that another build, such as AVX-512, can be added in a few lines.
+If the owner's benchmark host has AVX-512, time such a build and report the result; adding it is a separate decision.
 
 ### Compiler options
 
@@ -132,6 +147,8 @@ If contraction cannot be turned off by option, use `#pragma STDC FP_CONTRACT OFF
 CMake can set these as source file properties.
 Automake has no options for one source file, so `vmath.c` becomes a convenience library linked into `libast`.
 The user's `CFLAGS` follow these options on the Automake command line; `-O2` there must not undo the vectorisation, which is to be checked.
+A user's `-ffast-math` there would win, and is handled by the `__FAST_MATH__` test above.
+A user's `-ffp-contract=fast` cannot be detected; `testvmath` fails in such a build, and the comment beside the options says so.
 
 ## Testing
 
@@ -141,7 +158,8 @@ The user's `CFLAGS` follow these options on the Automake command line; `-O2` the
   This proves the port is faithful and, run in CI, that the platforms agree.
 - **`testsphmapblock`** uses the public interface.
   It checks that each point gives the same bits alone and in any block, including at block edges; bad values, poles, the zero vector, signed zeros, infinities, NaN and angles above 10^6; transformation in place; and that bad values raise no overflow or invalid exception.
-  Expected values for the special cases are recorded from the code before this change.
+  Results for bad values, poles, the zero vector, signs, infinities and NaN must match the code before this change exactly.
+  Other special points, such as those on the equator or with angles above 10^6, are compared with libm to a few ULP.
 - **The existing suite**, in both build systems, with the developer profile, sanitizers and `-march=x86-64-v3`.
   The transform oracle's tolerance is 1e-7, so its fixtures should not need regenerating.
   A fixture that does change is examined, and regenerated only if the change is last-bit rounding.
@@ -152,16 +170,20 @@ The user's `CFLAGS` follow these options on the Automake command line; `-O2` the
 This is the main risk.
 The Rust port's `PLAN.md` records six oblique Galactic grids (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) that fail on macOS with too many breaks, because the sign of a rounding residual decides on which edge of the map a point falls.
 The residual there came from the rotation matrix rather than SphMap, but C passes those cases only by luck.
-All plotting tests, and those six grids, must pass on Linux and macOS before merging.
-A failure is to be fixed in its cause; if that turns out to be a substantial change to the plotting code, it goes back to the owner first.
+The fault is in `Crv` and is described in `docs/issues/2026-12-24-grid-line-along-map-edge.md`: seven grids (those six and `pco`) already fail with GCC on arm64 in builds that do not fuse a multiplication and an addition.
+
+Every plotting test must pass in every CI build before merging, and the GCC arm64 failures must get no worse.
+If a CI grid fails, fix `Crv` on this branch by the first method in that note: when a line has too many breaks, draw it again with its constant coordinate moved by a very small amount.
+The second method, which keeps the partial line and reports no error, is not to be used.
+A fix is a commit of its own with a news fragment, uses the seven GCC arm64 grids as its failing tests, and updates the note.
 
 ## Performance
 
 `perf/bench_transform` compares `sphmap_fwd` and `sphmap_inv` with a build of master, as `perf/README.md` describes.
 The figures go in the pull request description, not the repository.
 
-- **Expected:** the Rust port measured 3.3x forward and 1.5x inverse on an M1 Ultra, and 2.9x and 3.9x with AVX2 on an AMD EPYC 7713P.
-  There is no figure for baseline x86-64.
+- **Expected:** the Rust port measured about 3x forward and 1.5x inverse on an M1 Ultra, and 2.4x and 3.5x with AVX2 on an AMD EPYC 7713P (`starlink-astrs/docs/perf/README.md`).
+  Without AVX2 its forward direction ran at 0.79 of C's speed on that host.
 - **Small calls:** at 1 to 8 points neither direction should be more than 20 per cent slower than master.
   If one is, report it to the owner rather than adding a separate path.
 - **Special points:** also time inputs that are half bad, all bad, and all on the equator.
@@ -171,15 +193,19 @@ The figures go in the pull request description, not the repository.
 
 1. Kernels, block loop, tests and baseline build.
    Benchmark on this Mac; the owner benchmarks on x86-64.
+   Make one attempt to reduce the cost of the forward direction with SSE2, for example with a cheaper residual that gives the same bits.
 2. The AVX2/FMA build, as a separate commit.
    The owner benchmarks it on the same host.
-   It is kept if the geometric mean of its forward and inverse speed-ups over stage 1, at 16,384 points, is at least 1.3; otherwise the commit is dropped.
+   Both directions must be faster than master there.
+
+Neither stage is merged without the other.
 
 ## Other files
 
 - `CMakeLists.txt`, `Makefile.am`, `configure.ac`, and both `ast_tester` build files.
 - The history in the prologue of `sphmap.c`.
 - `PLAN.md`, for the new tests.
+- `docs/issues/2026-12-24-grid-line-along-map-edge.md`, if `Crv` is changed.
 - News fragments: `performance` for the speed-up and `behaviour` for the last-bit changes in results.
   Use the pull request number once there is one.
 
