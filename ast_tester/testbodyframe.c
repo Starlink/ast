@@ -2992,6 +2992,52 @@ static void test_axnorm( void ) {
    astEnd;
 }
 
+/* A BodyFrame that has latitude as its first axis, compared with one that has
+   the usual axes. Angles are measured from the second axis towards the
+   first. */
+static void test_swapped( void ) {
+   static const int perm[ 2 ] = { 2, 1 };
+   AstBodyFrame *bf;
+   AstBodyFrame *swapped;
+   char what[ 100 ];
+   double dir1;
+   double dir2;
+   double end1[ 2 ];
+   double end2[ 2 ];
+   double start1[ 2 ];
+   double start2[ 2 ];
+   int i;
+   int lat;
+   int lon;
+
+   astBegin;
+   for( i = 0; i < 3; i++ ) {
+      bf = ( i < 2 ) ? planet( "Mars", i ? "LonDir=West" : "LonDir=East" )
+                     : body( "STONYHURST", " " );
+      swapped = astCopy( bf );
+      astPermAxes( swapped, perm );
+      for( lat = -60; lat <= 60; lat += 30 ) {
+         for( lon = 0; lon < 360; lon += 30 ) {
+            snprintf( what, sizeof( what ), "swapped axes (%d), longitude %d, "
+                      "latitude %d", i, lon, lat );
+            start1[ 0 ] = lon*D2R;
+            start1[ 1 ] = lat*D2R;
+            start2[ 0 ] = start1[ 1 ];
+            start2[ 1 ] = start1[ 0 ];
+            dir1 = astOffset2( bf, start1, 0.5, 0.2, end1 );
+            dir2 = astOffset2( swapped, start2, AST__DPIBY2 - 0.5, 0.2, end2 );
+            check( what, end2[ 0 ], end1[ 1 ], 1.0E-13 );
+            check( what, end2[ 1 ], end1[ 0 ], 1.0E-13 );
+            check( what, remainder( dir1 + dir2 - AST__DPIBY2, 2.0*AST__DPI ),
+                   0.0, 1.0E-13 );
+            check( what, astDistance( swapped, start2, end2 ), 0.2, 1.0E-13 );
+         }
+      }
+   }
+   check_error( "swapped axes", 0 );
+   astEnd;
+}
+
 /* A Box on the Sun that reaches beyond the limb can be mapped on to the sky,
    although some of its corners have no direction there. Where it is on the
    disc, the same positions are inside it. */
@@ -9589,6 +9635,7 @@ int main( void ) {
    test_regions();
    test_bounds();
    test_axnorm();
+   test_swapped();
    test_limb();
    test_west();
    test_simpvertices();
