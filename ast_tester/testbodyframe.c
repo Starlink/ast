@@ -2889,6 +2889,48 @@ static void test_regions( void ) {
    astEnd;
 }
 
+/* A Box on the Sun that reaches beyond the limb can be mapped on to the sky,
+   although some of its corners have no direction there. Where it is on the
+   disc, the same positions are inside it. */
+static void test_limb( void ) {
+   static const double centre[ 2 ][ 2 ] = { { 0.9, 0.0 }, { 0.0, 0.0 } };
+   static const double corner[ 2 ][ 2 ] = { { 0.4, 0.2 }, { 3.2, 1.6 } };
+   static const double lon[ 4 ] = { 0.5, 1.0, 0.3, 0.6 };
+   static const double lat[ 4 ] = { 0.1, -0.1, 0.0, 0.3 };
+   AstBodyFrame *bf;
+   AstFrameSet *cvt;
+   AstRegion *mapped;
+   AstRegion *reg;
+   AstSkyFrame *sf;
+   double x[ 4 ];
+   double xout[ 4 ];
+   double y[ 4 ];
+   double yout[ 4 ];
+   int i;
+   int j;
+
+   astBegin;
+   bf = body( "STONYHURST", "SunObsLon=0,SunObsLat=3,SunObsDist=1.5E11" );
+   sf = astSkyFrame( EPOCH );
+   set_all( (AstObject *) sf,
+            "System=HPC,SunObsLon=0,SunObsLat=3,SunObsDist=1.5E11" );
+   cvt = astConvert( bf, sf, " " );
+   astTran2( cvt, 4, lon, lat, 1, x, y );
+   for( i = 0; i < 2; i++ ) {
+      reg = (AstRegion *) astBox( bf, 0, centre[ i ], corner[ i ], NULL, " " );
+      mapped = astMapRegion( reg, cvt, sf );
+      check_text( "limb", astGetC( mapped, "Class" ), "Box" );
+      check_text( "limb", astGetC( astSimplify( mapped ), "Class" ), "Box" );
+      astTran2( mapped, 4, x, y, 1, xout, yout );
+      for( j = 0; j < 4; j++ ) {
+         check( "limb", x[ j ] != AST__BAD, 1, 0.0 );
+         check( "limb", xout[ j ] != AST__BAD, i == 1 || j < 2, 0.0 );
+      }
+      check_error( "limb", 0 );
+   }
+   astEnd;
+}
+
 /* Create a FrameSet that gives the current Frame to an image that is centred
    on longitude 20 degrees and latitude 10 degrees, with one degree pixels. If
    "tan" is set, the image is a tangent plane projection. */
@@ -9442,6 +9484,7 @@ int main( void ) {
    test_text();
    test_sphere();
    test_regions();
+   test_limb();
    test_west();
    test_simpvertices();
    test_other_bodies();
