@@ -466,6 +466,11 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        zero. The Axis does not know which axis of the SkyFrame it is, and
 *        so 2*PI was added to negative latitudes. This affected the bounds
 *        returned by astGetRegionBounds.
+*     25-DEC-2026 (TIMJ):
+*        Offset2: pass the new position to astNorm in the order of the axes
+*        of the SkyFrame. If latitude was the first axis, the longitude was
+*        normalised as if it were a latitude, which gave the wrong position
+*        and direction.
 *class--
 */
 
@@ -8969,8 +8974,15 @@ static double Offset2( AstFrame *this_frame, const double point1[2],
 /* Use Shapp to use R0 and R3 to calculate the new position. */
          Shapp( offset, r0, r3,  p1[ 0 ], p2, status );
 
-/* Normalize the result. */
-         astNorm( this, p2 );
+/* Normalise the result. The astNorm method needs the axis values in the
+   order used by the SkyFrame, so undo the effect of the SkyFrame axis
+   permutation array first, and then get the normalised values back in
+   (longitude,latitude) order. */
+         point2[ 0 ] = p2[ perm[ 0 ] ];
+         point2[ 1 ] = p2[ perm[ 1 ] ];
+         astNorm( this, point2 );
+         p2[ perm[ 0 ] ] = point2[ 0 ];
+         p2[ perm[ 1 ] ] = point2[ 1 ];
 
 /* Create the vector Q1 representing the point in the meridian of the
    required point which has latitude 90 degrees greater than the
@@ -9009,11 +9021,6 @@ static double Offset2( AstFrame *this_frame, const double point1[2],
 
 /* Ensure that the end angle is in the range 0 to 2*pi. */
          result = palDranrm( result );
-
-/* Permute the result coordinates to undo the effect of the SkyFrame
-   axis permutation array. */
-         point2[ 0 ] = p2[ perm[ 0 ] ];
-         point2[ 1 ] = p2[ perm[ 1 ] ];
       }
    }
 

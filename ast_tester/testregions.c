@@ -44,6 +44,7 @@ static void checkDefaultUncAtOrigin( int *status );
 static void checkStcNegated( int *status );
 static void checkStcObsDump( int *status );
 static void checkSkyBounds( int *status );
+static void checkSwappedAxes( int *status );
 static void sink1( const char *line );
 
 int main(void) {
@@ -87,6 +88,7 @@ int main(void) {
    checkStcNegated( status );
    checkStcObsDump( status );
    checkSkyBounds( status );
+   checkSwappedAxes( status );
    astEnd;
    // astActivememory( "testregions" )
    // astFlushmemory( 1 );
@@ -3668,4 +3670,67 @@ static void checkSkyBounds( int *status ) {
    if( !astOK ) stopit( status, "checkSkyBounds: error finding bounds" );
    astEnd;
 #undef NEDGE
+}
+
+/* Compare the bounds of a Region on the sky with those of the same Region on
+   a SkyFrame that has latitude as its first axis. */
+static int badSwappedBounds( AstRegion *reg, AstRegion *swapped, double tol ) {
+   double lbnd1[ 2 ], lbnd2[ 2 ], ubnd1[ 2 ], ubnd2[ 2 ];
+   int bad;
+
+   astGetRegionBounds( reg, lbnd1, ubnd1 );
+   astGetRegionBounds( swapped, lbnd2, ubnd2 );
+   if( !astOK ) return 0;
+   bad = !( fabs( lbnd2[ 0 ] - lbnd1[ 1 ] ) <= tol &&
+            fabs( ubnd2[ 0 ] - ubnd1[ 1 ] ) <= tol &&
+            fabs( remainder( lbnd2[ 1 ] - lbnd1[ 0 ], 2.0*AST__DPI ) )
+            <= tol &&
+            fabs( ubnd2[ 1 ] - lbnd2[ 1 ] - ubnd1[ 0 ] + lbnd1[ 0 ] )
+            <= tol );
+   if( bad ) {
+      printf( "longitude %.8g to %.8g, latitude %.8g to %.8g; with swapped "
+              "axes %.8g to %.8g, %.8g to %.8g\n", lbnd1[ 0 ], ubnd1[ 0 ],
+              lbnd1[ 1 ], ubnd1[ 1 ], lbnd2[ 1 ], ubnd2[ 1 ], lbnd2[ 0 ],
+              ubnd2[ 0 ] );
+   }
+   return bad;
+}
+
+/* Regions on a SkyFrame that has latitude as its first axis are the same as
+   those on one that has the usual axes. */
+static void checkSwappedAxes( int *status ) {
+   static const int perm[ 2 ] = { 2, 1 };
+   const double d2r = AST__DPI/180.0;
+   AstRegion *reg1, *reg2;
+   AstSkyFrame *sky, *swapped;
+   double centre1[ 2 ], centre2[ 2 ], radius;
+   int ilat, ilon;
+
+   if( *status != 0 ) return;
+   astBegin;
+   sky = astSkyFrame( " " );
+   swapped = astSkyFrame( " " );
+   astPermAxes( swapped, perm );
+
+   for( ilat = -60; ilat <= 60; ilat += 30 ) {
+      for( ilon = 0; ilon < 360 && *status == 0; ilon += 10 ) {
+         astBegin;
+         centre1[ 0 ] = ilon*d2r;
+         centre1[ 1 ] = ilat*d2r;
+         centre2[ 0 ] = centre1[ 1 ];
+         centre2[ 1 ] = centre1[ 0 ];
+
+         radius = 0.1;
+         reg1 = (AstRegion *) astCircle( sky, 1, centre1, &radius, NULL, " " );
+         reg2 = (AstRegion *) astCircle( swapped, 1, centre2, &radius, NULL,
+                                         " " );
+         if( badSwappedBounds( reg1, reg2, 2.0E-4 ) ) {
+            printf( "(Circle at longitude %d, latitude %d)\n", ilon, ilat );
+            stopit( status, "checkSwappedAxes: Error 1" );
+         }
+         astEnd;
+      }
+   }
+   if( !astOK ) stopit( status, "checkSwappedAxes: error finding bounds" );
+   astEnd;
 }

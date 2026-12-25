@@ -2,7 +2,7 @@
  *  Test the SkyFrame class.
  *  Converted from the Fortran test testskyframe.f.
  *  The Fortran original has no equivalent of test_template, test_order,
- *  test_site or test_axnorm.
+ *  test_site, test_axnorm or test_offset2.
  */
 #include "ast.h"
 #include <stdio.h>
@@ -517,6 +517,99 @@ static void test_axnorm( int *status ) {
    astEnd;
 }
 
+/* Offsets in a SkyFrame that has latitude as its first axis, compared with the
+   same offsets in one that has the usual axes. Angles are measured from the
+   second axis towards the first, so the sum of the two angles that describe
+   any one direction is 90 degrees. */
+static void test_offset2( int *status ) {
+   static const char *settings[ 2 ] = { "NegLon=0", "NegLon=1" };
+   static const double offsets[ 3 ] = { 0.2, -1.0, 2.5 };
+   static const int swap[ 2 ] = { 2, 1 };
+   const double twopi = 2.0*AST__DPI;
+   AstSkyFrame *sky;
+   AstSkyFrame *swapped;
+   double angle;
+   double dir1;
+   double dir2;
+   double end1[ 2 ];
+   double end2[ 2 ];
+   double lolim;
+   double start1[ 2 ];
+   double start2[ 2 ];
+   int iang;
+   int ilat;
+   int ilon;
+   int ineg;
+   int ioff;
+
+   if( *status != 0 ) return;
+   astBegin;
+   for( ineg = 0; ineg < 2; ineg++ ) {
+      lolim = ineg ? -AST__DPI : 0.0;
+      sky = astSkyFrame( "%s", settings[ ineg ] );
+      swapped = astCopy( sky );
+      astPermAxes( swapped, swap );
+      for( ilon = 0; ilon < 360; ilon += 15 ) {
+         for( ilat = -80; ilat <= 80; ilat += 20 ) {
+            start1[ 0 ] = ilon*AST__DD2R;
+            start1[ 1 ] = ilat*AST__DD2R;
+            start2[ 0 ] = start1[ 1 ];
+            start2[ 1 ] = start1[ 0 ];
+            for( iang = 5; iang < 360; iang += 30 ) {
+               for( ioff = 0; ioff < 3 && *status == 0; ioff++ ) {
+                  angle = iang*AST__DD2R;
+                  dir1 = astOffset2( sky, start1, angle, offsets[ ioff ],
+                                     end1 );
+                  dir2 = astOffset2( swapped, start2, AST__DPIBY2 - angle,
+                                     offsets[ ioff ], end2 );
+
+/* The position, which is normalised. */
+                  if( *status != 0 ||
+                      !( fabs( end2[ 0 ] - end1[ 1 ] ) < 1.0E-12 ) ||
+                      !( fabs( remainder( end2[ 1 ] - end1[ 0 ], twopi ) )
+                         < 1.0E-12 ) ||
+                      end2[ 1 ] < lolim || end2[ 1 ] > lolim + twopi ) {
+                     stopit( status, "Error O1" );
+
+/* The direction at the end. */
+                  } else if( !( fabs( remainder( dir1 + dir2 - AST__DPIBY2,
+                                                 twopi ) ) < 1.0E-12 ) ||
+                             dir2 < 0.0 || dir2 > twopi ) {
+                     stopit( status, "Error O2" );
+
+/* The distance between the two positions. */
+                  } else if( !( fabs( astDistance( swapped, start2, end2 ) -
+                                      fabs( offsets[ ioff ] ) )
+                                < 1.0E-12 ) ) {
+                     stopit( status, "Error O3" );
+                  }
+                  if( *status != 0 ) {
+                     printf( "(%s, from longitude %d, latitude %d by %g at %d "
+                             "degrees: %.17g %.17g, direction %.17g; with "
+                             "swapped axes %.17g %.17g, direction %.17g)\n",
+                             settings[ ineg ], ilon, ilat, offsets[ ioff ],
+                             iang, end1[ 0 ], end1[ 1 ], dir1, end2[ 1 ],
+                             end2[ 0 ], dir2 );
+                  }
+               }
+            }
+         }
+      }
+   }
+
+/* The end point can replace the starting point. */
+   if( *status == 0 ) {
+      start2[ 0 ] = -0.5;
+      start2[ 1 ] = 2.0;
+      (void) astOffset2( swapped, start2, 0.3, 0.2, end2 );
+      (void) astOffset2( swapped, start2, 0.3, 0.2, start2 );
+      if( start2[ 0 ] != end2[ 0 ] || start2[ 1 ] != end2[ 1 ] ) {
+         stopit( status, "Error O4" );
+      }
+   }
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -581,6 +674,7 @@ int main( void ) {
    test_order( status );
    test_site( status );
    test_axnorm( status );
+   test_offset2( status );
 
    if( *status == 0 ) {
       printf( " All SkyFrame tests passed\n" );
