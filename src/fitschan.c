@@ -2021,6 +2021,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        header was read again if it still had the PC2_2 value of -1 that GDAL
 *        always writes. Remove any repeated PCi_j cards.
 *     25-DEC-2026 (TIMJ):
+*        PlanetTypes: take longitude to increase to the east if WCSNAME is one
+*        of the two values that the astropy library writes for maps of planets.
+*     25-DEC-2026 (TIMJ):
 *        AddVersion: do not describe positions on a body if the size of the
 *        image is not known, and either the type of latitude has been changed
 *        or heliographic coordinates have been found from the direction in
@@ -27002,11 +27005,12 @@ static int NameStates( const char *name, int lattype, int londir,
 *     FitsChan member function.
 
 *  Description:
-*     This function reads a WCSNAME value in the same way as astRead (see
-*     function NameTypes), and says whether it gives the coordinates of a
-*     BodyFrame. The direction of longitude has to be stated in words. If the
-*     latitudes are planetocentric, the word "bodycentric" is needed, since
-*     some other software looks for it.
+*     This function says whether the words of a WCSNAME value give the
+*     coordinates of a BodyFrame, as read by function NameTypes. The direction
+*     of longitude has to be stated in words, so the names that astRead
+*     recognises as those of astropy (see function PlanetTypes) do not state
+*     it. If the latitudes are planetocentric, the word "bodycentric" is
+*     needed, since some other software looks for it.
 
 *  Parameters:
 *     name
@@ -29180,9 +29184,13 @@ static void PlanetTypes( AstFitsChan *this, FitsStore *store, char s,
 *     used to find them from a FITS header are applied here.
 *
 *     They are given by the WCSNAME keyword (see function NameTypes). If there
-*     is none, the latitudes are planetographic. If the direction of longitude
-*     is not given, LonDir is left unset, so that it has the default value for
-*     the body. This follows the recommendations of the IAU.
+*     is none, the latitudes are planetographic. The astropy library writes
+*     "Planetographic Body-Fixed" or "Bodycentric Body-Fixed", and always
+*     measures longitude eastwards, so LonDir is set to "East" for these two
+*     values. They have to match in every character, including case, except
+*     that spaces may follow. Otherwise, if the direction of longitude is not
+*     given, LonDir is left unset, so that it has the default value for the
+*     body. This follows the recommendations of the IAU.
 *
 *     A "BadGDAL" warning is issued if the header was written by GDAL (see
 *     function IsGdalMap), because many of the positions that GDAL writes are
@@ -29228,20 +29236,42 @@ static void PlanetTypes( AstFitsChan *this, FitsStore *store, char s,
 
 /* Local Variables: */
    char buf[ 600 ];              /* Buffer for warning message */
+   char *text;                   /* WCSNAME without any quotes */
    const char *name;             /* The value of WCSNAME */
    const char *object;           /* The value of OBJECT */
    int east;                     /* Is it set to "East" for a map from GDAL? */
    int given;                    /* Does WCSNAME give the direction? */
+   int i;                        /* Loop count */
    int known;                    /* Is this a known body? */
    int lattype;                  /* Type of latitude */
    int londir;                   /* Direction of longitude */
-   size_t nc;                    /* Number of characters in the message */
+   size_t nc;                    /* Number of characters */
+
+/* The values of WCSNAME that astropy writes. */
+   static const char *const astropy[] = { "Planetographic Body-Fixed",
+                                          "Bodycentric Body-Fixed" };
 
 /* Check the global error status. */
    if( !astOK ) return;
 
    name = GetItemC( &(store->wcsname), 0, 0, s, NULL, method, class, status );
    given = NameTypes( name ? name : "", &lattype, &londir, status );
+
+/* astropy writes these names, and always measures longitude eastwards. The
+   value may be in double quotes, which keep any spaces at its end. */
+   if( name ) {
+      text = UnPreQuote( name, status );
+      for( i = 0; astOK && i < 2; i++ ) {
+         nc = strlen( astropy[ i ] );
+         if( !strncmp( text, astropy[ i ], nc ) &&
+             !text[ nc + strspn( text + nc, " " ) ] ) {
+            londir = AST__EASTLON;
+            given = 1;
+         }
+      }
+      text = astFree( text );
+   }
+
    astSetLatType( frm, lattype );
    if( given ) astSetLonDir( frm, londir );
 
@@ -48670,7 +48700,11 @@ f     data will be written to the FitsChan and AST_WRITE will return
 *     to "Graphic" if it does not, or if there is no WCSNAME keyword. LonDir is
 *     set to "East" or "West" if the text contains the word "east" or "west",
 *     and is left unset if it contains neither or both, so that it has its
-*     default value. Case is ignored. The "NoLonDir" warning (see attribute
+*     default value. Case is ignored in all of this. There is one exception:
+*     the astropy library writes "Planetographic Body-Fixed" or "Bodycentric
+*     Body-Fixed", and its longitudes always increase to the east, so LonDir
+*     is set to "East" if the text is exactly one of these, including case.
+*     The "NoLonDir" warning (see attribute
 *     Warnings) is issued if this default may not be what the author of the
 *     header intended. If the header seems to have been written by the GDAL
 *     library, the "BadGDAL" warning is issued. LonDir is then set to "East" if
@@ -48678,11 +48712,12 @@ f     data will be written to the FitsChan and AST_WRITE will return
 *     keyword.
 *
 *     WCSNAME is always written for these axes, and always gives the type and
-*     the direction. It holds the Title of the BodyFrame if that has been
-*     set and, when it is read in this way, gives the correct values of LatType
-*     and LonDir. For planetocentric latitudes the Title should also contain
-*     "bodycentric", since some other software looks for this word. Otherwise,
-*     WCSNAME holds text such as "Mars planetographic, positive west".
+*     the direction in words. It holds the Title of the BodyFrame if that has
+*     been set and its words, read in this way, give the correct values of
+*     LatType and LonDir. For planetocentric latitudes the Title should also
+*     contain "bodycentric", since some other software looks for this word.
+*     Otherwise, WCSNAME holds text such as "Mars planetographic, positive
+*     west".
 *
 *     A FITS header has only one set of radii and one value of OBJECT. So an
 *     alternate description of a body is left out if the header would give it
@@ -50161,7 +50196,9 @@ f     used for an equatorial co-ordinate system within AST_READ, due to no
 *     default value of the LonDir attribute of the BodyFrame is then assumed.
 *     The condition is only reported if that value is "West", or if the body is
 *     a satellite that is not known to AST. It is not reported if the direction
-*     has been found in another way (see condition "BadGDAL").
+*     has been found in another way: from a WCSNAME value that the astropy
+*     library writes (see the description of the FITS-WCS encoding), or as
+*     described under condition "BadGDAL".
 *
 *     - "NoLonpole": This condition arises if a default value is used for
 c     the LONPOLE keyword within astRead, due to no value being present

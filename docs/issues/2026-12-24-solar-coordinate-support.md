@@ -509,7 +509,7 @@ HPC is formatted in arcsec, with west to the right.
 - The convention has no keyword for `LatType` or `LonDir`.
   astropy looks for "bodycentric" in `WCSNAME` and otherwise assumes planetographic.
   AST does the same, but accepts any name containing "centric", because Marmo et al. suggest "ocentric".
-- `LonDir` follows the IAU rule for the body unless `WCSNAME` contains "east" or "west", with a warning when the direction had to be assumed.
+- `LonDir` follows the IAU rule for the body unless `WCSNAME` contains "east" or "west", or is one of the two names that astropy writes, with a warning when the direction had to be assumed.
   AST always writes the direction in `WCSNAME`.
 - All of these are written back.
 
@@ -598,13 +598,14 @@ The answers are those that AST uses, and can still be changed.
 7. **Is there real data that breaks the IAU rule for planetographic longitude?**
    AST would follow the rule, so that longitude increases westwards on Mars and most other planets, unless `WCSNAME` gives the direction.
    astropy always uses east, and GDAL nearly always does, and neither says so in the header, so by the rule alone AST would read their planetographic maps of those planets the other way round, with a warning.
-   Both can be recognised, astropy by its exact `WCSNAME` and GDAL by an unusual combination of keywords, so AST can treat them as east-positive.
+   Both can be recognised, astropy by its exact `WCSNAME` and GDAL by an unusual combination of keywords.
    That does not make GDAL's maps reliable: in tests of version 3.13.4, a map was only placed correctly if the body was a sphere, the central longitude of the projection was zero, and the image extended equally far above and below the origin of the projection.
    Version 3.2.2 writes the same headers, but with north and south exchanged.
    A `FitsChan` attribute could select the opposite convention if there is a need for it.
    [Duxbury et al. (2002)](https://www.isprs.org/proceedings/XXXIV/Part4/pdfpapers/521.pdf) noted that some software already combined planetographic latitude with east longitude, and called it "nonIAU-approved".
    astropy has an [open issue](https://github.com/astropy/astropy/issues/15438) about west longitudes.
    *Answer used:* the IAU rule, unless `WCSNAME` gives the direction, with a warning when it had to be assumed.
+   A map with one of the two `WCSNAME` values that astropy writes is taken as east-positive.
    A map from GDAL is taken as east-positive if its three radii are equal, unless GDAL copied `WCSNAME` or `CUNIT` from another FITS file.
    If the radii are not equal, it may use one of the west-positive systems of the IAU, for which GDAL writes the same header, so the IAU rule applies.
    Either way there is a warning that the positions in the map may be wrong, and AST does not try to correct them.

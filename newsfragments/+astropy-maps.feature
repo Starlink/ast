@@ -1,0 +1,1 @@
+Planetary maps written by astropy, which have a WCSNAME of exactly "Planetographic Body-Fixed" or "Bodycentric Body-Fixed", are now read with longitude increasing to the east, as astropy intends. astropy does not read the direction that AST writes in WCSNAME, so it takes a west-positive map written by AST to be east-positive.

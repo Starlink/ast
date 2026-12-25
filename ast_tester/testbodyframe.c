@@ -6158,11 +6158,11 @@ static void test_planet_names( void ) {
       { "Bodycentric, positive west", "Centric", "West", 0, NULL },
       { NULL, "Graphic", "West", 1, "Mars planetographic, positive west" },
 
-/* The names that astropy and Marmo et al. (2018) use. */
+/* The names that astropy writes (see test_astropy). */
       { "Bodycentric Body-Fixed", "Centric", "East", 0,
         "Mars bodycentric, positive east" },
-      { "Planetographic Body-Fixed", "Graphic", "West", 1,
-        "Mars planetographic, positive west" },
+      { "Planetographic Body-Fixed", "Graphic", "East", 0,
+        "Mars planetographic, positive east" },
       { "ocentric", "Centric", "East", 0, "Mars bodycentric, positive east" },
 
 /* The direction has to be a word. Anything but a letter can be next to it. */
@@ -6218,7 +6218,9 @@ static void test_planet_names( void ) {
 
 /* The direction is only set if the name gives it, so that it can follow a later
    change to the type of latitude. */
-      given = !names[ i ].written || holds( names[ i ].name, "positive east" );
+      given = !names[ i ].written ||
+              holds( names[ i ].name, "positive east" ) ||
+              holds( names[ i ].name, "Body-Fixed" );
       check( what, astTest( fs, "LonDir" ), given, 0.0 );
 
 /* There is one warning, or none. */
@@ -7546,6 +7548,141 @@ static void test_planet_alternate( void ) {
    astEnd;
 }
 
+/* astropy writes one of two names, and always measures longitude eastwards.
+   A name is only one of these if it is the same in every letter, though spaces
+   may follow it. */
+static void test_astropy( void ) {
+   static const struct {
+      const char *name;        /* Value of WCSNAME */
+      const char *lattype;
+      const char *londir;
+      int set;                 /* Is LonDir set? */
+   } names[] = {
+      { "Planetographic Body-Fixed", "Graphic", "East", 1 },
+      { "Bodycentric Body-Fixed", "Centric", "East", 1 },
+      { "Planetographic body-fixed", "Graphic", "West", 0 },
+      { "planetographic Body-Fixed", "Graphic", "West", 0 },
+      { "PLANETOGRAPHIC BODY-FIXED", "Graphic", "West", 0 },
+      { "Bodycentric body-fixed", "Centric", "East", 0 },
+      { "bodycentric Body-Fixed", "Centric", "East", 0 },
+
+/* Spaces at the end are part of the value if it is in double quotes. */
+      { "\"Planetographic Body-Fixed  \"", "Graphic", "East", 1 },
+      { "\"Bodycentric Body-Fixed \"", "Centric", "East", 1 },
+
+      { " Planetographic Body-Fixed", "Graphic", "West", 0 },
+      { "\"Planetographic Body-Fixed .\"", "Graphic", "West", 0 },
+      { "Planetographic Body-Fixed map", "Graphic", "West", 0 },
+      { "Mars Planetographic Body-Fixed", "Graphic", "West", 0 },
+      { "Planetographic Body Fixed", "Graphic", "West", 0 },
+      { "PlanetographicBody-Fixed", "Graphic", "West", 0 },
+      { "Planetographic Body-Fixe", "Graphic", "West", 0 },
+      { "Planetographic", "Graphic", "West", 0 },
+      { " Bodycentric Body-Fixed", "Centric", "East", 0 },
+      { "Bodycentric Body-Fixed map", "Centric", "East", 0 },
+      { "Bodycentric Body-Fixe", "Centric", "East", 0 },
+
+/* The words of a name that is not astropy's are followed. */
+      { "Planetographic Body-Fixed, positive west", "Graphic", "West", 1 },
+      { "Bodycentric Body-Fixed, positive west", "Centric", "West", 1 }
+   };
+
+/* A name belongs to the description that has it. */
+   static const struct {
+      const char *primary;     /* WCSNAME, or NULL */
+      const char *alternate;   /* WCSNAMEA, or NULL */
+      const char *londir1;
+      const char *londir2;
+      int warnings;
+   } pairs[] = {
+      { "Planetographic", "Planetographic Body-Fixed", "West", "East", 1 },
+      { "Planetographic Body-Fixed", "Planetographic", "East", "West", 1 },
+      { "Planetographic Body-Fixed", NULL, "East", "West", 1 },
+      { NULL, "Planetographic Body-Fixed", "West", "East", 1 }
+   };
+   static const char *const both =
+      "CTYPE1# = 'MALN-CAR'\nCTYPE2# = 'MALT-CAR'\nCRPIX1# = 180.5\n"
+      "CRPIX2# = 90.5\nCRVAL1# = 40.0\nCRVAL2# = 0.0\nCDELT1# = 0.2\n"
+      "CDELT2# = 0.2\n";
+   AstBodyFrame *mars;
+   AstFitsChan *fc;
+   AstFitsChan *out;
+   AstFrameSet *fs;
+   char cards[ 1000 ];
+   char what[ 400 ];
+   char written[ 100 ];
+   double pos[ 2 ];
+   int graphic;
+   int i;
+   int west;
+   int warn;
+
+   astBegin;
+   mars = planet( "Mars", " " );
+   for( i = 0; i < (int)( sizeof( names )/sizeof( *names ) ); i++ ) {
+      snprintf( what, sizeof( what ), "astropy, '%s'", names[ i ].name );
+      snprintf( cards, sizeof( cards ), MARS_RADII "WCSNAME = '%s'\n",
+                names[ i ].name );
+      fs = planet_map( "MA", cards, &fc );
+      check_planet( what, fs, "Mars", "MA", names[ i ].lattype,
+                    names[ i ].londir );
+      if( !fs || !astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ) ) continue;
+      graphic = !strcmp( names[ i ].lattype, "Graphic" );
+      west = !strcmp( names[ i ].londir, "West" );
+      warn = graphic && west && !names[ i ].set;
+      check( what, astTest( fs, "LonDir" ), names[ i ].set, 0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), warn, 0.0 );
+      check( what, warning_count( fc ), warn, 0.0 );
+      pixel_position( fs, 200.5, 90.5, pos );
+      check( what, pos[ 0 ], 44.0, 1.0E-9 );
+      check( what, pos[ 1 ], 0.0, 1.0E-9 );
+      check_convert( what, astGetFrame( fs, AST__CURRENT ), mars, 44.0, 0.0,
+                     west ? 316.0 : 44.0, 0.0, 1.0E-12 );
+
+/* What is written states the direction in words, and gives the same map. So
+   does what is written over the header that was read. */
+      snprintf( written, sizeof( written ), "Mars %s, positive %s",
+                graphic ? "planetographic" : "bodycentric",
+                west ? "west" : "east" );
+      if( holds( names[ i ].name, "positive west" ) ) {
+         strcpy( written, names[ i ].name );
+      }
+      check_written( what, fs, written );
+      out = (AstFitsChan *) astCopy( fc );
+      check( what, write_to( out, fs, "FITS-WCS" ), 1, 0.0 );
+      check_keyword( what, out, "WCSNAME", written );
+      out = through_text( out );
+      check_maps( what, read_back( out ), fs, TRIPTOL );
+      check( what, warning_count( out ), 0, 0.0 );
+   }
+
+   for( i = 0; i < (int)( sizeof( pairs )/sizeof( *pairs ) ); i++ ) {
+      snprintf( what, sizeof( what ), "astropy, alternate %d", i );
+      strcpy( cards, MARS_RADII );
+      add_version( cards, sizeof( cards ), both, ' ' );
+      add_version( cards, sizeof( cards ), both, 'A' );
+      if( pairs[ i ].primary ) {
+         snprintf( cards + strlen( cards ), sizeof( cards ) - strlen( cards ),
+                   "WCSNAME = '%s'\n", pairs[ i ].primary );
+      }
+      if( pairs[ i ].alternate ) {
+         snprintf( cards + strlen( cards ), sizeof( cards ) - strlen( cards ),
+                   "WCSNAMEA= '%s'\n", pairs[ i ].alternate );
+      }
+      fs = read_header( cards, "", &fc );
+      check( what, fs && astGetI( fs, "Nframe" ) == 3, 1, 0.0 );
+      check( what, warning_count( fc ), pairs[ i ].warnings, 0.0 );
+      check( what, warnings_about( fc, NO_DIRECTION ), pairs[ i ].warnings,
+             0.0 );
+      if( !fs ) continue;
+      check_planet( what, fs, "Mars", "MA", "Graphic", pairs[ i ].londir1 );
+      check( what, select_version( fs, "A" ), 1, 0.0 );
+      check_planet( what, fs, "Mars", "MA", "Graphic", pairs[ i ].londir2 );
+   }
+   check_error( "astropy", 0 );
+   astEnd;
+}
+
 /* Headers with odd contents. */
 static void test_planet_odd( void ) {
    static const struct {
@@ -7803,6 +7940,13 @@ static void test_gdal( void ) {
       { "CUNIT1  = 'deg'\n", "Graphic", "West", 0, 1 },
       { "CUNIT2  = 'deg'\n", "Graphic", "West", 0, 1 },
       { "WCSNAME = 'Planetographic'\n", "Graphic", "West", 0, 1 },
+      { "WCSNAME = 'Planetographic body-fixed'\n", "Graphic", "West", 0, 1 },
+
+/* A file from astropy that GDAL has copied. */
+      { "WCSNAME = 'Planetographic Body-Fixed'\n", "Graphic", "East", 1, 0 },
+      { "WCSNAME = 'Planetographic Body-Fixed'\nC_RADIUS= 3376200.\n"
+        "CUNIT1  = 'deg'\nCUNIT2  = 'deg'\n", "Graphic", "East", 1, 0 },
+      { "WCSNAME = 'Bodycentric Body-Fixed'\n", "Centric", "East", 1, 0 },
       { "WCSNAME = ' '\n", "Graphic", "West", 0, 1 },
       { "WCSNAME = 'Planetocentric'\n", "Centric", "East", 0, 0 },
       { "WCSNAME = 'Mars bodycentric, positive east'\n", "Centric", "East", 1,
@@ -9334,6 +9478,7 @@ int main( void ) {
    test_planet_repeated();
    test_planet_alternate();
    test_planet_odd();
+   test_astropy();
    test_gdal();
    test_matrix_cards();
    test_refpos();
