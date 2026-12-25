@@ -2,7 +2,7 @@
  *  Test the SkyFrame class.
  *  Converted from the Fortran test testskyframe.f.
  *  The Fortran original has no equivalent of test_template, test_order,
- *  test_site, test_axnorm or test_offset2.
+ *  test_site, test_axnorm, test_offset2 or test_angle.
  */
 #include "ast.h"
 #include <stdio.h>
@@ -610,6 +610,109 @@ static void test_offset2( int *status ) {
    astEnd;
 }
 
+/* Angles in a SkyFrame that has latitude as its first axis, compared with the
+   same angles in one that has the usual axes. An angle is positive if the
+   rotation is from the second axis to the first, so swapping the axes changes
+   its sign. */
+static void test_angle( int *status ) {
+   static const int swap[ 2 ] = { 2, 1 };
+   const double twopi = 2.0*AST__DPI;
+   AstSkyFrame *sky;
+   AstSkyFrame *swapped;
+   double a1[ 2 ];
+   double a2[ 2 ];
+   double ang1;
+   double ang2;
+   double b1[ 2 ];
+   double b2[ 2 ];
+   double c1[ 2 ];
+   double c2[ 2 ];
+   double end[ 2 ];
+   int axis;
+   int i;
+   int ilat;
+   int ilon;
+
+   if( *status != 0 ) return;
+   astBegin;
+   sky = astSkyFrame( " " );
+   swapped = astSkyFrame( " " );
+   astPermAxes( swapped, swap );
+
+/* The angle from a line to itself, and from the direction of increasing
+   longitude (the second axis) to that of increasing latitude. */
+   b2[ 0 ] = 0.0;
+   b2[ 1 ] = 1.0;
+   a2[ 0 ] = 0.0;
+   a2[ 1 ] = 1.1;
+   c2[ 0 ] = 0.1;
+   c2[ 1 ] = 1.0;
+   ang1 = astAngle( swapped, a2, b2, a2 );
+   ang2 = astAngle( swapped, a2, b2, c2 );
+   if( *status != 0 || !( fabs( ang1 ) < 1.0E-14 ) ||
+       !( fabs( ang2 - AST__DPIBY2 ) < 1.0E-14 ) ) {
+      printf( "astAngle: %.17g and %.17g\n", ang1, ang2 );
+      stopit( status, "Error G1" );
+   }
+
+   for( ilon = 0; ilon < 360; ilon += 20 ) {
+      for( ilat = -80; ilat <= 80; ilat += 20 ) {
+         for( i = 0; i < 36 && *status == 0; i++ ) {
+            b1[ 0 ] = ilon*AST__DD2R;
+            b1[ 1 ] = ilat*AST__DD2R;
+            a1[ 0 ] = b1[ 0 ] + 0.3 + 0.17*i;
+            a1[ 1 ] = 1.4*sin( 1.0*i );
+            c1[ 0 ] = b1[ 0 ] - 0.2 + 0.29*i;
+            c1[ 1 ] = 1.4*cos( 2.0*i );
+            a2[ 0 ] = a1[ 1 ];
+            a2[ 1 ] = a1[ 0 ];
+            b2[ 0 ] = b1[ 1 ];
+            b2[ 1 ] = b1[ 0 ];
+            c2[ 0 ] = c1[ 1 ];
+            c2[ 1 ] = c1[ 0 ];
+            ang1 = astAngle( sky, a1, b1, c1 );
+            ang2 = astAngle( swapped, a2, b2, c2 );
+            if( *status != 0 ||
+                !( fabs( remainder( ang1 + ang2, twopi ) ) < 1.0E-12 ) ||
+                !( fabs( ang2 ) <= AST__DPI ) ) {
+               printf( "astAngle: %.17g, with swapped axes %.17g (%d, %d, "
+                       "%d)\n", ang1, ang2, ilon, ilat, i );
+               stopit( status, "Error G2" );
+            }
+
+/* The angle from each axis to a line. This is found from a position that is
+   very close to the start of the line, so it is less precise. */
+            for( axis = 1; axis < 3 && *status == 0; axis++ ) {
+               ang1 = astAxAngle( sky, b1, c1, axis );
+               ang2 = astAxAngle( swapped, b2, c2, 3 - axis );
+               if( *status != 0 ||
+                   !( fabs( remainder( ang1 + ang2, twopi ) ) < 1.0E-3 ) ) {
+                  printf( "astAxAngle: %.17g, with swapped axes %.17g (%d, "
+                          "%d, %d, axis %d)\n", ang1, ang2, ilon, ilat, i,
+                          axis );
+                  stopit( status, "Error G3" );
+               }
+            }
+
+/* The angle from the second axis is the one that astOffset2 needs to get to
+   the other end of the line. */
+            if( *status == 0 ) {
+               ang2 = astAxAngle( swapped, b2, c2, 2 );
+               (void) astOffset2( swapped, b2, ang2,
+                                  astDistance( swapped, b2, c2 ), end );
+               if( *status != 0 ||
+                   !( astDistance( swapped, end, c2 ) < 1.0E-3 ) ) {
+                  printf( "astAxAngle: %.17g (%d, %d, %d)\n", ang2, ilon,
+                          ilat, i );
+                  stopit( status, "Error G4" );
+               }
+            }
+         }
+      }
+   }
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -675,6 +778,7 @@ int main( void ) {
    test_site( status );
    test_axnorm( status );
    test_offset2( status );
+   test_angle( status );
 
    if( *status == 0 ) {
       printf( " All SkyFrame tests passed\n" );

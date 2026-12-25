@@ -471,6 +471,10 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        of the SkyFrame. If latitude was the first axis, the longitude was
 *        normalised as if it were a latitude, which gave the wrong position
 *        and direction.
+*     25-DEC-2026 (TIMJ):
+*        Angle: if latitude is the first axis, only change the sign of the
+*        angle. It was subtracted from PI/2, as if it were measured from one
+*        axis rather than between two lines.
 *class--
 */
 
@@ -1367,10 +1371,11 @@ static double Angle( AstFrame *this_frame, const double a[],
 /* Find the difference. */
                result = angc - anga;
 
-/* This value is the angle from north, but we want the angle from axis 2.
-   If the axes have been swapped so that axis 2 is actually the longitude
-   axis, then we need to correct this result. */
-               if( perm[ 0 ] != 0 ) result = piby2 - result;
+/* This value is positive if the rotation is from north to east, but we want
+   it to be positive if the rotation is from axis 2 to axis 1. If the axes
+   have been swapped so that axis 2 is actually the longitude axis, these
+   are opposite senses. */
+               if( perm[ 0 ] != 0 ) result = -result;
 
 /* Fold the result into the range +/- PI. */
                result = palDrange( result );

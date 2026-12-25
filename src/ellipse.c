@@ -104,6 +104,10 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 *        astBestEllipse_: initialise the mesh pointers. Make the local
 *        astEllipseId_ prototype agree with the definition
 *        (-Warray-parameter).
+*     25-DEC-2026 (TIMJ):
+*        CalcPars: if the second axis is longitude on the sky, measure the
+*        angle of the primary axis from a geodesic in the direction of
+*        increasing longitude, not from a line of constant latitude.
 *class--
 */
 
@@ -129,6 +133,7 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 #include "box.h"                 /* Box Regions */
 #include "wcsmap.h"              /* Definitons of AST__DPI etc */
 #include "circle.h"              /* Interface definition for circle class */
+#include "skyframe.h"            /* Celestial coordinate systems */
 #include "ellipse.h"             /* Interface definition for this class */
 #include "mapping.h"             /* Position mappings */
 #include "unitmap.h"             /* Unit Mapping */
@@ -811,6 +816,14 @@ static void CalcPars( AstFrame *frm, double centre[2], double point1[2],
    primary ellipse axis. */
       point3[ 0 ] = centre[ 0 ];
       point3[ 1 ] = centre[ 1 ] + fabs( 0.1*(*a) );
+
+/* If the second axis is longitude on the sky, a change of its value does not
+   move along a geodesic. Find a point on the geodesic that starts in the
+   positive direction of the axis. */
+      if( astIsASkyFrame( frm ) && astGetLatAxis( frm ) == 0 ) {
+         (void) astOffset2( frm, centre, 0.0, fabs( 0.1*(*a) ), point3 );
+      }
+
       *angle = astAngle( frm, point3, centre, point1 );
 
 /* Find the end point of the secondary axis. */

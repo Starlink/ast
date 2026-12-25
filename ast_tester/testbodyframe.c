@@ -2997,15 +2997,25 @@ static void test_axnorm( void ) {
    first. */
 static void test_swapped( void ) {
    static const int perm[ 2 ] = { 2, 1 };
+   static const double points1[ 2 ][ 4 ] = { { 1.9, 2.1, 2.1, 1.9 },
+                                             { -0.05, -0.05, 0.15, 0.15 } };
+   static const double points2[ 2 ][ 4 ] = { { -0.05, -0.05, 0.15, 0.15 },
+                                             { 1.9, 2.1, 2.1, 1.9 } };
+   static const double pole1[ 2 ] = { 0.0, 1.5 };
+   static const double pole2[ 2 ] = { 1.5, 0.0 };
    AstBodyFrame *bf;
    AstBodyFrame *swapped;
+   AstRegion *reg1;
+   AstRegion *reg2;
    char what[ 100 ];
    double dir1;
    double dir2;
    double end1[ 2 ];
    double end2[ 2 ];
+   double lbnd[ 2 ];
    double start1[ 2 ];
    double start2[ 2 ];
+   double ubnd[ 2 ];
    int i;
    int lat;
    int lon;
@@ -3031,8 +3041,27 @@ static void test_swapped( void ) {
             check( what, remainder( dir1 + dir2 - AST__DPIBY2, 2.0*AST__DPI ),
                    0.0, 1.0E-13 );
             check( what, astDistance( swapped, start2, end2 ), 0.2, 1.0E-13 );
+
+/* The angle between the directions of two other positions. */
+            dir1 = astAngle( bf, end1, start1, pole1 );
+            dir2 = astAngle( swapped, end2, start2, pole2 );
+            check( what, remainder( dir1 + dir2, 2.0*AST__DPI ), 0.0, 1.0E-13 );
          }
       }
+
+/* A Polygon that crosses the equator. */
+      snprintf( what, sizeof( what ), "Polygon with swapped axes (%d)", i );
+      reg1 = (AstRegion *) astPolygon( bf, 4, 4, (const double *) points1,
+                                       NULL, " " );
+      reg2 = (AstRegion *) astPolygon( swapped, 4, 4, (const double *) points2,
+                                       NULL, " " );
+      check( what, astGetI( reg2, "Negated" ), astGetI( reg1, "Negated" ),
+             0.0 );
+      astGetRegionBounds( reg2, lbnd, ubnd );
+      check( what, lbnd[ 0 ], -0.05, 1.0E-14 );
+      check( what, ubnd[ 0 ], 0.15, 1.0E-14 );
+      check( what, lbnd[ 1 ], 1.9, 1.0E-14 );
+      check( what, ubnd[ 1 ], 2.1, 1.0E-14 );
    }
    check_error( "swapped axes", 0 );
    astEnd;
