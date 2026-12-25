@@ -387,6 +387,9 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *     24-DEC-2026 (TIMJ):
 *        AlignSystem, Direction, Domain and System: describe the values used
 *        by a BodyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvert, astFindFrame: describe the choice between Frames in a
+*        FrameSet that describe the sky and those that describe a body.
 *class--
 */
 
@@ -3080,6 +3083,14 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        forward and inverse transformations are defined (as indicated
 *        by the TranForward and TranInverse attributes). If only one
 *        transformation is defined, the forward one is preferred.
+*        - If the two Frames found in this way would convert between
+*        directions on the sky (described by a SkyFrame) and positions on
+*        the surface of a body (described by a BodyFrame), the same field is
+*        searched again, in the same order, for two Frames that both
+*        describe the sky or both describe a body. If there are any, they
+*        are used instead, unless the preference described above is for the
+*        first pair. Frames that describe anything else, such as pixel
+*        coordinates, are not considered in this second search.
 *        - If the domain of the intermediate coordinate system matches
 c        the current "domainlist" field, the conversion path is
 f        the current DOMAINLIST field, the conversion path is
@@ -4086,6 +4097,12 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        defined (as indicated by the TranForward and TranInverse
 *        attributes). If only one transformation is defined, the
 *        forward one is preferred.
+*        - If the template describes directions on the sky (a SkyFrame) and
+*        the Frame found describes positions on the surface of a body (a
+*        BodyFrame), or the reverse, the same field is searched again, in the
+*        same order, for a Frame of the same kind as the template. If there
+*        is one, it is used instead, unless the preference described above
+*        is for the first Frame.
 *        - If a match is found and the domain of the resulting Frame also
 c        matches the current "domainlist" field, it is
 f        matches the current DOMAINLIST field, it is

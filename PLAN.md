@@ -373,7 +373,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It checks what the other FITS encodings and the other Channels do with these systems, and runs the C examples in the section of SUN/210 on solar coordinates.
 - testbodyframe — the BodyFrame class, which describes positions on the surface of the Sun.
   It checks the attributes and their defaults; conversion between the "FIXED" and "STONYHURST" systems against the reference positions of testsolar, including permuted axes, other Epochs and values of AlignSystem, and BodyFrames held in a CmpFrame or a FrameSet; and copies and dumps, comparing the values of the attributes as well as using astEqual.
-  It checks that no conversion is found between a BodyFrame and a SkyFrame, on their own or held in a CmpFrame, a Region or a FrameSet.
+  It checks the conversion between a BodyFrame and a SkyFrame against the same reference positions, for each observer and date and in both directions, including directions off the disc, positions on the far side and longitudes that change smoothly across the disc.
+  It checks which of the two Frames gives the Epoch, the observer and the radius of the Sun for each combination of those that are set, that a Frame found by astFindFrame holds the values that were used, and the errors reported when UseDefs is zero.
+  It checks that a CmpFrame or a FrameSet holding both kinds of Frame is matched like with like, and that no conversion is found if the System of the SkyFrame is Unknown or the Domains differ.
+  It checks that Regions on a body and on the sky are not compared or combined.
   It checks that Regions, astNorm, astDistance, astOffset and the grid drawn by a Plot are the same as for a SkyFrame.
   It checks that a Moc, a StcsChan, the ASDF encoding of a YamlChan and a SpecFrame reference position do not take positions on a body to be directions on the sky, and that a FITS header gives them linear axes with generic names or is not written.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,

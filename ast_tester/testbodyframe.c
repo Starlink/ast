@@ -1,8 +1,8 @@
 /*
- *  Tests of the BodyFrame class. The reference positions on the Sun are
- *  those of testsolar.c, which were computed with sunpy.
+ *  Tests of the BodyFrame class.
  */
 #include "ast.h"
+#include "solar_reference.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,8 +10,11 @@
 
 #define D2R ( AST__DPI/180.0 )
 
-/* The Epoch of the reference positions. */
-#define EPOCH "Epoch=MJD 59876.825488222414"
+/* The Carrington longitude, latitude and Stonyhurst longitude of the first
+   point for an observer, in degrees. */
+#define CARR(i) ( cases[ i ].carr[ 0 ][ 0 ] )
+#define LAT(i) ( cases[ i ].carr[ 0 ][ 1 ] )
+#define STON(i) ( cases[ i ].ston[ 0 ][ 0 ] )
 
 /* The number of checks that have failed. */
 static int nfail = 0;
@@ -106,8 +109,9 @@ static void check_convert( const char *what, void *from, void *to,
    check( what, out[ 1 ], latout*D2R, tol );
 }
 
-/* Check that two Frames have the same attributes, and that the same ones are
-   set. astEqual only compares the coordinates that the Frames describe. */
+/* Check that two SkyFrames or two BodyFrames have the same attributes, and that
+   the same ones are set. astEqual only compares the coordinates that they
+   describe. */
 static void check_attributes( const char *what, void *got, void *want ) {
    static const char *const attribs[] = {
       "Class", "Body", "System", "AlignSystem", "Epoch", "NegLon", "Domain",
@@ -125,6 +129,9 @@ static void check_attributes( const char *what, void *got, void *want ) {
          check( where, 0, 1, 0.0 );
          return;
       }
+      if( !strcmp( attribs[ i ], "Body" ) && !astIsABodyFrame( want ) ) {
+         continue;
+      }
       snprintf( text, sizeof( text ), "%s", astGetC( want, attribs[ i ] ) );
       check_text( where, astGetC( got, attribs[ i ] ), text );
       if( strcmp( attribs[ i ], "Class" ) &&
@@ -134,25 +141,6 @@ static void check_attributes( const char *what, void *got, void *want ) {
       }
    }
 }
-
-/* The attributes of a spacecraft, and of a telescope on the ground. */
-#define CRAFT "SunObsLon=-21.8,SunObsLat=3.5,SunObsDist=9.3489464E10"
-#define OTHER "SunObsLon=-63.500847,SunObsLat=4.9,SunObsDist=1.4893E11"
-#define GROUND "ObsLon=-156.2564,ObsLat=20.7067,ObsAlt=3067"
-
-/* The Carrington longitude, latitude and Stonyhurst longitude of a point on
-   the Sun for several observers, in degrees. */
-static const struct {
-   const char *obs;
-   double carr;
-   double lat;
-   double ston;
-} cases[] = {
-   { "UseDefs=1", 203.159480, -22.914452, 19.658705 },
-   { CRAFT, 173.184102, -13.497293, -10.286385 },
-   { OTHER, 139.708944, -23.123011, -43.791903 },
-   { GROUND, 203.160411, -22.913047, 19.659639 }
-};
 
 /* The class and its attributes. */
 static void test_class( void ) {
@@ -261,14 +249,14 @@ static void test_class( void ) {
    astSet( bf, "System=Stonyhurst" );
    check( "SkyRef(1)",
           remainder( astGetD( bf, "SkyRef(1)" ) - 0.3 -
-                     ( cases[ 0 ].ston - cases[ 0 ].carr )*D2R, 2.0*AST__DPI ),
+                     ( STON( 0 ) - CARR( 0 ) )*D2R, 2.0*AST__DPI ),
           0.0, 1.0E-7 );
    check( "SkyRef(2)", astGetD( bf, "SkyRef(2)" ), 0.4, 1.0E-14 );
    check_text( "Label(1)", astGetC( bf, "Label(1)" ), "Stonyhurst longitude" );
    check_text( "astSkyOffsetMap", mapping_class( astSkyOffsetMap( bf ) ),
                "UnitMap" );
-   check_convert( "SkyRef", bf, body( "FIXED", "UseDefs=1" ), cases[ 0 ].ston,
-                  10.0, cases[ 0 ].carr, 10.0, 1.0E-7 );
+   check_convert( "SkyRef", bf, body( "FIXED", "UseDefs=1" ), STON( 0 ),
+                  10.0, CARR( 0 ), 10.0, 1.0E-7 );
    check_error( "SkyRef", 0 );
 
 /* Attributes of a SkyFrame that mean nothing here keep the values that they
@@ -352,10 +340,10 @@ static void test_systems( void ) {
    for( i = 0; i < 4; i++ ) {
       fixed = body( "FIXED", cases[ i ].obs );
       ston = body( "STONYHURST", cases[ i ].obs );
-      check_convert( cases[ i ].obs, fixed, ston, cases[ i ].carr,
-                     cases[ i ].lat, cases[ i ].ston, cases[ i ].lat, 1.0E-7 );
-      check_convert( cases[ i ].obs, ston, fixed, cases[ i ].ston,
-                     cases[ i ].lat, cases[ i ].carr, cases[ i ].lat, 1.0E-7 );
+      check_convert( cases[ i ].obs, fixed, ston, CARR( i ),
+                     LAT( i ), STON( i ), LAT( i ), 1.0E-7 );
+      check_convert( cases[ i ].obs, ston, fixed, STON( i ),
+                     LAT( i ), CARR( i ), LAT( i ), 1.0E-7 );
 
 /* The latitude is not touched, and the two directions cancel exactly. */
       map = convert( fixed, ston );
@@ -377,7 +365,7 @@ static void test_systems( void ) {
 /* The observer of the other Frame makes no difference to fixed
    coordinates. */
       check_convert( "observer", body( "FIXED", "UseDefs=1" ), ston,
-                     cases[ i ].carr, 0.0, cases[ i ].ston, 0.0, 1.0E-7 );
+                     CARR( i ), 0.0, STON( i ), 0.0, 1.0E-7 );
    }
 
 /* The central meridian moves by about 13.2 degrees a day. */
@@ -431,11 +419,11 @@ static void test_systems( void ) {
 
 /* An observer on the ground replaces one in space, and the other way round. */
    ground = body( "STONYHURST", GROUND );
-   check_convert( "observers", ston, ground, cases[ 1 ].ston, 0.1,
-                  cases[ 1 ].carr - cases[ 3 ].carr + cases[ 3 ].ston, 0.1,
+   check_convert( "observers", ston, ground, STON( 1 ), 0.1,
+                  CARR( 1 ) - CARR( 3 ) + STON( 3 ), 0.1,
                   1.0E-7 );
-   check_convert( "observers", ground, ston, cases[ 3 ].ston, 0.1,
-                  cases[ 3 ].carr - cases[ 1 ].carr + cases[ 1 ].ston, 0.1,
+   check_convert( "observers", ground, ston, STON( 3 ), 0.1,
+                  CARR( 3 ) - CARR( 1 ) + STON( 1 ), 0.1,
                   1.0E-7 );
    fs = astFindFrame( ston, ground, " " );
    check( "observers", astTest( astGetFrame( fs, AST__CURRENT ), "SunObsLon" ),
@@ -482,7 +470,7 @@ static void test_usedefs( void ) {
    check( "UseDefs", strstr( errors, "\"ObsLon\"" ) != NULL, 1, 0.0 );
    check_error( "UseDefs", AST__NOVAL );
    set_all( (AstObject *) bf, GROUND );
-   check_convert( "UseDefs", bf, fixed, cases[ 3 ].ston, 0.0, cases[ 3 ].carr,
+   check_convert( "UseDefs", bf, fixed, STON( 3 ), 0.0, CARR( 3 ),
                   0.0, 1.0E-7 );
    check_error( "UseDefs", 0 );
 
@@ -497,8 +485,8 @@ static void test_usedefs( void ) {
    check_error( "SunObsDist", AST__NOVAL );
    astClear( bf, "SunObsLon,SunObsLat" );
    astSetD( bf, "SunObsDist", 9.3489464E10 );
-   check_convert( "SunObsDist", bf, fixed, cases[ 1 ].ston, 0.0,
-                  cases[ 1 ].carr, 0.0, 1.0E-7 );
+   check_convert( "SunObsDist", bf, fixed, STON( 1 ), 0.0,
+                  CARR( 1 ), 0.0, 1.0E-7 );
    check_error( "SunObsDist", 0 );
    astEnd;
 }
@@ -515,9 +503,9 @@ static void test_axes( void ) {
    AstMapping *map;
    AstSpecFrame *freq;
    AstSpecFrame *wave;
-   const double lon = cases[ 0 ].carr*D2R;
-   const double lat = cases[ 0 ].lat*D2R;
-   const double ston = cases[ 0 ].ston*D2R;
+   const double lon = CARR( 0 )*D2R;
+   const double lat = LAT( 0 )*D2R;
+   const double ston = STON( 0 )*D2R;
    double all[ 4 ];
    double in[ 3 ];
    double out[ 3 ];
@@ -625,6 +613,9 @@ static void test_axes( void ) {
       check( "astMatchAxes", match[ 0 ], 2*i + 1, 0.0 );
       check( "astMatchAxes", match[ 1 ], 2*i + 2, 0.0 );
       astMatchAxes( frm, astSkyFrame( " " ), match );
+      check( "astMatchAxes", match[ 0 ], 1, 0.0 );
+      check( "astMatchAxes", match[ 1 ], 2, 0.0 );
+      astMatchAxes( frm, astSkyFrame( "System=UNKNOWN" ), match );
       check( "astMatchAxes", match[ 0 ], 0, 0.0 );
       check( "astMatchAxes", match[ 1 ], 0, 0.0 );
 
@@ -642,9 +633,1452 @@ static void test_axes( void ) {
    astEnd;
 }
 
+/* Create a SkyFrame. */
+static AstSkyFrame *sky( const char *system, const char *settings ) {
+   AstSkyFrame *result = astSkyFrame( " " );
+   astSetC( result, "System", system );
+   set_all( (AstObject *) result, settings );
+   return result;
+}
+
+/* Create a SkyFrame at the usual Epoch. */
+static AstSkyFrame *sky_at( const char *system, const char *settings ) {
+   AstSkyFrame *result = sky( system, EPOCH );
+   set_all( (AstObject *) result, settings );
+   return result;
+}
+
+/* Create a BodyFrame that has no value for the Epoch unless "settings" has. */
+static AstBodyFrame *bare_body( const char *system, const char *settings ) {
+   AstBodyFrame *result = astBodyFrame( " " );
+   astSetC( result, "System", system );
+   set_all( (AstObject *) result, settings );
+   return result;
+}
+
+/* Get the Mapping from a Frame to the one that astFindFrame finds in it,
+   which is returned in "found". */
+static AstMapping *find( void *target, void *template, AstFrame **found ) {
+   AstFrameSet *fs = astFindFrame( (AstFrame *) target, (AstFrame *) template,
+                                   " " );
+   *found = fs ? astGetFrame( fs, AST__CURRENT ) : NULL;
+   return fs ? astGetMapping( fs, AST__BASE, AST__CURRENT ) : NULL;
+}
+
+/* Check that a position on the Sun, in radians, is within "tol" arc-seconds
+   of another, in degrees. */
+static void check_surface( const char *what, const double got[ 2 ],
+                           const double want[ 2 ], double tol ) {
+   AstBodyFrame *bf = astBodyFrame( " " );
+   double pos[ 2 ];
+
+   pos[ 0 ] = want[ 0 ]*D2R;
+   pos[ 1 ] = want[ 1 ]*D2R;
+   check( what, astDistance( bf, got, pos )/D2R*3600.0, 0.0, tol );
+   bf = astAnnul( bf );
+}
+
+/* Check that two positions, in radians, are the same. Longitudes may differ by
+   a multiple of 360 degrees. */
+static void check_same( const char *what, const double got[ 2 ],
+                        const double want[ 2 ], double tol ) {
+   check( what, remainder( got[ 0 ] - want[ 0 ], 2.0*AST__DPI ), 0.0, tol );
+   check( what, got[ 1 ], want[ 1 ], tol );
+}
+
+/* The two systems of a BodyFrame. */
+static const char *const systems[ 2 ] = { "FIXED", "STONYHURST" };
+
+/* Check the conversion of an image position, in degrees, to a position on the
+   Sun, and back again, with the axes of the two Frames in either order. */
+static void check_point( const char *what, AstSkyFrame *sf, AstBodyFrame *bf,
+                         double lon, double lat, const double want[ 2 ] ) {
+   static const int perm[ 2 ] = { 2, 1 };
+   AstBodyFrame *frm2;
+   AstMapping *back;
+   AstMapping *map;
+   AstSkyFrame *frm1;
+   double again[ 2 ];
+   double in[ 2 ];
+   double out[ 2 ];
+   double pos[ 2 ];
+   int i;
+   int swap1;
+   int swap2;
+
+/* An angle around the disc can be returned with 360 degrees added. */
+   const double turn = ( lon > 180.0 ) ? 2.0*AST__DPI : 100.0;
+
+   for( i = 0; i < 4; i++ ) {
+      frm1 = astCopy( sf );
+      frm2 = astCopy( bf );
+      swap1 = i & 1;
+      swap2 = i/2;
+      if( swap1 ) astPermAxes( frm1, perm );
+      if( swap2 ) astPermAxes( frm2, perm );
+      in[ swap1 ] = lon*D2R;
+      in[ 1 - swap1 ] = lat*D2R;
+
+/* The BodyFrame as the target of astConvert, and as the source. */
+      map = convert( frm1, frm2 );
+      back = convert( frm2, frm1 );
+      transform( map, 2, in, 2, out );
+      pos[ 0 ] = out[ swap2 ];
+      pos[ 1 ] = out[ 1 - swap2 ];
+      check_surface( what, pos, want, 0.2 );
+      transform( back, 2, out, 2, again );
+      check( what, remainder( again[ 0 ] - in[ 0 ], turn ), 0.0, 1.0E-12 );
+      check( what, remainder( again[ 1 ] - in[ 1 ], turn ), 0.0, 1.0E-12 );
+
+/* Each of the two Mappings has both transformations. */
+      if( map && back ) {
+         astTranN( map, 1, 2, 1, out, 0, 2, 1, again );
+         check( what, remainder( again[ 0 ] - in[ 0 ], turn ), 0.0, 1.0E-12 );
+         check( what, remainder( again[ 1 ] - in[ 1 ], turn ), 0.0, 1.0E-12 );
+         astTranN( back, 1, 2, 1, in, 0, 2, 1, again );
+         check( what, again[ 0 ], out[ 0 ], 1.0E-12 );
+         check( what, again[ 1 ], out[ 1 ], 1.0E-12 );
+
+/* Together they do nothing. */
+         check_text( what, mapping_class( astSimplify( astCmpMap( map, back,
+                                                                  1, " " ) ) ),
+                     "UnitMap" );
+      }
+   }
+}
+
+/* Conversion between directions on the sky and positions on the Sun. */
+static void test_surface( void ) {
+   AstMapping *map1;
+   AstMapping *map2;
+   AstMapping *map3;
+   AstSkyFrame *hpc;
+   AstSkyFrame *icrs;
+   char what[ 200 ];
+   const double *want;
+   double direct[ 2 ];
+   double dir[ 2 ];
+   double pos[ 2 ];
+   double tpos[ 2 ];
+   int i;
+   int j;
+   int isys;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      hpc = sky_at( "HPC", cases[ i ].obs );
+      icrs = sky_at( "ICRS", cases[ i ].obs );
+      for( isys = 0; isys < 2; isys++ ) {
+         for( j = 0; j < 2; j++ ) {
+            snprintf( what, sizeof( what ), "%s, %s, point %d",
+                      cases[ i ].obs, systems[ isys ], j );
+            want = isys ? cases[ i ].ston[ j ] : cases[ i ].carr[ j ];
+            check_point( what, hpc, body( systems[ isys ], cases[ i ].obs ),
+                         tx[ j ], ty[ j ], want );
+
+/* All other systems describe the same directions. */
+            map1 = convert( hpc, body( systems[ isys ], cases[ i ].obs ) );
+            map2 = convert( icrs, body( systems[ isys ], cases[ i ].obs ) );
+            map3 = convert( hpc, icrs );
+            tpos[ 0 ] = tx[ j ]*D2R;
+            tpos[ 1 ] = ty[ j ]*D2R;
+            transform( map1, 2, tpos, 2, direct );
+            transform( map3, 2, tpos, 2, dir );
+            check( what, dir[ 0 ]/D2R, cases[ i ].icrs[ j ][ 0 ], 1.0E-5 );
+            check( what, dir[ 1 ]/D2R, cases[ i ].icrs[ j ][ 1 ], 1.0E-5 );
+            transform( map2, 2, dir, 2, pos );
+            check_same( what, pos, direct, 1.0E-9 );
+         }
+      }
+
+/* The first point, in helioprojective-radial coordinates. */
+      check_point( "HPR", sky_at( "HPR", cases[ i ].obs ),
+                   body( "FIXED", cases[ i ].obs ), psi, delta,
+                   cases[ i ].carr[ 0 ] );
+   }
+
+/* Other dates. */
+   for( i = 0; i < (int)( sizeof( dates )/sizeof( dates[ 0 ] ) ); i++ ) {
+      check_point( dates[ i ].epoch, sky( "HPC", dates[ i ].epoch ),
+                   bare_body( "FIXED", dates[ i ].epoch ), tx[ 0 ], ty[ 0 ],
+                   dates[ i ].carr );
+   }
+   check_error( "surface", 0 );
+   astEnd;
+}
+
+/* The centre of the disc is the point below the observer. */
+static void test_centre( void ) {
+   static const struct {
+      const char *obs;
+      double lon;
+      double lat;
+   } centres[] = {
+      { CRAFT, -21.8, 3.5 },
+      { OTHER, -63.500847, 4.9 },
+      { "SunObsLon=170,SunObsLat=-60,SunObsDist=5.0E9", 170.0, -60.0 },
+      { "SunObsLon=0,SunObsLat=0,SunObsDist=1.5E12", 0.0, 0.0 }
+   };
+   AstBodyFrame *bf;
+   AstBodyFrame *fixed;
+   const double origin[ 2 ] = { 0.0, 0.0 };
+   double back[ 2 ];
+   double out[ 2 ];
+   double want[ 2 ];
+   int i;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      want[ 0 ] = centres[ i ].lon*D2R;
+      want[ 1 ] = centres[ i ].lat*D2R;
+      bf = body( "STONYHURST", centres[ i ].obs );
+      transform( convert( sky_at( "HPC", centres[ i ].obs ), bf ), 2, origin,
+                 2, out );
+      check( centres[ i ].obs, out[ 0 ], want[ 0 ], 1.0E-9 );
+      check( centres[ i ].obs, out[ 1 ], want[ 1 ], 1.0E-9 );
+      transform( convert( bf, sky_at( "HPC", centres[ i ].obs ) ), 2, want, 2,
+                 back );
+      check( centres[ i ].obs, back[ 0 ], 0.0, 1.0E-9 );
+      check( centres[ i ].obs, back[ 1 ], 0.0, 1.0E-9 );
+
+/* The two systems agree about the meridian. */
+      fixed = body( "FIXED", centres[ i ].obs );
+      transform( convert( sky_at( "HPC", centres[ i ].obs ), fixed ), 2,
+                 origin, 2, out );
+      transform( convert( fixed, bf ), 2, out, 2, back );
+      check_same( centres[ i ].obs, back, want, 1.0E-9 );
+   }
+
+/* The Earth is on the meridian. */
+   transform( convert( sky_at( "HPC", "UseDefs=1" ),
+                       body( "STONYHURST", "UseDefs=1" ) ), 2, origin, 2,
+              out );
+   check( "Earth", out[ 0 ], 0.0, 1.0E-9 );
+   check( "Earth", out[ 1 ], 5.091836*D2R, 1.0E-7 );
+   check_error( "centre", 0 );
+   astEnd;
+}
+
+/* Longitudes do not jump by 360 degrees anywhere on the visible side. */
+static void test_continuous( void ) {
+   static const char *const obs[] = {
+      "UseDefs=1", "SunObsLon=179,SunObsLat=5,SunObsDist=1.5E11",
+      "SunObsLon=-90,SunObsLat=-30,SunObsDist=1.5E11"
+   };
+   AstBodyFrame *bf;
+   AstMapping *map;
+   AstSkyFrame *hpc;
+   char what[ 200 ];
+   double in[ 2 ];
+   double last;
+   double norm[ 2 ];
+   double out[ 2 ];
+   int date;
+   int dir;
+   int high;
+   int i;
+   int isys;
+   int low;
+   int ndate = (int)( sizeof( dates )/sizeof( dates[ 0 ] ) );
+   int nzero = 0;
+   int step;
+
+   astBegin;
+   for( date = 0; date < ndate; date++ ) {
+      for( i = 0; i < 3; i++ ) {
+         for( isys = 0; isys < 2; isys++ ) {
+            hpc = sky( "HPC", dates[ date ].epoch );
+            set_all( (AstObject *) hpc, obs[ i ] );
+            bf = bare_body( systems[ isys ], dates[ date ].epoch );
+            set_all( (AstObject *) bf, obs[ i ] );
+            for( dir = 0; dir < 2; dir++ ) {
+               snprintf( what, sizeof( what ), "%s, %s, %s, %d",
+                         dates[ date ].epoch, obs[ i ], systems[ isys ], dir );
+               map = dir ? convert( bf, hpc ) : convert( hpc, bf );
+               if( map && dir ) astInvert( map );
+               low = 0;
+               high = 0;
+               last = AST__BAD;
+               for( step = -9; step <= 9; step++ ) {
+                  in[ 0 ] = 100.0*step/3600.0*D2R;
+                  in[ 1 ] = 0.0;
+                  transform( map, 2, in, 2, out );
+                  check( what, out[ 0 ] != AST__BAD, 1, 0.0 );
+                  if( last != AST__BAD ) {
+                     check( what, out[ 0 ] > last && out[ 0 ] < last + 0.6, 1,
+                            0.0 );
+                  }
+                  last = out[ 0 ];
+                  norm[ 0 ] = out[ 0 ];
+                  norm[ 1 ] = out[ 1 ];
+                  astNorm( bf, norm );
+                  if( norm[ 0 ] < -90.0*D2R || norm[ 0 ] > 270.0*D2R ) high = 1;
+                  if( norm[ 0 ] >= 0.0 && norm[ 0 ] < 90.0*D2R &&
+                      isys == 0 ) low = 1;
+                  if( norm[ 0 ] > 90.0*D2R && isys == 1 ) low = 1;
+               }
+
+/* Count the lines on which the normalised value does jump. */
+               if( low && high ) nzero++;
+            }
+         }
+      }
+   }
+   check( "lines with a jump", nzero > 3, 1, 0.0 );
+   check_error( "continuous", 0 );
+   astEnd;
+}
+
+/* Positions that cannot be seen, and other special cases. */
+static void test_surface_edges( void ) {
+   static const double second[ 2 ][ 2 ] = { { -0.046718750, -0.085397725 },
+                                            { -0.187003896, 0.032937422 } };
+   AstBodyFrame *bf;
+   AstCmpFrame *cmp1;
+   AstCmpFrame *cmp2;
+   AstFrame *frm;
+   AstMapping *map;
+   AstSkyFrame *hpc;
+   AstSkyFrame *sf;
+   AstSpecFrame *freq;
+   AstSpecFrame *wave;
+   double again[ 3 ];
+   double in[ 3 ];
+   double lat[ 11 ];
+   double lon[ 11 ];
+   double mid[ 2 ];
+   double out[ 3 ];
+   double vacuum;
+   double xin[ 11 ];
+   double yin[ 11 ];
+   int i;
+   int isys;
+
+   astBegin;
+   for( isys = 0; isys < 2; isys++ ) {
+      bf = body( systems[ isys ], "UseDefs=1" );
+      hpc = sky_at( "HPC", "UseDefs=1" );
+      map = convert( hpc, bf );
+      check( "edges", map != NULL, 1, 0.0 );
+      if( !map ) continue;
+
+/* Off the disc. */
+      for( i = 0; i < 11; i++ ) {
+         xin[ i ] = ( i - 5 )*100.0/3600.0*D2R;
+         yin[ i ] = 1200.0/3600.0*D2R;
+         lon[ i ] = 0.0;
+         lat[ i ] = 0.0;
+      }
+      astTran2( map, 11, xin, yin, 1, lon, lat );
+      for( i = 0; i < 11; i++ ) {
+         check( "off the disc", lon[ i ] == AST__BAD && lat[ i ] == AST__BAD,
+                1, 0.0 );
+      }
+      check_error( "off the disc", 0 );
+
+/* On the far side. */
+      in[ 0 ] = 0.0;
+      in[ 1 ] = 0.0;
+      transform( map, 2, in, 2, out );
+      check( "near side", out[ 0 ] != AST__BAD, 1, 0.0 );
+      out[ 0 ] += AST__DPI;
+      transform( convert( bf, hpc ), 2, out, 2, again );
+      check( "far side", again[ 0 ] == AST__BAD && again[ 1 ] == AST__BAD, 1,
+             0.0 );
+      astTranN( map, 1, 2, 1, out, 0, 2, 1, again );
+      check( "far side", again[ 0 ] == AST__BAD && again[ 1 ] == AST__BAD, 1,
+             0.0 );
+
+/* An image that points away from the Sun. */
+      in[ 0 ] = cases[ 0 ].icrs[ 0 ][ 0 ]*D2R + AST__DPI;
+      in[ 1 ] = -cases[ 0 ].icrs[ 0 ][ 1 ]*D2R;
+      map = convert( sky_at( "ICRS", "UseDefs=1" ), bf );
+      check( "midnight", map != NULL, 1, 0.0 );
+      for( i = 0; i < 9; i++ ) {
+         mid[ 0 ] = in[ 0 ] + ( i%3 - 1 )*0.1;
+         mid[ 1 ] = in[ 1 ] + ( i/3 - 1 )*0.1;
+         transform( map, 2, mid, 2, out );
+         check( "midnight", out[ 0 ] == AST__BAD && out[ 1 ] == AST__BAD, 1,
+                0.0 );
+      }
+      check_error( "midnight", 0 );
+
+/* Unknown sky coordinates. */
+      check( "Unknown", convert( sky_at( "UNKNOWN", "UseDefs=1" ), bf ) ==
+                        NULL, 1, 0.0 );
+      check( "Unknown", convert( bf, sky_at( "UNKNOWN", "UseDefs=1" ) ) ==
+                        NULL, 1, 0.0 );
+      check_error( "Unknown", 0 );
+   }
+
+/* The radius of either Frame, that of the SkyFrame having priority. */
+   hpc = sky_at( "HPC", "SunRadius=6.96E8" );
+   bf = body( "FIXED", "UseDefs=1" );
+   map = find( hpc, bf, &frm );
+   check( "SunRadius", frm && astTest( frm, "SunRadius" ), 1, 0.0 );
+   if( frm ) check( "SunRadius", astGetD( frm, "SunRadius" ), 6.96E8, 0.0 );
+   in[ 0 ] = 0.0;
+   in[ 1 ] = 900.0/3600.0*D2R;
+   transform( map, 2, in, 2, out );
+   transform( convert( sky_at( "HPC", "UseDefs=1" ), bf ), 2, in, 2, again );
+   check( "SunRadius", fabs( out[ 1 ] - again[ 1 ] ) > 1.0E-3, 1, 0.0 );
+   transform( convert( sky_at( "HPC", "UseDefs=1" ),
+                       body( "FIXED", "SunRadius=6.96E8" ) ), 2, in, 2,
+              again );
+   check( "SunRadius", again[ 1 ], out[ 1 ], 1.0E-13 );
+   transform( convert( hpc, body( "FIXED", "SunRadius=6.9E8" ) ), 2, in, 2,
+              again );
+   check( "SunRadius", again[ 1 ], out[ 1 ], 1.0E-13 );
+
+/* Together with a spectrum, and with the axes in a different order. */
+   wave = astSpecFrame( "System=AWAV,Unit=nm" );
+   freq = astSpecFrame( "System=FREQ,Unit=THz" );
+   cmp1 = astCmpFrame( sky_at( "HPC", "UseDefs=1" ), wave, " " );
+   cmp2 = astCmpFrame( freq, body( "STONYHURST", "UseDefs=1" ), " " );
+   in[ 0 ] = tx[ 0 ]*D2R;
+   in[ 1 ] = ty[ 0 ]*D2R;
+   in[ 2 ] = 630.2;
+   transform( convert( cmp1, cmp2 ), 3, in, 3, out );
+   check_surface( "with a spectrum", out + 1, cases[ 0 ].ston[ 0 ], 0.2 );
+   transform( convert( wave, freq ), 1, in + 2, 1, &vacuum );
+   check( "with a spectrum", vacuum, 475.6, 0.1 );
+   check( "with a spectrum", out[ 0 ], vacuum, 1.0E-9 );
+   transform( convert( cmp2, cmp1 ), 3, out, 3, again );
+   check( "with a spectrum", again[ 0 ], in[ 0 ], 1.0E-12 );
+   check( "with a spectrum", again[ 1 ], in[ 1 ], 1.0E-12 );
+   check( "with a spectrum", again[ 2 ], in[ 2 ], 1.0E-9 );
+
+/* From one observer to another by way of the surface. The Sun rotates between
+   the times at which the light that they see left it, which the reference
+   values do not allow for. */
+   hpc = sky_at( "HPC", CRAFT );
+   sf = sky_at( "HPC", "UseDefs=1" );
+   bf = bare_body( "FIXED", "UseDefs=1" );
+   for( i = 0; i < 2; i++ ) {
+      in[ 0 ] = tx[ i ]*D2R;
+      in[ 1 ] = ty[ i ]*D2R;
+      transform( convert( hpc, bf ), 2, in, 2, mid );
+      transform( convert( bf, sf ), 2, mid, 2, out );
+      check( "two observers", out[ 0 ]/D2R*3600.0, second[ i ][ 0 ]*3600.0,
+             0.6 );
+      check( "two observers", out[ 1 ]/D2R*3600.0, second[ i ][ 1 ]*3600.0,
+             0.6 );
+   }
+   check_error( "edges", 0 );
+   astEnd;
+}
+
+/* The ways in which the Epoch, observer and radius can be set in a Frame. */
+#define LATER "Epoch=MJD 59879.25"
+
+static const struct {
+   const char *epoch;
+   const char *obs;
+   const char *radius;
+} given[] = {
+   { NULL, NULL, NULL },
+   { EPOCH, NULL, NULL },
+   { NULL, CRAFT, NULL },
+   { EPOCH, CRAFT, NULL },
+   { EPOCH, GROUND, "SunRadius=6.96E8" },
+   { NULL, "SunObsDist=9.0E10", NULL },
+   { LATER, OTHER, "SunRadius=6.9E8" },
+   { LATER, NULL, NULL },
+   { NULL, GROUND, "SunRadius=6.9E8" }
+};
+#define NGIVEN ( (int)( sizeof( given )/sizeof( given[ 0 ] ) ) )
+
+/* Set the attributes of a Frame from entry "i" of the above list, using entry
+   "j" for any that entry "i" does not have, unless "j" is negative. */
+static void *give( void *frame, int i, int j ) {
+   const char *epoch = given[ i ].epoch;
+   const char *obs = given[ i ].obs;
+   const char *radius = given[ i ].radius;
+
+   if( !epoch && j >= 0 ) epoch = given[ j ].epoch;
+   if( !obs && j >= 0 ) obs = given[ j ].obs;
+   if( !radius && j >= 0 ) radius = given[ j ].radius;
+   if( epoch ) set_all( frame, epoch );
+   if( obs ) set_all( frame, obs );
+   if( radius ) set_all( frame, radius );
+   return frame;
+}
+
+/* Check that the attributes that describe an observation are the same in two
+   Frames, and set in the same way. */
+static void check_observation( const char *what, void *got, void *want ) {
+   static const char *const attribs[] = {
+      "Epoch", "ObsLon", "ObsLat", "ObsAlt", "SunObsLon", "SunObsLat",
+      "SunObsDist", "SunRadius"
+   };
+   char text[ 100 ];
+   int i;
+
+   for( i = 0; i < 8; i++ ) {
+      check( attribs[ i ], astTest( got, attribs[ i ] ),
+             astTest( want, attribs[ i ] ), 0.0 );
+      snprintf( text, sizeof( text ), "%s", astGetC( want, attribs[ i ] ) );
+      check_text( what, astGetC( got, attribs[ i ] ), text );
+   }
+}
+
+/* Each of the Epoch, the observer and the radius is taken from the SkyFrame if
+   it is set there, and otherwise from the BodyFrame. The date and observer of
+   Stonyhurst coordinates are those of the BodyFrame, if it has them. The same
+   is done for all systems of the SkyFrame, so all the combinations are only
+   tested for one of them. */
+static void test_observation( void ) {
+   static const char *const skies[] = { "HPC", "ICRS" };
+   AstBodyFrame *bf;
+   AstBodyFrame *fixed;
+   AstBodyFrame *full_body;
+   AstFrame *frm;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstSkyFrame *full_sky;
+   AstSkyFrame *sf;
+   char what[ 200 ];
+   const double centre[ 2 ] = { 0.05*D2R, 0.07*D2R };
+   double back[ 2 ];
+   double dir[ 2 ];
+   double mid[ 2 ];
+   double out[ 2 ];
+   double want[ 2 ];
+   int i;
+   int isky;
+   int isys;
+   int j;
+
+   astBegin;
+   for( isky = 0; isky < 2; isky++ ) {
+      for( isys = 0; isys < 2; isys++ ) {
+         for( i = 0; i < NGIVEN; i++ ) {
+            for( j = 0; j < NGIVEN; j++ ) {
+               if( isky == 1 && i != 2 && i != 4 ) continue;
+               snprintf( what, sizeof( what ), "%s with %d, %s with %d",
+                         skies[ isky ], i, systems[ isys ], j );
+               sf = give( sky( skies[ isky ], "UseDefs=1" ), i, -1 );
+               bf = give( bare_body( systems[ isys ], "UseDefs=1" ), j, -1 );
+               full_sky = give( sky( skies[ isky ], "UseDefs=1" ), i, j );
+               full_body = give( bare_body( systems[ isys ], "UseDefs=1" ), j,
+                                 i );
+
+/* A direction towards the disc, and what should be found there. The first
+   step uses Frames that agree, and the second is between two BodyFrames. */
+               transform( convert( give( sky( "HPC", "UseDefs=1" ), i, j ),
+                                   full_sky ), 2, centre, 2, dir );
+               fixed = give( bare_body( "FIXED", "UseDefs=1" ), i, j );
+               transform( convert( full_sky, fixed ), 2, dir, 2, mid );
+               transform( convert( fixed, full_body ), 2, mid, 2, want );
+               check( what, want[ 0 ] != AST__BAD, 1, 0.0 );
+
+/* The Frames in the FrameSet are those that were given. */
+               fs = astConvert( sf, bf, " " );
+               check( what, fs != NULL, 1, 0.0 );
+               if( !fs ) continue;
+               check_attributes( what, astGetFrame( fs, AST__BASE ), sf );
+               check_attributes( what, astGetFrame( fs, AST__CURRENT ), bf );
+               transform( astGetMapping( fs, AST__BASE, AST__CURRENT ), 2, dir,
+                          2, out );
+               check_same( what, out, want, 1.0E-9 );
+               transform( convert( bf, sf ), 2, want, 2, back );
+               check_same( what, back, dir, 1.0E-9 );
+
+/* A Frame that is found has all the values that were used, unless it has its
+   own. */
+               map = find( sf, bf, &frm );
+               transform( map, 2, dir, 2, out );
+               check_same( what, out, want, 1.0E-9 );
+               check_observation( what, frm, full_body );
+               check_text( what, astGetC( frm, "System" ), systems[ isys ] );
+               check_text( what, astGetC( frm, "Domain" ), "BODY" );
+
+/* So it can be used by itself. */
+               transform( convert( frm, give( sky( skies[ isky ], "UseDefs=1" ),
+                                              i, -1 ) ), 2, out, 2, back );
+               check_same( what, back, dir, 1.0E-9 );
+               transform( convert( full_body, sky( "HPC", "UseDefs=1" ) ), 2,
+                          want, 2, mid );
+               transform( convert( frm, sky( "HPC", "UseDefs=1" ) ), 2, out, 2,
+                          back );
+               check( what, back[ 0 ], mid[ 0 ], 1.0E-12 );
+               check( what, back[ 1 ], mid[ 1 ], 1.0E-12 );
+               if( j == 0 ) check_same( what, back, centre, 1.0E-9 );
+
+/* The other way round. */
+               map = find( bf, sf, &frm );
+               transform( map, 2, want, 2, back );
+               check_same( what, back, dir, 1.0E-9 );
+               check_observation( what, frm, full_sky );
+               check_text( what, astGetC( frm, "Class" ), "SkyFrame" );
+               check_text( what, astGetC( frm, "System" ),
+                           astGetC( full_sky, "System" ) );
+               check_text( what, astGetC( frm, "Domain" ), "SKY" );
+               transform( convert( frm, fixed ), 2, back, 2, out );
+               transform( convert( full_sky, fixed ), 2, dir, 2, mid );
+               check_same( what, out, mid, 1.0E-9 );
+               transform( convert( frm, bare_body( "FIXED", "UseDefs=1" ) ), 2,
+                          back, 2, out );
+               check_same( what, out, mid, 1.0E-9 );
+               check_error( what, 0 );
+            }
+         }
+      }
+   }
+   astEnd;
+}
+
+/* If neither Frame has an Epoch, both use the default of the SkyFrame, which
+   is B1950 rather than J2000 for some systems. */
+static void test_default_epoch( void ) {
+   static const char *const skies[ 2 ] = { "FK4", "ICRS" };
+   static const char *const epochs[ 2 ] = { "Epoch=B1950", "Epoch=J2000" };
+   AstBodyFrame *bf;
+   AstFrame *frm;
+   AstSkyFrame *sf;
+   const double centre[ 2 ] = { 0.05*D2R, 0.07*D2R };
+   double back[ 2 ];
+   double dir[ 2 ];
+   double out[ 2 ];
+   double want[ 2 ];
+   int i;
+   int isys;
+
+   astBegin;
+   for( i = 0; i < 2; i++ ) {
+      transform( convert( sky( "HPC", epochs[ i ] ),
+                          sky( skies[ i ], epochs[ i ] ) ), 2, centre, 2, dir );
+      for( isys = 0; isys < 2; isys++ ) {
+         sf = sky( skies[ i ], "UseDefs=1" );
+         bf = bare_body( systems[ isys ], "UseDefs=1" );
+         transform( convert( sky( skies[ i ], epochs[ i ] ),
+                             bare_body( systems[ isys ], epochs[ i ] ) ), 2,
+                    dir, 2, want );
+         check( epochs[ i ], want[ 0 ] != AST__BAD, 1, 0.0 );
+         transform( convert( sf, bf ), 2, dir, 2, out );
+         check_same( epochs[ i ], out, want, 1.0E-9 );
+         transform( convert( bf, sf ), 2, want, 2, back );
+         check_same( epochs[ i ], back, dir, 1.0E-9 );
+         transform( find( bf, sf, &frm ), 2, want, 2, back );
+         check_same( epochs[ i ], back, dir, 1.0E-9 );
+
+/* A BodyFrame that is found can be used by itself. */
+         transform( find( sf, bf, &frm ), 2, dir, 2, out );
+         check_same( epochs[ i ], out, want, 1.0E-9 );
+         transform( convert( frm, sky( "HPC", "UseDefs=1" ) ), 2, out, 2,
+                    back );
+         check( epochs[ i ], back[ 0 ], centre[ 0 ], 1.0E-9 );
+         check( epochs[ i ], back[ 1 ], centre[ 1 ], 1.0E-9 );
+      }
+   }
+   check_error( "default Epoch", 0 );
+   astEnd;
+}
+
+/* The Frames returned by astFindFrame. */
+static void test_found( void ) {
+   static const int perm[ 2 ] = { 2, 1 };
+   AstBodyFrame *bf;
+   AstBodyFrame *want_body;
+   AstFrame *frm;
+   AstFrameSet *fs;
+   AstSkyFrame *sf;
+   AstSkyFrame *want_sky;
+   double back[ 2 ];
+   double in[ 2 ] = { 0.05*D2R, 0.07*D2R };
+   double out[ 2 ];
+   double swap[ 2 ];
+   double want[ 2 ];
+
+   astBegin;
+
+/* The text that describes the axes comes from the template, or is that of the
+   system which has been found. */
+   sf = sky_at( "HPC", CRAFT );
+   astSet( sf, "Title=An image,Label(1)=X,Symbol(2)=Y,Format(1)=ddd:mm" );
+   bf = bare_body( "STONYHURST", "NegLon=0" );
+   astSet( bf, "Label(2)=Up,MaxAxes=3,MinAxes=1" );
+   find( sf, bf, &frm );
+   want_body = body( "STONYHURST", CRAFT );
+   astSet( want_body, "Label(2)=Up,NegLon=0" );
+   check_attributes( "found BodyFrame", frm, want_body );
+   check( "MaxAxes", frm && astTest( frm, "MaxAxes" ), 0, 0.0 );
+   check( "MinAxes", frm && astTest( frm, "MinAxes" ), 0, 0.0 );
+
+   astSet( bf, "Title=Spots,Symbol(1)=L" );
+   set_all( (AstObject *) bf, EPOCH );
+   set_all( (AstObject *) bf, GROUND );
+   sf = sky( "GALACTIC", "SunRadius=6.96E8" );
+   astSet( sf, "Label(1)=Longitude,MaxAxes=3" );
+   find( bf, sf, &frm );
+   want_sky = sky_at( "GALACTIC", GROUND );
+   astSet( want_sky, "Label(1)=Longitude,SunRadius=6.96E8" );
+   check_attributes( "found SkyFrame", frm, want_sky );
+   check( "MaxAxes", frm && astTest( frm, "MaxAxes" ), 0, 0.0 );
+
+/* The order of the axes is that of the template, or that of the target if the
+   PreserveAxes attribute says so. */
+   sf = sky_at( "HPC", CRAFT );
+   bf = body( "STONYHURST", CRAFT );
+   transform( convert( sf, bf ), 2, in, 2, want );
+   astPermAxes( bf, perm );
+   transform( find( sf, bf, &frm ), 2, in, 2, out );
+   check( "LonAxis", frm && astGetI( frm, "LonAxis" ) == 2, 1, 0.0 );
+   check( "LonAxis", out[ 1 ], want[ 0 ], 1.0E-14 );
+   check( "LonAxis", out[ 0 ], want[ 1 ], 1.0E-14 );
+   transform( find( bf, sf, &frm ), 2, out, 2, back );
+   check( "LonAxis", frm && astGetI( frm, "LonAxis" ) == 1, 1, 0.0 );
+   check( "LonAxis", back[ 0 ], in[ 0 ], 1.0E-12 );
+   check( "LonAxis", back[ 1 ], in[ 1 ], 1.0E-12 );
+
+   astSet( bf, "PreserveAxes=1,Label(1)=Latitude" );
+   transform( find( sf, bf, &frm ), 2, in, 2, out );
+   check( "PreserveAxes", frm && astGetI( frm, "LonAxis" ) == 1, 1, 0.0 );
+   if( frm ) check_text( "PreserveAxes", astGetC( frm, "Label(2)" ),
+                         "Latitude" );
+   check( "PreserveAxes", out[ 0 ], want[ 0 ], 1.0E-14 );
+   check( "PreserveAxes", out[ 1 ], want[ 1 ], 1.0E-14 );
+   astSet( bf, "PreserveAxes=0" );
+   astSet( sf, "PreserveAxes=1" );
+   swap[ 0 ] = want[ 1 ];
+   swap[ 1 ] = want[ 0 ];
+   transform( find( bf, sf, &frm ), 2, swap, 2, back );
+   check( "PreserveAxes", frm && astGetI( frm, "LonAxis" ) == 2, 1, 0.0 );
+   check( "PreserveAxes", back[ 1 ], in[ 0 ], 1.0E-12 );
+   check( "PreserveAxes", back[ 0 ], in[ 1 ], 1.0E-12 );
+
+/* The Permute attribute of the template can forbid a change of order. */
+   astSet( sf, "PreserveAxes=0,Permute=0" );
+   check( "Permute", astFindFrame( bf, sf, " " ) == NULL, 1, 0.0 );
+   astSet( bf, "Permute=0" );
+   check( "Permute", astFindFrame( sf, bf, " " ) == NULL, 1, 0.0 );
+   astPermAxes( bf, perm );
+   check( "Permute", astFindFrame( sf, bf, " " ) != NULL, 1, 0.0 );
+   check( "Permute", astFindFrame( bf, sf, " " ) != NULL, 1, 0.0 );
+
+/* So can its Domain, or the list of domains. */
+   sf = sky_at( "HPC", CRAFT );
+   bf = body( "STONYHURST", CRAFT );
+   check( "Domain", astFindFrame( sf, bf, "BODY" ) != NULL, 1, 0.0 );
+   check( "Domain", astFindFrame( sf, bf, "SKY" ) == NULL, 1, 0.0 );
+   check( "Domain", astFindFrame( bf, sf, "SKY" ) != NULL, 1, 0.0 );
+   check( "Domain", astFindFrame( bf, sf, "BODY" ) == NULL, 1, 0.0 );
+   astSet( bf, "Domain=BODY" );
+   check( "Domain", astFindFrame( sf, bf, " " ) == NULL, 1, 0.0 );
+   check( "Domain", convert( sf, bf ) != NULL, 1, 0.0 );
+   check( "Domain", convert( bf, sf ) != NULL, 1, 0.0 );
+
+/* A Domain that was given to describe an image is not one for the Sun. */
+   astSet( sf, "Domain=HELIOPROJECTIVE" );
+   astClear( bf, "Domain" );
+   find( sf, bf, &frm );
+   check_text( "Domain", frm ? astGetC( frm, "Domain" ) : NULL, "BODY" );
+   check( "Domain", convert( sf, bf ) != NULL, 1, 0.0 );
+   check( "Domain", convert( bf, sf ) != NULL, 1, 0.0 );
+
+/* Offset coordinates are converted to a direction first. */
+   sf = sky_at( "HPC", CRAFT );
+   astSetD( sf, "SkyRef(1)", 0.001 );
+   astSetD( sf, "SkyRef(2)", 0.002 );
+   astSet( sf, "SkyRefIs=Origin" );
+   bf = bare_body( "STONYHURST", "UseDefs=1" );
+   in[ 0 ] = 0.0;
+   in[ 1 ] = 0.0;
+   transform( convert( sf, bf ), 2, in, 2, out );
+   back[ 0 ] = 0.001;
+   back[ 1 ] = 0.002;
+   transform( convert( sky_at( "HPC", CRAFT ), bf ), 2, back, 2, want );
+   check_same( "SkyRefIs", out, want, 1.0E-9 );
+   transform( convert( bf, sf ), 2, want, 2, back );
+   check_same( "SkyRefIs", back, in, 1.0E-12 );
+   astSet( sf, "AlignOffset=1" );
+   transform( convert( bf, sf ), 2, want, 2, back );
+   check_same( "AlignOffset", back, in, 1.0E-12 );
+   transform( find( bf, sf, &frm ), 2, want, 2, back );
+   check_same( "AlignOffset", back, in, 1.0E-12 );
+   if( frm ) check_text( "AlignOffset", astGetC( frm, "SkyRefIs" ), "Origin" );
+
+/* Alignment in Stonyhurst coordinates is for the date of each Frame. */
+   sf = sky_at( "HPC", "UseDefs=1" );
+   bf = bare_body( "STONYHURST", LATER );
+   astSet( bf, "AlignSystem=STONYHURST" );
+   in[ 0 ] = 0.001;
+   in[ 1 ] = 0.002;
+   transform( convert( sf, bf ), 2, in, 2, out );
+   transform( convert( sf, body( "STONYHURST", "UseDefs=1" ) ), 2, in, 2,
+              want );
+   check_same( "AlignSystem", out, want, 1.0E-9 );
+   transform( convert( bf, sf ), 2, out, 2, back );
+   check_same( "AlignSystem", back, in, 1.0E-12 );
+   fs = astFindFrame( sf, bf, " " );
+   check_text( "AlignSystem", fs ? astGetC( fs, "AlignSystem" ) : NULL,
+               "STONYHURST" );
+   check_error( "found", 0 );
+   astEnd;
+}
+
+/* Join Frames in the order given by a list of letters: B for a BodyFrame, S
+   for a SkyFrame, W for a SpecFrame. Each has values that show which it is. */
+static AstFrame *join( const char *kinds ) {
+   AstFrame *next;
+   AstFrame *result = NULL;
+   char title[ 20 ];
+   int n = 0;
+
+   for( ; *kinds; kinds++ ) {
+      next = ( *kinds == 'B' ) ? (AstFrame *) body( "FIXED", CRAFT ) :
+             ( *kinds == 'S' ) ? (AstFrame *) sky_at( "HPC", CRAFT ) :
+                                 (AstFrame *) astSpecFrame( "System=WAVE" );
+      snprintf( title, sizeof( title ), "%c%d", *kinds, ++n );
+      astSetC( next, "Title", title );
+      result = result ? (AstFrame *) astCmpFrame( result, next, " " ) : next;
+   }
+   return result;
+}
+
+/* Check which axes of a target are found by astFindFrame. The first of them is
+   "axis", or zero if nothing should be found. */
+static void check_found( const char *kinds, void *target, void *template,
+                         int axis, const char *class ) {
+   AstFrame *frm;
+   AstFrame *picked = NULL;
+   AstMapping *map;
+   double in[ 6 ];
+   double out[ 2 ];
+   double want[ 2 ];
+   int i;
+   int picks[ 2 ];
+   int n = astGetI( target, "Naxes" );
+
+/* All the axes have the same good value, apart from those expected, which give
+   a position that can be seen. */
+   for( i = 0; i < n; i++ ) in[ i ] = 0.0002;
+   if( axis ) {
+      picks[ 0 ] = axis;
+      picks[ 1 ] = axis + 1;
+      picked = astPickAxes( target, 2, picks, NULL );
+      if( astIsABodyFrame( picked ) ) {
+         in[ axis - 1 ] = CARR( 1 )*D2R;
+         in[ axis ] = LAT( 1 )*D2R;
+      } else {
+         in[ axis - 1 ] = 0.001;
+         in[ axis ] = 0.002;
+      }
+   }
+   map = find( target, template, &frm );
+   check( kinds, map != NULL, axis > 0, 0.0 );
+   if( !map || !axis ) return;
+   check_text( kinds, astGetC( frm, "Class" ), class );
+   transform( map, n, in, 2, out );
+   transform( convert( picked, template ), 2, in + axis - 1, 2, want );
+   check( kinds, want[ 0 ] != AST__BAD, 1, 0.0 );
+   check( kinds, out[ 0 ], want[ 0 ], 1.0E-12 );
+   check( kinds, out[ 1 ], want[ 1 ], 1.0E-12 );
+}
+
+/* A search prefers the kind of Frame that was asked for. */
+static void test_prefer( void ) {
+   static const struct {
+      const char *kinds;                     /* The Frames in a CmpFrame */
+      int sky;                               /* First axis for a SkyFrame */
+      int body;                              /* First axis for a BodyFrame */
+   } lists[] = {
+      { "BS", 3, 1 }, { "SB", 1, 3 }, { "WBS", 4, 2 }, { "WSB", 2, 4 },
+      { "BWS", 4, 1 }, { "SWB", 1, 4 }, { "BSW", 3, 1 }, { "SBW", 1, 3 },
+      { "BBS", 5, 1 }, { "SSB", 1, 5 }, { "BW", 1, 1 }, { "WB", 2, 2 },
+      { "SW", 1, 1 }, { "WS", 2, 2 }, { "BB", 1, 1 }, { "SS", 1, 1 },
+      { "W", 0, 0 }, { "WW", 0, 0 }
+   };
+   static const double zoom = 1.0;
+   AstBodyFrame *bf;
+   AstFrame *cmp;
+   AstFrame *grid;
+   AstFrameSet *fs;
+   AstSkyFrame *sf;
+   char what[ 100 ];
+   double in[ 4 ] = { 0.001, 0.002, 2.5, 0.2 };
+   double out[ 4 ];
+   double want[ 4 ];
+   int i;
+   int j;
+   int k;
+   int match[ 6 ];
+
+   astBegin;
+   sf = sky_at( "ICRS", CRAFT );
+   astSet( sf, "MaxAxes=6,MinAxes=1" );
+   bf = body( "STONYHURST", CRAFT );
+   astSet( bf, "MaxAxes=6,MinAxes=1" );
+   for( i = 0; i < (int)( sizeof( lists )/sizeof( lists[ 0 ] ) ); i++ ) {
+      cmp = join( lists[ i ].kinds );
+      check_found( lists[ i ].kinds, cmp, sf, lists[ i ].sky, "SkyFrame" );
+      check_found( lists[ i ].kinds, cmp, bf, lists[ i ].body, "BodyFrame" );
+
+/* The same with the CmpFrame inside a FrameSet. */
+      j = astGetI( cmp, "Naxes" );
+      fs = astFrameSet( astFrame( j, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, astZoomMap( j, zoom, " " ), cmp );
+      check_found( lists[ i ].kinds, fs, sf, lists[ i ].sky, "SkyFrame" );
+      check_found( lists[ i ].kinds, fs, bf, lists[ i ].body, "BodyFrame" );
+
+/* Matching the axes of two Frames makes the same choice. */
+      astMatchAxes( cmp, sky_at( "HPC", CRAFT ), match );
+      check( lists[ i ].kinds, match[ 0 ], lists[ i ].sky, 0.0 );
+      astMatchAxes( cmp, body( "FIXED", CRAFT ), match );
+      check( lists[ i ].kinds, match[ 0 ], lists[ i ].body, 0.0 );
+      check_error( lists[ i ].kinds, 0 );
+   }
+
+/* A value that is only needed to use the wrong Frame is not needed, and a
+   Frame that could not be converted to the wrong one is still found. */
+   for( i = 0; i < 2; i++ ) {
+      sf = astSkyFrame( "UseDefs=0,MaxAxes=4" );
+      bf = astBodyFrame( "UseDefs=0,MaxAxes=4" );
+      cmp = (AstFrame *) ( i ?
+               astCmpFrame( astSkyFrame( "UseDefs=0" ),
+                            astBodyFrame( "UseDefs=0" ), " " ) :
+               astCmpFrame( astBodyFrame( "UseDefs=0" ),
+                            astSkyFrame( "UseDefs=0" ), " " ) );
+      check( "UseDefs", astFindFrame( cmp, sf, " " ) != NULL, 1, 0.0 );
+      check( "UseDefs", astFindFrame( cmp, bf, " " ) != NULL, 1, 0.0 );
+      check_error( "UseDefs", 0 );
+      cmp = (AstFrame *) ( i ?
+               astCmpFrame( astSkyFrame( "System=UNKNOWN" ),
+                            astBodyFrame( " " ), " " ) :
+               astCmpFrame( astBodyFrame( " " ),
+                            astSkyFrame( "System=UNKNOWN" ), " " ) );
+      sf = astSkyFrame( "System=UNKNOWN,MaxAxes=4" );
+      check( "Unknown", astFindFrame( cmp, sf, " " ) != NULL, 1, 0.0 );
+      sf = astSkyFrame( "System=ICRS,MaxAxes=4" );
+      check( "Unknown", astFindFrame( cmp, sf, " " ) == NULL, 1, 0.0 );
+   }
+
+/* Two Frames of a FrameSet, either of which may be the current Frame. The
+   current Frame is searched first, but only the other is of the right kind. */
+   for( i = 0; i < 4; i++ ) {
+      for( j = 0; j < 2; j++ ) {
+         grid = astFrame( 2, "Domain=PIXEL" );
+         fs = astFrameSet( grid, " " );
+         sf = sky_at( "HPC", CRAFT );
+         bf = body( "FIXED", CRAFT );
+         astAddFrame( fs, 1, astUnitMap( 2, " " ), ( i & 1 ) ? (AstFrame *) sf :
+                                                             (AstFrame *) bf );
+         astAddFrame( fs, 1, astUnitMap( 2, " " ), ( i & 1 ) ? (AstFrame *) bf :
+                                                             (AstFrame *) sf );
+         k = ( ( i & 1 ) == j ) ? 3 : 2;
+         astSetI( fs, "Current", ( i & 2 ) ? 3 : 2 );
+         check( "FrameSet", astFindFrame( fs, j ? (AstFrame *) bf :
+                                                  (AstFrame *) sf, " " ) !=
+                            NULL, 1, 0.0 );
+         check( "FrameSet", astGetI( fs, "Current" ), k, 0.0 );
+
+/* Alignment uses the Frame of the right kind too. It is recorded as the base
+   Frame. */
+         astSetI( fs, "Current", ( i & 2 ) ? 3 : 2 );
+         check( "FrameSet", astConvert( fs, j ? (AstFrame *) bf :
+                                                (AstFrame *) sf, " " ) !=
+                            NULL, 1, 0.0 );
+         check( "FrameSet", astGetI( fs, "Base" ), k, 0.0 );
+         astSetI( fs, "Base", 1 );
+         check( "FrameSet", astConvert( j ? (AstFrame *) bf : (AstFrame *) sf,
+                                        fs, " " ) != NULL, 1, 0.0 );
+         check( "FrameSet", astGetI( fs, "Base" ), k, 0.0 );
+         astSetI( fs, "Base", 1 );
+
+/* If there is only one Frame that can be used, it is. */
+         astRemoveFrame( fs, k );
+         check( "FrameSet", astFindFrame( fs, j ? (AstFrame *) bf :
+                                                  (AstFrame *) sf, " " ) !=
+                            NULL, 1, 0.0 );
+         check( "FrameSet", astGetI( fs, "Current" ), 2, 0.0 );
+         check( "FrameSet", convert( fs, j ? (AstFrame *) bf :
+                                             (AstFrame *) sf ) != NULL, 1,
+                0.0 );
+      }
+   }
+   check_error( "FrameSet", 0 );
+
+/* Like is paired with like, even if the axes of either CmpFrame may not be
+   permuted. */
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 2; j++ ) {
+         for( k = 0; k < 4; k++ ) {
+            snprintf( what, sizeof( what ), "pairs %d %d %d", i, j, k );
+            cmp = join( i ? "SB" : "BS" );
+            grid = join( j ? "SB" : "BS" );
+            if( ( k & 1 ) && i != j ) astSet( cmp, "Permute=0" );
+            if( k & 2 ) astSet( grid, "Permute=0" );
+            if( k == 3 && i != j ) continue;
+            transform( convert( cmp, grid ), 4, in, 4, out );
+            check( what, out[ 0 ], in[ ( i == j ) ? 0 : 2 ], 1.0E-12 );
+            check( what, out[ 1 ], in[ ( i == j ) ? 1 : 3 ], 1.0E-12 );
+            check( what, out[ 2 ], in[ ( i == j ) ? 2 : 0 ], 1.0E-12 );
+            check( what, out[ 3 ], in[ ( i == j ) ? 3 : 1 ], 1.0E-12 );
+         }
+      }
+   }
+
+/* A component of a CmpFrame is matched with its own kind. */
+   for( i = 0; i < 2; i++ ) {
+      transform( convert( sky_at( "HPC", CRAFT ), join( i ? "SB" : "BS" ) ), 2,
+                 in, 4, out );
+      check( "component", out[ i ? 0 : 2 ], in[ 0 ], 1.0E-12 );
+      check( "component", out[ i ? 2 : 0 ] == AST__BAD, 1, 0.0 );
+      transform( convert( body( "FIXED", CRAFT ), join( i ? "SB" : "BS" ) ), 2,
+                 in, 4, out );
+      check( "component", out[ i ? 2 : 0 ], in[ 0 ], 1.0E-12 );
+      check( "component", out[ i ? 0 : 2 ] == AST__BAD, 1, 0.0 );
+   }
+
+/* If there are not enough of either kind, Frames are paired in order. */
+   in[ 0 ] = CARR( 1 )*D2R;
+   in[ 1 ] = LAT( 1 )*D2R;
+   in[ 2 ] = 0.001;
+   in[ 3 ] = 0.002;
+   transform( convert( join( "BS" ), join( "SS" ) ), 4, in, 4, out );
+   transform( convert( body( "FIXED", CRAFT ), sky_at( "HPC", CRAFT ) ), 2, in,
+              2, want );
+   check( "BS to SS", want[ 0 ]/D2R, tx[ 0 ], 1.0E-6 );
+   check( "BS to SS", out[ 0 ], want[ 0 ], 1.0E-12 );
+   check( "BS to SS", out[ 1 ], want[ 1 ], 1.0E-12 );
+   check( "BS to SS", out[ 2 ], in[ 2 ], 1.0E-12 );
+   check( "BS to SS", out[ 3 ], in[ 3 ], 1.0E-12 );
+   transform( convert( join( "SS" ), join( "BS" ) ), 4, out, 4, want );
+   check( "SS to BS", remainder( want[ 0 ] - in[ 0 ], 2.0*AST__DPI ), 0.0,
+          1.0E-9 );
+   check( "SS to BS", want[ 1 ], in[ 1 ], 1.0E-9 );
+   check( "SS to BS", want[ 2 ], in[ 2 ], 1.0E-12 );
+   check_error( "prefer", 0 );
+   astEnd;
+}
+
+/* The Mapping from the pixels of a picture to its coordinates, with position
+   zero at pixel (100,100). It only has an inverse if "oneway" is zero. */
+static AstMapping *pixel_map( double scale, int oneway ) {
+   const char *inv[ 2 ] = { "a", "b" };
+   const char *fwd[ 2 ];
+   char text[ 2 ][ 60 ];
+   double ina[ 2 ] = { 100.0, 100.0 };
+   double inb[ 2 ] = { 101.0, 101.0 };
+   double outa[ 2 ] = { 0.0, 0.0 };
+   double outb[ 2 ];
+
+   if( oneway ) {
+      snprintf( text[ 0 ], sizeof( text[ 0 ] ), "x=(a-100)*%.10g", scale );
+      snprintf( text[ 1 ], sizeof( text[ 1 ] ), "y=(b-100)*%.10g", scale );
+      fwd[ 0 ] = text[ 0 ];
+      fwd[ 1 ] = text[ 1 ];
+      return (AstMapping *) astMathMap( 2, 2, 2, fwd, 2, inv, " " );
+   }
+   outb[ 0 ] = scale;
+   outb[ 1 ] = scale;
+   return (AstMapping *) astWinMap( 2, ina, inb, outa, outb, " " );
+}
+
+/* A picture of the Sun or the sky, with the pixels as Frame 1. */
+static AstFrameSet *picture( const char *domain, void *frm, double scale ) {
+   AstFrameSet *fs = astFrameSet( astFrame( 2, "Domain=%s", domain ), " " );
+   astAddFrame( fs, 1, pixel_map( scale, 0 ), (AstFrame *) frm );
+   return fs;
+}
+
+/* Two pictures are aligned through the coordinates that they have in common,
+   which are considered in order. */
+static void test_pictures( void ) {
+   static const char *const domains[ 2 ] = { "GRID", "PIXEL" };
+   static const char *const lists[] = { "", "SKY,,", "BODY,,", "SKY,BODY,," };
+   const double pixel[ 2 ] = { 120.0, 130.0 };
+   const double far_pixel[ 2 ] = { 600.0, 650.0 };
+   AstBodyFrame *fixed;
+   AstBodyFrame *ston;
+   AstFrameSet *fs[ 2 ];
+   AstMapping *map;
+   AstMapping *tofixed;
+   AstMapping *toicrs;
+   AstSkyFrame *hpc;
+   AstSkyFrame *icrs;
+   char what[ 100 ];
+   double centre[ 2 ] = { 0.5, 0.5 };
+   double ends[ 2 ][ 2 ];
+   double got[ 2 ];
+   double pos[ 2 ];
+   double want[ 2 ];
+   int base;
+   int cur;
+   int i;
+   int ibody;
+   int inv;
+   int isky;
+   int k;
+   int lone;
+   int oneway;
+   int way;
+
+   astBegin;
+   hpc = sky_at( "HPC", CRAFT );
+   icrs = sky_at( "ICRS", CRAFT );
+   ston = body( "STONYHURST", CRAFT );
+   fixed = body( "FIXED", CRAFT );
+   tofixed = convert( hpc, fixed );
+   toicrs = convert( hpc, icrs );
+
+/* An image of the sky and a map of the Sun, each with its pixels as the
+   current Frame. The base Frames are considered first, so it does not matter
+   if the Frames that describe the pixels could also be aligned. */
+   pos[ 0 ] = 20.0E-5;
+   pos[ 1 ] = 30.0E-5;
+   transform( convert( hpc, ston ), 2, pos, 2, want );
+   want[ 0 ] = 100.0 + want[ 0 ]/0.01;
+   want[ 1 ] = 100.0 + want[ 1 ]/0.01;
+   for( k = 0; k < 2; k++ ) {
+      for( i = 0; i < 4; i++ ) {
+         for( way = 0; way < 2; way++ ) {
+            snprintf( what, sizeof( what ), "pictures, %s, \"%s\", %d",
+                      domains[ k ], lists[ i ], way );
+            fs[ 0 ] = picture( "GRID", hpc, 1.0E-5 );
+            fs[ 1 ] = picture( domains[ k ], ston, 0.01 );
+            astInvert( fs[ 0 ] );
+            astInvert( fs[ 1 ] );
+            map = (AstMapping *) astConvert( fs[ way ], fs[ 1 - way ],
+                                             lists[ i ] );
+            transform( map, 2, way ? want : pixel, 2, got );
+            check( what, got[ 0 ], way ? pixel[ 0 ] : want[ 0 ], 1.0E-6 );
+            check( what, got[ 1 ], way ? pixel[ 1 ] : want[ 1 ], 1.0E-6 );
+            check( what, astGetI( fs[ 0 ], "Base" ), 2, 0.0 );
+            check( what, astGetI( fs[ 1 ], "Base" ), 2, 0.0 );
+         }
+      }
+   }
+
+/* An image of the sky that also has positions on the Sun is converted to
+   other coordinates of the sky without using those positions, which would lose
+   all of the image that is off the disc. This does not depend on the order of
+   the Frames, or on which are the base and current Frames. */
+   for( ibody = 2; ibody < 4; ibody++ ) {
+      isky = 5 - ibody;
+      for( base = 1; base < 4; base++ ) {
+         for( cur = 1; cur < 4; cur++ ) {
+            for( inv = 0; inv < 2; inv++ ) {
+               for( lone = 0; lone < 2; lone++ ) {
+                  for( way = 0; way < 2; way++ ) {
+                     if( cur == base ) continue;
+                     snprintf( what, sizeof( what ),
+                               "sky and Sun %d %d %d %d %d %d", ibody, base,
+                               cur, inv, lone, way );
+                     fs[ 0 ] = astFrameSet( astFrame( 2, "Domain=PIXEL" ),
+                                            " " );
+                     for( i = 2; i < 4; i++ ) {
+                        map = pixel_map( 1.0E-5, 0 );
+                        if( i == ibody ) {
+                           map = (AstMapping *) astCmpMap( map, tofixed, 1,
+                                                           " " );
+                           astAddFrame( fs[ 0 ], 1, map, fixed );
+                        } else {
+                           astAddFrame( fs[ 0 ], 1, map, hpc );
+                        }
+                     }
+                     if( inv ) astInvert( fs[ 0 ] );
+                     astSetI( fs[ 0 ], "Base", base );
+                     astSetI( fs[ 0 ], "Current", cur );
+                     fs[ 1 ] = lone ? (AstFrameSet *) icrs :
+                                      picture( "GRID", icrs, 1.0E-5 );
+
+/* Use a pixel that is off the disc if it has a value in the current Frame. */
+                     transform( pixel_map( 1.0E-5, 0 ), 2,
+                                ( cur == ibody ) ? pixel : far_pixel, 2, pos );
+                     transform( toicrs, 2, pos, 2, want );
+                     transform( astGetMapping( fs[ 0 ], 1, cur ), 2,
+                                ( cur == ibody ) ? pixel : far_pixel, 2, pos );
+                     map = (AstMapping *) astConvert( fs[ way ], fs[ 1 - way ],
+                                                      "" );
+                     transform( map, 2, way ? want : pos, 2, got );
+                     if( way && cur == 1 ) {
+                        check( what, got[ 0 ], pos[ 0 ], 1.0E-6 );
+                        check( what, got[ 1 ], pos[ 1 ], 1.0E-6 );
+                     } else {
+                        check_same( what, got, way ? pos : want, 1.0E-9 );
+                     }
+                     check( what, astGetI( fs[ 0 ], "Base" ), isky, 0.0 );
+
+/* A search for a Frame of either kind finds one of that kind. */
+                     astSetI( fs[ 0 ], "Base", base );
+                     check( what, astFindFrame( fs[ 0 ], icrs, "" ) != NULL, 1,
+                            0.0 );
+                     check( what, astGetI( fs[ 0 ], "Current" ), isky, 0.0 );
+                     astSetI( fs[ 0 ], "Current", cur );
+                     check( what, astFindFrame( fs[ 0 ], ston, "" ) != NULL, 1,
+                            0.0 );
+                     check( what, astGetI( fs[ 0 ], "Current" ), ibody, 0.0 );
+                  }
+               }
+            }
+         }
+      }
+   }
+   check_error( "sky and Sun", 0 );
+
+/* The Frames that describe pixels do not take the place of the coordinates of
+   the sky, even if they are considered earlier. */
+   transform( pixel_map( 1.0E-5, 0 ), 2, far_pixel, 2, pos );
+   for( i = 0; i < 4; i++ ) {
+      for( way = 0; way < 2; way++ ) {
+         snprintf( what, sizeof( what ), "pixels, \"%s\", %d", lists[ i ],
+                   way );
+         fs[ 0 ] = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+         map = pixel_map( 1.0E-5, 0 );
+         astAddFrame( fs[ 0 ], 1, astCmpMap( map, toicrs, 1, " " ), icrs );
+         astAddFrame( fs[ 0 ], 1, astCmpMap( map, tofixed, 1, " " ), fixed );
+         astAddFrame( fs[ 0 ], 1, astShiftMap( 2, centre, " " ),
+                      astFrame( 2, "Domain=PIXEL" ) );
+         astSetI( fs[ 0 ], "Base", 3 );
+         fs[ 1 ] = picture( "GRID", hpc, 2.0E-5 );
+         astInvert( fs[ 1 ] );
+         ends[ 0 ][ 0 ] = far_pixel[ 0 ] + 0.5;
+         ends[ 0 ][ 1 ] = far_pixel[ 1 ] + 0.5;
+         ends[ 1 ][ 0 ] = 100.0 + pos[ 0 ]/2.0E-5;
+         ends[ 1 ][ 1 ] = 100.0 + pos[ 1 ]/2.0E-5;
+         map = (AstMapping *) astConvert( fs[ way ], fs[ 1 - way ],
+                                          lists[ i ] );
+         transform( map, 2, ends[ way ], 2, got );
+         check( what, got[ 0 ], ends[ 1 - way ][ 0 ], 1.0E-6 );
+         check( what, got[ 1 ], ends[ 1 - way ][ 1 ], 1.0E-6 );
+         check( what, astGetI( fs[ 0 ], "Base" ), 2, 0.0 );
+         check( what, astGetI( fs[ 1 ], "Base" ), 2, 0.0 );
+      }
+   }
+   check_error( "pixels", 0 );
+
+/* The positions on the Sun are used if those on the sky would give a Mapping
+   without an inverse, unless that is so for both. */
+   for( oneway = 0; oneway < 4; oneway++ ) {
+      snprintf( what, sizeof( what ), "no inverse %d", oneway );
+      fs[ 0 ] = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      map = pixel_map( 1.0E-5, oneway & 1 );
+      astAddFrame( fs[ 0 ], 1, astCmpMap( map, tofixed, 1, " " ), fixed );
+      astAddFrame( fs[ 0 ], 1, pixel_map( 1.0E-5, oneway/2 ), hpc );
+      astSetI( fs[ 0 ], "Base", 2 );
+      astSetI( fs[ 0 ], "Current", 1 );
+      map = (AstMapping *) astConvert( fs[ 0 ], icrs, "" );
+      transform( map, 2, pixel, 2, got );
+      transform( pixel_map( 1.0E-5, 0 ), 2, pixel, 2, pos );
+      transform( toicrs, 2, pos, 2, want );
+      check_same( what, got, want, 1.0E-9 );
+      check( what, astGetI( fs[ 0 ], "Base" ), ( oneway == 2 ) ? 2 : 3, 0.0 );
+      astSetI( fs[ 0 ], "Base", 1 );
+      astSetI( fs[ 0 ], "Current", 2 );
+      map = (AstMapping *) astFindFrame( fs[ 0 ], icrs, "" );
+      transform( map, 2, pixel, 2, got );
+      check_same( what, got, want, 1.0E-9 );
+      check( what, astGetI( fs[ 0 ], "Current" ), ( oneway == 2 ) ? 2 : 3,
+             0.0 );
+   }
+   check_error( "no inverse", 0 );
+   astEnd;
+}
+
+/* If UseDefs is zero in either Frame, conversion between them needs a value
+   for the Epoch and for every part of the position of the observer. A value
+   in either Frame is enough. */
+static void test_surface_usedefs( void ) {
+   static const struct {
+      const char *epoch;
+      const char *obs;
+      const char *missing;                   /* Attribute that is reported */
+   } sets[] = {
+      { NULL, NULL, "\"Epoch\"" },
+      { NULL, CRAFT, "\"Epoch\"" },
+      { EPOCH, NULL, "\"SunObsLon\"" },
+      { EPOCH, "SunObsLat=1,SunObsDist=1.5E11", "\"SunObsLon\"" },
+      { EPOCH, "SunObsLon=1,SunObsDist=1.5E11", "\"SunObsLat\"" },
+      { EPOCH, "SunObsLon=1,SunObsLat=1", "\"SunObsDist\"" },
+      { EPOCH, "SunObsLon=1,ObsLon=3,ObsLat=4", "\"SunObsLat\"" },
+      { EPOCH, "ObsLon=3", "\"ObsLat\"" },
+      { EPOCH, "ObsLat=3", "\"ObsLon\"" },
+      { EPOCH, CRAFT, NULL },
+      { EPOCH, GROUND, NULL },
+      { EPOCH, "ObsLon=3,ObsLat=4", NULL }
+   };
+   static const char *const skies[] = { "HPC", "ICRS" };
+   AstBodyFrame *bf;
+   AstFrame *frm;
+   AstMapping *map;
+   AstSkyFrame *sf;
+   char what[ 200 ];
+   const char *missing;
+   int i;
+   int isky;
+   int isys;
+   int k;
+   int way;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( sets )/sizeof( sets[ 0 ] ) ); i++ ) {
+      missing = sets[ i ].missing;
+      for( isky = 0; isky < 2; isky++ ) {
+         for( isys = 0; isys < 2; isys++ ) {
+
+/* The Epoch and the observer are each put into one of the two Frames, and so
+   is the zero value of UseDefs. */
+            for( k = 0; k < 8; k++ ) {
+               sf = sky( skies[ isky ], ( k & 1 ) ? "UseDefs=0" : "UseDefs=1" );
+               bf = bare_body( systems[ isys ],
+                               ( k & 1 ) ? "UseDefs=1" : "UseDefs=0" );
+               if( sets[ i ].epoch ) {
+                  set_all( ( k & 2 ) ? (AstObject *) sf : (AstObject *) bf,
+                           sets[ i ].epoch );
+               }
+               if( sets[ i ].obs ) {
+                  set_all( ( k & 4 ) ? (AstObject *) sf : (AstObject *) bf,
+                           sets[ i ].obs );
+               }
+               for( way = 0; way < 4; way++ ) {
+                  snprintf( what, sizeof( what ), "UseDefs %d %d %d %d %d", i,
+                            isky, isys, k, way );
+                  map = ( way == 0 ) ? convert( sf, bf ) :
+                        ( way == 1 ) ? convert( bf, sf ) :
+                        ( way == 2 ) ? find( sf, bf, &frm ) :
+                                       find( bf, sf, &frm );
+                  check( what, map != NULL, missing == NULL, 0.0 );
+                  if( missing ) {
+                     check( what, strstr( errors, missing ) != NULL, 1, 0.0 );
+                     check_error( what, AST__NOVAL );
+                  } else {
+                     check_error( what, 0 );
+                  }
+               }
+            }
+         }
+      }
+   }
+   astEnd;
+}
+
+/* A FrameSet that holds an image in both kinds of coordinates. */
+static void test_surface_frameset( void ) {
+   static const double scale = 5.0/3600.0*D2R;
+   AstBodyFrame *bf;
+   AstFrameSet *cvt;
+   AstFrameSet *fs;
+   AstSkyFrame *sf;
+   const double x[ 2 ] = { 30.0, -20.0 };
+   const char *const skies[] = { "ICRS", "HPR", "GALACTIC", "FK5", "HPC" };
+   double dir[ 2 ];
+   double lon0[ 2 ];
+   double out[ 2 ];
+   double pos[ 2 ];
+   double shift;
+   double want[ 2 ];
+   int i;
+   int isys;
+
+   astBegin;
+   for( isys = 0; isys < 2; isys++ ) {
+      sf = sky_at( "HPC", GROUND );
+      bf = body( systems[ isys ], GROUND );
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, 1, astZoomMap( 2, scale, " " ), sf );
+      cvt = astConvert( sf, bf, " " );
+      check( "FrameSet", cvt != NULL, 1, 0.0 );
+      if( !cvt ) continue;
+      astAddFrame( fs, 2, cvt, bf );
+
+/* Change the system of the SkyFrame. The two Frames still agree. */
+      transform( (AstMapping *) fs, 2, x, 2, pos );
+      for( i = 0; i < 5; i++ ) {
+         astSetI( fs, "Current", 2 );
+         astSetC( fs, "System", skies[ i ] );
+         transform( (AstMapping *) fs, 2, x, 2, dir );
+         transform( convert( astGetFrame( fs, 2 ), astGetFrame( fs, 3 ) ), 2,
+                    dir, 2, want );
+         astSetI( fs, "Current", 3 );
+         transform( (AstMapping *) fs, 2, x, 2, out );
+         check_same( skies[ i ], out, pos, 1.0E-9 );
+         check_same( skies[ i ], want, pos, 1.0E-9 );
+      }
+
+/* Change the system of the BodyFrame, and change it back. */
+      shift = remainder( ( CARR( 3 ) - STON( 3 ) )*D2R, 2.0*AST__DPI );
+      lon0[ 0 ] = pos[ 0 ] + ( isys ? shift : -shift );
+      lon0[ 1 ] = pos[ 1 ];
+      astSetC( fs, "System", systems[ 1 - isys ] );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      check_same( "System", out, lon0, 1.0E-7 );
+      astSetI( fs, "Current", 2 );
+      transform( (AstMapping *) fs, 2, x, 2, dir );
+      check( "System", dir[ 0 ], x[ 0 ]*scale, 1.0E-12 );
+      check( "System", dir[ 1 ], x[ 1 ]*scale, 1.0E-12 );
+      transform( convert( astGetFrame( fs, 2 ), astGetFrame( fs, 3 ) ), 2, dir,
+                 2, want );
+      check_same( "System", want, out, 1.0E-9 );
+      astSetI( fs, "Current", 3 );
+      astSetC( fs, "System", systems[ isys ] );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      check_same( "System", out, pos, 1.0E-9 );
+
+/* A new Epoch for the BodyFrame leaves each feature where it was. Its
+   Stonyhurst longitude is then that at the new date. */
+      set_all( (AstObject *) fs, LATER );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      transform( convert( bf, astGetFrame( fs, 3 ) ), 2, pos, 2, want );
+      check_same( "Epoch", out, want, 1.0E-9 );
+      check( "Epoch", fabs( remainder( out[ 0 ] - pos[ 0 ], 2.0*AST__DPI ) ) >
+                      0.1, isys, 0.0 );
+      set_all( (AstObject *) fs, EPOCH );
+
+/* A new Epoch for the SkyFrame moves the image with the Sun on the sky, as
+   when there is another SkyFrame in place of the BodyFrame. No pixel moves on
+   the Sun. */
+      astSetI( fs, "Current", 2 );
+      set_all( (AstObject *) fs, LATER );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      check_same( "Epoch", out, dir, 1.0E-12 );
+      astSetI( fs, "Current", 3 );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      check_same( "Epoch", out, pos, 1.0E-9 );
+   }
+   check_error( "FrameSet", 0 );
+   astEnd;
+}
+
+/* If a BodyFrame has no date or observer of its own, the Frame returned by
+   astFindFrame has those that were used. If that Frame is put into a FrameSet,
+   the FrameSet stays right when the system of the Frame is changed. */
+static void test_found_frameset( void ) {
+   const double x[ 2 ] = { 30.0, -20.0 };
+   AstFrame *frm;
+   AstFrameSet *found;
+   AstFrameSet *fs;
+   AstSkyFrame *hpc;
+   double out[ 2 ];
+   double want[ 2 ];
+   int isys;
+
+   astBegin;
+   for( isys = 0; isys < 2; isys++ ) {
+      hpc = sky_at( "HPC", CRAFT );
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, 1, astZoomMap( 2, 5.0/3600.0*D2R, " " ), hpc );
+      found = astFindFrame( hpc, bare_body( systems[ isys ], "UseDefs=1" ),
+                            "" );
+      check( "found", found != NULL, 1, 0.0 );
+      if( !found ) continue;
+      frm = astGetFrame( found, AST__CURRENT );
+      check_observation( "found", frm, hpc );
+      astAddFrame( fs, 2, found, frm );
+      transform( astGetMapping( fs, 1, 2 ), 2, x, 2, out );
+      transform( convert( hpc, bare_body( systems[ 1 - isys ], "UseDefs=1" ) ),
+                 2, out, 2, want );
+      check( "found", want[ 0 ] != AST__BAD, 1, 0.0 );
+      astSetC( fs, "System", systems[ 1 - isys ] );
+      transform( (AstMapping *) fs, 2, x, 2, out );
+      check_same( "found", out, want, 1.0E-9 );
+   }
+   check_error( "found", 0 );
+   astEnd;
+}
+
 /* Labels, symbols, titles and formatted values. */
 static void test_text( void ) {
-   static const char *const systems[ 2 ] = { "FIXED", "STONYHURST" };
    AstBodyFrame *bf;
    AstBodyFrame *ston;
    AstFrame *frm;
@@ -898,7 +2332,7 @@ static void test_regions( void ) {
    astTranN( reg, 1, 2, 1, pos, 1, 2, 1, out );
    check( "vertices", out[ 0 ] == AST__BAD, 1, 0.0 );
 
-/* A SkyFrame Region cannot be compared with one on a body. */
+/* A Region on the sky cannot be compared with one on a body. */
    check( "astOverlap", astOverlap( region( 0, bf ),
                                     region( 0, astSkyFrame( " " ) ) ), 0,
           0.0 );
@@ -934,25 +2368,68 @@ static AstFrameSet *image( void *frm, int tan ) {
    return fs;
 }
 
-/* Check that no conversion exists between two Frames. */
-static void check_apart( const char *what, void *a, void *b ) {
-   check( what, astConvert( a, b, " " ) == NULL, 1, 0.0 );
-   check( what, astConvert( b, a, " " ) == NULL, 1, 0.0 );
-   check( what, astConvert( a, b, "BODY,SKY," ) == NULL, 1, 0.0 );
-   check( what, astFindFrame( a, b, " " ) == NULL, 1, 0.0 );
-   check( what, astFindFrame( b, a, " " ) == NULL, 1, 0.0 );
+/* Check whether conversions exist between two Frames. */
+static void check_related( const char *what, void *a, void *b, int related ) {
+   check( what, astConvert( a, b, " " ) != NULL, related, 0.0 );
+   check( what, astConvert( b, a, " " ) != NULL, related, 0.0 );
+   check( what, astConvert( a, b, "BODY,SKY," ) != NULL, related, 0.0 );
+   check( what, astFindFrame( a, b, " " ) != NULL, related, 0.0 );
+   check( what, astFindFrame( b, a, " " ) != NULL, related, 0.0 );
    check_error( what, 0 );
 }
 
-/* Positions on a body are not directions on the sky. */
+/* Check that a Region on a body cannot be used together with one on the sky.
+   Neither describes all the positions of the other, since half of the body is
+   hidden and most of the sky is not on its disc. */
+static void check_regions_apart( const char *what, AstRegion *body_reg,
+                                 AstRegion *sky_reg ) {
+   AstKeyMap *coords;
+   AstKeyMap *list;
+   AstRegion *reg1;
+   AstRegion *reg2;
+   int i;
+
+   for( i = 0; i < 2; i++ ) {
+      reg1 = i ? body_reg : sky_reg;
+      reg2 = i ? sky_reg : body_reg;
+      check( what, astOverlap( reg1, reg2 ), 0, 0.0 );
+      check_error( what, 0 );
+      check( what, astCmpRegion( reg1, reg2, AST__AND, " " ) == NULL, 1, 0.0 );
+      check_error( what, AST__INTRD );
+      coords = astKeyMap( " " );
+      astMapPut0A( coords, AST__STCVALUE, reg2, NULL );
+      check( what, astStcSearchLocation( reg1, 1, &coords, " " ) == NULL, 1,
+             0.0 );
+      check_error( what, AST__STCKEY );
+      list = astKeyMap( " " );
+      astMapPut0A( list, "AREA", reg1, NULL );
+      astMapPut0A( list, "COORDS", reg2, NULL );
+      check( what, astWrite( astStcsChan( NULL, NULL, " " ), list ), 0, 0.0 );
+      check_error( what, 0 );
+   }
+}
+
+/* Positions on a body are not directions on the sky. One can be converted to
+   the other if the system of the SkyFrame is known, but not if it is not, and
+   nothing that needs a direction on the sky accepts a position on a body in
+   its place. */
 static void test_sky( void ) {
-   static const char *const skies[] = {
-      "System=ICRS", "System=HPC", "System=UNKNOWN", "System=HPR,Domain=BODY",
-      "Domain=BODY", "System=AZEL,AlignSystem=AZEL", "SkyRefIs=Origin"
+   static const struct {
+      const char *settings;
+      int known;                             /* Is the system known? */
+      int domain;                            /* Is there a Domain? */
+   } skies[] = {
+      { "System=ICRS", 1, 0 }, { "System=HPC", 1, 0 },
+      { "System=UNKNOWN", 0, 0 }, { "System=HPR,Domain=BODY", 1, 1 },
+      { "Domain=BODY", 1, 1 }, { "System=AZEL,AlignSystem=AZEL", 1, 0 },
+      { "SkyRefIs=Origin", 1, 0 }, { "System=UNKNOWN,Domain=BODY", 0, 1 }
    };
-   static const char *const bodies[] = {
-      "UseDefs=1", "System=STONYHURST", "Domain=SKY",
-      "System=STONYHURST,AlignSystem=STONYHURST"
+   static const struct {
+      const char *settings;
+      int domain;
+   } bodies[] = {
+      { "UseDefs=1", 0 }, { "System=STONYHURST", 0 }, { "Domain=SKY", 1 },
+      { "System=STONYHURST,AlignSystem=STONYHURST", 0 }
    };
    AstBodyFrame *bf;
    AstFrame *any;
@@ -964,47 +2441,61 @@ static void test_sky( void ) {
    AstRegion *reg;
    char what[ 200 ];
    int i;
+   int ok;
+   int ok_body;
+   int ok_sky;
    int j;
 
    astBegin;
    spec = astSpecFrame( " " );
    for( i = 0; i < (int)( sizeof( skies )/sizeof( skies[ 0 ] ) ); i++ ) {
       for( j = 0; j < (int)( sizeof( bodies )/sizeof( bodies[ 0 ] ) ); j++ ) {
-         snprintf( what, sizeof( what ), "%s and %s", skies[ i ],
-                   bodies[ j ] );
+         snprintf( what, sizeof( what ), "%s and %s", skies[ i ].settings,
+                   bodies[ j ].settings );
          sf = astSkyFrame( EPOCH );
-         set_all( (AstObject *) sf, skies[ i ] );
-         bf = body( "FIXED", bodies[ j ] );
-         check_apart( what, sf, bf );
+         set_all( (AstObject *) sf, skies[ i ].settings );
+         bf = body( "FIXED", bodies[ j ].settings );
+
+/* Two Frames that each have a value for the Domain are only related if it is
+   the same value. */
+         ok = skies[ i ].known && !( skies[ i ].domain && bodies[ j ].domain );
+         check_related( what, sf, bf, ok );
          check_text( what, astGetC( sf, "Class" ), "SkyFrame" );
+         check_text( what, astGetC( bf, "Class" ), "BodyFrame" );
 
 /* Held in other Objects. */
-         check_apart( what, astCmpFrame( sf, spec, " " ),
-                      astCmpFrame( bf, spec, " " ) );
-         check_apart( what, astCmpFrame( spec, sf, " " ),
-                      astCmpFrame( bf, spec, " " ) );
-         check_apart( what, astCmpFrame( sf, sf, " " ),
-                      astCmpFrame( bf, bf, " " ) );
-         check_apart( what, image( sf, 0 ), bf );
-         check_apart( what, sf, image( bf, 0 ) );
-         check_apart( what, region( 0, sf ), bf );
-         check_apart( what, sf, region( 0, bf ) );
-         check_apart( what, region( 0, sf ), region( 0, bf ) );
-         check_apart( what, astCmpFrame( region( 0, sf ), spec, " " ),
-                      astCmpFrame( bf, spec, " " ) );
+         check_related( what, astCmpFrame( sf, spec, " " ),
+                        astCmpFrame( bf, spec, " " ), ok );
+         check_related( what, astCmpFrame( spec, sf, " " ),
+                        astCmpFrame( bf, spec, " " ), ok );
+         check_related( what, astCmpFrame( sf, sf, " " ),
+                        astCmpFrame( bf, bf, " " ), ok );
+         check_related( what, image( sf, 0 ), bf, ok );
+         check_related( what, sf, image( bf, 0 ), ok );
+         check_related( what, region( 0, sf ), bf, ok );
+         check_related( what, sf, region( 0, bf ), ok );
+         check_related( what, region( 0, sf ), region( 0, bf ), ok );
+         check_related( what, astCmpFrame( region( 0, sf ), spec, " " ),
+                        astCmpFrame( bf, spec, " " ), ok );
 
-/* The search of a CmpFrame for either. */
+/* The search of a CmpFrame for either. A CmpFrame does not have the Domain of
+   one of its components. */
          astSetI( sf, "MaxAxes", 3 );
          astSetI( bf, "MaxAxes", 3 );
+         ok_sky = skies[ i ].known && !skies[ i ].domain;
+         ok_body = skies[ i ].known && !bodies[ j ].domain;
          check( what, astFindFrame( astCmpFrame( bf, spec, " " ), sf, " " )
-                == NULL, 1, 0.0 );
+                != NULL, ok_sky, 0.0 );
          check( what, astFindFrame( astCmpFrame( spec, bf, " " ), sf, " " )
-                == NULL, 1, 0.0 );
+                != NULL, ok_sky, 0.0 );
          check( what, astFindFrame( astCmpFrame( sf, spec, " " ), bf, " " )
-                == NULL, 1, 0.0 );
+                != NULL, ok_body, 0.0 );
          check( what, astFindFrame( astCmpFrame( spec, sf, " " ), bf, " " )
-                == NULL, 1, 0.0 );
+                != NULL, ok_body, 0.0 );
          check_error( what, 0 );
+
+/* Regions. */
+         check_regions_apart( what, region( 0, bf ), region( 1, sf ) );
       }
    }
 
@@ -1055,7 +2546,7 @@ static void test_frameset( void ) {
    double lon0;
 
    astBegin;
-   shift = remainder( ( cases[ 1 ].carr - cases[ 1 ].ston )*D2R,
+   shift = remainder( ( CARR( 1 ) - STON( 1 ) )*D2R,
                       2.0*AST__DPI );
    fs = image( body( "FIXED", CRAFT ), 0 );
    astTran2( fs, 1, &x, &y, 1, &lon0, &lat0 );
@@ -1579,6 +3070,18 @@ int main( void ) {
    test_systems();
    test_usedefs();
    test_axes();
+   test_surface();
+   test_centre();
+   test_continuous();
+   test_surface_edges();
+   test_observation();
+   test_default_epoch();
+   test_found();
+   test_prefer();
+   test_pictures();
+   test_surface_usedefs();
+   test_surface_frameset();
+   test_found_frameset();
    test_text();
    test_sphere();
    test_regions();

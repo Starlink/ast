@@ -5486,7 +5486,11 @@ f     AST_TEST
 *        the Epoch or the distance from the Sun to the observer is required
 *        but has not been assigned a value explicitly. The distance is given
 *        by SunObsDist or, if none of SunObsLon, SunObsLat and SunObsDist has
-*        been assigned a value, by ObsLon and ObsLat.
+*        been assigned a value, by ObsLon and ObsLat. Aligning a BodyFrame with
+*        any other SkyFrame always requires the Epoch and the whole position of
+*        the observer, given by SunObsLon, SunObsLat and SunObsDist or by
+*        ObsLon and ObsLat. An error is then reported if UseDefs is zero in
+*        either of the two Frames and a value has been assigned in neither.
 *     SpecFrame
 *        If UseDefs is zero, an error is reported when aligning SpecFrames
 *        if any of the following attributes are required but have not been

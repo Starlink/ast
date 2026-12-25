@@ -57,9 +57,36 @@ f     AST_BODYFRAME
 *     the body is seen from the outside. Offset coordinates (see attribute
 *     SkyRefIs) are not supported.
 *
-*     A BodyFrame and a SkyFrame describe different things. No conversion is
-*     available between them, even though the BodyFrame class inherits from
-*     the SkyFrame class.
+*     A BodyFrame and a SkyFrame describe different things, even though the
+*     BodyFrame class inherits from the SkyFrame class. The Mapping between
+c     them, which is found by astConvert or astFindFrame,
+f     them, which is found by AST_CONVERT or AST_FINDFRAME,
+*     gives the position of the feature that is seen in a given direction,
+*     or the direction in which a given feature is seen. It is available for a
+*     SkyFrame with any System except "Unknown". It gives the value AST__BAD
+*     for a direction that is not towards the disc of the Sun, and for a
+*     position on the far side, which the observer cannot see.
+*
+*     This Mapping depends on the date of the observation, on the position of
+*     the observer and on the radius of the Sun (see attribute SunRadius). The
+*     values set in the SkyFrame are the ones that decide which point on the
+*     Sun is seen in a given direction. The date and the position of the
+*     observer that are set in the BodyFrame have a different purpose. They
+*     decide the date for which the Stonyhurst longitude of that point is
+*     wanted, so they have no effect on Carrington longitudes. Any of the
+*     three that is set in only one of the two Frames is used for both
+*     purposes.
+*
+c     The Frames in a FrameSet returned by astConvert are copies of those
+f     The Frames in a FrameSet returned by AST_CONVERT are copies of those
+*     supplied, so a BodyFrame that has no date or observer of its own still
+*     has none, even though the Mapping used those of the SkyFrame. If it is
+*     then added to another FrameSet, any later change to its System uses the
+*     default date and observer, and so gives the wrong longitude. To avoid
+*     this, set the date and the observer in the BodyFrame first, or use it as
+c     the template for astFindFrame and add the Frame which that finds instead.
+f     the template for AST_FINDFRAME and add the Frame which that finds instead.
+*     The Frame found has the values that were used.
 
 *  Inheritance:
 *     The BodyFrame class inherits from the SkyFrame class.
@@ -101,6 +128,10 @@ f     The BodyFrame class does not define any new routines beyond those
 *  History:
 *     24-DEC-2026 (TIMJ):
 *        Original version.
+*     24-DEC-2026 (TIMJ):
+*        Match, SubFrame: convert between directions on the sky, described by
+*        a SkyFrame, and positions on the surface of a body. Added
+*        astBodyVersusSky.
 *class--
 
 *  Implementation Notes:
@@ -109,6 +140,12 @@ f     The BodyFrame class does not define any new routines beyond those
 *     of a BodyFrame to that system, and a conversion is one of these Mappings
 *     followed by the inverse of another. A new system needs only a new case
 *     in that function.
+*
+*     Every conversion between a SkyFrame and a BodyFrame goes through
+*     astrometric ICRS directions and then the "FIXED" system. The FromSky
+*     function returns the Mapping between these two. It and the Meridian and
+*     ObsDistance functions are the only ones that use the ephemeris of a
+*     particular body.
 */
 
 /* Module Macros. */
@@ -135,6 +172,9 @@ f     The BodyFrame class does not define any new routines beyond those
 #define EARTHOBS(frame) ( !SUNOBS( frame ) && astTestObsLon( frame ) && \
                           astTestObsLat( frame ) )
 
+/* Has a position been given for the observer in either of these ways? */
+#define HASOBS(frame) ( SUNOBS( frame ) || EARTHOBS( frame ) )
+
 /* Two observations are at the same time if their Epochs differ by less than
    EPOCH_TOL, in days, and if their distances from the Sun differ by less than
    DIST_TOL, in metres, which light covers in about the same time. The Sun
@@ -158,10 +198,13 @@ f     The BodyFrame class does not define any new routines beyond those
 #include "cmpmap.h"              /* Compound Mappings */
 #include "permmap.h"             /* Coordinate permutation Mappings */
 #include "shiftmap.h"            /* Change of origin Mappings */
+#include "slamap.h"              /* Celestial coordinate Mappings */
 #include "unitmap.h"             /* Unit Mappings */
 #include "skyframe.h"            /* Celestial coord systems (parent class) */
+#include "region.h"              /* Regions within Frames */
 #include "bodyframe.h"           /* Interface definition for this class */
 #include "pal.h"                 /* PAL library */
+#include "erfam.h"               /* ERFA constants */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -243,7 +286,9 @@ AstBodyFrame *astBodyFrameId_( const char *, ... );
 
 /* Prototypes for Private Member Functions. */
 /* ======================================== */
+static AstMapping *FromSky( AstBodyFrame *, int * );
 static AstMapping *MakeMapping( AstBodyFrame *, AstBodyFrame *, AstSystemType, int * );
+static AstMapping *SkyToBody( AstSkyFrame *, AstBodyFrame *, int * );
 static AstMapping *ToFixed( AstBodyFrame *, int * );
 static AstMapping *ToSystem( AstBodyFrame *, AstSystemType, int * );
 static AstObject *Cast( AstObject *, AstObject *, int * );
@@ -259,7 +304,9 @@ static const char *GetLabel( AstFrame *, int, int * );
 static const char *GetSymbol( AstFrame *, int, int * );
 static const char *GetTitle( AstFrame *, int * );
 static const char *SystemString( AstFrame *, AstSystemType, int * );
+static double Meridian( AstBodyFrame *, int * );
 static double ObsDistance( AstBodyFrame *, int * );
+static int CrossMatch( AstFrame *, AstFrame *, const int *, const int *, AstMapping **, AstFrame **, int * );
 static int GetDirection( AstFrame *, int, int * );
 static int GetNegLon( AstSkyFrame *, int * );
 static int Match( AstFrame *, AstFrame *, int, int **, int **, AstMapping **, AstFrame **, int * );
@@ -270,7 +317,8 @@ static void Dump( AstObject *, AstChannel *, int * );
 static void Overlay( AstFrame *, const int *, AstFrame *, int * );
 static void SetAttrib( AstObject *, const char *, int * );
 static void SetSkyRefIs( AstSkyFrame *, int, int * );
-static void VerifyAttrs( AstBodyFrame *, int * );
+static void TakeObservation( AstSkyFrame *, AstSkyFrame *, int * );
+static void VerifyAttrs( AstBodyFrame *, int, int * );
 
 static const char *GetBody( AstBodyFrame *, int * );
 static int TestBody( AstBodyFrame *, int * );
@@ -279,6 +327,107 @@ static void SetBody( AstBodyFrame *, const char *, int * );
 
 /* Member functions. */
 /* ================= */
+int astBodyVersusSky_( AstFrame *frame1, AstFrame *frame2, int *status ) {
+/*
+*+
+*  Name:
+*     astBodyVersusSky
+
+*  Purpose:
+*     See if matching two Frames would match a body with the sky.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int astBodyVersusSky( AstFrame *frame1, AstFrame *frame2 )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     A direction on the sky can be converted to a position on the surface of
+*     a body, so the axes of a SkyFrame can be matched with those of a
+*     BodyFrame. But the two describe different things, so this should only be
+*     done if there is nothing better to match with either of them. This
+*     function counts the axes of each kind in each of two Frames, to see if
+*     there is.
+
+*  Parameters:
+*     frame1
+*        Pointer to the first Frame, which may be compound.
+*     frame2
+*        Pointer to the second Frame, which may be compound.
+
+*  Returned Value:
+*     AST__NOPAIR if either Frame has no axes of either kind.
+*     AST__NOBODY if both Frames have axes that belong to a SkyFrame, but
+*     neither has any that belong to a BodyFrame.
+*     AST__UNLIKE if one Frame has more axes that belong to a BodyFrame than
+*     the other, but fewer that belong to any other sort of SkyFrame. Not all
+*     of them can then be matched with axes of their own kind.
+*     AST__LIKE otherwise.
+
+*  Notes:
+*     -  A value of AST__NOPAIR will be returned if this function is invoked
+*     with the global error status set, or if it should fail for any reason.
+*-
+*/
+
+/* Local Variables: */
+   AstFrame *frame;              /* Frame being inspected */
+   AstFrame *primary;            /* Primary Frame underlying an axis */
+   AstFrame *region_frame;       /* Frame encapsulated by a Region */
+   int axis;                     /* Index of axis */
+   int i;                        /* Index of Frame */
+   int naxes;                    /* Number of axes in the Frame */
+   int nbody[ 2 ];               /* Number of axes on a body in each Frame */
+   int nsky[ 2 ];                /* Number of axes on the sky in each Frame */
+   int primary_axis;             /* Index of axis in the primary Frame */
+
+/* Check the global error status. */
+   if ( !astOK ) return AST__NOPAIR;
+
+/* Count the axes of each kind in each Frame. */
+   for( i = 0; i < 2; i++ ) {
+      frame = i ? frame2 : frame1;
+      nbody[ i ] = 0;
+      nsky[ i ] = 0;
+      naxes = astGetNaxes( frame );
+      for( axis = 0; axis < naxes && astOK; axis++ ) {
+         astPrimaryFrame( frame, axis, &primary, &primary_axis );
+
+/* A Region is a primary Frame. Look at the Frame that it encapsulates. */
+         while( astOK && astIsARegion( primary ) ) {
+            region_frame = astGetRegionFrame( primary );
+            (void) astAnnul( primary );
+            astPrimaryFrame( region_frame, primary_axis, &primary,
+                             &primary_axis );
+            region_frame = astAnnul( region_frame );
+         }
+
+         if( astIsABodyFrame( primary ) ) {
+            nbody[ i ]++;
+         } else if( astIsASkyFrame( primary ) ) {
+            nsky[ i ]++;
+         }
+         primary = astAnnul( primary );
+      }
+   }
+
+/* Compare the two. */
+   if( !astOK || nbody[ 0 ] + nsky[ 0 ] == 0 || nbody[ 1 ] + nsky[ 1 ] == 0 ) {
+      return AST__NOPAIR;
+   } else if( nbody[ 0 ] == 0 && nbody[ 1 ] == 0 ) {
+      return AST__NOBODY;
+   } else if( ( nbody[ 0 ] > nbody[ 1 ] && nsky[ 0 ] < nsky[ 1 ] ) ||
+              ( nbody[ 0 ] < nbody[ 1 ] && nsky[ 0 ] > nsky[ 1 ] ) ) {
+      return AST__UNLIKE;
+   }
+   return AST__LIKE;
+}
+
 static AstObject *Cast( AstObject *this, AstObject *obj, int *status ) {
 /*
 *  Name:
@@ -382,6 +531,158 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
    }
 }
 
+static int CrossMatch( AstFrame *target, AstFrame *template,
+                       const int *target_axes, const int *template_axes,
+                       AstMapping **map, AstFrame **result, int *status ) {
+/*
+*  Name:
+*     CrossMatch
+
+*  Purpose:
+*     Match a position on a body with a direction on the sky.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     int CrossMatch( AstFrame *target, AstFrame *template,
+*                     const int *target_axes, const int *template_axes,
+*                     AstMapping **map, AstFrame **result, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function does the work of astSubFrame for the case where one of the
+*     target and the template describes positions on a body and the other
+*     describes directions on the sky. The result is a new Frame of the same
+*     class as the template.
+*
+*     The result has the attributes that are set in the template. If the
+*     template has no value for the Epoch, the observer or the radius of the
+*     body, the result takes the value that is set in the target. No other
+*     attribute of the target means the same thing in the result, so none is
+*     transferred. That includes the Domain, since it says what the target
+*     describes.
+
+*  Parameters:
+*     target
+*        Pointer to the target Frame. This may be compound.
+*     template
+*        Pointer to the template Frame. This must be a BodyFrame if the
+*        selected target axes belong to a SkyFrame, and a SkyFrame if they
+*        belong to a BodyFrame.
+*     target_axes
+*        Pointer to an array holding the indices of the two target axes that
+*        correspond to the axes of the result. They must be the two axes of a
+*        single primary Frame.
+*     template_axes
+*        Pointer to an array holding the indices of the two template axes that
+*        correspond to the axes of the result.
+*     map
+*        Address of a location to receive a pointer to the returned Mapping,
+*        from the axes of the target to those of the result.
+*     result
+*        Address of a location to receive a pointer to the result Frame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A non-zero value is returned if coordinate conversion is possible.
+*     Otherwise zero is returned, and *map and *result are returned as NULL
+*     (but this will not in itself result in an error condition).
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstBodyFrame *body;           /* Whichever Frame describes the body */
+   AstFrame *picked;             /* The selected axes of the target */
+   AstMapping *map1;             /* Mapping from target to selected axes */
+   AstMapping *map2;             /* Mapping from selected axes to result */
+   AstSkyFrame *sky;             /* Whichever Frame describes the sky */
+   const int perm[ 2 ] = { 1, 0 }; /* Axis permutation */
+   int fromsky;                  /* Is the target on the sky? */
+   int match;                    /* Coordinate conversion is possible? */
+
+/* Initialise the returned values. */
+   *map = NULL;
+   *result = NULL;
+   match = 0;
+
+/* Check the global error status. */
+   if ( !astOK ) return match;
+
+/* Extract the selected axes from the target. This gives a copy of the
+   SkyFrame or BodyFrame to which they belong. */
+   map1 = NULL;
+   map2 = NULL;
+   picked = NULL;
+   if( astSubFrame( target, NULL, 2, target_axes, NULL, &map1, &picked ) ) {
+      fromsky = ISSKY( picked );
+
+/* Create the result, with its longitude axis in the same place, and give it
+   the attributes of the template. This does not include UseDefs. */
+      *result = fromsky ? (AstFrame *) astBodyFrame( "", status ) :
+                          (AstFrame *) astSkyFrame( "", status );
+      if( astGetLonAxis( (AstSkyFrame *) picked ) == 1 ) {
+         astPermAxes( *result, perm );
+      }
+      astOverlay( template, template_axes, *result );
+      if( !astGetUseDefs( template ) ) astSetUseDefs( *result, 0 );
+
+/* Let each Frame provide any description of the observation that the other
+   does not have. */
+      sky = (AstSkyFrame *) ( fromsky ? picked : *result );
+      body = (AstBodyFrame *) ( fromsky ? *result : picked );
+      TakeObservation( sky, (AstSkyFrame *) body, status );
+      TakeObservation( (AstSkyFrame *) body, sky, status );
+
+/* If neither has an Epoch, both should use the same default. That of a
+   SkyFrame depends on its System. */
+      if( !astTestEpoch( body ) && astGetEpoch( body ) != astGetEpoch( sky ) &&
+          astGetUseDefs( body ) ) astSetEpoch( body, astGetEpoch( sky ) );
+
+/* Get the Mapping between them. */
+      map2 = SkyToBody( sky, body, status );
+      if( map2 && !fromsky ) astInvert( map2 );
+
+/* Join it to the Mapping that selects the axes of the target. */
+      if( astOK && map2 ) {
+         *map = (AstMapping *) astCmpMap( map1, map2, 1, "", status );
+         match = 1;
+
+/* If this is the first of the two matches made by astConvert, the result will
+   be matched with a Frame that is the same except that it may have no value
+   for the Epoch or the observer. These would have default values, but the
+   values used here should also be used for that Frame. No such value is needed
+   if the two are aligned in the system that they share. */
+         if( astGetFrameFlags( template ) & ( AST__TOFLAG | AST__FROMFLAG ) ) {
+            astSetAlignSystem( *result, astGetSystem( *result ) );
+         }
+      }
+   }
+
+/* Free resources. */
+   if( map1 ) map1 = astAnnul( map1 );
+   if( map2 ) map2 = astAnnul( map2 );
+   if( picked ) picked = astAnnul( picked );
+
+/* If an error occurred or no match was found, annul the returned objects and
+   reset the returned result. */
+   if ( !astOK || !match ) {
+      if( *map ) *map = astAnnul( *map );
+      if( *result ) *result = astAnnul( *result );
+      match = 0;
+   }
+
+/* Return the result. */
+   return match;
+}
+
 static const char *FindBody( const char *name, int *status ) {
 /*
 *  Name:
@@ -428,6 +729,119 @@ static const char *FindBody( const char *name, int *status ) {
       if( astChrMatch( bodies[ i ], name ) ) return bodies[ i ];
    }
    return NULL;
+}
+
+static AstMapping *FromSky( AstBodyFrame *this, int *status ) {
+/*
+*  Name:
+*     FromSky
+
+*  Purpose:
+*     Get the Mapping from directions on the sky to positions on a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     AstMapping *FromSky( AstBodyFrame *this, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the Mapping from astrometric ICRS directions to
+*     coordinates in the "FIXED" system, for the observer, the Epoch and the
+*     radius of the body that are described by a BodyFrame.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame. Its System is not used.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Pointer to the Mapping. Its inputs are (RA,Dec) and its outputs are
+*     (longitude,latitude), in radians, whatever the order of the axes of the
+*     BodyFrame.
+
+*  Notes:
+*     -  The position of the observer is the one that defines helioprojective
+*     coordinates in a SkyFrame, and the rotation of the Sun is the one that
+*     defines Stonyhurst longitudes. So the centre of the disc in the first of
+*     these is always the point of the second that is below the observer.
+*     -  The HSURF conversion needs the vector from the Sun, where it was when
+*     the light left it, to the observer. The vector used is that between the
+*     positions of the Sun and the observer at the Epoch, as for
+*     helioprojective coordinates. The Sun moves by no more than about 0.01
+*     arcseconds, as seen by the observer, while the light is travelling.
+*     -  Longitudes run from 180 degrees below that of the point which is below
+*     the observer to 180 degrees above it, so that they change smoothly over
+*     the whole of the side that can be seen. They may be outside the normal
+*     range.
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstMapping *result;           /* Returned Mapping */
+   AstShiftMap *shiftmap;        /* Shift of longitude */
+   AstSlaMap *slamap;            /* ICRS to longitude from "centre" */
+   double args[ 8 ];             /* Arguments for the HSURF conversion */
+   double centre;                /* Longitude of the centre of the disc */
+   double delay;                 /* Light travel time (days) */
+   double lon;                   /* Longitude in the range -PI to PI */
+   double mat[ 9 ];              /* ICRS to FIXED rotation matrix */
+   double meridian;              /* Longitude facing the Earth */
+   double *obs;                  /* Vector from the body to the observer */
+   double shift[ 2 ];            /* Shifts for longitude and latitude */
+
+/* Check the global error status. */
+   if ( !astOK ) return NULL;
+
+/* Check that all the values needed can be used. */
+   VerifyAttrs( this, 1, status );
+
+/* Get the position of the observer, and the orientation of the body at the
+   time when the light left its surface. The delay is that allowed for by
+   astSunMeridian. */
+   obs = args + 3;
+   astSunObserver( this, obs );
+   delay = ( ObsDistance( this, status ) - AST__SUNRAD )/ERFA_CMPS/ERFA_DAYSEC;
+   astSunOrient( astGetEpoch( this ) - delay, args, args + 1, args + 2 );
+   astBodyAxes( args[ 0 ], args[ 1 ], args[ 2 ], mat );
+   meridian = Meridian( this, status );
+   if( !astOK ) return NULL;
+
+/* Find the longitude of the point below the observer. Take the value nearest
+   to that of the meridian facing the Earth, so that Stonyhurst longitudes are
+   in their normal range there. */
+   lon = atan2( mat[ 3 ]*obs[ 0 ] + mat[ 4 ]*obs[ 1 ] + mat[ 5 ]*obs[ 2 ],
+                mat[ 0 ]*obs[ 0 ] + mat[ 1 ]*obs[ 1 ] + mat[ 2 ]*obs[ 2 ] );
+   centre = meridian + palDrange( lon - meridian );
+
+/* The conversion to the surface returns longitudes in the range -PI to PI.
+   Measure them from the point below the observer, so that the jump is on the
+   far side, and then add the longitude of that point. */
+   args[ 2 ] += centre;
+   args[ 6 ] = astGetSunRadius( this );
+   args[ 7 ] = args[ 6 ];
+   slamap = astSlaMap( 0, "", status );
+   astSlaAdd( slamap, "HSURF", 8, args );
+   shift[ 0 ] = centre;
+   shift[ 1 ] = 0.0;
+   shiftmap = astShiftMap( 2, shift, "", status );
+   result = (AstMapping *) astCmpMap( slamap, shiftmap, 1, "", status );
+
+/* Free resources. */
+   slamap = astAnnul( slamap );
+   shiftmap = astAnnul( shiftmap );
+
+/* If an error occurred, annul the returned Mapping. */
+   if( !astOK && result ) result = astAnnul( result );
+
+/* Return the result. */
+   return result;
 }
 
 static AstSystemType GetAlignSystem( AstFrame *this, int *status ) {
@@ -1316,22 +1730,25 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
 *  Implementation Notes:
 *     This implementation addresses the matching of a BodyFrame class object
 *     to any other class of Frame. A BodyFrame will match any class of BodyFrame
-*     (i.e. possibly from a derived class) but will not match a less specialised
-*     class of Frame. In particular it will not match a SkyFrame, so the method
-*     of the parent class cannot be used.
+*     (i.e. possibly from a derived class). If the target contains none, a
+*     BodyFrame will match a SkyFrame from which directions on the sky can be
+*     converted to positions on the body. It will not match any other class of
+*     Frame.
 */
 
 /* Local Variables: */
    AstFrame *frame0;             /* Primary Frame underlying the first axis */
    AstFrame *frame1;             /* Primary Frame underlying another axis */
    char *domain;                 /* Copy of the template Domain */
-   int axis0;                    /* Target axis for the first BodyFrame axis */
+   int axis0;                    /* Target axis for the first result axis */
    int axis1;                    /* Target axis for the second */
+   int fromsky;                  /* Do the target axes describe the sky? */
    int iaxis;                    /* Loop counter for target axes */
-   int iaxis0;                   /* Index of the first axis in its BodyFrame */
-   int iaxis1;                   /* Index of the second axis in its BodyFrame */
+   int iaxis0;                   /* Index of the first axis in its Frame */
+   int iaxis1;                   /* Index of the second axis in its Frame */
    int match;                    /* Coordinate conversion possible? */
    int preserve;                 /* Preserve the order of the target axes? */
+   int sky;                      /* Search for axes that describe the sky? */
    int swap;                     /* Swap the axes of the target? */
    int target_naxes;             /* Number of target axes */
 
@@ -1340,6 +1757,7 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
    *target_axes = NULL;
    *map = NULL;
    *result = NULL;
+   fromsky = 0;
    match = 0;
 
 /* Check the global error status. */
@@ -1361,24 +1779,28 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
    }
 
 /* Find the first axis of the target that belongs to a BodyFrame, and then the
-   other axis of the same BodyFrame. */
+   other axis of the same BodyFrame. If there is none, do the same for a
+   SkyFrame. */
    axis0 = -1;
    axis1 = -1;
    iaxis0 = 0;
-   frame0 = NULL;
-   for( iaxis = 0; match && astOK && iaxis < target_naxes && axis1 < 0;
-        iaxis++ ) {
-      astPrimaryFrame( target, iaxis, &frame1, &iaxis1 );
-      if( !frame0 && astIsABodyFrame( frame1 ) ) {
-         frame0 = astClone( frame1 );
-         axis0 = iaxis;
-         iaxis0 = iaxis1;
-      } else if( frame1 == frame0 ) {
-         axis1 = iaxis;
+   for( sky = 0; match && astOK && sky < 2 && axis1 < 0; sky++ ) {
+      frame0 = NULL;
+      for( iaxis = 0; astOK && iaxis < target_naxes && axis1 < 0; iaxis++ ) {
+         astPrimaryFrame( target, iaxis, &frame1, &iaxis1 );
+         if( !frame0 && ( sky ? ISSKY( frame1 ) :
+                                astIsABodyFrame( frame1 ) ) ) {
+            frame0 = astClone( frame1 );
+            axis0 = iaxis;
+            iaxis0 = iaxis1;
+            fromsky = sky;
+         } else if( frame1 == frame0 ) {
+            axis1 = iaxis;
+         }
+         frame1 = astAnnul( frame1 );
       }
-      frame1 = astAnnul( frame1 );
+      if( frame0 ) frame0 = astAnnul( frame0 );
    }
-   if( frame0 ) frame0 = astAnnul( frame0 );
    if( axis1 < 0 ) match = 0;
 
 /* Decide if the axes of the target need to be swapped to give those of the
@@ -1405,9 +1827,12 @@ static int Match( AstFrame *template, AstFrame *target, int matchsub,
    result Frame) with copies of the target axes in the required
    order. This process also overlays the template attributes on to the
    target Frame and returns a Mapping between the target and result
-   Frames which effects the required coordinate conversion. */
-         match = astSubFrame( target, template, 2, *target_axes,
-                              *template_axes, map, result );
+   Frames which effects the required coordinate conversion. The method of a
+   SkyFrame cannot do this for a BodyFrame. */
+         match = fromsky ? CrossMatch( target, template, *target_axes,
+                                       *template_axes, map, result, status ) :
+                           astSubFrame( target, template, 2, *target_axes,
+                                        *template_axes, map, result );
       }
    }
 
@@ -1509,6 +1934,49 @@ static AstSystemType MatchSystem( AstBodyFrame *target, AstFrame *template,
 
 /* Return the result. */
    return astOK ? align_sys : AST__BADSYSTEM;
+}
+
+static double Meridian( AstBodyFrame *this, int *status ) {
+/*
+*  Name:
+*     Meridian
+
+*  Purpose:
+*     Get the longitude of the meridian that faces the Earth.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     double Meridian( AstBodyFrame *this, int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the longitude, in the "FIXED" system, of the
+*     meridian that faces the Earth at the Epoch of a BodyFrame, as recorded
+*     by its observer.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The longitude in radians, in the range zero to 2.PI.
+
+*  Notes:
+*     -  A value of AST__BAD will be returned if this function is invoked with
+*     the global error status set, or if it should fail for any reason.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return AST__BAD;
+
+   return astSunMeridian( astGetEpoch( this ), ObsDistance( this, status ) );
 }
 
 static double ObsDistance( AstBodyFrame *this, int *status ) {
@@ -1795,6 +2263,133 @@ static void SetSkyRefIs( AstSkyFrame *this, int value, int *status ) {
    }
 }
 
+static AstMapping *SkyToBody( AstSkyFrame *sky, AstBodyFrame *body,
+                              int *status ) {
+/*
+*  Name:
+*     SkyToBody
+
+*  Purpose:
+*     Generate the Mapping from a SkyFrame to a BodyFrame.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     AstMapping *SkyToBody( AstSkyFrame *sky, AstBodyFrame *body,
+*                            int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function returns the Mapping that converts the coordinates of a
+*     SkyFrame into those of a BodyFrame. The direction is converted to a
+*     position in the "FIXED" system for the observer, Epoch and radius of
+*     the SkyFrame. That position is then converted to the system of the
+*     BodyFrame as if it came from another BodyFrame.
+
+*  Parameters:
+*     sky
+*        Pointer to the SkyFrame that describes the input coordinates. It
+*        should have a value for each of the Epoch, the observer and the
+*        radius that is set in either Frame (see TakeObservation).
+*     body
+*        Pointer to the BodyFrame that describes the output coordinates.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Pointer to the Mapping. Its inputs and outputs are in the order of the
+*     axes of the two Frames. NULL is returned, without error, if directions
+*     in the SkyFrame cannot be converted to ICRS.
+
+*  Notes:
+*     -  A NULL pointer will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstBodyFrame *seen;           /* Fixed coordinates seen by the observer */
+   AstFrame *frame;              /* ICRS Frame with values from "sky" */
+   AstMapping *map1;             /* Mapping to ICRS */
+   AstMapping *map2;             /* Mapping from ICRS to fixed coordinates */
+   AstMapping *map3;             /* Mapping from fixed coordinates to "body" */
+   AstMapping *result;           /* Returned Mapping */
+   AstMapping *tmpmap;           /* Temporary Mapping pointer */
+   AstPermMap *permmap;          /* Mapping that swaps two axes */
+   AstSkyFrame *icrs;            /* Template for ICRS */
+   const int icrs_axes[ 2 ] = { 0, 1 }; /* Axes of the ICRS template */
+   const int perm[ 2 ] = { 1, 0 }; /* Axis permutation */
+   int axes[ 2 ];                /* Longitude and latitude axes of "sky" */
+
+/* Check the global error status. */
+   if ( !astOK ) return NULL;
+
+/* Nothing is known about directions in an unknown system. */
+   if( astGetSystem( sky ) == AST__UNKNOWN ) return NULL;
+
+/* Initialise. */
+   map1 = NULL;
+   map3 = NULL;
+   result = NULL;
+
+/* Describe fixed coordinates on the same body, for the observation described
+   by the SkyFrame. If the SkyFrame has no Epoch, use its default value, which
+   depends on its System. */
+   seen = astBodyFrame( "", status );
+   if( astTestBody( body ) ) astSetBody( seen, astGetBody( body ) );
+   TakeObservation( (AstSkyFrame *) seen, sky, status );
+   if( astGetUseDefs( seen ) ) astSetEpoch( seen, astGetEpoch( sky ) );
+   map2 = FromSky( seen, status );
+
+/* Get the Mapping from the SkyFrame to ICRS (RA,Dec), as absolute coordinates
+   even if the SkyFrame describes offsets. */
+   icrs = astSkyFrame( "System=ICRS,AlignSystem=ICRS,SkyRefIs=Ignored",
+                       status );
+   axes[ 0 ] = astGetLonAxis( sky );
+   axes[ 1 ] = 1 - axes[ 0 ];
+   frame = NULL;
+   if( astSubFrame( sky, icrs, 2, axes, icrs_axes, &map1, &frame ) ) {
+
+/* Allow for a different system, or a different date, in the BodyFrame. */
+      map3 = MakeMapping( seen, body, astGetAlignSystem( body ), status );
+
+/* Join the three together. */
+      if( astOK ) {
+         tmpmap = (AstMapping *) astCmpMap( map1, map2, 1, "", status );
+         result = (AstMapping *) astCmpMap( tmpmap, map3, 1, "", status );
+         tmpmap = astAnnul( tmpmap );
+
+/* The result is a (longitude,latitude) pair. Swap them if the axes of the
+   BodyFrame are in the other order. */
+         if( astGetLonAxis( body ) == 1 ) {
+            permmap = astPermMap( 2, perm, 2, perm, NULL, "", status );
+            tmpmap = (AstMapping *) astCmpMap( result, permmap, 1, "",
+                                               status );
+            (void) astAnnul( result );
+            result = tmpmap;
+            permmap = astAnnul( permmap );
+         }
+      }
+   }
+
+/* Free resources. */
+   if( frame ) frame = astAnnul( frame );
+   if( map1 ) map1 = astAnnul( map1 );
+   if( map2 ) map2 = astAnnul( map2 );
+   if( map3 ) map3 = astAnnul( map3 );
+   icrs = astAnnul( icrs );
+   seen = astAnnul( seen );
+
+/* If an error occurred, annul the returned Mapping. */
+   if( !astOK && result ) result = astAnnul( result );
+
+/* Return the result. */
+   return result;
+}
+
 static int SubFrame( AstFrame *target_frame, AstFrame *template,
                      int result_naxes, const int *target_axes,
                      const int *template_axes, AstMapping **map,
@@ -1885,6 +2480,8 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
 *     -  The result is a BodyFrame only if both axes of the target BodyFrame,
 *     and no others, are selected. For any other selection, the result is a
 *     basic Frame, as for a SkyFrame.
+*     -  If the template describes directions on the sky, the result is a
+*     SkyFrame. Both axes of the target must then be selected.
 */
 
 /* Local Variables: */
@@ -1892,6 +2489,7 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
    AstMapping *tmpmap;           /* Temporary Mapping pointer */
    AstPermMap *permmap;          /* Pointer to PermMap */
    AstSystemType align_sys;      /* System in which to align the BodyFrames */
+   int both;                     /* Are just the two axes selected? */
    int match;                    /* Coordinate conversion is possible? */
    int perm[ 2 ];                /* Permutation array for axis swap */
    int result_swap;              /* Swap result BodyFrame coordinates? */
@@ -1905,17 +2503,24 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
 /* Check the global error status. */
    if ( !astOK ) return match;
 
-/* Positions on a body cannot be converted to directions on the sky. */
-   if( template && ISSKY( template ) ) return match;
-
 /* Obtain a pointer to the target BodyFrame structure. */
    target = (AstBodyFrame *) target_frame;
 
+/* See if both target axes, and no others, are selected. */
+   both = ( result_naxes == 2 &&
+            ( ( target_axes[ 0 ] == 0 && target_axes[ 1 ] == 1 ) ||
+              ( target_axes[ 0 ] == 1 && target_axes[ 1 ] == 0 ) ) );
+
+/* A position on a body can be converted to a direction on the sky, but one of
+   its coordinates cannot be. */
+   if( template && ISSKY( template ) ) {
+      return both ? CrossMatch( target_frame, template, target_axes,
+                                template_axes, map, result, status ) : 0;
+   }
+
 /* If both target axes are not selected, or if others are, the parent method
    returns a basic Frame which retains the default attributes of the axes. */
-   if ( result_naxes != 2 ||
-        !( ( target_axes[ 0 ] == 0 && target_axes[ 1 ] == 1 ) ||
-           ( target_axes[ 0 ] == 1 && target_axes[ 1 ] == 0 ) ) ) {
+   if ( !both ) {
       return (*parent_subframe)( target_frame, template, result_naxes,
                                  target_axes, template_axes, map, result,
                                  status );
@@ -2109,6 +2714,91 @@ static const char *SystemString( AstFrame *this, AstSystemType system, int *stat
    return NULL;
 }
 
+static void TakeObservation( AstSkyFrame *this, AstSkyFrame *other,
+                             int *status ) {
+/*
+*  Name:
+*     TakeObservation
+
+*  Purpose:
+*     Complete the description of an observation, using another Frame.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void TakeObservation( AstSkyFrame *this, AstSkyFrame *other,
+*                           int *status )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     A direction on the sky and a position on a body are related by the date
+*     of an observation, the position of the observer and the radius of the
+*     body. This function sets each of these in a Frame that has no value for
+*     it, if another Frame has one.
+*
+*     The position of the observer is given by several attributes. They are
+*     all taken from the other Frame, or none of them are. Dtai and Dut1 are
+*     corrections for a given date, so they are only taken with the Epoch.
+*
+*     UseDefs is set to zero if it is zero in the other Frame, so that neither
+*     Frame gets a default value that it does not allow.
+
+*  Parameters:
+*     this
+*        Pointer to the Frame to be changed. This may be a BodyFrame or any
+*        other SkyFrame.
+*     other
+*        Pointer to the Frame from which values are taken. This may be a
+*        BodyFrame or any other SkyFrame.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Define a macro that transfers the value of an attribute if it is set in the
+   other Frame. */
+#define TAKE(attr) \
+   if( astTest##attr( other ) ) astSet##attr( this, astGet##attr( other ) );
+
+/* The date. */
+   if( !astTestEpoch( this ) && astTestEpoch( other ) ) {
+      TAKE(Epoch)
+      if( !astTestDtai( this ) ) TAKE(Dtai)
+      if( !astTestDut1( this ) ) TAKE(Dut1)
+   }
+
+/* The observer. If this Frame has none, any value that it has for one of the
+   attributes is part of an incomplete position on the Earth. An observer in
+   space does not replace it, since it is ignored. */
+   if( !HASOBS( this ) && HASOBS( other ) ) {
+      if( SUNOBS( other ) ) {
+         TAKE(SunObsLon)
+         TAKE(SunObsLat)
+         TAKE(SunObsDist)
+      } else {
+         astClearObsAlt( this );
+         TAKE(ObsLon)
+         TAKE(ObsLat)
+         TAKE(ObsAlt)
+      }
+   }
+
+/* The radius. */
+   if( !astTestSunRadius( this ) ) TAKE(SunRadius)
+
+/* Are default values allowed? */
+   if( !astGetUseDefs( other ) ) astSetUseDefs( this, 0 );
+
+/* Undefine macros local to this function. */
+#undef TAKE
+}
+
 static int TestAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -2240,9 +2930,8 @@ static AstMapping *ToFixed( AstBodyFrame *this, int *status ) {
    A plain shift, rather than a Mapping that also normalises the result, can be
    merged with, or cancelled by, another one. */
    } else if( system == AST__STONYHURST ) {
-      VerifyAttrs( this, status );
-      shift[ 0 ] = astSunMeridian( astGetEpoch( this ),
-                                   ObsDistance( this, status ) );
+      VerifyAttrs( this, 0, status );
+      shift[ 0 ] = Meridian( this, status );
       shift[ 1 ] = 0.0;
       result = (AstMapping *) astShiftMap( 2, shift, "", status );
 
@@ -2407,20 +3096,20 @@ static AstSystemType ValidateSystem( AstFrame *this, AstSystemType system,
    return system;
 }
 
-static void VerifyAttrs( AstBodyFrame *this, int *status ) {
+static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
 /*
 *  Name:
 *     VerifyAttrs
 
 *  Purpose:
-*     Check that the attributes needed for a conversion have usable values.
+*     Verify that usable attribute values are available.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "bodyframe.h"
-*     void VerifyAttrs( AstBodyFrame *this, int *status )
+*     void VerifyAttrs( AstBodyFrame *this, int sky, int *status )
 
 *  Class Membership:
 *     BodyFrame member function.
@@ -2428,14 +3117,21 @@ static void VerifyAttrs( AstBodyFrame *this, int *status ) {
 *  Description:
 *     If the UseDefs attribute of a BodyFrame is zero (indicating that
 *     default values should not be used for attributes), this function reports
-*     an error if no value has been set for the Epoch, or for the distance of
-*     the observer from the Sun. These define Stonyhurst longitudes. The
-*     direction of the observer has no effect on them. The distance is given
-*     by SunObsDist, or by ObsLon and ObsLat if the observer is on the Earth.
+*     an error if no value has been set for an attribute that is needed.
+*
+*     The Epoch and the distance of the observer from the Sun define Stonyhurst
+*     longitudes. The direction of the observer has no effect on them, but is
+*     needed as well to convert to or from directions on the sky. The observer
+*     is given by SunObsLon, SunObsLat and SunObsDist, or by ObsLon and ObsLat
+*     if the observer is on the Earth.
 
 *  Parameters:
 *     this
 *        Pointer to the BodyFrame.
+*     sky
+*        If non-zero, the values are needed for a conversion between positions
+*        on the body and directions on the sky. Otherwise, they are needed for
+*        a conversion between two systems on the body.
 *     status
 *        Pointer to the inherited status variable.
 */
@@ -2452,20 +3148,39 @@ static void VerifyAttrs( AstBodyFrame *this, int *status ) {
    text = NULL;
    if( !astTestEpoch( this ) ) {
       text = "\"Epoch\" attribute (epoch of observation)";
-   } else if( !astTestSunObsDist( this ) && !EARTHOBS( this ) ) {
-      text = SUNOBS( this ) ?
-             "\"SunObsDist\" attribute (distance from the Sun to the "
-             "observer)" :
+   } else if( SUNOBS( this ) ) {
+      if( sky && !astTestSunObsLon( this ) ) {
+         text = "\"SunObsLon\" attribute (Stonyhurst longitude of the "
+                "observer)";
+      } else if( sky && !astTestSunObsLat( this ) ) {
+         text = "\"SunObsLat\" attribute (heliographic latitude of the "
+                "observer)";
+      } else if( !astTestSunObsDist( this ) ) {
+         text = "\"SunObsDist\" attribute (distance from the Sun to the "
+                "observer)";
+      }
+   } else if( !EARTHOBS( this ) ) {
+      text = sky ?
+             "\"SunObsLon\", \"SunObsLat\" and \"SunObsDist\" attributes "
+             "(position of the observer), or for the \"ObsLon\" and "
+             "\"ObsLat\" attributes," :
              "\"SunObsDist\" attribute (distance from the Sun to the "
              "observer), or for the \"ObsLon\" and \"ObsLat\" attributes,";
    }
 
    if( text && astOK ) {
-      astError( AST__NOVAL, "astSubFrame(%s): Cannot convert between "
-                "Stonyhurst and Carrington heliographic coordinates.", status,
-                astGetClass( this ) );
+      if( sky ) {
+         astError( AST__NOVAL, "astMatch(%s): Cannot convert between "
+                   "directions on the sky and positions on the surface of the "
+                   "%s.", status, astGetClass( this ), astGetBody( this ) );
+      } else {
+         astError( AST__NOVAL, "astSubFrame(%s): Cannot convert between "
+                   "Stonyhurst and Carrington heliographic coordinates.",
+                   status, astGetClass( this ) );
+      }
       astError( AST__NOVAL, "No value has been set for the %s in the "
-                "supplied %s.", status, text, astGetClass( this ) );
+                "supplied %s.", status, text,
+                sky ? "Frames" : astGetClass( this ) );
    }
 }
 

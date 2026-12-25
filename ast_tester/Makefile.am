@@ -39,7 +39,9 @@ endif
 
 # star_compat/ C headers + Fortran INCLUDE files needed to build the tests
 # from a dist tarball (the .c stubs ship via libstar_compat_la_SOURCES).
+# solar_reference.h is included by testsolar.c and testbodyframe.c.
 noinst_HEADERS = \
+    solar_reference.h \
     star_compat/CNF_PAR \
     star_compat/ERR_PAR \
     star_compat/NUM_DEC \

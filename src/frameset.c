@@ -321,6 +321,10 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        Over-ride astSetFrameFlags so that the flags of a FrameSet reach its
 *        current Frame. A FrameSet restoring its integrity can then be
 *        recognised by a FrameSet held within its current Frame.
+*     24-DEC-2026 (TIMJ):
+*        ConvertX, FindFrame: if the Frames that are found would convert between
+*        directions on the sky and positions on the surface of a body, look for
+*        others that would not, and use those instead.
 *class--
 */
 
@@ -827,6 +831,7 @@ static int Test##attribute( AstFrame *this_frame, int axis, int *status ) { \
 #include "frame.h"               /* Parent Frame class */
 #include "frameset.h"            /* Interface definition for this class */
 #include "cmpframe.h"            /* Compound coordinate frames */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -975,7 +980,9 @@ static int GetVarFrm( AstFrameSet *, int, int * );
 static int IsUnitFrame( AstFrame *, int * );
 static int LineContains( AstFrame *, AstLineDef *, int, double *, int * );
 static int LineCrossing( AstFrame *, AstLineDef *, AstLineDef *, double[5], double *, int * );
+static int MapScore( AstMapping *, int * );
 static int Match( AstFrame *, AstFrame *, int, int **, int **, AstMapping **, AstFrame **, int * );
+static int SameKind( AstFrame *, AstFrame *, int * );
 static int Span( AstFrameSet *, AstFrame **, int, int, int, AstMapping **, int *, AstFrame **, int * );
 static int SubFrame( AstFrame *, AstFrame *, int, const int *, const int *, AstMapping **, AstFrame **, int * );
 static int TestActiveUnit( AstFrame *, int * );
@@ -3324,6 +3331,7 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    int from_number;              /* Loop counter for "from" Frames */
    int iframe_from;              /* Index of best "from" Frame */
    int iframe_to;                /* Index of best "to" Frame */
+   int like;                     /* Only consider Frames of the same kind? */
    int match;                    /* Possible match found? */
    int n;                        /* Count of Frames */
    int perfect;                  /* Perfect match found? */
@@ -3334,6 +3342,7 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    int to_isframe;               /* "to" is a Frame (not a FrameSet)? */
    int to_nframe;                /* Number of "to" Frames */
    int to_number;                /* Loop counter for "to" Frames */
+   int unlike;                   /* Best match is of a body with the sky? */
 
 /* Initialise. */
    result = NULL;
@@ -3343,6 +3352,7 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
 
 /* Initialise variables to avoid "used of uninitialised variable"
    messages from dumb compilers. */
+   best_score = -1;
    result_map = NULL;
    iframe_from = 0;
    iframe_to = 0;
@@ -3418,9 +3428,13 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
 
 /* Loop to inspect each comma-separated field in the domains list
    until an error occurs, all the domains are used up, or a match is
-   found. */
+   found. If the match is between positions on a body and directions on the
+   sky, the same field is inspected again for a match between two Frames of
+   the same kind. */
       domain = domainlist_copy;
       match = 0;
+      like = 0;
+      unlike = 0;
       while ( astOK && domain && !match ) {
 
 /* Change the comma at the end of each field to a null to terminate
@@ -3429,8 +3443,9 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
 
 /* For any given domain, we will ignore imperfect matches in favour of
    better ones by assigning a score to each match. Initialise the best
-   score value for the current domain. */
-         best_score = -1;
+   score value for the current domain. In a second inspection, a match
+   replaces the one that has been found if its score is no worse. */
+         best_score = like ? best_score - 1 : -1;
 
 /* Loop through each Frame in "to". Quit looping early if an error
    occurs or a perfect match is found. */
@@ -3463,7 +3478,11 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    the selected "from" and "to" Frames and test if successful. If so,
    we have a potential route to construct the overall Mapping we
    want. */
-               cvt = astConvert( from_frame, to_frame, domain );
+               if( !like || SameKind( from_frame, to_frame, status ) ) {
+                  cvt = astConvert( from_frame, to_frame, domain );
+               } else {
+                  cvt = NULL;
+               }
                if ( astOK && cvt ) {
 
 /* Extract the required Mapping from the returned FrameSet. */
@@ -3497,12 +3516,8 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
                   map = astAnnul( map );
                   map = tmp;
 
-/* Assign a score that favours Mappings with both transformations
-   available over those with only one, and Mappings with only a
-   forward transformation over those with only an inverse
-   transformation. */
-                  score = ( astGetTranForward( map ) ? 2 : 0 ) +
-                          ( astGetTranInverse( map ) ? 1 : 0 );
+/* Assign a score to the Mapping. */
+                  score = MapScore( map, status );
 
 /* If the new score is better than the previous one (or is the first
    one), note that we have a possible match. */
@@ -3519,9 +3534,12 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
                      if ( result_map ) result_map = astAnnul( result_map );
                      result_map = astClone( map );
 
-/* Note which "from" and "to" Frames were used. */
+/* Note which "from" and "to" Frames were used, and if they describe different
+   things. */
                      iframe_from = from_index;
                      iframe_to = to_index;
+                     unlike = ( astBodyVersusSky( from_frame, to_frame ) ==
+                                AST__UNLIKE );
                   }
 
 /* Annul pointers to the intermediate Objects. */
@@ -3533,8 +3551,18 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
             to_frame = astAnnul( to_frame );
          }
 
+/* If the match is between positions on a body and directions on the sky, look
+   for a better one. If there is none, the match that was found is used. */
+         if ( like ) {
+            match = 1;
+         } else if ( match && unlike ) {
+            like = 1;
+            match = 0;
+
 /* Go on to consider the next field in the domains list. */
-         domain = domain_end ? domain_end + 1 : NULL;
+         } else {
+            domain = domain_end ? domain_end + 1 : NULL;
+         }
       }
    }
 
@@ -3950,13 +3978,18 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
    char *domain_end;             /* Pointer to null at end of domain */
    char *domainlist_copy;        /* Pointer to copy of domains list */
    int *target_order;            /* Array of indices defining search order */
+   int best_score;               /* Score of the match that is used */
+   int iframe;                   /* Index of target Frame that is used */
+   int like;                     /* Only consider Frames of the same kind? */
    int match;                    /* Match obtained? */
    int n;                        /* Count of target_order elements */
+   int score;                    /* Score of the latest match */
    int target_base;              /* Index of target base Frame */
    int target_current;           /* Index of target current Frame */
    int target_index;             /* Index of selected target Frame */
    int target_nframe;            /* Number of Frames in target FrameSet */
    int target_number;            /* Loop index for search */
+   int unlike;                   /* Is the match of a body with the sky? */
 
 /* Initialise. */
    result = NULL;
@@ -3966,7 +3999,8 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
 
 /* Initialise variables to avoid "used of uninitialised variable"
    messages from dumb compilers. */
-   target_index = 0;
+   best_score = 0;
+   iframe = 0;
 
 /* Obtain a pointer to the target FrameSet structure. */
    target = (AstFrameSet *) target_frame;
@@ -4004,9 +4038,13 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
 
 /* Loop to inspect each comma-separated field in the domains list
    until an error occurs, all the domains are used up, or a match is
-   found. */
+   found. If the match is between positions on a body and directions on the
+   sky, the same field is inspected again for a target Frame of the same kind
+   as the template. */
       domain = domainlist_copy;
       match = 0;
+      like = 0;
+      unlike = 0;
       while ( astOK && domain && !match ) {
 
 /* Change the comma at the end of each field to a null to terminate
@@ -4028,12 +4066,15 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
 
 /* Search the target Frame using the template supplied, together with
    the current domain. */
-            found = astFindFrame( selected_frame, template, domain );
+            if( !like || SameKind( selected_frame, template, status ) ) {
+               found = astFindFrame( selected_frame, template, domain );
+            } else {
+               found = NULL;
+            }
 
-/* Note if a match is found, and extract pointers to the conversion
-   Mapping and the result Frame from the FrameSet produced. */
+/* If a match is found, extract pointers to the conversion Mapping and the
+   result Frame from the FrameSet produced. */
             if ( astOK && found ) {
-               match = 1;
                map = astGetMapping( found, AST__BASE, AST__CURRENT );
                frame = astGetFrame( found, AST__CURRENT );
 
@@ -4051,15 +4092,28 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
                map = astAnnul( map );
                map = tmp;
 
+/* The first match is used. In a second inspection, a match replaces the one
+   that has been found if its Mapping is no worse. Note which target Frame was
+   used, and if it and the template describe different things. */
+               score = MapScore( map, status );
+               if ( !like || score >= best_score ) {
+                  match = 1;
+                  best_score = score;
+                  iframe = target_index;
+                  unlike = ( astBodyVersusSky( selected_frame, template ) ==
+                             AST__UNLIKE );
+
 /* Obtain a pointer to the target base Frame, and use this to start
    building the result FrameSet. */
-               base_frame = astGetFrame( target, AST__BASE );
-               result = astFrameSet( base_frame, "", status );
-               base_frame = astAnnul( base_frame );
+                  if ( result ) result = astAnnul( result );
+                  base_frame = astGetFrame( target, AST__BASE );
+                  result = astFrameSet( base_frame, "", status );
+                  base_frame = astAnnul( base_frame );
 
 /* Add the result Frame, which is related to the base Frame by the
    result Mapping. */
-               astAddFrame( result, AST__BASE, map, frame );
+                  astAddFrame( result, AST__BASE, map, frame );
+               }
 
 /* Annul pointers to all intermediate Objects. */
                map = astAnnul( map );
@@ -4069,8 +4123,18 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
             selected_frame = astAnnul( selected_frame );
          }
 
+/* If the match is between positions on a body and directions on the sky, look
+   for a better one. If there is none, the match that was found is used. */
+         if ( like ) {
+            match = 1;
+         } else if ( match && unlike ) {
+            like = 1;
+            match = 0;
+
 /* Go on to consider the next field in the domains list. */
-         domain = domain_end ? domain_end + 1 : NULL;
+         } else {
+            domain = domain_end ? domain_end + 1 : NULL;
+         }
       }
    }
 
@@ -4080,7 +4144,7 @@ static AstFrameSet *FindFrame( AstFrame *target_frame, AstFrame *template,
 
 /* If a result is being returned, set the current Frame of the target
    to indicate where the result Frame was found. */
-   if ( astOK && result ) astSetCurrent( target, target_index );
+   if ( astOK && result ) astSetCurrent( target, iframe );
 
 /* If an error occurred, annul any result FrameSet pointer. */
    if ( !astOK && result ) result = astAnnul( result );
@@ -7162,6 +7226,62 @@ static int ManageLock( AstObject *this_object, int mode, int extra,
 }
 #endif
 
+static int MapScore( AstMapping *map, int *status ) {
+/*
+*  Name:
+*     MapScore
+
+*  Purpose:
+*     Say how useful a Mapping is for converting between two Frames.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "frameset.h"
+*     int MapScore( AstMapping *map, int *status )
+
+*  Class Membership:
+*     FrameSet member function.
+
+*  Description:
+*     This function returns a score that favours Mappings with both
+*     transformations available over those with only one, and Mappings with
+*     only a forward transformation over those with only an inverse
+*     transformation.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The score, in the range zero to 3. It is 3 if both transformations are
+*     available.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with
+*     the global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   int result;                   /* Result value to return */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+/* Calculate the score. */
+   result = ( astGetTranForward( map ) ? 2 : 0 ) +
+            ( astGetTranInverse( map ) ? 1 : 0 );
+
+/* If an error occurred, clear the result value. */
+   if ( !astOK ) result = 0;
+
+/* Return the result. */
+   return result;
+}
+
 static int *MapSplit( AstMapping *this_map, int nin, const int *in, AstMapping **map, int *status ){
 /*
 *  Name:
@@ -9525,6 +9645,56 @@ static void RestoreIntegrity( AstFrameSet *this, int *status ) {
    associated modification flag. */
    if ( integrity_frame ) integrity_frame = astAnnul( integrity_frame );
    integrity_lost = 0;
+}
+
+static int SameKind( AstFrame *frame1, AstFrame *frame2, int *status ) {
+/*
+*  Name:
+*     SameKind
+
+*  Purpose:
+*     See if two Frames both describe the sky, or both describe a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "frameset.h"
+*     int SameKind( AstFrame *frame1, AstFrame *frame2, int *status )
+
+*  Class Membership:
+*     FrameSet member function.
+
+*  Description:
+*     This function returns a flag that says if both Frames have axes that
+*     describe directions on the sky or positions on the surface of a body,
+*     and can be matched without matching one of these with the other.
+
+*  Parameters:
+*     frame1
+*        Pointer to the first Frame.
+*     frame2
+*        Pointer to the second Frame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the above is true, and zero otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with
+*     the global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   int kind;                     /* How the two Frames are related */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+/* Compare the axes of the two Frames. */
+   kind = astBodyVersusSky( frame1, frame2 );
+   return astOK && ( kind == AST__NOBODY || kind == AST__LIKE );
 }
 
 static void SetAttrib( AstObject *this_object, const char *setting, int *status ) {

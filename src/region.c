@@ -373,6 +373,9 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        Over-ride astSetFrameFlags so that the flags of a Region reach its
 *        encapsulated Frame. A FrameSet restoring its integrity can then be
 *        recognised by that Frame.
+*     24-DEC-2026 (TIMJ):
+*        astOverlap: return zero if one Region is on the surface of a body and
+*        the other is on the sky.
 *class--
 
 *  Implementation Notes:
@@ -942,6 +945,7 @@ static int Test##attribute( AstFrame *this_frame, int axis, int *status ) { \
 #include "cmpmap.h"              /* Compound Mappings */
 #include "frame.h"               /* Parent Frame class */
 #include "skyframe.h"            /* Celestial coordinate frames */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "frameset.h"            /* Interconnected coordinate systems */
 #include "region.h"              /* Interface definition for this class */
 #include "circle.h"              /* Circular regions */
@@ -14210,6 +14214,13 @@ AstRegion *astMapRegion_( AstRegion *this, AstMapping *map, AstFrame *frame, int
 }
 int astOverlap_( AstRegion *this, AstRegion *that, int *status ){
    if ( !astOK ) return 0;
+
+/* A Region on the surface of a body has no position on the sky for the parts
+   that cannot be seen, and one on the sky has no position on the body for the
+   parts that are off its disc. The boundary of one may then have no points at
+   all in the coordinates of the other, so they cannot be compared. */
+   if( astBodyVersusSky( this, that ) == AST__UNLIKE ) return 0;
+
    return (**astMEMBER(this,Region,Overlap))( this, that, status );
 }
 int astOverlapX_( AstRegion *that, AstRegion *this, int *status ){

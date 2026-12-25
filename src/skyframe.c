@@ -452,6 +452,11 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *        in AZEL, or when aligning them in AZEL.
 *     24-DEC-2026 (TIMJ):
 *        NegLon, SkyRefIs and SunObsDist: say how a BodyFrame uses them.
+*     24-DEC-2026 (TIMJ):
+*        Match: match the axes of a BodyFrame in the target only if it has no
+*        axes that belong to another sort of SkyFrame.
+*        SunObsDist, SunObsLat, SunObsLon and SunRadius: say how they relate a
+*        BodyFrame to other SkyFrames.
 *class--
 */
 
@@ -885,6 +890,7 @@ int astTest##attr##_( AstSkyFrame *this, int axis, int *status ) { \
 #include "matrixmap.h"           /* Matrix multiplication */
 #include "sphmap.h"              /* Cartesian<->Spherical transformations */
 #include "skyframe.h"            /* Interface definition for this class */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "pal.h"                 /* SLALIB library interface */
 #include "wcsmap.h"              /* Factors of PI */
 #include "erfam.h"               /* The astronomical unit */
@@ -7408,13 +7414,17 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 *     This implementation addresses the matching of a SkyFrame class object to
 *     any other class of Frame. A SkyFrame will match any class of SkyFrame
 *     (i.e. possibly from a derived class) but will not match a less
-*     specialised class of Frame.
+*     specialised class of Frame. It will only match a BodyFrame, which
+*     describes something else, if the target has no other SkyFrame.
 */
 
 /* Local Variables: */
    AstFrame *frame0;          /* Pointer to Frame underlying axis 0 */
    AstFrame *frame1;          /* Pointer to Frame underlying axis 1 */
    AstSkyFrame *template;     /* Pointer to template SkyFrame structure */
+   char *domain;              /* Copy of the template Domain */
+   int hasbody;               /* Does the target have axes on a body? */
+   int hassky;                /* Does the target have axes on the sky? */
    int iaxis;                 /* Axis index */
    int iaxis0;                /* Axis index underlying axis 0 */
    int iaxis1;                /* Axis index underlying axis 1 */
@@ -7448,29 +7458,65 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 /* Obtain the number of axes in the target Frame. */
    target_naxes = astGetNaxes( target );
 
+/* See if the target has any axes that belong to a BodyFrame, or to any
+   other sort of SkyFrame. */
+   hasbody = 0;
+   hassky = 0;
+   for( iaxis = 0; iaxis < target_naxes && astOK; iaxis++ ) {
+      astPrimaryFrame( target, iaxis, &frame0, &iaxis0 );
+      if( astIsABodyFrame( frame0 ) ) {
+         hasbody = 1;
+      } else if( astIsASkyFrame( frame0 ) ) {
+         hassky = 1;
+      }
+      frame0 = astAnnul( frame0 );
+   }
+
 /* The first criterion for a match is that the template matches as a
    Frame class object. This ensures that the number of axes (2) and
    domain, etc. of the target Frame are suitable. Invoke the parent
    "astMatch" method to verify this. */
-   match = (*parent_match)( template_frame, target, matchsub,
-                            template_axes, target_axes, map, result, status );
+   if( !hasbody ) {
+      match = (*parent_match)( template_frame, target, matchsub,
+                               template_axes, target_axes, map, result, status );
 
 /* If a match was found, annul the returned objects, which are not
    needed, but keep the memory allocated for the axis association
    arrays, which we will re-use. */
-   if ( astOK && match ) {
-      *map = astAnnul( *map );
-      *result = astAnnul( *result );
+      if ( astOK && match ) {
+         *map = astAnnul( *map );
+         *result = astAnnul( *result );
+      }
+
+/* The parent method also finds the Mapping for the first axes of the target.
+   These may belong to a BodyFrame when others are wanted, and finding such a
+   Mapping can cause an error. So if there is a BodyFrame, just make the same
+   tests here. */
+   } else {
+      match = ( astGetMinAxes( template ) <= target_naxes &&
+                astGetMaxAxes( template ) >= target_naxes );
+      if( match && astTestDomain( template ) ) {
+         domain = astStore( NULL, astGetDomain( template ),
+                            strlen( astGetDomain( template ) ) + 1 );
+         match = astOK && !strcmp( domain, astGetDomain( target ) );
+         domain = astFree( domain );
+      }
+      if( match ) {
+         *template_axes = astMalloc( 2*sizeof( int ) );
+         *target_axes = astMalloc( 2*sizeof( int ) );
+      }
    }
 
 /* If OK so far, obtain pointers to the primary Frames which underlie
-   all target axes. Stop when a SkyFrame axis is found. */
+   all target axes. Stop when a SkyFrame axis is found. Ignore the axes of a
+   BodyFrame if there are any others. */
    if ( match && astOK ) {
 
       match = 0;
       for( iaxis = 0; iaxis < target_naxes; iaxis++ ) {
          astPrimaryFrame( target, iaxis, &frame0, &iaxis0 );
-         if( astIsASkyFrame( frame0 ) ) {
+         if( astIsASkyFrame( frame0 ) &&
+             !( hassky && astIsABodyFrame( frame0 ) ) ) {
             target_axis0 = iaxis;
             match = 1;
             break;
@@ -12812,6 +12858,14 @@ f     If a SkyFrame is used as a template by AST_FINDFRAME, any of these
 *        direction. The position of the observer is found in the way described
 *        above, and is used in the same way for a "STONYHURST" template as for
 *        a template with a System value of "HPC".
+*
+*        Conversion between a BodyFrame and any other SkyFrame depends on both
+*        the distance and the direction of the observer. If neither Frame gives
+*        a position for the observer, the observer is at the centre of the
+*        Earth. If only one does, its position is used for both. If both do,
+*        that of the SkyFrame gives the point on the Sun that is seen in a
+*        given direction, and that of the BodyFrame is used only as described
+*        above.
 *att--
 */
 /* The distance from the Sun to the observer (metres). The default is one
@@ -12845,9 +12899,10 @@ astMAKE_TEST(SkyFrame,SunObsDist,(this->sunobsdist!=AST__BAD))
 *     of the Sun, and longitude from the meridian that faces the Earth.
 *
 *     The position of the observer is only used for helioprojective coordinate
-*     systems (see the System attribute). See attribute SunObsDist for the
-*     other attributes that describe it, and for the order in which they are
-*     used.
+*     systems (see the System attribute), and to relate directions on the sky
+*     to positions on the surface of the Sun (see class BodyFrame). See
+*     attribute SunObsDist for the other attributes that describe it, and for
+*     the order in which they are used.
 
 *  Applicability:
 *     SkyFrame
@@ -12885,9 +12940,10 @@ astMAKE_TEST(SkyFrame,SunObsLat,(this->sunobslat!=AST__BAD))
 *     west limb of the Sun as seen from the Earth.
 *
 *     The position of the observer is only used for helioprojective coordinate
-*     systems (see the System attribute). See attribute SunObsDist for the
-*     other attributes that describe it, and for the order in which they are
-*     used.
+*     systems (see the System attribute), and to relate directions on the sky
+*     to positions on the surface of the Sun (see class BodyFrame). See
+*     attribute SunObsDist for the other attributes that describe it, and for
+*     the order in which they are used.
 
 *  Applicability:
 *     SkyFrame
@@ -12920,9 +12976,9 @@ astMAKE_TEST(SkyFrame,SunObsLon,(this->sunobslon!=AST__BAD))
 *     solar radius defined by IAU 2015 Resolution B3.
 *
 *     It is needed to find the point on the surface of the Sun that is seen in
-*     a given direction. It has no effect on conversions between celestial
-*     coordinate systems, including the helioprojective systems, since these
-*     only describe directions.
+*     a given direction (see class BodyFrame). It has no effect on conversions
+*     between celestial coordinate systems, including the helioprojective
+*     systems, since these only describe directions.
 
 *  Applicability:
 *     SkyFrame
