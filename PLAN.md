@@ -286,6 +286,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers look-up tables for a spectral axis, a simple axis and a pair of celestial axes, for every order of the pixel and world axes.
   It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
+  It covers HPX maps of the whole sky, with and without their size, in which the edges of the polar facets pass through many of the pixel positions.
   It covers small and large images in every projection, with the reference point at several declinations, which must not be given LONPOLE and LATPOLE keywords that they do not need.
   It covers images with the reference point at or very close to a celestial pole, in projections that are not symmetrical about it, where only LONPOLE can describe the orientation.
   It covers images in which projection parameters shift the fiducial point.

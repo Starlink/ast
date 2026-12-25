@@ -37,6 +37,9 @@
 *       - Maps of the whole sky in which the coordinate system has been
 *         changed. The celestial coordinates at one edge of the map are also
 *         those at another edge.
+*       - Maps of the whole sky in the HPX projection, in which the edges of
+*         the polar facets pass through many of the pixel positions, with and
+*         without the size of the map.
 *       - Images in every projection, with the reference point at a pole or
 *         elsewhere, that cover 20 degrees or the whole sky. The LONPOLE and
 *         LATPOLE keywords must be written only if they are needed.
@@ -1364,6 +1367,56 @@ static void testwholesky( void ) {
    }
 }
 
+/* Maps of the whole sky in the HPX projection. Near the poles the sky is cut
+   into facets, whose edges are at 45 degrees to the pixel axes and pass through
+   many pixel centres. A position on an edge has the same celestial coordinates
+   as one on the edge of the next facet, and the two can be confused because of
+   rounding errors. That must not make the map appear to be distorted. */
+static void testfacets( void ) {
+   static const int nfacet[] = { 4, 3 };
+   static const double crval1[] = { 0.0, 180.0 };
+   static const double matrix[] = { -1.0, 1.0 };
+   char test[ 40 ];
+
+   for( int i = 0; i < 16; i++ ) {
+      int facets = nfacet[ i & 1 ];
+      double lon = crval1[ ( i >> 1 ) & 1 ];
+      int sized = ( i >> 2 ) & 1;
+      int reversed = ( i >> 3 ) & 1;
+      int dim[] = { sized ? 720 : -720, sized ? 360 : -360 };
+      snprintf( test, sizeof( test ), "facets-%d-ra%g%s%s", facets, lon,
+                reversed ? "-reversed" : "", sized ? "" : "-nosize" );
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      put( fc, "CTYPE1  = 'RA---HPX'" );
+      put( fc, "CTYPE2  = 'DEC--HPX'" );
+      put( fc, "RADESYS = 'ICRS'" );
+      put( fc, "PV2_1   = %d", facets );
+      put( fc, "PV2_2   = 3" );
+      put( fc, "CRPIX1  = 360.5" );
+      put( fc, "CRPIX2  = 180.5" );
+      put( fc, "CRVAL1  = %.1f", lon );
+      put( fc, "CRVAL2  = 0.0" );
+      put( fc, "CDELT1  = -0.5" );
+      put( fc, "CDELT2  = 0.5" );
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( !fs ) {
+         fail( test, "the header cannot be read" );
+      } else {
+
+/* Reverse the direction of longitude in half of them. */
+         if( reversed ) {
+            AstMatrixMap *mm = astMatrixMap( 2, 2, 1, matrix, " " );
+            fs = frameset( (AstMapping *) astCmpMap( mapping( fs ), mm, 1, " " ),
+                           astGetFrame( fs, AST__CURRENT ) );
+         }
+         checkwrite( test, fs, dim, 0, TOL, PIXTOL );
+      }
+      astEnd;
+   }
+}
+
 /* Images in every projection, with and without the LONPOLE keyword. */
 static void testprojections( void ) {
 
@@ -1851,6 +1904,7 @@ int main( int argc, char **argv ) {
    testlog();
    testcross();
    testwholesky();
+   testfacets();
    testprojections();
    testnearpole();
    testfiducial();

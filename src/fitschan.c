@@ -1931,6 +1931,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        one of them or with a value of 1, or ignored the distortion. Also,
 *        do not let an alternate axis description reduce the values that the
 *        primary one needs.
+*     25-DEC-2026 (TIMJ):
+*        CrossOK: choose positions that are unlikely to be on the edges inside
+*        a map of the whole sky. Many HPX maps were not written, because
+*        rounding errors moved positions from the edge of one polar facet to
+*        the edge of the next.
 *class--
 */
 
@@ -9531,9 +9536,12 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
 *
 *     This function checks every pair of grid axes. The output values are
 *     found on a grid of positions in the plane containing the two axes. Each
-*     is compared with the value found by adding together the changes caused
-*     by moving along each axis separately. The Mapping is linear if these
-*     agree, and FitLine finds that it is linear along each axis.
+*     output value is compared with the value found by adding together the
+*     changes caused by moving along each axis separately. The Mapping is
+*     linear if these agree, and FitLine finds that it is linear along each
+*     axis. The positions are chosen so that they are unlikely to be on an
+*     edge of a map of the whole sky, where a rounding error could cause a
+*     large change in the output values.
 *
 *     The changes along each axis are found from single lines of positions,
 *     so a rounding error in one of these values affects a whole row or
@@ -9570,6 +9578,8 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
 #define NPO2 5                  /* No. of positions either side of "g0" */
 #define NP (2*NPO2+1)           /* No. of positions on each axis */
 #define NPLINE 101              /* No. of positions FitLine uses on each axis */
+#define STEP1 10.007            /* Gap on axis "i1" in units of FitLine's gap */
+#define STEP2 10.002            /* Gap on axis "i2" in units of FitLine's gap */
 
 /* Local Variables: */
    AstPointSet *pset1;          /* Grid positions */
@@ -9614,14 +9624,33 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
       for( i2 = i1 + 1; i2 < nin && ret && astOK; i2++ ) {
          if( dim[ i2 ] == 1.0 ) continue;
 
-/* Use every tenth position used by FitLine on each axis. These cover the length
-   of the axis, or 100 pixels if it is not known, but do not quite reach the
-   ends. The edges of a map of the whole sky are often at a native longitude of
-   exactly -180 and +180 degrees, and a rounding error would move a position
-   there to the opposite edge. The position with indices "k1" and "k2" is stored
-   at index "k1*NP + k2", so "g0" is in the middle. */
-         gap1 = 10.0*( ( dim[ i1 ] != AST__BAD ) ? dim[ i1 ]/NPLINE : 1.0 );
-         gap2 = 10.0*( ( dim[ i2 ] != AST__BAD ) ? dim[ i2 ]/NPLINE : 1.0 );
+/* Use a position for about every tenth one used by FitLine on each axis. These
+   cover the length of the axis, or 100 pixels if it is not known. None should
+   be on an edge of the sky, since the same celestial position is then also on
+   another edge, and a rounding error could move it there. The edges of a map of
+   the whole sky are often at a native longitude of exactly -180 and +180
+   degrees, so the positions do not quite reach the ends of the axis. A map can
+   also have edges inside it, at an angle to the axes, such as those of the
+   polar facets in the HPX projection. These often pass through the centres of
+   many pixels, or along a diagonal of the array. So each gap is very slightly
+   more than ten times FitLine's, by a different amount on each axis, and is not
+   a whole number of pixels. A position is then unlikely to be on such an edge,
+   although it can be for an unusual fraction in the reference pixel.
+
+   The amounts added to 10.0 in STEP1 and STEP2 ("a1" and "a2") cannot be chosen
+   freely. Consider the position that is "n1" gaps from "g0" on axis "i1" and
+   "n2" gaps on axis "i2", where neither exceeds NPO2, and an edge with a slope
+   "s" of 1, 2 or 1/2. Unless "n1" and "n2" are both zero, "n1*a1 + s*n2*a2" and
+   "n1*a1 - s*n2*a2" must not be a multiple of a half, or zero. For instance,
+   0.004 and 0.002 are not suitable, since "n1=1" and "n2=2" give zero if "s" is
+   1. The amounts must also be small, so that the outermost positions stay on the
+   map. Undefined positions are ignored, so with 0.07 and 0.02 a map that is
+   distorted near its edge can be accepted.
+
+   The position with indices "k1" and "k2" is stored at index "k1*NP + k2", so
+   "g0" is in the middle. */
+         gap1 = STEP1*( ( dim[ i1 ] != AST__BAD ) ? dim[ i1 ]/NPLINE : 1.0 );
+         gap2 = STEP2*( ( dim[ i2 ] != AST__BAD ) ? dim[ i2 ]/NPLINE : 1.0 );
          for( k = 0; k < NP*NP; k++ ) {
             for( i = 0; i < nin; i++ ) ptr1[ i ][ k ] = g0[ i ];
             ptr1[ i1 ][ k ] += gap1*( k/NP - NPO2 );
@@ -9693,6 +9722,8 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
    return astOK ? ret : 0;
 
 /* Undefine local constants. */
+#undef STEP2
+#undef STEP1
 #undef NPLINE
 #undef NP
 #undef NPO2
