@@ -11,9 +11,9 @@
 *  Description:
 *     These functions are for use within the AST library only. They give
 *     the arctangent, sine and cosine without calling the platform's libm
-*     for any but unusual arguments, so their results are the same on every
-*     platform that has a fused multiply-add instruction. See vmath.c for
-*     their accuracy.
+*     for any but unusual arguments, so their results do not depend on the
+*     platform's libm. See vmath.c for their accuracy, and for how they
+*     depend on the processor.
 
 *  Copyright:
 *     Copyright (C) 2026 Association of Universities for Research in

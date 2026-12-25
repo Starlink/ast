@@ -328,10 +328,8 @@ AC_CHECK_SIZEOF(long long)
 # -fno-fast-math comes first because it resets the others in Clang. The last
 # two are for GCC, whose -O2 otherwise vectorises only the simplest loops, and
 # whose jump threading turns the selections in the kernels back into branches.
-# Options
-# in the user's CFLAGS follow these on the command line and so override them:
-# vmath.c detects -ffast-math and uses the platform's libm, but it cannot
-# detect -ffp-contract=fast, with which the testvmath test fails.
+# Makefile.am puts these after the options in the user's CFLAGS, so that they
+# override them.
 VMATH_CFLAGS=
 ast_vmath_save_CFLAGS="$CFLAGS"
 for ast_flag in -fno-fast-math -fno-math-errno -fno-trapping-math \

@@ -51,9 +51,9 @@
 #define TRAPS 0
 #endif
 
-/* The library uses the platform's libm if it was compiled with options, such
-   as -ffast-math, that its own functions cannot allow. The test is compiled
-   with the same options, so can tell. The results are then those of the Rust
+/* The library uses the platform's libm if its own functions could not be
+   compiled as they need to be, which may be so if this program is compiled
+   with options such as -ffast-math. The results are then those of the Rust
    port to a few ULP. */
 #if defined( __FAST_MATH__ ) || \
     ( defined( FLT_EVAL_METHOD ) && FLT_EVAL_METHOD != 0 )

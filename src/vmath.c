@@ -21,16 +21,18 @@
 *     speed. Every such processor gives the same results, whatever its type
 *     and whatever the compiler. A processor without them gives a second set
 *     of results, which differ from the first in the last bit of a few of
-*     them. Almost all processors in use have them: every arm64 one, and
-*     x86-64 ones since about 2013.
+*     them. Almost all processors in use have them: every 64-bit ARM, POWER
+*     and IBM Z one, RISC-V ones with the D extension, and x86-64 ones since
+*     about 2013. The second set is also given on x86-64 by a compiler that
+*     cannot build the loops for AVX2 (see HAVE_VMATH_AVX2).
 *
 *     On x86-64 the loops are compiled twice, for any processor and for those
 *     with AVX2 and FMA, and the choice is made when they are used.
 *
 *     The kernels are a translation of those in the Rust port of AST
 *     (starlink-astrs, crates/starlink-ast/src/vmath), and without fused
-*     arithmetic give the same bits. Both use the algorithms and constants of fdlibm, by way of musl,
-*     with each branch replaced by a selection:
+*     arithmetic give the same bits. Both use the algorithms and constants of
+*     fdlibm, by way of musl, with each branch replaced by a selection:
 *
 *       - s_atan.c and e_atan2.c for the arctangent;
 *       - e_rem_pio2.c, k_sin.c and k_cos.c for the sine and cosine.
@@ -104,9 +106,10 @@
 
 /* The kernels rely on each operation being rounded to a double, and on
    operations not being rearranged. Where the compiler does not promise that,
-   the platform's libm is used for everything. */
-#if defined( __FAST_MATH__ ) || !defined( FLT_EVAL_METHOD ) || \
-    FLT_EVAL_METHOD != 0
+   the platform's libm is used for everything. Not every compiler says so when
+   it may rearrange operations, so the build systems also turn that off. */
+#if defined( __FAST_MATH__ ) || defined( __ASSOCIATIVE_MATH__ ) || \
+    !defined( FLT_EVAL_METHOD ) || FLT_EVAL_METHOD != 0
 #define VMATH_LIBM_ONLY 1
 #else
 #define VMATH_LIBM_ONLY 0
@@ -124,7 +127,9 @@
 
 /* Whether every processor this file is being compiled for has a fused
    multiply-add. */
-#if defined( __FMA__ ) || defined( __aarch64__ ) || defined( __ARM_FEATURE_FMA )
+#if defined( __FMA__ ) || defined( __aarch64__ ) || \
+    defined( __ARM_FEATURE_FMA ) || defined( __powerpc64__ ) || \
+    defined( __s390x__ ) || ( defined( __riscv_flen ) && __riscv_flen >= 64 )
 #define VMATH_HAS_FMA 1
 #else
 #define VMATH_HAS_FMA 0

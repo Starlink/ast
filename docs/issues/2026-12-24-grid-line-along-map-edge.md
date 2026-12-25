@@ -8,7 +8,7 @@
 
 If a grid line runs exactly along the edge of an all-sky map, rounding errors decide on which side of the map each point of the line is drawn.
 `astGrid` reports the error "Number of breaks in plotted curve exceeds 1000" if the line changes sides too often, and the grid is left unfinished.
-This has been seen only with GCC on arm64, in builds that do not fuse a multiplication and an addition, but nothing in the code prevents it in others.
+Which maps fail depends on the compiler, its options and the processor.
 
 ## Reproducer
 
@@ -41,6 +41,17 @@ This table is for maps like the one above, with 16 projections and a range of re
 
 The 14 maps have their reference point at longitude 120 degrees and use the same seven projections as the tests that fail.
 
+With other reference points the error is seen in default builds as well.
+This table is for 18 projections, with reference points at longitudes 0, 45, 120 and 180 degrees and latitudes 0, 30, 45 and 90 degrees, each with a Galactic and an FK5 grid.
+Both builds are for arm64 with Apple clang 21 and default options.
+
+| Version | Maps | `astGrid` fails |
+| --- | --- | --- |
+| Before SphMap was vectorised | 576 | 23 |
+| After | 576 | 6 |
+
+One that fails in both is the Galactic grid of a `GLON-AIT` map with its reference point at longitude 45 and latitude 90 degrees.
+
 ## Cause
 
 The meridian through the reference point of such a map runs through both native poles.
@@ -52,8 +63,7 @@ In the default build with Apple clang, 1481 of 20001 points spread evenly along 
 
 ## Impact
 
-Low at present, because the builds tested by the project are not affected.
-With another compiler, processor or option `astGrid` may fail for an ordinary all-sky map.
+`astGrid` may fail for an ordinary all-sky map, but only if a grid line runs along its edge.
 
 ## Possible fixes
 

@@ -757,6 +757,13 @@ else
 libast_vmath_la_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 endif
 
+#  Automake puts the user's CFLAGS after the options above. Add the options
+#  again after them, as an option such as -funsafe-math-optimizations would
+#  otherwise win, and the kernels would give wrong results. "override" does it
+#  for a CFLAGS given to make as well. The target is a pattern because Automake
+#  would take a line that names the object for a rule that replaces its own.
+src/libast_vmath_la-%.lo: override CFLAGS += $(VMATH_CFLAGS)
+
 # Ensure libast links against libraries containing functions used within
 # libast. If AST is configured --with-external-pal, then the internal
 # libast_pal library will be empty, and we link to an external PAL

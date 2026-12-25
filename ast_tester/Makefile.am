@@ -216,6 +216,9 @@ testplotcopy_LDADD     = $(CTEST_LDADD)
 # so needs the options the library's copy has.
 testvmath_SOURCES = testvmath.c
 testvmath_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
+# These go after the user's CFLAGS as well: see Makefile.am in the directory
+# above.
+testvmath-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
 testvmath_LDADD = $(LIBM)
 testsphmapblock_SOURCES = testsphmapblock.c
 testsphmapblock_LDADD   = $(CTEST_LDADD)
