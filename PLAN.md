@@ -378,7 +378,11 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It checks that a CmpFrame or a FrameSet holding both kinds of Frame is matched like with like, and that no conversion is found if the System of the SkyFrame is Unknown or the Domains differ.
   It checks that Regions on a body and on the sky are not compared or combined.
   It checks that Regions, astNorm, astDistance, astOffset and the grid drawn by a Plot are the same as for a SkyFrame.
-  It checks that a Moc, a StcsChan, the ASDF encoding of a YamlChan and a SpecFrame reference position do not take positions on a body to be directions on the sky, and that a FITS header gives them linear axes with generic names or is not written.
+  It checks that a Moc, a StcsChan, the ASDF encoding of a YamlChan and a SpecFrame reference position do not take positions on a body to be directions on the sky, and that a FITS encoding that cannot describe them writes nothing.
+  It reads and writes the FITS-WCS headers of Carrington ("CRLN") and Stonyhurst ("HGLN") coordinates in every projection that AST can read, as "-TAB" axes, with SIP distortion and in a cube, and compares the positions with those from sunpy and wcslib.
+  It writes linear maps of up to 360 degrees of longitude, with either sign of the step, either order of the axes, a rotation and a size that is known or not.
+  It checks the date, the observer and the title that are read and written, including a title that does not fit on a card and an equinox that is not a date, headers with missing or unusable values, the alternate descriptions that are left out because the header would give them another date or observer, and writing to a FitsChan that already holds a header for another observer.
+  It runs the C examples in the section of SUN/210 on the BodyFrame and positions on the Sun.
 - testthreadexit (conditional on pthreads) — a thread's thread-specific data,
   which includes its copy of every class vtab, is released when the thread
   exits, while Objects it created stay usable after being unlocked and handed

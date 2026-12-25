@@ -1977,6 +1977,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        Write the axes of a BodyFrame as linear axes in degrees, with
 *        generic names. They are not celestial axes, although a BodyFrame is
 *        a SkyFrame.
+*     24-DEC-2026 (TIMJ):
+*        Read and write positions on the surface of the Sun (CTYPE codes
+*        "CRLN/CRLT" and "HGLN/HGLT"), using a BodyFrame. The axes of a
+*        BodyFrame are therefore celestial axes, whatever its Domain is.
+*        Do not use the equinox as a default for the date of any solar
+*        coordinates.
 *class--
 */
 
@@ -1993,10 +1999,13 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
    as equivalent to upper case letter. */
 #define isFits(a) ( islower(a) || isupper(a) || isdigit(a) || (a)=='-' || (a)=='_' )
 
-/* A amacro to test if a Frame is a SkyFrame, and is used to describe the
-   sky (skyframes could be used for other purposes - eg a POLANAL Frame, or
-   a BodyFrame, which describes positions on the surface of a body). */
-#define IsASkyFrame(frame) (astIsASkyFrame(frame)&&!astIsABodyFrame(frame)&&!strcmp("SKY",astGetDomain(frame)))
+/* A macro to test if the axes of a Frame are a longitude and a latitude that
+   can be written as FITS celestial axes. This is so for a SkyFrame that is
+   used to describe the sky (skyframes could be used for other purposes - eg a
+   POLANAL Frame), and for a BodyFrame, which describes positions on the
+   surface of a body, whatever its Domain is. Code that needs directions on
+   the sky should also check that the Frame is not a BodyFrame. */
+#define IsASkyFrame(frame) (astIsABodyFrame(frame)||(astIsASkyFrame(frame)&&!strcmp("SKY",astGetDomain(frame))))
 
 /* Macro which takes a pointer to a FitsCard and returns non-zero if the
    card has been used and so should be ignored. */
@@ -2067,6 +2076,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 #define FITSRLCOL          30
 #define FITSIMCOL          50
 #define FITSCOMCOL         32
+#define FITSSTRLEN         68  /* Longest string value, without its quotes */
 #define NORADEC            0
 #define FK4                1
 #define FK4NOE             2
@@ -2297,6 +2307,7 @@ typedef struct FitsStore {
    char absver;               /* Version with absolute form of offset primary */
    char sunver;               /* Version that determines the solar observer */
    char rsunver;              /* Version that supplies the solar radius */
+   int sunfree;               /* Can a later version replace the observer? */
 } FitsStore;
 
 /* Module Variables. */
@@ -2328,6 +2339,19 @@ static const struct {
 /* The coordinates in which these keywords give the position of the observer.
    See function SunSystem. */
 enum { SUN_NONE, SUN_STONYHURST, SUN_CARRINGTON };
+
+/* The coordinate systems on the surface of a body that a FITS header can
+   describe: the characters that come before "LN" and "LT" in the CTYPE
+   values, and the attributes of the equivalent BodyFrame. */
+static const struct {
+   const char *code;
+   const char *body;
+   const char *system;
+} body_code[] = {
+   { "CR", "Sun", "FIXED" },
+   { "HG", "Sun", "STONYHURST" }
+};
+#define NBODY_CODE ( (int)( sizeof( body_code )/sizeof( body_code[ 0 ] ) ) )
 
 /* Pointers to parent class methods which are extended by this class. */
 static void (* parent_setsourcefile)( AstChannel *, const char *, int * );
@@ -2741,6 +2765,7 @@ static int FindKeyCard( AstFitsChan *, const char *, const char *, const char *,
 static int FindLonLatSpecAxes( FitsStore *, char, int *, int *, int *, const char *, const char *, int * );
 static int FindString( int, const char *[], const char *, const char *, const char *, const char *, int * );
 static int FitOK( int, double *, double *, double, int * );
+static int FitText( const char *, char[ FITSSTRLEN + 1 ], int * );
 static int FitsAxisOrder( AstFitsChan *this, int nwcs, AstFrame *wcsfrm, int *perm, int *status );
 static int FitsEof( AstFitsChan *, int * );
 static int FitsFromStore( AstFitsChan *, FitsStore *, int, double *, AstFrameSet *, const char *, const char *, int * );
@@ -2795,7 +2820,7 @@ static int SetFits( AstFitsChan *, const char *, void *, int, const char *, int,
 static int Similar( const char *, const char *, int * );
 static int SkySys( AstFitsChan *, AstSkyFrame *, int, int, FitsStore *, int, int, char c, int, const char *, const char *, int * );
 static int Split( AstFitsChan *, const char *, char **, char **, char **, const char *, const char *, int * );
-static int SplitMap( AstMapping *, int, int, int, AstMapping **, AstWcsMap **, AstMapping **, int * );
+static int SplitMap( AstMapping *, int, int, int, const double *, AstMapping **, AstWcsMap **, AstMapping **, int * );
 static int SplitMap2( AstMapping *, int, AstMapping **, AstWcsMap **, AstMapping **, int * );
 static int SplitMat( int , double *, double *, int * );
 static int TestAttrib( AstObject *, const char *, int * );
@@ -2879,6 +2904,7 @@ static void SinkWrap( void (*)( const char * ), const char *, int * );
 static void SkyPole( AstWcsMap *, AstMapping *, int, int, int *, char, FitsStore *, const char *, const char *, int * );
 static int SunDiffers( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
 static int SunSystem( const double[ SUN_NKEY ] );
+static int UsesSunObs( AstSkyFrame *, int * );
 static void SunFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static void SunObserver( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
 static void SunToStore( AstFrame *, char, FitsStore *, int * );
@@ -3535,7 +3561,7 @@ static int AddEncodingFrame( AstFitsChan *this, AstFrameSet *fs, int encoding,
          astPrimaryFrame( cfrm, i, &pfrm, &paxis );
          if( astIsASpecFrame( pfrm ) ) {
             if( !specfrm ) specfrm = astCopy( pfrm );
-         } else if( IsASkyFrame( pfrm ) ) {
+         } else if( IsASkyFrame( pfrm ) && !astIsABodyFrame( pfrm ) ) {
             if( !skyfrm ) skyfrm = astCopy( pfrm );
          }
          pfrm = astAnnul( pfrm );
@@ -4024,8 +4050,9 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
 /* If succesfull... */
    if( ret ) {
 
-/* Store the Domain name as the WCSNAME keyword (if set). */
-      if( astTestDomain( wcsfrm ) ) {
+/* Store the Domain name as the WCSNAME keyword (if set). The name of a
+   BodyFrame is its Title, which SkySys has stored. */
+      if( astTestDomain( wcsfrm ) && !astIsABodyFrame( wcsfrm ) ) {
          SetItemC( &(store->wcsname), 0, 0, s, (char *) astGetDomain( wcsfrm ),
                    status );
       }
@@ -6404,10 +6431,13 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    is the (inverted) WcsMap, and the third returned Mapping is anything
    following the WcsMap. Only proceed if one and only one WcsMap is found.
    If the ForceTab attribute is used, then we attempt to use -TAB even if
-   the Mapping can be split. */
+   the Mapping can be split. If the Mapping is linear, the invented projection
+   for positions on the surface of a body is centred on the image, so that a
+   map of the whole body can be described. */
       if( !astGetForceTab( this ) &&
-          SplitMap( map, astGetInvert( map ), ilon, ilat, &map1, &map2, &map3,
-                    status ) ){
+          SplitMap( map, astGetInvert( map ), ilon, ilat,
+                    astIsABodyFrame( skyfrm ) ? dim : NULL, &map1, &map2,
+                    &map3, status ) ){
 
 /* Get the indices of the latitude and longitude axes within the SkyFrame
    (not necessarily (1,0) because they may have been permuted). */
@@ -13324,6 +13354,77 @@ static int FitOK( int n, double *act, double *est, double tol, int *status ) {
    return ret;
 }
 
+static int FitText( const char *text, char buf[ FITSSTRLEN + 1 ], int *status ) {
+/*
+*  Name:
+*     FitText
+
+*  Purpose:
+*     Get the part of some text that fits on a header card.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int FitText( const char *text, char buf[ FITSSTRLEN + 1 ], int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function copies as many characters from the start of the supplied
+*     text as can be stored in the value of a single string keyword. Each
+*     quote takes the space of two characters, since it is doubled when the
+*     card is formatted.
+*
+*     A FITS header can hold only the printable ASCII characters. If there
+*     is any other character in the text, nothing is copied.
+
+*  Parameters:
+*     text
+*        Pointer to the null terminated text.
+*     buf
+*        An array in which to return the null terminated copy. It is left
+*        empty if zero is returned.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the text can be stored in a header, and zero if it cannot.
+
+*  Notes:
+*     -  Zero is returned if an error has already occurred.
+*/
+
+/* Local Variables: */
+   const char *c;         /* Pointer to next character */
+   int len;               /* Number of characters copied */
+   int used;              /* Number of characters used on the card */
+
+/* Initialise. */
+   buf[ 0 ] = '\0';
+
+/* Check the global error status. */
+   if( !astOK ) return 0;
+
+/* Check that every character can be stored. */
+   for( c = text; *c; c++ ) {
+      if( *c < ' ' || *c > '~' ) return 0;
+   }
+
+/* Copy characters until the next one does not fit. */
+   len = 0;
+   used = 0;
+   for( c = text; *c; c++ ) {
+      used += ( *c == '\'' ) ? 2 : 1;
+      if( used > FITSSTRLEN ) break;
+      buf[ len++ ] = *c;
+   }
+   buf[ len ] = '\0';
+   return 1;
+}
+
 static int FitsAxisOrder( AstFitsChan *this, int nwcs, AstFrame *wcsfrm,
                           int *perm, int *status ){
 /*
@@ -13693,6 +13794,7 @@ static FitsStore *FitsToStore( AstFitsChan *this, int encoding,
       ret->absver = 0;
       ret->sunver = 0;
       ret->rsunver = 0;
+      ret->sunfree = 0;
    }
 
 /* Call the routine apropriate to the encoding. */
@@ -14484,6 +14586,7 @@ static FitsStore *FsetToStore( AstFitsChan *this, AstFrameSet *fset, int naxis,
       ret->absver = 0;
       ret->sunver = 0;
       ret->rsunver = 0;
+      ret->sunfree = 0;
 
 /* Obtain the index of the Base Frame (i.e. the pixel frame ). */
       ibase = astGetBase( fset );
@@ -24564,9 +24667,12 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
    supplied FrameSet. Also do this if the original WCS Frame contains 3
    or more axes (since it is almost always inappropriate to add extra sky
    axes in such circumestances). But if the other axes form a skyfram,
-   then we need to make sure they use the right refrence point. */
+   then we need to make sure they use the right refrence point. The
+   reference point is a direction, so cannot be a position on the surface of
+   a body. */
          if( !astTestRefRA( specfrm ) || !astTestRefDec( specfrm ) ||
-             ( nwcs > 2 && !skyfrm ) ) {
+             ( nwcs > 2 && !skyfrm ) ||
+             ( skyfrm && astIsABodyFrame( skyfrm ) ) ) {
             ret = astFrameSet( pixfrm, "", status );
             astAddFrame( ret, AST__BASE, map, wcsfrm );
 
@@ -24678,7 +24784,7 @@ static AstFrameSet *MakeFitsFrameSet( AstFitsChan *this, AstFrameSet *fset,
    is the (inverted) WcsMap, and the third returned Mapping is anything
    following the WcsMap. Only proceed if one and only one WcsMap is found. */
                tmap0 = astGetMapping( fk5fs, AST__BASE, AST__CURRENT );
-               if( SplitMap( tmap0, astGetInvert( tmap0 ), ilon, ilat, &map1, &map2, &map3, status ) ){
+               if( SplitMap( tmap0, astGetInvert( tmap0 ), ilon, ilat, NULL, &map1, &map2, &map3, status ) ){
 
 /* The reference point in the celestial coordinate system is found by
    transforming the fiducial point in native spherical co-ordinates
@@ -25071,7 +25177,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    latax = -1;
    for( i = 0; i < nout; i++ ) {
       astPrimaryFrame( fr, i, &pfrm, &paxis );
-      if( astIsASkyFrame( pfrm ) && !astIsABodyFrame( pfrm ) ) {
+      if( astIsASkyFrame( pfrm ) ) {
          if( paxis == 0 ) {
             lonax = i;
          } else {
@@ -32742,20 +32848,22 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
 *  Description:
 *     This function sets values for the following FITS-WCS keywords
 *     within the supplied FitsStore structure: CTYPE, CNAME, RADESYS, EQUINOX,
-*     MJDOBS, CUNIT, OBSGEO-X/Y/Z. The values are derived from the supplied
-*     SkyFrame and WcsMap.
+*     MJDOBS, CUNIT, WCSNAME, OBSGEO-X/Y/Z. The values are derived from the
+*     supplied SkyFrame and WcsMap.
 *
-*     Helioprojective coordinates depend on the date and the observer, but a
-*     FITS header can only hold one of each. If the header will give another
-*     date or observer to an alternate description of a helioprojective
-*     SkyFrame, nothing useful is stored and zero is returned. This does not
-*     apply to the absolute form of an offset primary description.
+*     Helioprojective and Stonyhurst coordinates depend on the date and the
+*     observer, but a FITS header can only hold one of each. If the header
+*     will give another date or observer to an alternate description of such
+*     coordinates, nothing useful is stored and zero is returned. This does
+*     not apply to the absolute form of an offset primary description.
+*
+*     Nothing is stored for a BodyFrame that no FITS axis type describes.
 
 *  Parameters:
 *     this
 *        Pointer to the FitsChan.
 *     skyfrm
-*        A pointer to the SkyFrame to be described.
+*        A pointer to the SkyFrame to be described. It may be a BodyFrame.
 *     wcstype
 *        The type of WCS: 0 = TAB, 1 = WcsMap projection.
 *     wcsproj
@@ -32802,6 +32910,8 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    char com[80];            /* Buffer for keyword comment */
    char lattype[MXCTYPELEN+4];/* Latitude axis CTYPE value */
    char lontype[MXCTYPELEN+4];/* Longitude axis CTYPE value */
+   const char *body;        /* The body described by a BodyFrame */
+   const char *code;        /* CTYPE code for a BodyFrame, or NULL */
    const char *latsym;      /* SkyFrame latitude axis symbol */
    const char *lonsym;      /* SkyFrame longitude axis symbol */
    const char *prj_name;    /* Pointer to projection name string */
@@ -32811,6 +32921,7 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    const char *timesys;     /* Timescale specified in FitsChan */
    const char *unit;        /* CUNIT value for both axes */
    char timesys_buf[ AST__FITSCHAN_FITSCARDLEN + 1 ]; /* Unpadded timescale */
+   char title[ FITSSTRLEN + 1 ]; /* The part of the Title that fits on a card */
    double ep;               /* Epoch of observation in required timescale (MJD) */
    double ep_tdb;           /* Epoch of observation in TDB timescale (MJD) */
    double ep_utc;           /* Epoch of observation in UTC timescale (MJD) */
@@ -32825,7 +32936,6 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    double xyz[3];           /* Geocentric position vector (in m) */
    int defdate;             /* Can the date keywords be defaulted? */
    int found;               /* Was a TIMESYS keyword found? */
-   int helio;               /* Is this a helioprojective system? */
    int i;                   /* Character count */
    size_t nc;               /* Length of an axis symbol, at most 4 */
    int isys;                /* Celestial coordinate system */
@@ -32852,6 +32962,17 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    eq = astGetEquinox( skyfrm );
    sys = astGetC( skyfrm, "system" );
    ep_tdb = astTestEpoch( skyfrm ) ? astGetEpoch( skyfrm ) : AST__BAD;
+
+/* Find the code that describes the system of a BodyFrame. */
+   code = NULL;
+   if( astIsABodyFrame( skyfrm ) ) {
+      body = astGetC( skyfrm, "Body" );
+      for( i = 0; i < NBODY_CODE && astOK; i++ ) {
+         if( !strcmp( body, body_code[ i ].body ) &&
+             !strcmp( sys, body_code[ i ].system ) ) code = body_code[ i ].code;
+      }
+      if( !code ) return 0;
+   }
 
 /* Convert the epoch to UTC. */
    ep_utc = TDBConv( ep_tdb, AST__UTC, 1, method, class, status );
@@ -32889,12 +33010,11 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    in the FitsChan that have been used previously should be ignored. */
    ignore_used = old_ignore_used;
 
-/* Leave out an alternate description of a helioprojective system if the
-   header would give it the wrong date or observer. The absolute form of an
-   offset primary description is always kept, since it describes the same
-   SkyFrame as the primary, and holds its system. */
-   helio = !Ustrcmp( sys, "HPC", status ) || !Ustrcmp( sys, "HPR", status );
-   if( helio && s != ' ' && s != store->absver &&
+/* Leave out an alternate description of a system that depends on the solar
+   observer if the header would give it the wrong date or observer. The
+   absolute form of an offset primary description is always kept, since it
+   describes the same SkyFrame as the primary, and holds its system. */
+   if( UsesSunObs( skyfrm, status ) && s != ' ' && s != store->absver &&
        SunDiffers( this, store, skyfrm, ep, method, class, status ) ) return 0;
 
 /* The MJD-OBS and DATE-OBS keywords default to the epoch of the
@@ -32903,8 +33023,9 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    the same as the epoch of the reference equinox. This can avoid
    producing FITS headers which say unlikely things like
    DATE-OBS = "01/01/50". Set a flag indicating if MJD-OBS and DATE-OBS
-   can be defaulted. A helioprojective system has no reference equinox. */
-   defdate = !helio && astEQUAL( ep_utc, eq );
+   can be defaulted. A helioprojective system has no reference equinox, and
+   neither has a position on the surface of a body. */
+   defdate = !code && !UsesSunObs( skyfrm, status ) && astEQUAL( ep_utc, eq );
 
 /* Convert the equinox to a Julian or Besselian epoch. Also get the
    reference frame and standard system. */
@@ -32981,6 +33102,9 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
       if( isoff > 0 ){
          strcpy( lontype, "OFLN" );
          strcpy( lattype, "OFLT" );
+      } else if( code ){
+         sprintf( lontype, "%sLN", code );
+         sprintf( lattype, "%sLT", code );
       } else if( isys == RADEC ){
          strcpy( lontype, "RA--" );
          strcpy( lattype, "DEC-" );
@@ -33134,13 +33258,21 @@ static int SkySys( AstFitsChan *this, AstSkyFrame *skyfrm, int wcstype,
    default for CUNIT, so nullify any CUNIT strings, except for systems used by
    solar software. The Map class of sunpy, for one, rejects a header with no
    CUNIT values. This includes offsets measured in such a system. */
-      unit = ( isys == HPC || isys == HPR ) ? "deg" : NULL;
+      unit = ( code || isys == HPC || isys == HPR ) ? "deg" : NULL;
       SetItemC( &(store->cunit), axlat, 0, s, unit, status );
       SetItemC( &(store->cunit), axlon, 0, s, unit, status );
    }
 
-/* Store the Domain name as the WCSNAME keyword (if set). */
-   if( astTestDomain( skyfrm ) ) {
+/* Store the Title of a BodyFrame, or the Domain name of any other SkyFrame,
+   as the WCSNAME keyword (if set). A Title can be any text, so shorten it if
+   it is too long for a header card, and ignore it if it has characters that
+   a header cannot hold. */
+   if( code ) {
+      if( astTestTitle( skyfrm ) &&
+          FitText( astGetTitle( skyfrm ), title, status ) ) {
+         SetItemC( &(store->wcsname), 0, 0, s, title, status );
+      }
+   } else if( astTestDomain( skyfrm ) ) {
       SetItemC( &(store->wcsname), 0, 0, s, (char *) astGetDomain( skyfrm ), status );
    }
 
@@ -36138,7 +36270,8 @@ int Split( AstFitsChan *this, const char *card, char **name, char **value,
 }
 
 static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
-                     AstMapping **map1, AstWcsMap **map2, AstMapping **map3, int *status ){
+                     const double *dim, AstMapping **map1, AstWcsMap **map2,
+                     AstMapping **map3, int *status ){
 /*
 *  Name:
 *     SplitMap
@@ -36151,7 +36284,8 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
 
 *  Synopsis:
 *     int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
-*                   AstMapping **map1, AstWcsMap **map2, AstMapping **map3, int *status )
+*                   const double *dim, AstMapping **map1, AstWcsMap **map2,
+*                   AstMapping **map3, int *status )
 
 *  Class Membership:
 *     FitsChan
@@ -36170,6 +36304,10 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
 *
 *     The search algorithm allows for an arbitrary combination of series and
 *     parallel CmpMaps.
+*
+*     If there is no WcsMap but the supplied Mapping is linear, a plate
+*     carree (CAR) projection, which is also linear, is used. It covers the
+*     longitudes that are within 180 degrees of its reference point.
 
 *  Parameters:
 *     map
@@ -36181,6 +36319,13 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
 *        Index of mapping output which is connected to the longitude axis.
 *     ilat
 *        Index of mapping output which is connected to the latitude axis.
+*     dim
+*        Pointer to an array holding the length in pixels of each input of
+*        "map", or AST__BAD for a length that is not known. It is only used
+*        if "map" is linear, when the longitude of the reference point is
+*        that of the centre of the image. Pixel coordinate zero is used
+*        instead on an axis with an unknown length, or on every axis if a
+*        NULL pointer is given.
 *     map1
 *        A location at which to return a pointer to the Mapping from pixel
 *        to intermediate world coordinates.
@@ -36228,8 +36373,8 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
    char card[ AST__FITSCHAN_FITSCARDLEN + 1 ]; /* Buffer for header card */
    double **ptr1;          /* Pointer to pixel axis values */
    double **ptr2;          /* Pointer to WCS axis values */
-   double *iwc_origin;     /* Array holding IWC at pixel origin */
-   double *pix_origin;     /* Array holding pixel coords at pixel origin */
+   double *iwc_origin;     /* Array holding IWC at "pix_origin" */
+   double *pix_origin;     /* Array holding pixel coords used as the origin */
    double *w1;             /* Pointer to work space */
    int i;                  /* Loop index */
    int npix;               /* Number of pixel axes */
@@ -36282,6 +36427,8 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
    where the pixel->WCS mapping is linear. We can invent a CAR projection
    WcsMap for such cases. We use a ShiftMap to move the origin of the
    longitude IWC axis to a sensible value (it is left at zero otherwise).
+   This is the longitude at the centre of the image if its size has been
+   supplied, or at pixel coordinate zero otherwise.
    We cannot do this with the latitude axis since pre-FITS-WCS fits
    readers could not handle the resulting rotation from native to celestial
    coords. */
@@ -36291,7 +36438,10 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
       iwc_origin = astMalloc( sizeof( double )*nwcs );
       pix_origin = astMalloc( sizeof( double )*npix );
       if( astOK ) {
-         for( i = 0; i < npix; i++ ) pix_origin[ i ] = 0.0;
+         for( i = 0; i < npix; i++ ) {
+            pix_origin[ i ] = ( dim && dim[ i ] != AST__BAD ) ?
+                              0.5*( 1 + dim[ i ] ) : 0.0;
+         }
          astTranN( map, 1, npix, 1, pix_origin, 1, nwcs, 1, iwc_origin );
          for( i = 0; i < nwcs; i++ ) {
             if( i != ilon ) {
@@ -36373,8 +36523,8 @@ static int SplitMap( AstMapping *map, int invert, int ilon, int ilat,
 
 /* Use SplitMap to get the required Mapings from the FrameSet. */
                tmap2 = astGetMapping( tfs, AST__BASE, AST__CURRENT );
-               SplitMap( tmap2, astGetInvert( tmap2 ), 0, 1, &tmap1, map2,
-                         map3, status );
+               SplitMap( tmap2, astGetInvert( tmap2 ), 0, 1, NULL, &tmap1,
+                         map2, map3, status );
                tmap1 = astAnnul( tmap1 );
                tmap2 = astAnnul( tmap2 );
 
@@ -36828,7 +36978,7 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
 *     SunDiffers
 
 *  Purpose:
-*     Would a header give a helioprojective SkyFrame another date or observer?
+*     Would a header give a SkyFrame another date or solar observer?
 
 *  Type:
 *     Private function.
@@ -36844,14 +36994,15 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
 *  Description:
 *     The keywords that give the date and the observer apply to every
 *     description in a FITS header. This function is called when an alternate
-*     description of a helioprojective SkyFrame is about to be added to a
-*     FitsStore. It finds the date and the observer that will be read from the
-*     header, given the descriptions that are already in the FitsStore, and
-*     compares them with those of the SkyFrame.
+*     description of a SkyFrame whose coordinates depend on them (see function
+*     UsesSunObs) is about to be added to a FitsStore. It finds the date and
+*     the observer that will be read from the header, given the descriptions
+*     that are already in the FitsStore, and compares them with those of the
+*     SkyFrame.
 *
 *     The observers are compared as positions, so it does not matter which
-*     attributes give them. The radius of the Sun is not compared, since
-*     helioprojective coordinates do not depend on it.
+*     attributes give them. The radius of the Sun is not compared, since the
+*     coordinates do not depend on it.
 
 *  Parameters:
 *     this
@@ -36888,6 +37039,7 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
    double obs2[ 3 ];             /* Position that would be read */
    double val;                   /* Keyword value */
    double xyz[ 3 ];              /* Geocentric position of the observer */
+   int fixed;                    /* Is the solar observer already decided? */
    int i;                        /* Loop count */
    int result;                   /* Returned value */
 
@@ -36921,9 +37073,11 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
       if( fabs( astGetEpoch( frm ) - astGetEpoch( read ) ) > 1.0E-9 ) result = 1;
    }
 
-/* If no earlier description has determined the observer keywords, a complete
-   position in this SkyFrame will be written, and so will be read. */
-   if( !result && ( store->sunver || !astTestSunObsLon( skyfrm ) ||
+/* If no earlier description has determined the observer keywords, or this one
+   can replace the values, a complete position in this SkyFrame will be
+   written, and so will be read. */
+   fixed = store->sunver && !store->sunfree;
+   if( !result && ( fixed || !astTestSunObsLon( skyfrm ) ||
                     !astTestSunObsLat( skyfrm ) ) ) {
       astClearSunObsLon( read );
       astClearSunObsLat( read );
@@ -36934,7 +37088,7 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
 
 /* Otherwise, the solar observer in the FitsStore will be read, if any. */
       val = GetItem( &(store->hglnobs), 0, 0, ' ', NULL, method, class, status );
-      if( val != AST__BAD ) {
+      if( fixed && val != AST__BAD ) {
          astSetSunObsLon( read, val*AST__DD2R );
          val = GetItem( &(store->hgltobs), 0, 0, ' ', NULL, method, class, status );
          astSetSunObsLat( read, val*AST__DD2R );
@@ -37148,8 +37302,8 @@ static void SunObserver( AstFitsChan *this, FitsStore *store,
 *        The SkyFrame. Its Epoch attribute should already have been set.
 *     mjd
 *        The Epoch taken from the header, as a TDB Modified Julian Date. This
-*        is the date of observation, or the equinox if there is no date. It
-*        is AST__BAD if the header gives neither, in which case the Epoch of
+*        is the date of observation. If there is no date, it is the equinox
+*        for a system that has one, or AST__BAD, in which case the Epoch of
 *        "frm" is used.
 *     method
 *        The calling method. Used only in error messages.
@@ -37339,9 +37493,15 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 *
 *     A FITS header can hold only one observer. It is determined by the first
 *     description that has values for both SunObsLon and SunObsLat, whatever
-*     its System, or that is helioprojective. If the latter has no such values
-*     then none are stored, since the observer is on the Earth. The solar
-*     radius is taken from the first description that has one.
+*     its System, or whose coordinates depend on the observer (see function
+*     UsesSunObs). If the latter has no such values then none are stored, since
+*     the observer is on the Earth. The solar radius is taken from the first
+*     description that has one.
+*
+*     There is one exception. A BodyFrame whose coordinates do not depend on
+*     the observer determines it only until a later description needs another.
+*     That is one whose coordinates do depend on it, or, if the BodyFrame has
+*     no values, one that has them.
 
 *  Parameters:
 *     frm
@@ -37357,11 +37517,17 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 /* Local Variables: */
    AstFrame *pfrm;               /* Primary Frame containing an axis */
    AstSkyFrame *skyfrm;          /* The SkyFrame */
-   AstSystemType sys;            /* System of the SkyFrame */
+   double dist;                  /* DSUN_OBS value */
+   double lat;                   /* HGLT_OBS value */
+   double lon;                   /* HGLN_OBS value */
+   int decides;                  /* Does the SkyFrame decide the observer? */
    int hasobs;                   /* Does the SkyFrame have an observer? */
    int iax;                      /* Axis index */
+   int isfree;                   /* Can another SkyFrame decide it instead? */
    int nax;                      /* Number of axes */
    int paxis;                    /* Axis index within the primary Frame */
+   int stored;                   /* Is an observer already stored? */
+   int uses;                     /* Do the coordinates depend on it? */
 
 /* Check the global error status. */
    if( !astOK ) return;
@@ -37378,20 +37544,26 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 
 /* The observer. */
    hasobs = astTestSunObsLon( skyfrm ) && astTestSunObsLat( skyfrm );
-   sys = astGetSystem( skyfrm );
-   if( !store->sunver &&
-       ( hasobs || sys == AST__SKYHPC || sys == AST__SKYHPR ) ) {
+   uses = UsesSunObs( skyfrm, status );
+   isfree = !uses && astIsABodyFrame( skyfrm );
+   stored = ( GetItem( &(store->hglnobs), 0, 0, ' ', NULL, "astWrite",
+                       "FitsChan", status ) != AST__BAD );
+   if( !store->sunver ) {
+      decides = uses || hasobs || isfree;
+   } else {
+      decides = store->sunfree && ( uses || ( hasobs && !stored ) );
+   }
+
+   if( decides ) {
       store->sunver = s;
-      if( hasobs ) {
-         SetItem( &(store->hglnobs), 0, 0, ' ',
-                  astGetSunObsLon( skyfrm )*AST__DR2D, status );
-         SetItem( &(store->hgltobs), 0, 0, ' ',
-                  astGetSunObsLat( skyfrm )*AST__DR2D, status );
-         if( astTestSunObsDist( skyfrm ) ) {
-            SetItem( &(store->dsunobs), 0, 0, ' ', astGetSunObsDist( skyfrm ),
-                     status );
-         }
-      }
+      store->sunfree = isfree;
+      lon = hasobs ? astGetSunObsLon( skyfrm )*AST__DR2D : AST__BAD;
+      lat = hasobs ? astGetSunObsLat( skyfrm )*AST__DR2D : AST__BAD;
+      dist = ( hasobs && astTestSunObsDist( skyfrm ) ) ?
+             astGetSunObsDist( skyfrm ) : AST__BAD;
+      SetItem( &(store->hglnobs), 0, 0, ' ', lon, status );
+      SetItem( &(store->hgltobs), 0, 0, ' ', lat, status );
+      SetItem( &(store->dsunobs), 0, 0, ' ', dist, status );
    }
 
 /* The solar radius. */
@@ -39159,6 +39331,47 @@ static void UpdateDateAvg( AstFitsChan *this, double mjd, const char *method,
 
 /* Reinstate the original value of the ignore_used flag. */
    ignore_used = old_ignore_used;
+}
+
+static int UsesSunObs( AstSkyFrame *skyfrm, int *status ) {
+/*
+*  Name:
+*     UsesSunObs
+
+*  Purpose:
+*     Do the coordinates of a SkyFrame depend on the observer of the Sun?
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     int UsesSunObs( AstSkyFrame *skyfrm, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function identifies the systems whose coordinates depend on the
+*     date, and on the position given by the SunObsLon, SunObsLat and
+*     SunObsDist attributes. They are the helioprojective systems, and the
+*     Stonyhurst system of a BodyFrame, in which a feature on the Sun moves by
+*     an amount that depends on the time taken by the light to reach the
+*     observer. The coordinates of the "FIXED" system rotate with the Sun, so
+*     they do not depend on either.
+
+*  Parameters:
+*     skyfrm
+*        The SkyFrame, which may be a BodyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Non-zero if the coordinates depend on the observer.
+*/
+   AstSystemType sys;
+   if( !astOK ) return 0;
+   sys = astGetSystem( skyfrm );
+   return ( sys == AST__SKYHPC || sys == AST__SKYHPR || sys == AST__STONYHURST );
 }
 
 static int Ustrcmp( const char *a, const char *b, int *status ){
@@ -43490,6 +43703,15 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
 *     returned Frame (that is, axis 0 is longitude and axis 1 is latitude
 *     in the returned SkyFrame, no matter what values are supplied for
 *     "axlat" and "axlon").
+*
+*     If the axes describe positions on the surface of a body, rather than
+*     directions on the sky, the returned SkyFrame is a BodyFrame. Its Title
+*     is the value of the WCSNAME keyword, if any.
+*
+*     If the header does not give the date of observation, the Epoch of the
+*     returned Frame is the date of the reference equinox. It is left unset
+*     for positions on the surface of a body and for helioprojective
+*     coordinates, which have no reference equinox.
 
 *  Parameters:
 *     this
@@ -43544,6 +43766,8 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
    double h;                      /* Observer's geodetic height */
    double mjdobs;                 /* MJD-OBS value */
    double obsgeo[ 3 ];            /* Observer's Cartesian position */
+   int i;                         /* Loop count */
+   int isbody;                    /* Is the Frame a BodyFrame? */
    int radesys;                   /* RADESYS value */
    int report;                    /* Report unknown lon/lat system? */
 
@@ -43670,10 +43894,19 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
       eqmjd = AST__BAD;
    }
 
+/* See if the system is on the surface of a body. */
+   for( i = 0; i < NBODY_CODE; i++ ) {
+      if( !strcmp( sys, body_code[ i ].code ) ) break;
+   }
+
 /* Get a value for the Epoch attribute. If no value is available, use
-   EQUINOX and issue a warning. */
+   EQUINOX and issue a warning. Positions on the surface of a body, and
+   helioprojective coordinates, have no reference equinox, so for them any
+   EQUINOX or RADESYS in the header says nothing about the date, and Epoch
+   is left unset. */
    mjdobs = ChooseEpoch( this, store, s, method, class, status );
-   if( mjdobs == AST__BAD ) {
+   if( mjdobs == AST__BAD && i == NBODY_CODE && strcmp( sys, "HP" ) &&
+       strcmp( sys, "HR" ) ) {
       mjdobs = eqmjd;
       if( mjdobs != AST__BAD ) {
          sprintf( buf, "The original FITS header did not specify the "
@@ -43683,8 +43916,13 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
       }
    }
 
-/* Create a SkyFrame for the specified system. */
-   if( !strcmp( sys, "E" ) ){
+/* If the system is on the surface of a body, create a BodyFrame. Otherwise,
+   create a SkyFrame for the specified system. */
+   if( i < NBODY_CODE ) {
+      ret = (AstSkyFrame *) astBodyFrame( "Body=%s,System=%s", status,
+                                          body_code[ i ].body,
+                                          body_code[ i ].system );
+   } else if( !strcmp( sys, "E" ) ){
       ret = astSkyFrame( "System=Ecliptic", status );
    } else if( !strcmp( sys, "H" ) ){
       ret = astSkyFrame( "System=Helioecliptic", status );
@@ -43779,6 +44017,13 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
       ckeyval = GetItemC( &(store->cname), axlat, 0, s, NULL, method, class, status );
       if( ckeyval ) astSetLabel( ret, 1, ckeyval );
 
+/* If the WCSNAME keyword is set, use it as the Title of a BodyFrame. */
+      isbody = astIsABodyFrame( ret );
+      if( isbody ) {
+         ckeyval = GetItemC( &(store->wcsname), 0, 0, s, NULL, method, class, status );
+         if( ckeyval && astChrLen( ckeyval ) > 0 ) astSetTitle( ret, ckeyval );
+      }
+
 /* Observer's position (from primary axis descriptions). Get the OBSGEO-X/Y/Z
    keywords, convert to geodetic longitude and latitude and store as the
    SpecFrame's ObsLat, ObsLon and ObsAlt attributes. */
@@ -43814,9 +44059,10 @@ static AstSkyFrame *WcsSkyFrame( AstFitsChan *this, FitsStore *store, char s,
    after the SkyFrame has been added into the FrameSet, so that the Frame
    will be remapped to represent the intended offsets. SO instance, mark
    the Frame by setting the domain to "SKY_POLE" or "SKY_ORIGIN". This
-   odd Domain value will be cleared later in TidyOffsets. */
+   odd Domain value will be cleared later in TidyOffsets. A BodyFrame cannot
+   represent offsets, so it is left as it is, and TidyOffsets ignores it. */
       ckeyval = GetItemC( &(store->skyrefis), 0, 0, s, NULL, method, class, status );
-      if( ckeyval ) {
+      if( ckeyval && !isbody ) {
          if( !Ustrcmp( "POLE", ckeyval, status ) ) {
             astSetDomain( ret, "SKY_POLE" );
          } else if( !Ustrcmp( "ORIGIN", ckeyval, status ) ) {
@@ -46545,9 +46791,38 @@ f     data will be written to the FitsChan and AST_WRITE will return
 *     is missing, CRLN_OBS and CRLT_OBS are read instead. These two are never
 *     written, but are left unchanged if they are already in the FitsChan.
 *
+*     Positions on the surface of the Sun have the coordinate specifications
+*     "CRLN" and "CRLT" (Carrington longitude and latitude) or "HGLN" and
+*     "HGLT" (Stonyhurst longitude and latitude). They are described by a
+*     BodyFrame, with a System value of "FIXED" or "STONYHURST" respectively.
+*     The keywords that describe the observer and the radius of the Sun are
+*     used in the same way as for a SkyFrame, and CUNITi keywords are always
+*     written. The WCSNAME keyword holds the Title of the BodyFrame, and is
+*     written only if the Title has been set. The Title is shortened if it is
+*     too long for a header card, and WCSNAME is left out if the Title has any
+*     characters that are not printable ASCII characters.
+*
+*     If the Mapping from pixel coordinates to a BodyFrame is linear, it is
+*     described using a "-CAR" projection, which covers 180 degrees of
+*     longitude on each side of its reference point. The reference point is
+*     put at the centre of the image if the size of the image is known. So
+*     the NAXISi keywords should be put into the FitsChan before writing a map
+*     that is more than 180 degrees wide. Without them, the reference point is
+*     at pixel coordinate zero, and either no header is written, or only part
+*     of the map can be read back from it.
+*
+*     Helioprojective coordinates, and positions on the surface of the Sun,
+*     have no reference equinox. So any EQUINOX and RADESYS keywords for them
+*     are ignored, and the Epoch attribute is left unset if the header does
+*     not give the date of observation.
+*
 *     A FITS header has only one date and one position for the observer. So an
-*     alternate description of a helioprojective SkyFrame is left out if its
-*     Epoch or its observer is not the one that would be read from the header.
+*     alternate description of a helioprojective SkyFrame, or of a BodyFrame
+*     whose System is "STONYHURST", is left out if its Epoch or its observer is
+*     not the one that would be read from the header. Carrington coordinates
+*     do not depend on either, so a BodyFrame whose System is "FIXED" is never
+*     left out for this reason. But when the header is read, that BodyFrame
+*     will have the date and the observer that are in the header.
 *
 *     If an AST SkyFrame that represents offset rather than absolute
 *     coordinates (see attribute SkyRefIs) is written to a FitsChan using
@@ -47615,7 +47890,8 @@ f     to AST_WRITE
 *     - The Base Frame in the FrameSet is never used to create a set of
 *     alternate axis descriptions.
 *     - A Frame that describes helioprojective coordinates (a System value
-*     of "HPC" or "HPR") is not used to create alternate axis descriptions if
+*     of "HPC" or "HPR") or Stonyhurst coordinates (a System value of
+*     "STONYHURST") is not used to create alternate axis descriptions if
 *     the header would give it another Epoch or another observer. See
 *     "The FITS-WCS Encoding" in the description of the Encoding attribute.
 

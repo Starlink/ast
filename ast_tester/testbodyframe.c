@@ -2083,6 +2083,7 @@ static void test_text( void ) {
    AstBodyFrame *ston;
    AstFrame *frm;
    char long_text[ 1000 ];
+   char *text;
    double pos[ 2 ] = { 0.0, 0.0 };
    double value;
    int n;
@@ -2154,6 +2155,33 @@ static void test_text( void ) {
                                                    "UseDefs=1" ), " " ),
                          AST__CURRENT );
       check_text( "same system", astGetC( frm, "Label(1)" ), "Mine" );
+
+/* Nor is it kept when the System of a BodyFrame is changed. */
+      astSet( ston, "Label(2)=Mine,Symbol(1)=M,System=%s", systems[ n ] );
+      check_text( "same system", astGetC( ston, "Title" ), "Mine" );
+      check_text( "same system", astGetC( ston, "Symbol(1)" ), "M" );
+      frm = astCopy( ston );
+      astSetC( frm, "System", systems[ 1 - n ] );
+      check( "new system", astTest( frm, "Title" ), 0, 0.0 );
+      check( "new system", astTest( frm, "Label(1)" ), 0, 0.0 );
+      check( "new system", astTest( frm, "Label(2)" ), 0, 0.0 );
+      check( "new system", astTest( frm, "Symbol(1)" ), 0, 0.0 );
+      astClear( ston, "System" );
+      check( "default system", astTest( ston, "Title" ), !n, 0.0 );
+      check( "default system", astTest( ston, "Label(1)" ), !n, 0.0 );
+   }
+
+/* A dump keeps both the System and the text. */
+   ston = body( "STONYHURST", "UseDefs=1" );
+   astSet( ston, "Label(1)=Mine,Title=Mine" );
+   text = astToString( ston );
+   ston = text ? astFromString( text ) : NULL;
+   text = astFree( text );
+   check( "dump", ston != NULL, 1, 0.0 );
+   if( ston ) {
+      check_text( "dump", astGetC( ston, "System" ), "STONYHURST" );
+      check_text( "dump", astGetC( ston, "Title" ), "Mine" );
+      check_text( "dump", astGetC( ston, "Label(1)" ), "Mine" );
    }
    check_error( "text", 0 );
    astEnd;
@@ -2236,7 +2264,7 @@ static AstRegion *region( int i, void *frame ) {
    static const double centre[ 2 ] = { 0.2, 1.1 };
    static const double corner[ 2 ] = { 0.9, 1.35 };
    static const double axes[ 2 ] = { 0.6, 0.3 };
-   static const double angle = 0.4;
+   static const double angle[ 2 ] = { 0.4, 0.0 };
    static const double points[ 2 ][ 3 ] = { { 4.0, 2.2, 0.2 },
                                             { 1.1, 1.0, 0.9 } };
 
@@ -2247,7 +2275,7 @@ static AstRegion *region( int i, void *frame ) {
    if( i == 2 ) return (AstRegion *) astPolygon( frame, 3, 3,
                                                  (const double *) points, NULL,
                                                  " " );
-   return (AstRegion *) astEllipse( frame, 1, centre, axes, &angle, NULL,
+   return (AstRegion *) astEllipse( frame, 1, centre, axes, angle, NULL,
                                     " " );
 }
 
@@ -2805,28 +2833,491 @@ static int has_text( AstFitsChan *fc, const char *text ) {
    return 0;
 }
 
-/* Nothing that is written to a FITS header suggests a position on the sky.
-   The images are linear, a projection, and a projection written with the -TAB
-   algorithm allowed. */
+/* The date of the reference positions, and an image or a map of the Sun in
+   the given coordinates (the first two characters of CTYPE) and projection,
+   with the given position at its reference point and pixels of "scale"
+   degrees. */
+#define DATE_CARD "DATE-OBS= '2022-10-24T19:47:33'\n"
+#define RADIUS_CARD "RSUN_REF= 695700000.0\n"
+
+static const char *map_cards( const char *code, const char *proj, double lon,
+                              double lat, double scale ) {
+   static char text[ 1000 ];
+   snprintf( text, sizeof( text ),
+             "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+             "CTYPE1  = '%sLN-%s'\nCTYPE2  = '%sLT-%s'\n"
+             "CUNIT1  = 'deg'\nCUNIT2  = 'deg'\n"
+             "CRPIX1  = 180.5\nCRPIX2  = 90.5\n"
+             "CRVAL1  = %.17g\nCRVAL2  = %.17g\n"
+             "CDELT1  = %.17g\nCDELT2  = %.17g\n",
+             code, proj, code, proj, lon, lat, scale, scale );
+   return text;
+}
+
+/* The codes for the two systems of a BodyFrame. */
+static const char *const codes[ 2 ] = { "CR", "HG" };
+
+/* The cards that give the position of each observer in "cases". */
+#define GROUND_CARDS \
+   "OBSGEO-X= -5466045.256954942\n" \
+   "OBSGEO-Y= -2404388.737412784\n" \
+   "OBSGEO-Z= 2242133.887690042\n"
+
+static const char *const observer_cards[ 4 ] = {
+   "",
+   "DSUN_OBS= 9.3489464E10\nHGLN_OBS= -21.8\nHGLT_OBS= 3.5\n",
+   "DSUN_OBS= 1.4893E11\nCRLN_OBS= 120.0\nCRLT_OBS= 4.9\n",
+   GROUND_CARDS
+};
+
+/* Put a string of cards, each followed by a newline, into a FitsChan. */
+static void put_cards( AstFitsChan *fc, const char *cards ) {
+   const char *end;
+   char card[ 81 ];
+
+   while( ( end = strchr( cards, '\n' ) ) ) {
+      snprintf( card, sizeof( card ), "%.*s", (int)( end - cards ), cards );
+      astPutFits( fc, card, 0 );
+      cards = end + 1;
+   }
+}
+
+/* Read a header from its start. */
+static AstFrameSet *read_back( AstFitsChan *fc ) {
+   AstObject *result;
+
+   astClear( fc, "Card" );
+   result = astRead( fc );
+   check_error( "read", 0 );
+   return (AstFrameSet *) result;
+}
+
+/* Read a header given as two strings of cards. */
+static AstFrameSet *read_header( const char *cards, const char *more,
+                                 AstFitsChan **fc ) {
+   *fc = astFitsChan( NULL, NULL, " " );
+   put_cards( *fc, cards );
+   put_cards( *fc, more );
+   return read_back( *fc );
+}
+
+/* Count the warnings from a read that include the given text. */
+static int warnings_about( AstFitsChan *fc, const char *text ) {
+   AstKeyMap *warnings = astWarnings( fc );
+   const char *value;
+   int i;
+   int result = 0;
+
+   if( !warnings ) return result;
+   for( i = 0; i < astMapSize( warnings ); i++ ) {
+      if( astMapGet0C( warnings, astMapKey( warnings, i ), &value ) &&
+          strstr( value, text ) ) result++;
+   }
+   return result;
+}
+
+/* Get the number of cards for a keyword. */
+static int card_count( AstFitsChan *fc, const char *name ) {
+   int result = 0;
+
+   astClear( fc, "Card" );
+   while( astFindFits( fc, name, NULL, 1 ) ) result++;
+   return result;
+}
+
+/* Get the value of a keyword, or AST__BAD if it has none. */
+static double card_value( AstFitsChan *fc, const char *name ) {
+   double result = AST__BAD;
+
+   astClear( fc, "Card" );
+   if( !astTestFits( fc, name, NULL ) ) return AST__BAD;
+   astClear( fc, "Card" );
+   return astGetFitsF( fc, name, &result ) ? result : AST__BAD;
+}
+
+/* The same, for a string. */
+static const char *card_text( AstFitsChan *fc, const char *name ) {
+   char *result = NULL;
+
+   astClear( fc, "Card" );
+   if( !astTestFits( fc, name, NULL ) ) return NULL;
+   astClear( fc, "Card" );
+   return astGetFitsS( fc, name, &result ) ? result : NULL;
+}
+
+/* Check that a header has one card for a keyword, with the value of an
+   attribute, if the attribute is set in the given Frame, and otherwise that
+   it has none. */
+static void check_card( const char *what, AstFitsChan *fc, const char *name,
+                        void *frm, const char *attrib ) {
+   int there = astTest( frm, attrib );
+   double want = there ? astGetD( frm, attrib ) : AST__BAD;
+   char where[ 400 ];
+
+   snprintf( where, sizeof( where ), "%s, %s", what, name );
+   check( where, card_count( fc, name ), there, 0.0 );
+   check( where, card_value( fc, name ), want,
+          there ? 1.0E-13*fabs( want ) : 0.0 );
+}
+
+/* Check the cards that give the solar observer. */
+static void check_observer_cards( const char *what, AstFitsChan *fc,
+                                  void *frm ) {
+   check_card( what, fc, "HGLN_OBS", frm, "SunObsLon" );
+   check_card( what, fc, "HGLT_OBS", frm, "SunObsLat" );
+   check_card( what, fc, "DSUN_OBS", frm, "SunObsDist" );
+}
+
+/* Check the type and units of the axes of one description. "version" is its
+   letter, or an empty string. "proj" includes the hyphen. */
+static void check_types( const char *what, AstFitsChan *fc,
+                         const char *version, const char *code,
+                         const char *proj ) {
+   char name[ 20 ];
+   char want[ 80 ];
+   int axis;
+
+   for( axis = 1; axis <= 2; axis++ ) {
+      snprintf( name, sizeof( name ), "CTYPE%d%s", axis, version );
+      snprintf( want, sizeof( want ), "%s%s%s", code, axis == 1 ? "LN" : "LT",
+                proj );
+      check_text( what, card_text( fc, name ), want );
+      snprintf( name, sizeof( name ), "CUNIT%d%s", axis, version );
+      check_text( what, card_text( fc, name ), "deg" );
+   }
+}
+
+/* Write a FrameSet to a FitsChan, after any cards it has. */
+static int write_to( AstFitsChan *fc, AstFrameSet *fs, const char *encoding ) {
+   int result;
+
+   astSetC( fc, "Encoding", encoding );
+   astClear( fc, "Card" );
+   result = fs ? astWrite( fc, fs ) : 0;
+   check_error( encoding, 0 );
+   return result;
+}
+
+/* Write a FrameSet as a FITS-WCS header, and check that it has none of the
+   keywords that describe directions on the sky. */
+static AstFitsChan *write_header( const char *what, AstFrameSet *fs ) {
+   static const char *const absent[] = { "RADESYS", "EQUINOX" };
+   AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+   int i;
+
+   check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   for( i = 0; i < 2 && fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT )
+                                             ); i++ ) {
+      check( absent[ i ], card_count( fc, absent[ i ] ), 0, 0.0 );
+   }
+   return fc;
+}
+
+/* The largest difference allowed, in radians, between a position and the same
+   position after a FrameSet has been written and read. */
+#define TRIPTOL 1.0E-10
+
+/* Check that two FrameSets give the same positions to some pixels, with a
+   tolerance in radians. */
+static void check_pixels( const char *what, AstFrameSet *got,
+                          AstFrameSet *want, double tol ) {
+   static const double x[ 4 ] = { 180.5, 210.5, 100.0, 160.0 };
+   static const double y[ 4 ] = { 90.5, 70.5, 110.0, 45.0 };
+   AstFrameSet *fs[ 2 ];
+   AstSkyFrame *sphere;
+   double out[ 2 ][ 4 ];
+   double pos[ 2 ][ 2 ];
+   int i;
+   int ilon;
+   int j;
+
+   if( !got || !want ||
+       !astIsASkyFrame( astGetFrame( got, AST__CURRENT ) ) ) {
+      check( what, 0, 1, 0.0 );
+      return;
+   }
+   fs[ 0 ] = got;
+   fs[ 1 ] = want;
+   sphere = astSkyFrame( " " );
+   for( j = 0; j < 4; j++ ) {
+      for( i = 0; i < 2; i++ ) {
+         astTran2( fs[ i ], 1, x + j, y + j, 1, out[ i ], out[ i ] + 1 );
+         ilon = astGetI( fs[ i ], "LonAxis" ) - 1;
+         pos[ i ][ 0 ] = out[ i ][ ilon ];
+         pos[ i ][ 1 ] = out[ i ][ 1 - ilon ];
+      }
+      check( what, pos[ 1 ][ 0 ] != AST__BAD, 1, 0.0 );
+      check( what, astDistance( sphere, pos[ 0 ], pos[ 1 ] ), 0.0, tol );
+   }
+}
+
+/* The numerical attributes that are kept by a header, with the difference
+   allowed between a value and the same value read from a header. */
+static const struct {
+   const char *name;
+   double tol;
+} kept[] = {
+   { "Epoch", 1.0E-10 }, { "SunObsLon", 1.0E-11 }, { "SunObsLat", 1.0E-11 },
+   { "SunObsDist", 1.0E-3 }, { "SunRadius", 1.0E-5 }, { "ObsAlt", 1.0E-5 }
+};
+
+/* The same, with the attributes of the two current Frames. The default Title
+   includes the projection, which a header always gives, so it is compared only
+   if it has been set. */
+static void check_round( const char *what, AstFrameSet *got,
+                         AstFrameSet *want, double tol ) {
+   static const char *const names[] = {
+      "Class", "System", "Domain", "Title", "Label(1)", "Label(2)",
+      "Symbol(1)", "NegLon", "ObsLon", "ObsLat"
+   };
+   AstFrame *frm1;
+   AstFrame *frm2;
+   char text[ 200 ];
+   char where[ 400 ];
+   int i;
+
+   check_pixels( what, got, want, tol );
+   if( !got || !want ) return;
+   frm1 = astGetFrame( got, AST__CURRENT );
+   frm2 = astGetFrame( want, AST__CURRENT );
+   for( i = 0; i < (int)( sizeof( names )/sizeof( *names ) ); i++ ) {
+      snprintf( where, sizeof( where ), "%s, %s", what, names[ i ] );
+      if( !strcmp( names[ i ], "Title" ) ) {
+         check( where, astTest( frm1, "Title" ), astTest( frm2, "Title" ),
+                0.0 );
+         if( !astTest( frm2, "Title" ) ) continue;
+      }
+      snprintf( text, sizeof( text ), "%s", astGetC( frm2, names[ i ] ) );
+      check_text( where, astGetC( frm1, names[ i ] ), text );
+   }
+   for( i = 0; i < (int)( sizeof( kept )/sizeof( *kept ) ); i++ ) {
+      snprintf( where, sizeof( where ), "%s, %s", what, kept[ i ].name );
+      check( where, astTest( frm1, kept[ i ].name ),
+             astTest( frm2, kept[ i ].name ), 0.0 );
+      check( where, astGetD( frm1, kept[ i ].name ),
+             astGetD( frm2, kept[ i ].name ), kept[ i ].tol );
+   }
+}
+
+/* Get the position of a pixel, in degrees, with the longitude in the range 0
+   to 360. */
+static void pixel_position( AstFrameSet *fs, double x, double y,
+                            double pos[ 2 ] ) {
+   pos[ 0 ] = AST__BAD;
+   pos[ 1 ] = AST__BAD;
+   if( fs ) {
+      astTran2( fs, 1, &x, &y, 1, pos, pos + 1 );
+      if( pos[ 0 ] != AST__BAD ) {
+         pos[ 0 ] = fmod( pos[ 0 ]/D2R + 720.0, 360.0 );
+         pos[ 1 ] /= D2R;
+      }
+   }
+}
+
+/* Maps in both systems, with each way of giving the observer: the class and
+   attributes, the conversion to helioprojective coordinates, and a round
+   trip. */
 static void test_fits( void ) {
-   static const char *const encodings[] = {
-      "FITS-WCS", "FITS-PC", "FITS-IRAF", "FITS-AIPS", "FITS-AIPS++",
-      "FITS-CLASS", "DSS"
+   AstFitsChan *fc;
+   AstFrame *frm;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   AstFrameSet *hpc;
+   char cards[ 300 ];
+   char what[ 100 ];
+   const double *point;
+   double lat;
+   double lon;
+   double pos[ 2 ];
+   double x;
+   double y;
+   int i;
+   int j;
+   int k;
+
+   astBegin;
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < 4; j++ ) {
+         snprintf( what, sizeof( what ), "%sLN-CAR, observer %d", codes[ i ],
+                   j );
+         snprintf( cards, sizeof( cards ), "%s%s%s", DATE_CARD, RADIUS_CARD,
+                   observer_cards[ j ] );
+
+/* A map of the whole Sun. */
+         fs = read_header( map_cards( codes[ i ], "CAR", 180.0, 0.0, 1.0 ),
+                           cards, &fc );
+         check( what, fs != NULL, 1, 0.0 );
+         if( !fs ) continue;
+         check( what, warnings_about( fc, "spherical" ), 0, 0.0 );
+         check( what, warnings_about( fc, "_OBS" ), 0, 0.0 );
+         frm = astGetFrame( fs, AST__CURRENT );
+         check_text( what, astGetC( frm, "Class" ), "BodyFrame" );
+         if( !astIsABodyFrame( frm ) ) continue;
+         check_text( what, astGetC( frm, "Body" ), "Sun" );
+         check_text( what, astGetC( frm, "System" ), systems[ i ] );
+         check_text( what, astGetC( frm, "Domain" ), "BODY" );
+         check( what, astTest( frm, "Domain" ), 0, 0.0 );
+         check( what, astTest( frm, "Title" ), 0, 0.0 );
+         pixel_position( fs, 210.5, 70.5, pos );
+         check( what, pos[ 0 ], 210.0, 1.0E-9 );
+         check( what, pos[ 1 ], -20.0, 1.0E-9 );
+
+/* The date and the observer. */
+         check( what, astGetD( frm, "Epoch" ),
+                astGetD( astBodyFrame( EPOCH ), "Epoch" ), 1.0E-10 );
+         check( what, astGetD( frm, "SunRadius" ), 6.957E8, 0.0 );
+         check( what, astTest( frm, "SunObsLon" ), j == 1 || j == 2, 0.0 );
+         check( what, astTest( frm, "ObsLon" ), j == 3, 0.0 );
+         if( j == 1 ) {
+            check( what, astGetD( frm, "SunObsLon" ), -21.8, 1.0E-12 );
+            check( what, astGetD( frm, "SunObsLat" ), 3.5, 1.0E-12 );
+            check( what, astGetD( frm, "SunObsDist" ), 9.3489464E10, 0.0 );
+         } else if( j == 2 ) {
+            check( what, astGetD( frm, "SunObsLon" ), -63.500847, 1.0E-5 );
+            check( what, astGetD( frm, "SunObsLat" ), 4.9, 1.0E-12 );
+            check( what, astGetD( frm, "SunObsDist" ), 1.4893E11, 0.0 );
+         }
+
+/* A map of a part of it, with the projection used by SDO. The pixel at each
+   reference position is seen in the right direction. */
+         fs = read_header( map_cards( codes[ i ], "CEA", i ? -23.0 : 160.0,
+                                      -5.0, 0.5 ), cards, &fc );
+         hpc = fs ? astFindFrame( fs, astSkyFrame( "System=HPC" ), " " ) : NULL;
+         check( what, hpc != NULL, 1, 0.0 );
+         for( k = 0; k < 2 && hpc; k++ ) {
+            point = i ? cases[ j ].ston[ k ] : cases[ j ].carr[ k ];
+            lon = point[ 0 ]*D2R;
+            lat = point[ 1 ]*D2R;
+            astTran2( fs, 1, &lon, &lat, 0, &x, &y );
+            astTran2( hpc, 1, &x, &y, 1, pos, pos + 1 );
+            check( what, remainder( pos[ 0 ], 2.0*AST__DPI )/D2R*3600.0,
+                   tx[ k ]*3600.0, 0.01 );
+            check( what, pos[ 1 ]/D2R*3600.0, ty[ k ]*3600.0, 0.01 );
+         }
+
+/* Write it, and read it back. */
+         fc = write_header( what, fs );
+         check_types( what, fc, "", codes[ i ], "-CEA" );
+         check_observer_cards( what, fc, astGetFrame( fs, AST__CURRENT ) );
+         check( what, card_count( fc, "OBSGEO-X" ), j == 3, 0.0 );
+         check( what, card_value( fc, "RSUN_REF" ), 6.957E8, 0.0 );
+         check( what, card_count( fc, "MJD-OBS" ), 1, 0.0 );
+         check( what, card_count( fc, "WCSNAME" ), 0, 0.0 );
+         check( what, card_count( fc, "CTYPE1A" ), 0, 0.0 );
+         back = read_back( fc );
+         check_round( what, back, fs, TRIPTOL );
+      }
+   }
+   astEnd;
+}
+
+/* The position of the pixel (210.5,70.5) in a map with half degree pixels
+   and the longitude 139 degrees at its reference point, from WCSLIB. The
+   latitude there is zero in the first four and -23 degrees in the others. */
+static const struct {
+   const char *proj;
+   double lon;
+   double lat;
+} projections[] = {
+   { "CAR", 154.0, -10.0 },
+   { "CEA", 154.0, -10.0514783946 },
+   { "SFL", 154.2313991783, -10.0 },
+   { "MOL", 155.7891583562, -9.0174367997 },
+   { "TAN", 156.0751111526, -31.7334492522 },
+   { "SIN", 157.0037382526, -32.1098524262 },
+   { "ARC", 156.6716360781, -31.9763698684 },
+   { "ZEA", 156.7517142919, -32.0086707295 },
+   { "STG", 156.5157428648, -31.9132781701 }
+};
+
+/* Every projection can be read and written. */
+static void test_fits_projections( void ) {
+   static const char *const swapped =
+      "CTYPE1  = 'CRLT-CAR'\nCTYPE2  = 'CRLN-CAR'\nCRPIX1  = 180.5\n"
+      "CRPIX2  = 90.5\nCRVAL1  = 0.0\nCRVAL2  = 139.0\nCDELT1  = 0.5\n"
+      "CDELT2  = 0.5\n";
+   static const char *const rotated =
+      "CTYPE1  = 'HGLN-TAN'\nCTYPE2  = 'HGLT-TAN'\nCRPIX1  = 180.5\n"
+      "CRPIX2  = 90.5\nCRVAL1  = 139.0\nCRVAL2  = -23.0\nPC1_1   = 0.8\n"
+      "PC1_2   = -0.6\nPC2_1   = 0.6\nPC2_2   = 0.8\nCDELT1  = 0.5\n"
+      "CDELT2  = 0.5\n";
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char what[ 100 ];
+   double pos[ 2 ];
+   int i;
+   int j;
+
+   astBegin;
+   for( i = 0; i < 2; i++ ) {
+      for( j = 0; j < (int)( sizeof( projections )/sizeof( *projections ) );
+           j++ ) {
+         snprintf( what, sizeof( what ), "%sLN-%s", codes[ i ],
+                   projections[ j ].proj );
+         fs = read_header( map_cards( codes[ i ], projections[ j ].proj, 139.0,
+                                      j < 4 ? 0.0 : -23.0, 0.5 ), DATE_CARD,
+                           &fc );
+         check_text( what, fs ? astGetC( fs, "System" ) : NULL, systems[ i ] );
+         pixel_position( fs, 210.5, 70.5, pos );
+         check( what, pos[ 0 ], projections[ j ].lon, 1.0E-9 );
+         check( what, pos[ 1 ], projections[ j ].lat, 1.0E-9 );
+
+         fc = write_header( what, fs );
+         check_types( what, fc, "", codes[ i ], what + 4 );
+         check_round( what, read_back( fc ), fs, TRIPTOL );
+      }
+   }
+
+/* The latitude axis may be the first. */
+   fs = read_header( swapped, DATE_CARD, &fc );
+   check_text( "swapped", fs ? astGetC( fs, "System" ) : NULL, "FIXED" );
+   if( fs ) check( "swapped", astGetI( fs, "LonAxis" ), 2, 0.0 );
+   fc = write_header( "swapped", fs );
+   check_text( "swapped", card_text( fc, "CTYPE1" ), "CRLT-CAR" );
+   check_text( "swapped", card_text( fc, "CTYPE2" ), "CRLN-CAR" );
+   check_round( "swapped", read_back( fc ), fs, TRIPTOL );
+
+/* A rotated image. */
+   fs = read_header( rotated, DATE_CARD, &fc );
+   fc = write_header( "rotated", fs );
+   check_types( "rotated", fc, "", "HG", "-TAN" );
+   check_round( "rotated", read_back( fc ), fs, TRIPTOL );
+   astEnd;
+}
+
+/* Images whose pixels are not related to the positions by a projection
+   alone. */
+static void test_fits_forms( void ) {
+   static const char *bend_fwd = "u = x + 50*x*x";
+   static const char *bend_inv = "x = 0.01*(sqrt(1 + 200*u) - 1)";
+   static const char *const sip =
+      "CTYPE1  = 'CRLN-TAN-SIP'\nCTYPE2  = 'CRLT-TAN-SIP'\n"
+      "CRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL1  = 139.0\nCRVAL2  = -23.0\n"
+      "CD1_1   = 0.03\nCD1_2   = 0.0\nCD2_1   = 0.0\nCD2_2   = 0.03\n"
+      "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+      "A_ORDER = 2\nA_0_2   = 2.0E-4\nA_1_1   = 1.0E-4\nB_ORDER = 2\n"
+      "B_1_1   = 1.0E-4\n";
+
+/* The positions of three pixels of this image, from WCSLIB. */
+   static const double sip_pixels[ 3 ][ 2 ] = {
+      { 210.5, 70.5 }, { 10.0, 20.0 }, { 300.0, 170.0 }
    };
-   static const char *const forbidden[] = {
-      "-TAN", "RA-", "DEC-", "GLON", "HPLN", "HPLT", "RADESYS", "EQUINOX",
-      "OBSGEO", "HGLN_OBS", "HGLT_OBS", "DSUN_OBS", "RSUN_REF", "SREF",
-      "LONPOLE", "LATPOLE"
-   };
-   static const char *const frames[] = {
-      ( "System=STONYHURST,SunRadius=6.96E8," GROUND ),
-      ( "Domain=SKY," CRAFT )
+   static const double sip_positions[ 3 ][ 2 ] = {
+      { 139.9826613477, -23.5986862527 }, { 133.4464927779, -24.9746987519 },
+      { 142.8910861471, -20.5444354322 }
    };
    static const double centre[ 2 ] = { -50.0, -50.0 };
    static const double fwd[] = { 1.0, 1, 1, 0,  2.0E-4, 1, 2, 0,
                                  1.0, 2, 0, 1,  1.0E-4, 2, 1, 1 };
    static const double inv[] = { 1.0, 1, 1, 0,  -2.0E-4, 1, 2, 0,
                                  1.0, 2, 0, 1,  -1.0E-4, 2, 1, 1 };
+   static const char *const cube =
+      "NAXIS   = 3\nCTYPE1  = 'CRLT-CAR'\nCTYPE2  = 'AWAV'\n"
+      "CTYPE3  = 'CRLN-CAR'\nCUNIT1  = 'deg'\nCUNIT2  = 'nm'\n"
+      "CUNIT3  = 'deg'\nCRPIX1  = 10.0\nCRPIX2  = 20.0\nCRPIX3  = 30.0\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 630.0\nCRVAL3  = 139.0\nCDELT1  = 0.5\n"
+      "CDELT2  = 0.01\nCDELT3  = 0.5\nWCSNAME = 'A cube'\n";
+   static const double cube_pixel[ 3 ] = { 12.0, 21.0, 34.0 };
    AstBodyFrame *bf;
    AstFitsChan *fc;
    AstFrame *frm;
@@ -2834,108 +3325,1212 @@ static void test_fits( void ) {
    AstFrameSet *fs;
    AstMapping *map;
    AstMapping *proj;
-   char ctype[ 80 ];
-   char *value;
-   char what[ 200 ];
-   double got[ 2 ];
-   double want[ 2 ];
-   double x = 47.0;
-   double y = 33.0;
+   char what[ 100 ];
+   double out[ 3 ];
+   double pos[ 2 ];
    int i;
    int j;
-   int k;
-   int n;
-   int tan;
 
    astBegin;
-   for( i = 0; i < (int)( sizeof( frames )/sizeof( frames[ 0 ] ) ); i++ ) {
-      bf = body( "FIXED", frames[ i ] );
-      for( tan = 0; tan < 3; tan++ ) {
-         fs = image( bf, tan > 0 );
-         for( j = 0; j < (int)( sizeof( encodings )/sizeof( encodings[ 0 ] ) );
-              j++ ) {
-            if( tan == 2 && j > 0 ) break;
-            snprintf( what, sizeof( what ), "%s, %s, %d", encodings[ j ],
-                      frames[ i ], tan );
-            fc = astFitsChan( NULL, NULL, " " );
-            astSetC( fc, "Encoding", encodings[ j ] );
-            astSetI( fc, "TabOK", tan == 2 );
-            astSetFitsI( fc, "NAXIS1", 100, " ", 0 );
-            astSetFitsI( fc, "NAXIS2", 100, " ", 0 );
-            n = astWrite( fc, fs );
-            check_error( what, 0 );
-            for( k = 0; k < (int)( sizeof( forbidden )/
-                                   sizeof( forbidden[ 0 ] ) ); k++ ) {
-               if( has_text( fc, forbidden[ k ] ) ) {
-                  printf( "%s has written %s\n", what, forbidden[ k ] );
-                  nfail++;
-               }
-            }
+   for( i = 0; i < 2; i++ ) {
 
-/* The axes of a linear image have generic names. There is no way to write
-   the projection of a sphere that is not the sky. */
-            if( j == 0 ) {
-               check( what, n, tan ? 0 : 1, 0.0 );
-               if( tan == 0 ) {
-                  astClear( fc, "Card" );
-                  ctype[ 0 ] = '\0';
-                  if( astGetFitsS( fc, "CTYPE1", &value ) ) {
-                     snprintf( ctype, sizeof( ctype ), "%s", value );
-                  }
-                  check_text( what, ctype, "Lon" );
-                  astClear( fc, "Card" );
-                  back = astRead( fc );
-                  check_error( what, 0 );
-                  check( what, back != NULL, 1, 0.0 );
-                  if( back ) {
-                     frm = astGetFrame( back, AST__CURRENT );
-                     check_text( what, astGetC( frm, "Class" ), "Frame" );
-                     astTran2( fs, 1, &x, &y, 1, want, want + 1 );
-                     astTran2( back, 1, &x, &y, 1, got, got + 1 );
-                     check( what, got[ 0 ], want[ 0 ]/D2R, 1.0E-9 );
-                     check( what, got[ 1 ], want[ 1 ]/D2R, 1.0E-9 );
-                  }
-               }
-            }
-         }
+/* A linear image is written with the projection that is linear, and so the
+   units are those of longitude and latitude. */
+      bf = body( systems[ i ], CRAFT );
+      snprintf( what, sizeof( what ), "%s linear", systems[ i ] );
+      fs = image( bf, 0 );
+      astRemapFrame( fs, AST__BASE, astZoomMap( 2, 2.0, " " ) );
+      fc = write_header( what, fs );
+      check_types( what, fc, "", codes[ i ], "-CAR" );
+      check_observer_cards( what, fc, bf );
+      check_round( what, read_back( fc ), fs, TRIPTOL );
 
-/* In the native encoding, nothing is lost. */
-         fc = astFitsChan( NULL, NULL, "Encoding=NATIVE" );
-         check( "NATIVE", astWrite( fc, fs ), 1, 0.0 );
-         astClear( fc, "Card" );
-         back = astRead( fc );
-         check( "NATIVE", back && astEqual( back, fs ), 1, 0.0 );
-         check_attributes( "NATIVE", back ? astGetFrame( back, AST__CURRENT ) :
-                           NULL, bf );
-      }
-   }
+/* A tangent plane, whatever the Domain is. */
+      fs = image( bf, 1 );
+      astSet( fs, "Domain=SKY" );
+      fc = write_header( what, fs );
+      check_types( what, fc, "", codes[ i ], "-TAN" );
+      astClear( fs, "Domain" );
+      check_round( what, read_back( fc ), fs, TRIPTOL );
 
-/* A distorted image can be written for the sky, using SIP keywords. A reader
-   would not use them for any other axes, so nothing is written. */
-   for( i = 0; i < 3; i++ ) {
+/* The "-TAB" algorithm. A position found from the table is good to a tenth
+   of a pixel. */
+      snprintf( what, sizeof( what ), "%s -TAB", systems[ i ] );
+      map = (AstMapping *) astCmpMap( astMathMap( 1, 1, 1, &bend_fwd, 1,
+                                                  &bend_inv,
+                                                  "SimpFI=1,SimpIF=1" ),
+                                      astUnitMap( 1, " " ), 0, " " );
+      map = (AstMapping *) astCmpMap( astZoomMap( 2, 1.0E-4, " " ), map, 1,
+                                      " " );
       fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, map, bf );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 0, 0.0 );
+      check( what, astGetI( fc, "Ncard" ), 0, 0.0 );
+      fc = astFitsChan( NULL, NULL, "TabOK=1" );
+      put_cards( fc, "NAXIS1  = 360\nNAXIS2  = 180\n" );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check_types( what, fc, "", codes[ i ], "-TAB" );
+      check_observer_cards( what, fc, bf );
+      check_round( what, read_back( fc ), fs, 1.0E-5 );
+
+/* SIP distortion. */
+      snprintf( what, sizeof( what ), "%s -SIP", systems[ i ] );
       map = (AstMapping *) astCmpMap( astShiftMap( 2, centre, " " ),
                                       astPolyMap( 2, 2, 4, fwd, 4, inv, " " ),
                                       1, " " );
       map = (AstMapping *) astCmpMap( map, astZoomMap( 2, 2.0E-4, " " ), 1,
                                       " " );
-      if( i == 0 ) {
-         proj = (AstMapping *) astWcsMap( 2, AST__TAN, 1, 2, " " );
-         astInvert( proj );
-         map = (AstMapping *) astCmpMap( map, proj, 1, " " );
-         astAddFrame( fs, AST__BASE, map, astSkyFrame( " " ) );
-      } else {
-         astAddFrame( fs, AST__BASE, map, body( "FIXED", i == 1 ? "UseDefs=1" :
-                                                                  "Domain=SKY"
-                                                ) );
-      }
-      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,SipOK=1" );
-      astSetFitsI( fc, "NAXIS1", 100, " ", 0 );
-      astSetFitsI( fc, "NAXIS2", 100, " ", 0 );
-      check( "SIP", astWrite( fc, fs ), i == 0, 0.0 );
-      check( "SIP", has_text( fc, "A_ORDER" ), i == 0, 0.0 );
+      proj = (AstMapping *) astWcsMap( 2, AST__TAN, 1, 2, " " );
+      astInvert( proj );
+      fs = astFrameSet( astFrame( 2, "Domain=PIXEL" ), " " );
+      astAddFrame( fs, AST__BASE, astCmpMap( map, proj, 1, " " ), bf );
+      fc = astFitsChan( NULL, NULL, "SipOK=1" );
+      put_cards( fc, "NAXIS1  = 100\nNAXIS2  = 100\n" );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check_types( what, fc, "", codes[ i ], "-TAN-SIP" );
+      check( what, card_count( fc, "A_ORDER" ), 1, 0.0 );
+      check_round( what, read_back( fc ), fs, 1.0E-9 );
    }
-   check_error( "FITS", 0 );
+
+   fs = read_header( sip, DATE_CARD, &fc );
+   check_text( "-SIP", fs ? astGetC( fs, "System" ) : NULL, "FIXED" );
+   for( j = 0; j < 3; j++ ) {
+      pixel_position( fs, sip_pixels[ j ][ 0 ], sip_pixels[ j ][ 1 ], pos );
+      check( "-SIP", pos[ 0 ], sip_positions[ j ][ 0 ], 1.0E-9 );
+      check( "-SIP", pos[ 1 ], sip_positions[ j ][ 1 ], 1.0E-9 );
+   }
+
+/* A spectrum at each position. The name of the coordinates is that of the
+   whole description. */
+   fs = read_header( cube, observer_cards[ 1 ], &fc );
+   check( "cube", fs && astGetI( fs, "Naxes" ) == 3, 1, 0.0 );
+   if( fs ) {
+      astTranN( fs, 1, 3, 1, cube_pixel, 1, 3, 1, out );
+      check( "cube", out[ 0 ]/D2R, 1.0, 1.0E-9 );
+      check( "cube", out[ 2 ]/D2R, 141.0, 1.0E-9 );
+      frm = astGetFrame( fs, AST__CURRENT );
+      check_text( "cube", astGetC( frm, "System(1)" ), "FIXED" );
+      check_text( "cube", astGetC( frm, "System(2)" ), "AWAV" );
+      check( "cube", astTest( frm, "RefRA(2)" ), 0, 0.0 );
+      check( "cube", astGetD( frm, "SunObsLon(1)" ), -21.8, 1.0E-12 );
+   }
+   for( i = 0; i < 2 && fs; i++ ) {
+
+/* A reference direction for the spectrum is not a position on the Sun. */
+      if( i == 1 ) astSet( fs, "RefRA(2)=12:39:18,RefDec(2)=-0:56:53" );
+      fc = write_header( "cube", fs );
+      check_text( "cube", card_text( fc, "CTYPE1" ), "CRLT-CAR" );
+      check_text( "cube", card_text( fc, "CTYPE2" ), "AWAV" );
+      check_text( "cube", card_text( fc, "CTYPE3" ), "CRLN-CAR" );
+      check_text( "cube", card_text( fc, "CUNIT1" ), "deg" );
+      check_text( "cube", card_text( fc, "CUNIT3" ), "deg" );
+      check_text( "cube", card_text( fc, "WCSNAME" ), "A cube" );
+      back = read_back( fc );
+      check( "cube", back != NULL, 1, 0.0 );
+      if( !back ) break;
+      astTranN( back, 1, 3, 1, cube_pixel, 1, 3, 1, out );
+      check( "cube", out[ 0 ]/D2R, 1.0, 1.0E-9 );
+      check( "cube", out[ 2 ]/D2R, 141.0, 1.0E-9 );
+      check_text( "cube", astGetC( back, "System(1)" ), "FIXED" );
+   }
+   check_error( "forms", 0 );
+   astEnd;
+}
+
+/* The text that describes the coordinates. */
+static void test_fits_text( void ) {
+   static const char *const name_card = "WCSNAME = 'Carrington Heliographic'\n";
+   static const char *const unnamed[] = { "", "WCSNAME = '   '\n" };
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char title[ 200 ];
+   int i;
+
+   astBegin;
+   fs = read_header( map_cards( "CR", "CEA", 139.0, -23.0, 0.03 ), name_card,
+                     &fc );
+   check( "WCSNAME", fs != NULL, 1, 0.0 );
+   if( !fs ) {
+      astEnd;
+      return;
+   }
+   check_text( "WCSNAME", astGetC( fs, "Title" ), "Carrington Heliographic" );
+   check_text( "WCSNAME", astGetC( fs, "Domain" ), "BODY" );
+   check( "WCSNAME", astTest( fs, "Domain" ), 0, 0.0 );
+   fc = write_header( "WCSNAME", fs );
+   check( "WCSNAME", card_count( fc, "WCSNAME" ), 1, 0.0 );
+   check_text( "WCSNAME", card_text( fc, "WCSNAME" ),
+               "Carrington Heliographic" );
+   back = read_back( fc );
+   check_round( "WCSNAME", back, fs, TRIPTOL );
+
+/* The Domain is not a name for the coordinates. */
+   astSet( fs, "Domain=SPOT" );
+   fc = write_header( "Domain", fs );
+   check_text( "Domain", card_text( fc, "WCSNAME" ),
+               "Carrington Heliographic" );
+   astClear( fs, "Title" );
+   fc = write_header( "Domain", fs );
+   check( "Domain", card_count( fc, "WCSNAME" ), 0, 0.0 );
+
+/* The name does not apply to another system. */
+   for( i = 0; i < 2; i++ ) {
+      fs = read_header( map_cards( codes[ i ], "CEA", 139.0, -23.0, 0.03 ),
+                        DATE_CARD "WCSNAME = 'A name'\nCNAME1  = 'A label'\n",
+                        &fc );
+      if( !fs ) continue;
+      check_text( "another system", astGetC( fs, "Title" ), "A name" );
+      check_text( "another system", astGetC( fs, "Label(1)" ), "A label" );
+      astSetC( fs, "System", systems[ i ] );
+      check_text( "another system", astGetC( fs, "Title" ), "A name" );
+      astSetC( fs, "System", systems[ 1 - i ] );
+      check( "another system", astTest( fs, "Title" ), 0, 0.0 );
+      check( "another system", astTest( fs, "Label(1)" ), 0, 0.0 );
+      fc = write_header( "another system", fs );
+      check_types( "another system", fc, "", codes[ 1 - i ], "-CEA" );
+      check( "another system", card_count( fc, "WCSNAME" ), 0, 0.0 );
+      check( "another system", card_count( fc, "CNAME1" ), 0, 0.0 );
+   }
+
+/* The System should be set first when they are given together. */
+   check( "together", astTest( astBodyFrame( "Title=A name,System=STONYHURST" ),
+                               "Title" ), 0, 0.0 );
+   check_text( "together",
+               astGetC( astBodyFrame( "System=STONYHURST,Title=A name" ),
+                        "Title" ), "A name" );
+
+/* The date is written even if it is that of the standard equinox. */
+   for( i = 0; i < 2; i++ ) {
+      fs = read_header( map_cards( codes[ i ], "CEA", 139.0, -23.0, 0.03 ),
+                        "DATE-OBS= '2000-01-01T12:00:00'\n", &fc );
+      check( "J2000", fs && astTest( fs, "Epoch" ), 1, 0.0 );
+      if( !fs ) continue;
+      fc = write_header( "J2000", fs );
+      check( "J2000", card_count( fc, "DATE-OBS" ), 1, 0.0 );
+      check( "J2000", card_value( fc, "MJD-OBS" ), 51544.5, 1.0E-9 );
+   }
+
+/* A header without a name. */
+   for( i = 0; i < 2; i++ ) {
+      fs = read_header( map_cards( "HG", "CAR", 0.0, 0.0, 1.0 ), unnamed[ i ],
+                        &fc );
+      check( "no name", fs && !astTest( fs, "Title" ), 1, 0.0 );
+      if( fs ) {
+         snprintf( title, sizeof( title ), "%s", astGetC( fs, "Title" ) );
+         check( "no name", strstr( title, "Stonyhurst" ) != NULL, 1, 0.0 );
+      }
+   }
+   check_error( "text", 0 );
+   astEnd;
+}
+
+/* Headers with values that are absent, unusual or wrong can still be read. */
+static void test_fits_odd( void ) {
+   static const char *const bad[] = {
+      DATE_CARD "DSUN_OBS= 'N/A'\nHGLN_OBS= 'N/A'\nHGLT_OBS= 'N/A'\n",
+      DATE_CARD "DSUN_OBS= 1.5E11\nHGLN_OBS= 10.0\nHGLT_OBS= 95.0\n",
+      DATE_CARD "CRLN_OBS= 120.0\nCRLT_OBS= 4.9\n",
+      DATE_CARD "HGLN_OBS= 10.0\n",
+      DATE_CARD "RSUN_REF= 0.0\n",
+      DATE_CARD "RSUN_REF= 696.0\n"
+   };
+
+/* The cards of the synoptic maps from HMI. */
+   static const char *const synoptic =
+      "NAXIS   = 2\nNAXIS1  = 720\nNAXIS2  = 360\n"
+      "CTYPE1  = 'CRLN-CEA'\nCTYPE2  = 'CRLT-CEA'\nCRPIX1  = 360.4\n"
+      "CRPIX2  = 180.5\nCRVAL1  = 795420.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = -0.5\nCDELT2  = 0.25\nCUNIT1  = 'Degree'\n";
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   double got[ 2 ];
+   double lat;
+   double lon;
+   double x;
+   double y;
+   int i;
+   int j;
+
+   astBegin;
+
+/* Most maps of the whole Sun do not say who observed it. */
+   for( i = 0; i < 2; i++ ) {
+      fs = read_header( map_cards( codes[ i ], "CAR", 180.0, 0.0, 1.0 ), "",
+                        &fc );
+      check( codes[ i ], fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT )
+                                              ), 1, 0.0 );
+      if( !fs ) continue;
+      check( codes[ i ], astWarnings( fc ) == NULL, 1, 0.0 );
+      for( j = 0; j < (int)( sizeof( kept )/sizeof( *kept ) ); j++ ) {
+         check( kept[ j ].name, astTest( fs, kept[ j ].name ), 0, 0.0 );
+      }
+      fc = write_header( codes[ i ], fs );
+      check( codes[ i ], card_count( fc, "MJD-OBS" ), 0, 0.0 );
+      check( codes[ i ], card_count( fc, "RSUN_REF" ), 0, 0.0 );
+      check_observer_cards( codes[ i ], fc, astGetFrame( fs, AST__CURRENT ) );
+      check_round( codes[ i ], read_back( fc ), fs, TRIPTOL );
+   }
+
+/* A value that cannot be used gives a warning. */
+   for( i = 0; i < (int)( sizeof( bad )/sizeof( *bad ) ); i++ ) {
+      fs = read_header( map_cards( "CR", "CAR", 180.0, 0.0, 1.0 ), bad[ i ],
+                        &fc );
+      check( bad[ i ], fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ),
+             1, 0.0 );
+      check( bad[ i ], astWarnings( fc ) != NULL, 1, 0.0 );
+      check( bad[ i ], fs && ( astTest( fs, "SunObsLon" ) ||
+                               astTest( fs, "SunRadius" ) ), 0, 0.0 );
+   }
+
+/* A longitude may include whole rotations of the Sun. This one is 180
+   degrees. */
+   fs = read_header( synoptic, "CUNIT2  = 'Degree'\n", &fc );
+   check( "rotations", fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT )
+                                            ), 1, 0.0 );
+   check( "rotations", astWarnings( fc ) == NULL, 1, 0.0 );
+   for( i = 0; i < 2 && fs; i++ ) {
+      x = 460.4;
+      y = 60.5;
+      astTran2( fs, 1, &x, &y, 1, got, got + 1 );
+      astNorm( astGetFrame( fs, AST__CURRENT ), got );
+      check( "rotations", got[ 0 ]/D2R, 130.0, 1.0E-9 );
+      check( "rotations", got[ 1 ]/D2R, -31.5739613296, 1.0E-9 );
+      lon = 130.0*D2R;
+      lat = got[ 1 ];
+      astTran2( fs, 1, &lon, &lat, 0, &x, &y );
+      check( "rotations", x, 460.4, 1.0E-6 );
+      check( "rotations", y, 60.5, 1.0E-6 );
+      fc = write_header( "rotations", fs );
+      back = read_back( fc );
+      check_round( "rotations", back, fs, TRIPTOL );
+      fs = back;
+   }
+
+/* The second axis of those maps is described as a sine. */
+   fs = read_header( synoptic, "CUNIT2  = 'Sine Latitude'\n", &fc );
+   check( "sine", fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ), 1,
+          0.0 );
+   check( "sine", warnings_about( fc, "CUNIT2='Sine Latitude' is not an angle" )
+          > 0, 1, 0.0 );
+   astEnd;
+}
+
+/* Create a SkyFrame or a BodyFrame from attribute settings that start with
+   the System. */
+static void *any_frame( const char *settings ) {
+   AstFrame *result;
+
+   if( !strncmp( settings, "System=FIXED", 12 ) ||
+       !strncmp( settings, "System=STON", 11 ) ) {
+      result = (AstFrame *) astBodyFrame( " " );
+   } else {
+      result = (AstFrame *) astSkyFrame( " " );
+   }
+   set_all( (AstObject *) result, settings );
+   return result;
+}
+
+/* Add an alternate description, with the coordinates of the current Frame,
+   which is left current. */
+static void add_alternate( AstFrameSet *fs, const char *settings ) {
+   int icurrent = astGetI( fs, "Current" );
+
+   astAddFrame( fs, AST__CURRENT, astUnitMap( 2, " " ), any_frame( settings ) );
+   astSetI( fs, "Current", icurrent );
+}
+
+/* Make the Frame that was read from the description with a given version
+   letter current, if there is one. The base Frame is ignored. */
+static int select_version( AstFrameSet *fs, const char *version ) {
+   int i;
+
+   for( i = 1; fs && i <= astGetI( fs, "Nframe" ); i++ ) {
+      if( i != astGetI( fs, "Base" ) &&
+          !strcmp( astGetC( astGetFrame( fs, i ), "Ident" ), version ) ) {
+         astSetI( fs, "Current", i );
+         return 1;
+      }
+   }
+   return 0;
+}
+
+/* Check one description of a header that has been read against the Frame of
+   the original FrameSet that it describes. Coordinates that rotate with the
+   Sun, and directions among the stars, do not depend on the observer. */
+static void check_version( const char *what, AstFrameSet *got,
+                           const char *version, AstFrameSet *want,
+                           int iframe ) {
+   char system[ 50 ];
+   int there;
+
+   want = astCopy( want );
+   astSetI( want, "Current", iframe );
+   there = select_version( got, version );
+   check( what, there, 1, 0.0 );
+   if( there ) {
+      snprintf( system, sizeof( system ), "%s", astGetC( want, "System" ) );
+      check_text( what, astGetC( got, "System" ), system );
+      if( strcmp( system, "FIXED" ) && strcmp( system, "ICRS" ) ) {
+         check_round( what, got, want, TRIPTOL );
+      } else {
+         check_pixels( what, got, want, TRIPTOL );
+      }
+   }
+}
+
+#define FIXED_ "System=FIXED," EPOCH
+#define STON_ "System=STONYHURST," EPOCH
+#define HPC_ "System=HPC," EPOCH
+#define ICRS_ "System=ICRS," EPOCH
+
+/* Images with a primary and an alternate description. */
+static const struct {
+   const char *primary;        /* The attributes of the primary Frame */
+   const char *alternate;      /* The attributes of the alternate Frame */
+   int written;                /* Is the alternate written? */
+   const char *obs;            /* The solar observer that is written */
+} pairs[] = {
+
+/* Coordinates that rotate with the Sun are always written, whatever the
+   observer and the date are. */
+   { HPC_ "," CRAFT, FIXED_ "," CRAFT, 1, CRAFT },
+   { HPC_ "," CRAFT, FIXED_ "," OTHER, 1, CRAFT },
+   { HPC_ "," CRAFT, "System=FIXED,Epoch=2015.0", 1, CRAFT },
+   { HPC_, FIXED_ "," OTHER, 1, "" },
+   { STON_ "," CRAFT, FIXED_ "," OTHER, 1, CRAFT },
+   { FIXED_ "," CRAFT, "System=FIXED,Epoch=2015.0," OTHER, 1, CRAFT },
+   { ICRS_ "," OTHER, FIXED_ "," CRAFT, 1, OTHER },
+   { ICRS_, FIXED_ "," CRAFT, 1, CRAFT },
+   { "System=ICRS", FIXED_ "," CRAFT, 1, CRAFT },
+
+/* They give the observer to a description that depends on it. */
+   { FIXED_ "," CRAFT, HPC_ "," CRAFT, 1, CRAFT },
+   { FIXED_ "," CRAFT, HPC_ "," OTHER, 1, OTHER },
+   { FIXED_ "," CRAFT, HPC_, 1, "" },
+   { FIXED_ "," CRAFT, "System=HPR," EPOCH "," OTHER, 1, OTHER },
+   { FIXED_ "," CRAFT, STON_ "," OTHER, 1, OTHER },
+   { FIXED_ "," CRAFT, STON_, 1, "" },
+   { FIXED_, HPC_ "," CRAFT, 1, CRAFT },
+   { FIXED_, STON_ "," CRAFT, 1, CRAFT },
+   { FIXED_ "," GROUND, HPC_ "," GROUND, 1, "" },
+   { FIXED_ "," GROUND, HPC_ "," CRAFT "," GROUND, 1, CRAFT },
+   { "System=FIXED," CRAFT, "System=HPC," OTHER, 1, OTHER },
+
+/* Otherwise their own observer is written. */
+   { FIXED_ "," CRAFT, ICRS_, 1, CRAFT },
+   { FIXED_ "," CRAFT, ICRS_ "," OTHER, 1, CRAFT },
+   { FIXED_, ICRS_ "," OTHER, 1, OTHER },
+   { FIXED_, FIXED_ "," CRAFT, 1, CRAFT },
+
+/* There is one date, which is that of the primary description, and one
+   position on the Earth. */
+   { FIXED_ "," CRAFT, "System=HPC,Epoch=2022.5," CRAFT, 0, CRAFT },
+   { FIXED_ "," CRAFT, "System=STONYHURST,Epoch=2022.5," CRAFT, 0, CRAFT },
+   { "System=FIXED", HPC_ "," CRAFT, 0, "" },
+   { FIXED_, HPC_ "," GROUND, 0, "" },
+   { FIXED_ "," GROUND, HPC_, 0, "" },
+
+/* Coordinates that do not rotate with the Sun need the right date and
+   observer. */
+   { HPC_ "," CRAFT, STON_ "," CRAFT, 1, CRAFT },
+   { HPC_, STON_, 1, "" },
+   { STON_ "," CRAFT, HPC_ "," CRAFT, 1, CRAFT },
+   { STON_ "," GROUND, STON_ "," GROUND, 1, "" },
+   { "System=STONYHURST," CRAFT, "System=HPC," CRAFT, 1, CRAFT },
+   { ICRS_, STON_ "," CRAFT, 1, CRAFT },
+   { ICRS_ "," CRAFT, STON_ "," CRAFT, 1, CRAFT },
+   { STON_ "," CRAFT, ICRS_ "," OTHER, 1, CRAFT },
+   { HPC_ "," CRAFT, STON_ "," OTHER, 0, CRAFT },
+   { HPC_ "," CRAFT, STON_, 0, CRAFT },
+   { HPC_, STON_ "," CRAFT, 0, "" },
+   { STON_ "," CRAFT, HPC_ "," OTHER, 0, CRAFT },
+   { STON_, HPC_ "," CRAFT, 0, "" },
+   { STON_ "," CRAFT, STON_ "," GROUND, 0, CRAFT },
+   { ICRS_ "," OTHER, STON_ "," CRAFT, 0, OTHER },
+   { HPC_ "," CRAFT, "System=STONYHURST,Epoch=2022.5," CRAFT, 0, CRAFT },
+   { STON_ "," CRAFT, "System=STONYHURST," CRAFT, 0, CRAFT },
+   { "System=STONYHURST," CRAFT, HPC_ "," CRAFT, 0, CRAFT }
+};
+
+/* The observer and the date in a header apply to all of its descriptions. */
+static void test_fits_alternate( void ) {
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char what[ 300 ];
+   int i;
+
+   astBegin;
+   for( i = 0; i < (int)( sizeof( pairs )/sizeof( *pairs ) ); i++ ) {
+      snprintf( what, sizeof( what ), "%s and %s", pairs[ i ].primary,
+                pairs[ i ].alternate );
+      fs = image( any_frame( pairs[ i ].primary ), 1 );
+      add_alternate( fs, pairs[ i ].alternate );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+      check( what, card_count( fc, "CTYPE1" ), 1, 0.0 );
+      check( what, card_count( fc, "CTYPE1A" ), pairs[ i ].written, 0.0 );
+      check( what, card_count( fc, "MJD-OBS" ),
+             strstr( pairs[ i ].primary, "Epoch" ) != NULL, 0.0 );
+      check_observer_cards( what, fc, body( "FIXED", pairs[ i ].obs ) );
+      back = read_back( fc );
+      check_version( what, back, " ", fs, 2 );
+      if( pairs[ i ].written ) check_version( what, back, "A", fs, 3 );
+   }
+
+/* Only the first description that depends on the observer decides it. */
+   fs = image( any_frame( FIXED_ ), 1 );
+   add_alternate( fs, FIXED_ "," OTHER );
+   add_alternate( fs, HPC_ "," CRAFT );
+   add_alternate( fs, STON_ "," OTHER );
+   fc = write_header( "four", fs );
+   check_types( "four", fc, "", "CR", "-TAN" );
+   check_types( "four", fc, "A", "CR", "-TAN" );
+   check_types( "four", fc, "B", "HP", "-TAN" );
+   check( "four", card_count( fc, "CTYPE1C" ), 0, 0.0 );
+   check_observer_cards( "four", fc, body( "FIXED", CRAFT ) );
+
+/* One that is given by coordinates that rotate with the Sun is not decided by
+   any that do not depend on it. */
+   fs = image( any_frame( FIXED_ "," CRAFT ), 1 );
+   add_alternate( fs, ICRS_ "," OTHER );
+   add_alternate( fs, HPC_ "," OTHER );
+   fc = write_header( "three", fs );
+   check( "three", card_count( fc, "CTYPE1A" ), 1, 0.0 );
+   check( "three", card_count( fc, "CTYPE1B" ), 1, 0.0 );
+   check_observer_cards( "three", fc, body( "FIXED", OTHER ) );
+   check_version( "three", read_back( fc ), "B", fs, 4 );
+
+/* The first radius is written, and each description keeps its name. */
+   fs = image( any_frame( FIXED_ ",SunRadius=6.96E8,Title=The Sun," CRAFT ),
+               1 );
+   add_alternate( fs, STON_ ",SunRadius=6.95E8,Title=A sun," CRAFT );
+   fc = write_header( "SunRadius", fs );
+   check( "SunRadius", card_count( fc, "RSUN_REF" ), 1, 0.0 );
+   check( "SunRadius", card_value( fc, "RSUN_REF" ), 6.96E8, 0.0 );
+   check_text( "Title", card_text( fc, "WCSNAME" ), "The Sun" );
+   check_text( "Title", card_text( fc, "WCSNAMEA" ), "A sun" );
+   astEnd;
+}
+
+/* Copy a FitsChan by way of the text of its cards, as if it had been written
+   to a file. */
+static AstFitsChan *through_text( AstFitsChan *fc ) {
+   AstFitsChan *result = astFitsChan( NULL, NULL, " " );
+   char card[ 81 ];
+
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "%f", card, 1 ) ) astPutFits( result, card, 0 );
+   return result;
+}
+
+/* Get a line of text for a Channel, with each "~" replaced by a line break. */
+static const char *get_broken_line( void ) {
+   static char line[ 2000 ];
+   const char *text = get_line();
+   char *p;
+
+   if( !text ) return NULL;
+   snprintf( line, sizeof( line ), "%s", text );
+   for( p = line; *p; p++ ) if( *p == '~' ) *p = '\n';
+   return line;
+}
+
+/* A Title of any length, with any characters, does not prevent a header from
+   being written. */
+static void test_fits_title( void ) {
+   static const struct {
+      int nx;                 /* Number of letters before the text */
+      const char *text;
+      int nkept;              /* Number of characters in the header, or -1 if
+                                 the name is left out */
+   } titles[] = {
+      { 67, "", 67 }, { 68, "", 68 }, { 69, "", 68 }, { 200, "", 68 },
+      { 65, "'", 66 }, { 66, "'", 67 }, { 67, "'", 67 }, { 66, "''", 67 },
+      { 65, "'xx", 67 }, { 0, "''''''''''''''''''''''''''''''''''''x", 34 },
+      { 10, "\fx", -1 }, { 10, "\tx", -1 }, { 10, "\303\274", -1 },
+      { 70, "\f", -1 }, { 10, "\177", -1 }, { 10, " ~", 12 }
+   };
+   static const char *const versions[ 2 ] = { "", "A" };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char name[ 20 ];
+   char title[ 300 ];
+   char what[ 400 ];
+   int i;
+   int j;
+   int ncard[ 2 ] = { 0, 0 };
+
+   astBegin;
+
+/* The primary description has a short name when the alternate is tested. */
+   for( j = 0; j < 2; j++ ) {
+      snprintf( name, sizeof( name ), "WCSNAME%s", versions[ j ] );
+      for( i = -1; i < (int)( sizeof( titles )/sizeof( *titles ) ); i++ ) {
+         memset( title, 'x', sizeof( title ) );
+         if( i < 0 ) {
+            strcpy( title, "Short" );
+         } else {
+            strcpy( title + titles[ i ].nx, titles[ i ].text );
+         }
+         snprintf( what, sizeof( what ), "%s, Title %d", name, i );
+         fs = image( body( "FIXED", "Title=Primary" ), 1 );
+         if( j ) add_alternate( fs, "System=FIXED" );
+         astSetC( astGetFrame( fs, 2 + j ), "Title", title );
+         fc = through_text( write_header( what, fs ) );
+         check_error( what, 0 );
+         check_types( what, fc, versions[ j ], "CR", "-TAN" );
+         if( i < 0 ) {
+            ncard[ j ] = astGetI( fc, "Ncard" );
+            continue;
+         }
+         check( what, astGetI( fc, "Ncard" ),
+                ncard[ j ] - ( titles[ i ].nkept < 0 ), 0.0 );
+         back = read_back( fc );
+         check( what, select_version( back, j ? "A" : " " ), 1, 0.0 );
+         check_pixels( what, back, fs, TRIPTOL );
+         if( !back ) continue;
+         check( what, astTest( back, "Title" ), titles[ i ].nkept >= 0, 0.0 );
+         if( titles[ i ].nkept < 0 ) continue;
+         title[ titles[ i ].nkept ] = '\0';
+         check_text( what, astGetC( back, "Title" ), title );
+      }
+   }
+
+/* A line break cannot be given to astSet, but it can be read by an XmlChan. */
+   astWrite( new_channel( 1 ), body( "FIXED", "Title=One~Two" ) );
+   channel_next = channel_text;
+   bf = astRead( astXmlChan( get_broken_line, NULL, " " ) );
+   check_text( "line break", bf ? astGetC( bf, "Title" ) : NULL, "One\nTwo" );
+   if( bf ) {
+      fs = image( bf, 1 );
+      fc = through_text( write_header( "line break", fs ) );
+      check( "line break", astGetI( fc, "Ncard" ), ncard[ 0 ] - 1, 0.0 );
+      check( "line break", card_count( fc, "WCSNAME" ), 0, 0.0 );
+      check_pixels( "line break", read_back( fc ), fs, TRIPTOL );
+   }
+   check_error( "line break", 0 );
+   astEnd;
+}
+
+/* These coordinates have no reference equinox, so one that is in the header
+   does not say when they were observed. */
+static void test_fits_equinox( void ) {
+   static const char *const sys[] = { "CR", "HG", "HP", "HR" };
+   static const char *const equinoxes[] = {
+      "EQUINOX = 2000.0\n", "RADESYS = 'FK5'\n", "RADESYS = 'FK4'\n",
+      "EQUINOX = 1950.0\nRADESYS = 'FK4'\n", "EQUINOX = 1.0E300\n"
+   };
+   static const char *const image_cards =
+      "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\n"
+      "CUNIT1  = 'arcsec'\nCUNIT2  = 'arcsec'\n"
+      "CRPIX1  = 512.5\nCRPIX2  = 512.5\nCRVAL1  = 0.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = 1.0\nCDELT2  = 1.0\nDATE-AVG= '2022-10-24T19:47:33'\n";
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *cvt;
+   AstFrameSet *fs;
+   char cards[ 200 ];
+   char what[ 100 ];
+   double x;
+   double y;
+   int i;
+   int j;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      for( j = 0; j < (int)( sizeof( equinoxes )/sizeof( *equinoxes ) );
+           j++ ) {
+         snprintf( what, sizeof( what ), "%s, %s", sys[ i ], equinoxes[ j ] );
+         fc = astFitsChan( NULL, NULL, "Warnings=NoEquinox NoMJD-OBS" );
+         put_cards( fc, map_cards( sys[ i ], "CAR", 0.0, 0.0, 1.0 ) );
+         put_cards( fc, equinoxes[ j ] );
+         fs = read_back( fc );
+         check( what, fs != NULL, 1, 0.0 );
+         check( what, astWarnings( fc ) == NULL, 1, 0.0 );
+         if( !fs ) continue;
+         check( what, astTest( fs, "Epoch" ), 0, 0.0 );
+         check( what, astTest( fs, "Equinox" ), 0, 0.0 );
+         fc = write_header( what, fs );
+         check( what, card_count( fc, "DATE-OBS" ), 0, 0.0 );
+         check( what, card_count( fc, "MJD-OBS" ), 0, 0.0 );
+         back = read_back( fc );
+         check( what, back && !astTest( back, "Epoch" ), 1, 0.0 );
+
+/* A map without a date takes that of an image with which it is aligned. The
+   Stonyhurst longitude is from sunpy. */
+         if( i != 1 ) continue;
+         back = read_header( image_cards, observer_cards[ 1 ], &fc );
+         check( what, back != NULL, 1, 0.0 );
+         if( !back ) continue;
+         astInvert( back );
+         astInvert( fs );
+         cvt = astConvert( back, fs, " " );
+         check( what, cvt != NULL, 1, 0.0 );
+         if( !cvt ) continue;
+         x = 812.5;
+         y = 62.5;
+         astTran2( cvt, 1, &x, &y, 1, &x, &y );
+         check( what, x, 180.5 - 10.2864, 1.0E-4 );
+      }
+
+/* A date is used, whatever the equinox is. */
+      snprintf( cards, sizeof( cards ), "%s%s", equinoxes[ 0 ], DATE_CARD );
+      fs = read_header( map_cards( sys[ i ], "CAR", 0.0, 0.0, 1.0 ), cards,
+                        &fc );
+      check( sys[ i ], fs && astTest( fs, "Epoch" ), 1, 0.0 );
+      if( !fs ) continue;
+      check( sys[ i ], card_value( write_header( sys[ i ], fs ), "MJD-OBS" ),
+             59876.0 + ( 19.0 + ( 47.0 + 33.0/60.0 )/60.0 )/24.0, 1.0E-8 );
+   }
+
+/* Other coordinates still take the date from the equinox. */
+   fc = astFitsChan( NULL, NULL, "Warnings=NoMJD-OBS" );
+   put_cards( fc, "CTYPE1  = 'GLON-CAR'\nCTYPE2  = 'GLAT-CAR'\n"
+                  "CRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL1  = 0.0\n"
+                  "CRVAL2  = 0.0\nCDELT1  = -1.0\nCDELT2  = 1.0\n"
+                  "EQUINOX = 2000.0\n" );
+   fs = read_back( fc );
+   check_text( "GALACTIC", fs ? astGetC( fs, "System" ) : NULL, "GALACTIC" );
+   check( "GALACTIC", fs && astTest( fs, "Epoch" ), 1, 0.0 );
+   check( "GALACTIC", warnings_about( fc, "date of observation" ), 1, 0.0 );
+   astEnd;
+}
+
+/* The Mapping from the pixels of an image to longitude and latitude in
+   radians, with the centre of the image at the given longitude on the
+   equator. The pixels are one degree across. "sign" is the sign of the step
+   in longitude, "angle" is a rotation in degrees, and if "swap" is set the
+   first pixel axis is that of latitude. */
+static AstMapping *flat_map( const int *dims, double lon, int sign,
+                             double angle, int swap ) {
+   const double c = cos( angle*D2R );
+   const double s = sin( angle*D2R );
+   double matrix[ 4 ];
+   double shift1[ 2 ];
+   double shift2[ 2 ];
+
+   shift1[ 0 ] = -0.5*( 1 + dims[ 0 ] );
+   shift1[ 1 ] = -0.5*( 1 + dims[ 1 ] );
+   matrix[ swap ] = sign*c*D2R;
+   matrix[ 1 - swap ] = -sign*s*D2R;
+   matrix[ 2 + swap ] = s*D2R;
+   matrix[ 3 - swap ] = c*D2R;
+   shift2[ 0 ] = lon*D2R;
+   shift2[ 1 ] = 0.0;
+   return (AstMapping *) astCmpMap( astShiftMap( 2, shift1, " " ),
+                    astCmpMap( astMatrixMap( 2, 2, 0, matrix, " " ),
+                               astShiftMap( 2, shift2, " " ), 1, " " ),
+                    1, " " );
+}
+
+/* Check that two FrameSets give the same positions to pixels all over an
+   image, including its corners. */
+static void check_image( const char *what, AstFrameSet *got,
+                         AstFrameSet *want, const int *dims ) {
+   AstFrameSet *fs[ 2 ];
+   AstSkyFrame *sphere = astSkyFrame( " " );
+   double out[ 2 ];
+   double pos[ 2 ][ 2 ];
+   double x;
+   double y;
+   int i;
+   int ilon;
+   int j;
+
+   check( what, got != NULL, 1, 0.0 );
+   if( !got ) return;
+   fs[ 0 ] = got;
+   fs[ 1 ] = want;
+   for( i = 0; i < 49; i++ ) {
+      x = 1 + ( i%7 )*( dims[ 0 ] - 1 )/6.0;
+      y = 1 + ( i/7 )*( dims[ 1 ] - 1 )/6.0;
+      for( j = 0; j < 2; j++ ) {
+         astTran2( fs[ j ], 1, &x, &y, 1, out, out + 1 );
+         ilon = astGetI( fs[ j ], "LonAxis" ) - 1;
+         pos[ j ][ 0 ] = out[ ilon ];
+         pos[ j ][ 1 ] = out[ 1 - ilon ];
+      }
+      check( what, astDistance( sphere, pos[ 0 ], pos[ 1 ] ), 0.0, TRIPTOL );
+   }
+}
+
+/* A map that is linear in longitude and latitude can cover the whole Sun. */
+static void test_fits_wide( void ) {
+   static const int widths[] = { 100, 170, 190, 360 };
+   static const double angles[] = { 0.0, 20.0 };
+   static const double centres[ 2 ] = { 180.0, 0.0 };
+   static const int cube_dims[ 3 ] = { 10, 360, 180 };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstMapping *map;
+   char cards[ 100 ];
+   char name[ 20 ];
+   char what[ 200 ];
+   double in[ 3 ];
+   double out[ 3 ];
+   int bits;
+   int dims[ 2 ];
+   int height;
+   int i;
+   int k;
+   int known;
+   int rotated;
+   int sign;
+   int swap;
+   int written;
+
+   astBegin;
+   for( i = 0; i < 4; i++ ) {
+      for( bits = 0; bits < 32; bits++ ) {
+         k = bits & 1;
+         sign = ( bits & 2 ) ? -1 : 1;
+         swap = ( bits & 4 ) != 0;
+         rotated = ( bits & 8 ) != 0;
+         known = ( bits & 16 ) == 0;
+         if( rotated && !known ) continue;
+
+/* All of a rotated image is less than 90 degrees from the equator, and less
+   than 180 degrees from the centre. If the size is not known, the area that
+   is tested begins at the first pixel, so no pole should be near. */
+         height = ( rotated || !known ) ? 60 : 180;
+         dims[ swap ] = widths[ i ];
+         dims[ 1 - swap ] = height;
+         snprintf( what, sizeof( what ), "%s, %d degrees wide, step %d, "
+                   "swap %d, rotated %d, size known %d", systems[ k ],
+                   widths[ i ], sign, swap, rotated, known );
+         fs = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+         astAddFrame( fs, AST__BASE, flat_map( dims, centres[ k ], sign,
+                                               angles[ rotated ], swap ),
+                      body( systems[ k ], CRAFT ) );
+         fc = astFitsChan( NULL, NULL, " " );
+         snprintf( cards, sizeof( cards ), "NAXIS1  = %d\nNAXIS2  = %d\n",
+                   dims[ 0 ], dims[ 1 ] );
+         if( known ) put_cards( fc, cards );
+         written = write_to( fc, fs, "FITS-WCS" );
+         check( what, written, 1, 0.0 );
+         if( !written ) continue;
+         snprintf( name, sizeof( name ), "%sLN-CAR", codes[ k ] );
+         check_text( what, card_text( fc, swap ? "CTYPE2" : "CTYPE1" ), name );
+
+/* The reference point is at the middle, which is as far as possible from the
+   places where the projection ends. If the size is not known it is at the
+   start of the pixel axis of longitude, and positions that are more than 180
+   degrees from there are lost. */
+         if( known ) {
+            check( what, card_value( fc, "CRVAL1" ),
+                   swap ? 0.0 : centres[ k ], 1.0E-9 );
+            check( what, card_value( fc, "CRVAL2" ),
+                   swap ? centres[ k ] : 0.0, 1.0E-9 );
+            check( what, card_value( fc, "CRPIX1" ), 0.5*( 1 + dims[ 0 ] ),
+                   1.0E-9 );
+            check( what, card_value( fc, "CRPIX2" ), 0.5*( 1 + dims[ 1 ] ),
+                   1.0E-9 );
+         } else {
+            check( what, card_value( fc, swap ? "CRPIX2" : "CRPIX1" ), 0.0,
+                   0.0 );
+         }
+         if( known || widths[ i ] <= 170 ) {
+            check_image( what, read_back( through_text( fc ) ), fs, dims );
+         }
+      }
+   }
+
+/* A spectrum at each position of a map. */
+   map = (AstMapping *) astCmpMap( astZoomMap( 1, 0.01, " " ),
+                                   flat_map( cube_dims + 1, 180.0, 1, 0.0, 0 ),
+                                   0, " " );
+   fs = astFrameSet( astFrame( 3, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, map,
+                astCmpFrame( astSpecFrame( "System=AWAV,Unit=nm" ),
+                             body( "FIXED", CRAFT ), " " ) );
+   fc = astFitsChan( NULL, NULL, " " );
+   for( i = 0; i < 3; i++ ) {
+      snprintf( name, sizeof( name ), "NAXIS%d", i + 1 );
+      astSetFitsI( fc, name, cube_dims[ i ], NULL, 0 );
+   }
+   check( "cube", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   check_text( "cube", card_text( fc, "CTYPE2" ), "CRLN-CAR" );
+   fs = read_back( fc );
+   check( "cube", fs != NULL, 1, 0.0 );
+   if( fs ) {
+      in[ 0 ] = 5.0;
+      in[ 1 ] = 351.5;
+      in[ 2 ] = 170.5;
+      astTranN( fs, 1, 3, 1, in, 1, 3, 1, out );
+      check( "cube", remainder( out[ 1 ]/D2R - 351.0, 360.0 ), 0.0, 1.0E-9 );
+      check( "cube", out[ 2 ]/D2R, 80.0, 1.0E-9 );
+   }
+
+/* The reference point for coordinates on the sky does not depend on the size
+   of the image. */
+   dims[ 0 ] = 100;
+   dims[ 1 ] = 60;
+   fs = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, flat_map( dims, 180.0, 1, 0.0, 0 ),
+                astSkyFrame( "System=GALACTIC" ) );
+   fc = astFitsChan( NULL, NULL, " " );
+   put_cards( fc, "NAXIS1  = 100\nNAXIS2  = 60\n" );
+   check( "GALACTIC", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   check( "GALACTIC", card_value( fc, "CRPIX1" ), 0.0, 0.0 );
+   check( "GALACTIC", card_value( fc, "CRVAL1" ), 129.5, 1.0E-9 );
+   check_error( "wide", 0 );
+   astEnd;
+}
+
+/* Append the cards of one description to a string, with each "#" replaced by
+   its version letter. */
+static void add_version( char *text, size_t size, const char *cards,
+                         char version ) {
+   size_t used = strlen( text );
+
+   for( ; *cards && used < size - 1; cards++ ) {
+      text[ used++ ] = ( *cards == '#' ) ? version : *cards;
+   }
+   text[ used ] = '\0';
+}
+
+/* A header that describes both directions and positions on the Sun. Either can
+   be converted to any other system, including the parts of the image that are
+   not on the disc. */
+static void test_fits_both( void ) {
+   static const char *const hpln =
+      "CTYPE1# = 'HPLN-TAN'\nCTYPE2# = 'HPLT-TAN'\n"
+      "CUNIT1# = 'arcsec'\nCUNIT2# = 'arcsec'\nCRPIX1# = 512.5\n"
+      "CRPIX2# = 512.5\nCRVAL1# = 0.0\nCRVAL2# = 0.0\nCDELT1# = 1.0\n"
+      "CDELT2# = 1.0\n";
+   static const char *const crln =
+      "CTYPE1# = 'CRLN-CAR'\nCTYPE2# = 'CRLT-CAR'\n"
+      "CUNIT1# = 'deg'\nCUNIT2# = 'deg'\nCRPIX1# = 512.5\n"
+      "CRPIX2# = 512.5\nCRVAL1# = 160.0\nCRVAL2# = 0.0\nCDELT1# = 0.02\n"
+      "CDELT2# = 0.02\n";
+
+/* The first two are the pixels of the reference points, and the others are in
+   the corona. */
+   static const double x[ 4 ] = { 812.5, -87.5, 2212.5, 512.5 };
+   static const double y[ 4 ] = { 62.5, 712.5, 512.5, -1387.5 };
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *cvt;
+   AstFrameSet *found;
+   AstFrameSet *fs;
+   AstFrameSet *lone;
+   AstSkyFrame *icrs;
+   char cards[ 1200 ];
+   char what[ 100 ];
+   double cur[ 2 ];
+   double got[ 2 ];
+   double want[ 2 ];
+   int first;
+   int i;
+   int j;
+   int k;
+
+   astBegin;
+   icrs = astSkyFrame( "System=ICRS" );
+   for( first = 0; first < 2; first++ ) {
+      for( i = 0; i < 4; i++ ) {
+         snprintf( what, sizeof( what ), "%s primary, observer %d",
+                   first ? "CRLN" : "HPLN", i );
+         snprintf( cards, sizeof( cards ), "%s%s", DATE_CARD,
+                   observer_cards[ i ] );
+         add_version( cards, sizeof( cards ), hpln, first ? 'A' : ' ' );
+         add_version( cards, sizeof( cards ), crln, first ? ' ' : 'A' );
+         fs = read_header( cards, "", &fc );
+         check( what, fs && astGetI( fs, "Nframe" ) == 3, 1, 0.0 );
+         if( !fs || astGetI( fs, "Nframe" ) != 3 ) continue;
+         check( what, astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ),
+                first, 0.0 );
+
+/* A conversion exists between the two Frames, both ways. */
+         check( what, astConvert( astGetFrame( fs, 2 ), astGetFrame( fs, 3 ),
+                                  " " ) != NULL, 1, 0.0 );
+         check( what, astConvert( astGetFrame( fs, 3 ), astGetFrame( fs, 2 ),
+                                  " " ) != NULL, 1, 0.0 );
+
+/* The directions of the pixels, from either current Frame. The search for a
+   conversion changes the base Frame of the FrameSet that is supplied. */
+         lone = astCopy( fs );
+         select_version( lone, first ? "A" : " " );
+         astSet( lone, "System=ICRS" );
+         for( j = 0; j < 2; j++ ) {
+            select_version( fs, j ? "A" : " " );
+            cvt = astConvert( astCopy( fs ), icrs, " " );
+            found = astFindFrame( astCopy( fs ), icrs, " " );
+            check( what, cvt && found, 1, 0.0 );
+            if( !cvt || !found ) continue;
+            for( k = 0; k < 4; k++ ) {
+               pixel_position( lone, x[ k ], y[ k ], want );
+               if( k < 2 ) {
+                  check( what, want[ 0 ], cases[ i ].icrs[ k ][ 0 ],
+                         0.01/3600.0 );
+                  check( what, want[ 1 ], cases[ i ].icrs[ k ][ 1 ],
+                         0.01/3600.0 );
+               }
+               astTran2( fs, 1, x + k, y + k, 1, cur, cur + 1 );
+               pixel_position( cvt, cur[ 0 ], cur[ 1 ], got );
+               check( what, got[ 0 ], want[ 0 ], 1.0E-8 );
+               check( what, got[ 1 ], want[ 1 ], 1.0E-8 );
+               pixel_position( found, x[ k ], y[ k ], got );
+               check( what, got[ 0 ], want[ 0 ], 1.0E-8 );
+               check( what, got[ 1 ], want[ 1 ], 1.0E-8 );
+            }
+         }
+
+/* Both are written, whichever is the primary description. */
+         for( j = 0; j < 2; j++ ) {
+            astSetI( fs, "Current", j + 2 );
+            fc = astFitsChan( NULL, NULL, " " );
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            check_types( what, fc, "", j != first ? "CR" : "HP",
+                         j != first ? "-CAR" : "-TAN" );
+            check( what, card_count( fc, "CTYPE1A" ) +
+                         card_count( fc, "CTYPE1B" ), 1, 0.0 );
+            back = read_back( fc );
+            check( what, back && astGetI( back, "Nframe" ) == 3, 1, 0.0 );
+            check_round( what, back, fs, TRIPTOL );
+         }
+      }
+   }
+   astEnd;
+}
+
+/* Offsets on the sky are described by two sets of axes, one of them absolute.
+   A set of positions on the Sun is not part of that. */
+static void test_fits_offset( void ) {
+   static const char *const offset =
+      "CTYPE1  = 'OFLN-TAN'\nCTYPE2  = 'OFLT-TAN'\nCRPIX1  = 180.5\n"
+      "CRPIX2  = 90.5\nCRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 0.001\n"
+      "CDELT2  = 0.001\n";
+   static const char *const carrington =
+      "CTYPE1B = 'CRLN-CAR'\nCTYPE2B = 'CRLT-CAR'\nCRPIX1B = 180.5\n"
+      "CRPIX2B = 90.5\nCRVAL1B = 20.0\nCRVAL2B = 0.0\nCDELT1B = 0.1\n"
+      "CDELT2B = 0.1\n";
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char cards[ 600 ];
+   double pos[ 2 ];
+   int i;
+
+   astBegin;
+
+/* An image with offsets, written with a map of the Sun as an alternate. */
+   fs = read_header( map_cards( "HP", "TAN", 0.0, 0.0, 0.001 ), DATE_CARD,
+                     &fc );
+   check( "offset", fs != NULL, 1, 0.0 );
+   astSet( fs, "SkyRefIs=Origin,SkyRef(1)=0.002,SkyRef(2)=-0.001" );
+   add_alternate( fs, FIXED_ );
+   fc = astFitsChan( NULL, NULL, " " );
+   check( "offset", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+   check_text( "offset", card_text( fc, "CTYPE1" ), "OFLN-TAN" );
+   check( "offset", card_count( fc, "CTYPE1C" ), 0, 0.0 );
+   back = read_back( fc );
+   check( "offset", back && astGetI( back, "Nframe" ) == 3, 1, 0.0 );
+   if( back && astGetI( back, "Nframe" ) == 3 ) {
+      check_text( "offset", astGetC( back, "System" ), "HPC" );
+      check_text( "offset", astGetC( back, "SkyRefIs" ), "Origin" );
+      check_round( "offset", back, fs, TRIPTOL );
+      for( i = 1; i <= 3; i++ ) {
+         if( astIsABodyFrame( astGetFrame( back, i ) ) ) {
+            astSetI( back, "Current", i );
+         }
+      }
+      check_text( "offset", astGetC( back, "System" ), "FIXED" );
+      astSetI( fs, "Current", 3 );
+      check_pixels( "offset", back, fs, TRIPTOL );
+   }
+
+/* A header with offsets and nothing else but the map, which cannot be the
+   absolute form of the offsets even if it says so. */
+   for( i = 0; i < 2; i++ ) {
+      snprintf( cards, sizeof( cards ), "%s%s", carrington,
+                i ? "SREFISB = 'ORIGIN'\nSREF1B  = 0.3\nSREF2B  = 0.2\n" :
+                    "" );
+      fs = read_header( offset, cards, &fc );
+      check( "offsets only", fs && astGetI( fs, "Nframe" ) == 3, 1, 0.0 );
+      if( !fs || astGetI( fs, "Nframe" ) != 3 ) continue;
+      check_text( "offsets only", astGetC( fs, "Domain" ), "SKY_OFFSETS" );
+      check( "offsets only", select_version( fs, "B" ), 1, 0.0 );
+      check_text( "offsets only", astGetC( fs, "System" ), "FIXED" );
+      check_text( "offsets only", astGetC( fs, "Domain" ), "BODY" );
+      check_text( "offsets only", astGetC( fs, "SkyRefIs" ), "Ignored" );
+      pixel_position( fs, 190.5, 70.5, pos );
+      check( "offsets only", pos[ 0 ], 21.0, 1.0E-9 );
+      check( "offsets only", pos[ 1 ], -2.0, 1.0E-9 );
+   }
+   check_error( "offset", 0 );
+   astEnd;
+}
+
+/* A header that has been read can be written again with another date or
+   observer. */
+static void test_fits_rewrite( void ) {
+   static const char *const start[] = {
+      "",
+      "DSUN_OBS= 1.5E11\nHGLN_OBS= 10.0\nHGLT_OBS= -4.0\n",
+      "HGLN_OBS= 10.0\nHGLT_OBS= -4.0\n",
+      "DSUN_OBS= 1.4893E11\nCRLN_OBS= 120.0\nCRLT_OBS= 4.9\n",
+      "DSUN_OBS= 1.4893E11\nCRLN_OBS= 120.0\nHGLT_OBS= 4.9\n",
+      "OBSGEO-X= 5327448.0\nOBSGEO-Y= -1718665.0\nOBSGEO-Z= 3051566.0\n",
+      "DSUN_OBS=\nHGLN_OBS=\nHGLT_OBS=\nRSUN_REF=\n",
+      "DSUN_OBS= 'N/A'\nHGLN_OBS= 'N/A'\nHGLT_OBS= 'N/A'\n",
+      "DSUN_OBS= 1.5E11\nWCSNAME = 'A name'\nEQUINOX = 2000.0\n"
+   };
+   static const char *const observers[] = {
+      "", CRAFT, OTHER, GROUND, "SunObsLon=-21.8,SunObsLat=3.5"
+   };
+   static const char *const epochs[] = {
+      "", "Epoch=MJD 55484.000766000", EPOCH
+   };
+   static const char *const names[ 6 ] = {
+      "ObsLon", "ObsLat", "ObsAlt", "SunObsLon", "SunObsLat", "SunObsDist"
+   };
+   static const char *bend_fwd[ 2 ] = { "u = x + x*x", "v = y + x*y" };
+   static const char *bend_inv[ 2 ] = { "x", "y" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char cards[ 300 ];
+   char what[ 300 ];
+   int crln;
+   int i;
+   int j;
+   int k;
+   int m;
+
+   astBegin;
+   for( m = 0; m < 2; m++ ) {
+      for( i = 0; i < (int)( sizeof( start )/sizeof( *start ) ); i++ ) {
+         for( j = 0; j < (int)( sizeof( observers )/sizeof( *observers ) );
+              j++ ) {
+            snprintf( what, sizeof( what ), "%s, %sto %s", systems[ m ],
+                      start[ i ], observers[ j ] );
+            snprintf( cards, sizeof( cards ), "%s%s", DATE_CARD, start[ i ] );
+            fs = read_header( map_cards( codes[ m ], "CAR", 139.0, 0.0, 0.5 ),
+                              cards, &fc );
+            check( what, fs != NULL, 1, 0.0 );
+            if( !fs ) continue;
+            crln = card_count( fc, "CRLN_OBS" );
+
+/* A position on the Earth that is not used is left as it is. */
+            k = strstr( observers[ j ], "SunObs" ) ? 3 : 0;
+            for( ; k < 6; k++ ) astClear( fs, names[ k ] );
+            set_all( (AstObject *) fs, observers[ j ] );
+            set_all( (AstObject *) fs, epochs[ j%3 ] );
+            check( what, write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
+            check( what, card_count( fc, "HGLN_OBS" ) < 2, 1, 0.0 );
+            check( what, card_count( fc, "DSUN_OBS" ) < 2, 1, 0.0 );
+            check( what, card_count( fc, "CRLN_OBS" ), crln, 0.0 );
+            check_types( what, fc, "", codes[ m ], "-CAR" );
+            check_round( what, read_back( fc ), fs, TRIPTOL );
+         }
+      }
+
+/* If nothing is written, the header is not changed. */
+      fs = read_header( map_cards( codes[ m ], "CAR", 139.0, 0.0, 0.5 ),
+                        observer_cards[ 1 ], &fc );
+      if( fs ) {
+         set_all( (AstObject *) fs, OTHER );
+         astAddFrame( fs, AST__CURRENT,
+                      astMathMap( 2, 2, 2, bend_fwd, 2, bend_inv, " " ),
+                      body( systems[ m ], OTHER ) );
+         check( "nothing written", write_to( fc, fs, "FITS-WCS" ), 0, 0.0 );
+         check( "nothing written", card_value( fc, "HGLN_OBS" ), -21.8, 0.0 );
+         check( "nothing written", card_value( fc, "DSUN_OBS" ), 9.3489464E10,
+                0.0 );
+      }
+   }
+   astEnd;
+}
+
+/* The other FITS encodings cannot describe positions on the Sun. */
+static void test_fits_encodings( void ) {
+   static const char *const encodings[ 6 ] = {
+      "FITS-IRAF", "FITS-AIPS", "FITS-AIPS++", "FITS-CLASS", "DSS", "FITS-PC"
+   };
+   AstBodyFrame *bf;
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   AstMapping *map;
+   char what[ 200 ];
+   int i;
+   int j;
+   int k;
+   int tan;
+   int written;
+
+   astBegin;
+   for( i = 0; i < 6; i++ ) {
+      for( j = 0; j < 4; j++ ) {
+         for( k = 0; k < 2; k++ ) {
+            bf = body( systems[ k ], cases[ j ].obs );
+            snprintf( what, sizeof( what ), "%s, %s, %s", encodings[ i ],
+                      systems[ k ], cases[ j ].obs );
+            for( tan = 0; tan < 2; tan++ ) {
+               fs = image( bf, tan );
+               fc = astFitsChan( NULL, NULL, "TabOK=1,SipOK=1" );
+               check( what, write_to( fc, fs, encodings[ i ] ), 0, 0.0 );
+               check( what, astGetI( fc, "Ncard" ), 0, 0.0 );
+            }
+
+/* With a spectral axis, which FITS-CLASS needs. */
+            map = (AstMapping *) astCmpMap( astGetMapping( fs, AST__BASE,
+                                                           AST__CURRENT ),
+                                            astZoomMap( 1, 1.0E9, " " ), 0,
+                                            " " );
+            fs = astFrameSet( astFrame( 3, "Domain=GRID" ), " " );
+            astAddFrame( fs, AST__BASE, map, astCmpFrame( bf,
+                         astSpecFrame( "System=FREQ,Unit=Hz,StdOfRest=LSRK,"
+                                       "RefRA=12:39:18,RefDec=-0:56:53" ),
+                         " " ) );
+            fc = astFitsChan( NULL, NULL, " " );
+            check( what, write_to( fc, fs, encodings[ i ] ), 0, 0.0 );
+            check( what, astGetI( fc, "Ncard" ), 0, 0.0 );
+         }
+      }
+
+/* They still describe directions, and leave out a map of the Sun. FITS-CLASS
+   needs a spectral axis as well. A DSS header cannot describe an image that is
+   centred on the celestial pole, as those above are, with this orientation. */
+      snprintf( what, sizeof( what ), "%s, FK5 and FIXED", encodings[ i ] );
+      fs = read_header( "CTYPE1  = 'RA---TAN'\nCTYPE2  = 'DEC--TAN'\n"
+                        "CRPIX1  = 50.0\nCRPIX2  = 50.0\n"
+                        "CRVAL1  = 20.0\nCRVAL2  = 10.0\n"
+                        "CDELT1  = -0.01\nCDELT2  = 0.01\n"
+                        "RADESYS = 'FK5'\n", "", &fc );
+      astSet( fs, CRAFT );
+      add_alternate( fs, FIXED_ "," CRAFT );
+      written = strcmp( encodings[ i ], "FITS-CLASS" ) != 0;
+      fc = astFitsChan( NULL, NULL, " " );
+      check( what, write_to( fc, fs, encodings[ i ] ), written, 0.0 );
+      check( what, has_text( fc, "CRLN" ), 0, 0.0 );
+      check( what, card_count( fc, "HGLN_OBS" ), 0, 0.0 );
+      if( written ) {
+         back = read_back( fc );
+         check( what, back && astGetI( back, "Nframe" ) == 2, 1, 0.0 );
+         if( back ) check_text( what, astGetC( back, "System" ), "FK5" );
+         check_pixels( what, back, fs, TRIPTOL );
+      }
+   }
+
+/* In the native encoding, nothing is lost. */
+   for( k = 0; k < 2; k++ ) {
+      bf = body( systems[ k ], CRAFT );
+      astSet( bf, "Domain=SPOT,Title=A title" );
+      fs = image( bf, 1 );
+      fc = astFitsChan( NULL, NULL, " " );
+      check( "NATIVE", write_to( fc, fs, "NATIVE" ), 1, 0.0 );
+      back = read_back( fc );
+      check( "NATIVE", back && astEqual( back, fs ), 1, 0.0 );
+      check_attributes( "NATIVE", back ? astGetFrame( back, AST__CURRENT ) :
+                        NULL, bf );
+   }
    astEnd;
 }
 
@@ -3020,6 +4615,159 @@ static void test_plot( void ) {
    astEnd;
 }
 
+/* The other classes that hold a Frame, given the one that is read from a
+   header. */
+static void test_other_classes( void ) {
+   static const char *const disc =
+      "NAXIS   = 2\nCTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\n"
+      "CUNIT1  = 'arcsec'\nCUNIT2  = 'arcsec'\nCRPIX1  = 50.5\n"
+      "CRPIX2  = 50.5\nCRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 24.0\n"
+      "CDELT2  = 24.0\n" DATE_CARD;
+   static const float gbox[ 4 ] = { 0.0, 0.0, 1.0, 1.0 };
+   static const double pbox[ 4 ] = { 0.5, 0.5, 100.5, 100.5 };
+   AstBodyFrame *bf;
+   AstChannel *chan;
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstObject *obj;
+   AstPlot *plot;
+   AstRegion *far_reg;
+   AstRegion *mapped;
+   AstRegion *near_reg;
+   AstRegion *reg;
+   AstRegion *seen;
+   AstSkyFrame *hpc;
+   char what[ 100 ];
+   double centre[ 2 ];
+   double out[ 2 ];
+   double pos[ 2 ];
+   double r;
+   double radius;
+   double rmax;
+   int i;
+   int n;
+
+   astBegin;
+   fs = read_header( map_cards( "CR", "CAR", 180.0, 0.0, 1.0 ), DATE_CARD,
+                     &fc );
+   check( "map", fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ), 1,
+          0.0 );
+   if( !fs || !astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ) ) {
+      astEnd;
+      return;
+   }
+   bf = astGetFrame( fs, AST__CURRENT );
+
+/* A Circle contains its centre, and not a point outside it. */
+   centre[ 0 ] = CARR( 0 )*D2R;
+   centre[ 1 ] = LAT( 0 )*D2R;
+   radius = 5.0*D2R;
+   reg = (AstRegion *) astCircle( bf, 1, centre, &radius, NULL, " " );
+   astTranN( reg, 1, 2, 1, centre, 1, 2, 1, out );
+   check( "Circle", out[ 0 ] != AST__BAD, 1, 0.0 );
+   pos[ 0 ] = centre[ 0 ];
+   pos[ 1 ] = centre[ 1 ] + 5.1*D2R;
+   astTranN( reg, 1, 2, 1, pos, 1, 2, 1, out );
+   check( "Circle", out[ 0 ] == AST__BAD, 1, 0.0 );
+
+/* The Channels that can hold it, and those that cannot. */
+   for( i = 0; i < 2; i++ ) {
+      chan = new_channel( i );
+      check( "Channel", astWrite( chan, reg ), 1, 0.0 );
+      channel_next = channel_text;
+      obj = astRead( chan );
+      check( "Channel", obj && astEqual( obj, reg ), 1, 0.0 );
+      chan = new_channel( i );
+      check( "Channel", astWrite( chan, fs ), 1, 0.0 );
+      channel_next = channel_text;
+      obj = astRead( chan );
+      check( "Channel", obj && astEqual( obj, fs ), 1, 0.0 );
+   }
+   chan = (AstChannel *) astYamlChan( NULL, put_line, "YamlEncoding=ASDF" );
+   n = astWrite( chan, bf );
+   if( astStatus == AST__NOYAML ) astClearStatus;
+   check( "YamlChan", n, 0, 0.0 );
+   chan = (AstChannel *) astStcsChan( NULL, put_line, " " );
+   check( "StcsChan", astWrite( chan, reg ), 0, 0.0 );
+   check_error( "Channels", 0 );
+
+/* A Circle on the sky, around the point that is seen there, covers a smaller
+   part of the Sun. The reverse gives the same part of the sky. */
+   hpc = sky_at( "HPC", "UseDefs=1" );
+   map = convert( hpc, bf );
+   pos[ 0 ] = tx[ 0 ]*D2R;
+   pos[ 1 ] = ty[ 0 ]*D2R;
+   r = 0.01*D2R;
+   seen = (AstRegion *) astCircle( hpc, 1, pos, &r, NULL, " " );
+   mapped = astMapRegion( seen, map, bf );
+   check( "astMapRegion", mapped != NULL, 1, 0.0 );
+   if( mapped ) {
+      check_text( "astMapRegion", astGetC( mapped, "System" ), "FIXED" );
+      astTranN( mapped, 1, 2, 1, centre, 1, 2, 1, out );
+      check( "astMapRegion", out[ 0 ] != AST__BAD, 1, 0.0 );
+      pos[ 0 ] = centre[ 0 ] + 4.0*D2R;
+      pos[ 1 ] = centre[ 1 ];
+      astTranN( mapped, 1, 2, 1, pos, 1, 2, 1, out );
+      check( "astMapRegion", out[ 0 ] == AST__BAD, 1, 0.0 );
+      check( "astOverlap", astOverlap( mapped, reg ), 2, 0.0 );
+      check( "astOverlap", astOverlap( reg, mapped ), 3, 0.0 );
+   }
+   astInvert( map );
+   mapped = astMapRegion( reg, map, hpc );
+   check( "astMapRegion", mapped != NULL, 1, 0.0 );
+   if( mapped ) {
+      pos[ 0 ] = tx[ 0 ]*D2R;
+      pos[ 1 ] = ty[ 0 ]*D2R;
+      astTranN( mapped, 1, 2, 1, pos, 1, 2, 1, out );
+      check( "astMapRegion", out[ 0 ] != AST__BAD, 1, 0.0 );
+      pos[ 0 ] = 0.0;
+      pos[ 1 ] = 0.0;
+      astTranN( mapped, 1, 2, 1, pos, 1, 2, 1, out );
+      check( "astMapRegion", out[ 0 ] == AST__BAD, 1, 0.0 );
+   }
+
+/* Two Circles on the Sun. */
+   pos[ 0 ] = centre[ 0 ];
+   pos[ 1 ] = centre[ 1 ] + 8.0*D2R;
+   near_reg = (AstRegion *) astCircle( bf, 1, pos, &radius, NULL, " " );
+   pos[ 1 ] = centre[ 1 ] + 12.0*D2R;
+   far_reg = (AstRegion *) astCircle( bf, 1, pos, &radius, NULL, " " );
+   check( "astOverlap", astOverlap( reg, near_reg ), 4, 0.0 );
+   check( "astOverlap", astOverlap( reg, far_reg ), 1, 0.0 );
+   check_error( "Regions", 0 );
+
+/* A grid of positions on the Sun, drawn over an image. It lies within the
+   disc, which has a radius of 964.4 arcseconds as seen from the Earth (from
+   sunpy), and reaches its edge. */
+   for( i = 0; i < 4; i++ ) {
+      snprintf( what, sizeof( what ), "astGrid, %s", cases[ i ].obs );
+      fs = read_header( disc, observer_cards[ i ], &fc );
+      if( fs ) fs = astFindFrame( fs, astBodyFrame( " " ), " " );
+      check( what, fs != NULL, 1, 0.0 );
+      if( !fs ) continue;
+      check_text( what, astGetC( fs, "System" ), "FIXED" );
+      plot = astPlot( fs, gbox, pbox, "Grid=1,Grf=1" );
+      set_all( (AstObject *) plot, "Border=0,NumLab=0,TextLab=0,DrawTitle=0,"
+                                   "MajTickLen=0,MinTickLen=0" );
+      astGrfSet( plot, "Line", (AstGrfFun) record_line );
+      nline = 0;
+      astGrid( plot );
+      check_error( what, 0 );
+      check( what, nline > 100 && nline < MAXLINE, 1, 0.0 );
+      rmax = 0.0;
+      for( n = 0; n < nline; n++ ) {
+         r = 2400.0*hypot( lines[ n ][ 0 ] - 0.5, lines[ n ][ 1 ] - 0.5 );
+         if( r > rmax ) rmax = r;
+      }
+      if( i == 0 ) check( what, rmax, 964.4, 15.0 );
+      plot = astPlot( fs, gbox, pbox, "Grid=1" );
+      astGrid( plot );
+      check_error( what, 0 );
+   }
+   astEnd;
+}
+
 /* Replace the first copy of some text in the dump of a Frame, and read the
    result. Check that this gives the error "code", or that it gives a Frame
    with the same attributes if "code" is zero. */
@@ -3063,6 +4811,289 @@ static void test_load( void ) {
    astEnd;
 }
 
+/* The C examples in the section of SUN/210 on solar and planetary coordinate
+   systems that use a BodyFrame. The statements between each pair of lines
+   below are those of the manual, so change both together. */
+static void test_manual( void ) {
+   static const char *const image_cards =
+      "NAXIS   = 2\nNAXIS1  = 1024\nNAXIS2  = 1024\n"
+      "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\nCUNIT1  = 'arcsec'\n"
+      "CUNIT2  = 'arcsec'\nCRPIX1  = 512.5\nCRPIX2  = 512.5\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 0.0\nCDELT1  = 1.0\nCDELT2  = 1.0\n"
+      "DATE-AVG= '2022-10-24T19:47:33'\n";
+   static const char *const cube_cards =
+      "CTYPE1  = 'HPLT-TAN'\nCTYPE2  = 'AWAV'\nCTYPE3  = 'HPLN-TAN'\n"
+      "CUNIT1  = 'arcsec'\nCUNIT2  = 'nm'\nCUNIT3  = 'arcsec'\n"
+      "CRPIX1  = 512.5\nCRPIX2  = 20.0\nCRPIX3  = 512.5\n"
+      "CRVAL1  = 0.0\nCRVAL2  = 630.0\nCRVAL3  = 0.0\n"
+      "CDELT1  = 3.75\nCDELT2  = 0.01\nCDELT3  = 3.75\n"
+      "DATE-AVG= '2022-10-24T19:47:33'\n";
+   static const char *const solar_map =
+      "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+      "CTYPE1  = 'CRLN-CAR'\nCTYPE2  = 'CRLT-CAR'\nCUNIT1  = 'deg'\n"
+      "CUNIT2  = 'deg'\nCRPIX1  = 180.5\nCRPIX2  = 90.5\nCRVAL1  = 180.0\n"
+      "CRVAL2  = 0.0\nCDELT1  = 1.0\nCDELT2  = 1.0\n";
+   static const char *const sine_map =
+      "NAXIS   = 2\nCTYPE1  = 'CRLN-CEA'\nCTYPE2  = 'CRLT-CEA'\n"
+      "CUNIT1  = 'Degree'\nCUNIT2  = 'Sine Latitude'\nCRPIX1  = 360.4\n"
+      "CRPIX2  = 180.5\nCRVAL1  = 795420.0\nCRVAL2  = 0.0\n"
+      "CDELT1  = -0.5\nCDELT2  = 0.005556\n";
+
+/* The descriptions of the synoptic maps from GONG. The step in latitude has
+   been multiplied by 180/pi. */
+   static const char *const rotation_map =
+      "NAXIS   = 2\nNAXIS1  = 360\nNAXIS2  = 180\n"
+      "CTYPE1  = 'CRLN-CEA'\nCTYPE2  = 'CRLT-CEA'\nCRPIX1  = 180.5\n"
+      "CRPIX2  = 90.5\nCRVAL1  = 130\nCRVAL2  = 0.0\nPV2_1   = 1.0\n"
+      "CDELT1  = 1.0\nCDELT2  = 0.636619135747809\n";
+   static const char *const rotation_alternate =
+      "WCSNAMEA= 'Rotations'\nCTYPE1A = 'CRN-CEA'\nCTYPE2A = 'CRLT-CEA'\n"
+      "CRPIX1A = 180.5\nCRPIX2A = 90.5\nCRVAL1A = 2275.638889\n"
+      "CRVAL2A = 0.0\nPV2_1A  = 1.0\nCDELT1A = -0.00277777777778\n"
+      "CDELT2A = 0.0111111\n";
+   static const float gbox[ 4 ] = { 0.0, 0.0, 1.0, 1.0 };
+   static const double pbox[ 4 ] = { 0.5, 0.5, 1024.5, 1024.5 };
+   static const double pixel[ 3 ] = { 392.5, 30.0, 592.5 };
+   AstBodyFrame *bodyframe;
+   AstBodyFrame *carr, *ston;
+   AstCmpFrame *carrspec;
+   AstFitsChan *fc;
+   AstFrame *used;
+   AstFrameSet *carrinfo;
+   AstFrameSet *carrinfo1, *carrinfo2, *cvt;
+   AstFrameSet *cubeinfo;
+   AstFrameSet *mapinfo;
+   AstFrameSet *wcsinfo;
+   AstFrameSet *wcsinfo1;
+   AstFrameSet *wcsinfo2;
+   AstPlot *plot;
+   const char *text;
+   const char *xtext, *ytext;
+   double lat, lon, lat1, lon1;
+   double x, y, xw, yw;
+   double x1, y1, x2, y2;
+   double pos[ 3 ];
+   int i;
+
+   astBegin;
+
+/* Create a BodyFrame. The manual gives an empty string, but gcc issues a
+   warning for that. */
+   bodyframe = astBodyFrame( " " );
+   check_text( "manual", astGetC( bodyframe, "System" ), "FIXED" );
+
+/* Convert between the two systems. */
+   text = "";
+/* ---- */
+   carr = astBodyFrame( "System=CARRINGTON, Epoch=MJD 59876.825488,"
+                        "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+   ston = astCopy( carr );
+   astSet( ston, "System=STONYHURST" );
+   cvt = astConvert( carr, ston, "" );
+
+/* Read the position, which gives axis values in radians, and transform it. */
+   astUnformat( carr, 1, "173.2", &lon );
+   astUnformat( carr, 2, "-13.5", &lat );
+   astTran2( cvt, 1, &lon, &lat, 1, &lon1, &lat1 );
+   text = astFormat( ston, 1, lon1 );
+/* ---- */
+   check_text( "manual", text, "-10.2705" );
+   check( "manual", lon1/D2R,
+          173.2 + cases[ 1 ].ston[ 0 ][ 0 ] - cases[ 1 ].carr[ 0 ][ 0 ],
+          1.0E-5 );
+   check( "manual", lat1/D2R, -13.5, 1.0E-9 );
+
+/* Find the position on the Sun that is seen in a pixel. */
+   wcsinfo = read_header( image_cards, observer_cards[ 1 ], &fc );
+   xtext = "";
+   ytext = "";
+/* ---- */
+/* Find the conversion from pixels to Carrington coordinates. */
+   carrinfo = astFindFrame( wcsinfo, astBodyFrame( "System=CARRINGTON" ), "" );
+
+/* Find the position on the Sun that is seen in a pixel. */
+   if( carrinfo != AST__NULL ) {
+      x = 812.5;
+      y = 62.5;
+      astTran2( carrinfo, 1, &x, &y, 1, &xw, &yw );
+      xtext = astFormat( carrinfo, 1, xw );
+      ytext = astFormat( carrinfo, 2, yw );
+   }
+/* ---- */
+   check_text( "manual", xtext, "173.1841" );
+   check_text( "manual", ytext, "-13.4973" );
+   if( !carrinfo ) {
+      check( "manual", 0, 1, 0.0 );
+      astEnd;
+      return;
+   }
+   check( "manual", xw/D2R, cases[ 1 ].carr[ 0 ][ 0 ], 1.0E-4 );
+   check( "manual", yw/D2R, cases[ 1 ].carr[ 0 ][ 1 ], 1.0E-4 );
+
+/* Draw a grid of Carrington longitude and latitude over the image. */
+/* ---- */
+   plot = astPlot( carrinfo, gbox, pbox, "Grid=1" );
+   astGrid( plot );
+/* ---- */
+   check_error( "manual", 0 );
+   check_text( "manual", astGetC( plot, "System" ), "FIXED" );
+
+/* Then change the same calibration to Stonyhurst coordinates. */
+/* ---- */
+   astSet( carrinfo, "System=STONYHURST" );
+/* ---- */
+   astTran2( carrinfo, 1, &x, &y, 1, &xw, &yw );
+   check_text( "manual", astFormat( carrinfo, 1, xw ), "-10.2864" );
+   check( "manual", xw/D2R, cases[ 1 ].ston[ 0 ][ 0 ], 1.0E-4 );
+
+/* Find the same position in a cube. The manual gives empty strings, but gcc
+   issues a warning for them. */
+   cubeinfo = read_header( cube_cards, observer_cards[ 1 ], &fc );
+   check( "manual", astFindFrame( cubeinfo,
+                                  astBodyFrame( "System=CARRINGTON" ),
+                                  "" ) == NULL, 1, 0.0 );
+   pos[ 0 ] = AST__BAD;
+   pos[ 1 ] = AST__BAD;
+/* ---- */
+/* Find the Carrington longitude and latitude of a pixel in the cube. */
+   carr = astBodyFrame( "System=CARRINGTON, MaxAxes=3" );
+   carrinfo = astFindFrame( cubeinfo, carr, "" );
+   if( carrinfo != AST__NULL ) {
+      astTranN( carrinfo, 1, 3, 1, pixel, 1, 2, 1, pos );
+   }
+/* ---- */
+   check( "manual", pos[ 0 ]/D2R, cases[ 1 ].carr[ 0 ][ 0 ], 1.0E-4 );
+   check( "manual", pos[ 1 ]/D2R, cases[ 1 ].carr[ 0 ][ 1 ], 1.0E-4 );
+   pos[ 0 ] = AST__BAD;
+   pos[ 1 ] = AST__BAD;
+   pos[ 2 ] = AST__BAD;
+/* ---- */
+/* Find the Carrington longitude and latitude, and the wavelength. */
+   carr = astBodyFrame( "System=CARRINGTON" );
+   carrspec = astCmpFrame( carr, astSpecFrame( " " ), " " );
+   carrinfo = astFindFrame( cubeinfo, carrspec, "" );
+   if( carrinfo != AST__NULL ) {
+      astTranN( carrinfo, 1, 3, 1, pixel, 1, 3, 1, pos );
+   }
+/* ---- */
+   check( "manual", pos[ 0 ]/D2R, cases[ 1 ].carr[ 0 ][ 0 ], 1.0E-4 );
+   check( "manual", pos[ 1 ]/D2R, cases[ 1 ].carr[ 0 ][ 1 ], 1.0E-4 );
+   check( "manual", pos[ 2 ], 630.1, 1.0E-9 );
+   if( carrinfo ) {
+      check_text( "manual", astGetC( carrinfo, "System(3)" ), "AWAV" );
+      check_text( "manual", astGetC( carrinfo, "Unit(3)" ), "nm" );
+   }
+
+/* The pixels of an image are not evenly spaced in these coordinates. */
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   put_cards( fc, "NAXIS1  = 1024\nNAXIS2  = 100\nNAXIS3  = 1024\n" );
+   if( carrinfo ) check( "manual", astWrite( fc, carrinfo ), 0, 0.0 );
+
+/* Find where a feature appears in an image that was taken from the Earth. The
+   expected offset, in arcseconds, was computed with sunpy. */
+   wcsinfo1 = read_header( image_cards, observer_cards[ 1 ], &fc );
+   wcsinfo2 = read_header( image_cards, "", &fc );
+   x1 = 812.5;
+   y1 = 62.5;
+   x2 = AST__BAD;
+   y2 = AST__BAD;
+/* ---- */
+/* Find the Carrington coordinates of each image. */
+   carr = astBodyFrame( "System=CARRINGTON" );
+   carrinfo1 = astFindFrame( wcsinfo1, carr, "" );
+   carrinfo2 = astFindFrame( wcsinfo2, carr, "" );
+   if( carrinfo1 != AST__NULL && carrinfo2 != AST__NULL ) {
+
+/* Make the pixel coordinates of each image current. */
+      astInvert( carrinfo1 );
+      astInvert( carrinfo2 );
+
+/* Align the images on the surface of the Sun, and transform a position. */
+      cvt = astConvert( carrinfo1, carrinfo2, "BODY" );
+      if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+   }
+/* ---- */
+   check( "manual", x2, 512.5 - 168.677, 0.01 );
+   check( "manual", y2, 512.5 - 307.424, 0.01 );
+
+/* Align the image that was used above with a map of the whole Sun. */
+   mapinfo = read_header( solar_map, "", &fc );
+   x2 = AST__BAD;
+   y2 = AST__BAD;
+/* ---- */
+/* Make the pixel coordinates of the image and of the map current. */
+   astInvert( wcsinfo );
+   astInvert( mapinfo );
+
+/* Align the image with the map. */
+   cvt = astConvert( wcsinfo, mapinfo, "" );
+
+/* Check that they were aligned on the Sun, and transform a position. */
+   used = astGetFrame( mapinfo, AST__BASE );
+   if( cvt != AST__NULL && !strcmp( astGetC( used, "Domain" ), "BODY" ) ) {
+      astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+   }
+/* ---- */
+   check( "manual", x2, cases[ 1 ].carr[ 0 ][ 0 ] + 0.5, 1.0E-4 );
+   check( "manual", y2, cases[ 1 ].carr[ 0 ][ 1 ] + 90.5, 1.0E-4 );
+
+/* Inverting them again restores both calibrations. */
+   astInvert( wcsinfo );
+   astInvert( mapinfo );
+   check_text( "manual", astGetC( wcsinfo, "System" ), "HPC" );
+   check_text( "manual", astGetC( mapinfo, "System" ), "FIXED" );
+
+/* The warning that the manual quotes for a map whose pixels are steps in the
+   sine of the latitude, and the changes that it suggests to the header. */
+   mapinfo = read_header( sine_map, "", &fc );
+   check( "manual", mapinfo != NULL, 1, 0.0 );
+   check( "manual", warnings_about( fc, "CUNIT2='Sine Latitude' is not an "
+                                        "angle: degrees assumed" ), 1, 0.0 );
+   fc = astFitsChan( NULL, NULL, " " );
+   put_cards( fc, sine_map );
+   astClear( fc, "Card" );
+   check( "manual", astFindFits( fc, "CUNIT2", NULL, 0 ), 1, 0.0 );
+   astSetFitsS( fc, "CUNIT2", "deg", NULL, 1 );
+   check( "manual", astFindFits( fc, "CDELT1", NULL, 0 ), 1, 0.0 );
+   astSetFitsF( fc, "CDELT1", 0.5, NULL, 1 );
+   check( "manual", astFindFits( fc, "CDELT2", NULL, 0 ), 1, 0.0 );
+   astSetFitsF( fc, "CDELT2", 0.005556/D2R, NULL, 1 );
+   astClear( fc, "Card" );
+   mapinfo = astRead( fc );
+   check( "manual", mapinfo != NULL, 1, 0.0 );
+   if( mapinfo ) {
+      x = 350.4;
+      y = 180.5 + 90.0;
+      astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+      check( "manual", xw/D2R, 175.0, 1.0E-9 );
+      check( "manual", sin( yw ), 90.0*0.005556, 1.0E-12 );
+   }
+
+/* A map with a second description that cannot be read, which can be ignored or
+   removed. */
+   for( i = 0; i < 3; i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      put_cards( fc, rotation_map );
+      if( i < 2 ) put_cards( fc, rotation_alternate );
+      if( i == 1 ) astSet( fc, "IgnoreBadAlt=1" );
+      astClear( fc, "Card" );
+      mapinfo = astRead( fc );
+      check( "manual", mapinfo != NULL, i > 0, 0.0 );
+      check( "manual", !astOK, i == 0, 0.0 );
+      astClearStatus;
+      errors[ 0 ] = '\0';
+      if( !mapinfo ) continue;
+      check( "manual", astWarnings( fc ) == NULL, 1, 0.0 );
+      x = 300.0;
+      y = 170.0;
+      astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+      check( "manual", remainder( xw/D2R - 249.5, 360.0 ), 0.0, 1.0E-9 );
+      check( "manual", yw/D2R, 62.0470054, 1.0E-6 );
+   }
+   check_error( "manual", 0 );
+   astEnd;
+}
+
 int main( void ) {
    astSetPutErr( save_error );
    test_class();
@@ -3090,8 +5121,22 @@ int main( void ) {
    test_channels();
    test_moc();
    test_fits();
+   test_fits_projections();
+   test_fits_forms();
+   test_fits_text();
+   test_fits_odd();
+   test_fits_alternate();
+   test_fits_title();
+   test_fits_equinox();
+   test_fits_wide();
+   test_fits_both();
+   test_fits_offset();
+   test_fits_rewrite();
+   test_fits_encodings();
    test_refpos();
    test_plot();
+   test_other_classes();
+   test_manual();
    test_load();
    check_error( "end", 0 );
 
