@@ -1,0 +1,1 @@
+astRead can now read a CAR header that has a PC matrix but no CDELT keywords. It used to report an error.

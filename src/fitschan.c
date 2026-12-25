@@ -1996,6 +1996,18 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     24-DEC-2026 (TIMJ):
 *        GoodWarns: avoid a buffer overflow if a word in the Warnings
 *        attribute is very long.
+*     24-DEC-2026 (TIMJ):
+*        ShiftCAR: use the FitsStore in place of the header cards, so that
+*        alternate axis descriptions are brought into the valid range of
+*        longitude too. It is now called by WcsIntWorld and not by SpecTrans.
+*        Allow for the native longitude of the reference pixel given by
+*        PVi_1. If the image has a SIP distortion, add the complete turns to
+*        the intermediate world coordinates, since the reference pixel cannot
+*        be moved. Use a tolerance, so that rounding errors do not decide
+*        whether an image with its middle at the limit of the range is moved.
+*        A CDELT value is no longer required for the longitude axis.
+*        - SIPIntWorld: allow for these complete turns, so that such a map is
+*        written with its SIP distortion.
 *     25-DEC-2026 (TIMJ):
 *        AddVersion: do not describe positions on a body if the size of the
 *        image is not known, and either the type of latitude has been changed
@@ -2724,8 +2736,9 @@ static AstMapping *LogWcs( FitsStore *, int, char, const char *, const char *, i
 static AstMapping *MakeColumnMap( AstFitsTable *, const char *, int, int, const char *, const char *, int * );
 static AstMapping *NonLinSpecWcs( AstFitsChan *, char *, FitsStore *, int, char, AstSpecFrame *, const char *, const char *, int * );
 static AstMapping *OtherAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
-static AstMapping *SIPIntWorld( AstMapping *, double, int, int, char, FitsStore *, double *, int[2], double[2], double[4], const char *, const char *, int * );
+static AstMapping *SIPIntWorld( AstMapping *, double, int, int, int, char, FitsStore *, double *, int[2], double[2], double[4], const char *, const char *, int * );
 static AstMapping *SIPMapping( AstFitsChan *, double *, FitsStore *, char, int, const char *, const char *, int * );
+static AstMapping *ShiftCAR( AstFitsChan *, FitsStore *, char, int, AstMapping *, const char *, const char *, int * );
 static AstMapping *SpectralAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *TabMapping( AstFitsChan *, FitsStore *, char, int **, const char *, const char *, int *);
 static AstMapping *WcsCelestial( AstFitsChan *, FitsStore *, char, AstFrame **, AstFrame *, double *, double *, AstSkyFrame **, AstMapping **, int *, const char *, const char *, int * );
@@ -2932,7 +2945,6 @@ static void SetItem( double ****, int, int, char, double, int * );
 static void SetItemC( char *****, int, int, char, const char *, int * );
 static void SetSourceFile( AstChannel *, const char *, int * );
 static void SetValue( AstFitsChan *, const char *, void *, int, const char *, int * );
-static void ShiftCAR( AstFitsChan *, AstFitsChan *, int, int, const char *, const char *, int * );
 static void ShowFits( AstFitsChan *, int * );
 static void Shpc1( double, double, int, double *, double *, int * );
 static void SinkWrap( void (*)( const char * ), const char *, int * );
@@ -25492,6 +25504,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    AstMapping *sipmap;
    AstPointSet *psetg;
    AstPointSet *psetw;
+   char *ctype;
    double **fullmat;
    double **partmat;
    double **ptrw;
@@ -25519,6 +25532,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    double k;
    double val;
    int *lin;
+   int car;
    int havesip;
    int i;
    int ii;
@@ -25526,6 +25540,7 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    int jax;
    int lonax;
    int latax;
+   int nc;
    int nin;
    int nused;
    int nout;
@@ -25578,8 +25593,12 @@ static int MakeIntWorld( AstMapping *cmap, AstFrame *fr, int *wperm, char s,
    returns the CRPIX and CD values to use with the celestial axes. */
    havesip = 0;
    if( sipok && lonax != -1 ){
-      sipmap = SIPIntWorld( map, fitstol, lonax, latax, s, store, dim, sipax,
-                            crpix_sip, cd_sip, method, class, status );
+      ctype = GetItemC( &(store->ctype), wperm[ lonax ], 0, s, NULL, method,
+                        class, status );
+      nc = ctype ? (int) strlen( ctype ) : 0;
+      car = ( nc > 4 && astWcsPrjType( ctype + nc - 4 ) == AST__CAR );
+      sipmap = SIPIntWorld( map, fitstol, lonax, latax, car, s, store, dim,
+                            sipax, crpix_sip, cd_sip, method, class, status );
 
 /* If SIP headers were stored successfully, use the modified mapping from
    now on. This is the same as "map" but does not include the PolyMap
@@ -32706,6 +32725,300 @@ static void Shpc1( double xmin, double xmax, int n, double *d, double *w,
 
 }
 
+static AstMapping *ShiftCAR( AstFitsChan *this, FitsStore *store, char s,
+                             int naxes, AstMapping *dist, const char *method,
+                             const char *class, int *status ){
+/*
+*  Name:
+*     ShiftCAR
+
+*  Purpose:
+*     Bring an image with a CAR projection into the valid range of longitude.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     AstMapping *ShiftCAR( AstFitsChan *this, FitsStore *store, char s,
+*                           int naxes, AstMapping *dist, const char *method,
+*                           const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The CAR projection only covers native longitudes in the range -180 to
+*     +180 degrees. The reference pixel is at native longitude zero, unless
+*     the PVi_0 and PVi_1 keywords say otherwise, and may be so far from the
+*     image that the middle of the image is outside this range (as in images
+*     from the MSX survey). If so, this function arranges for the native
+*     longitude of every pixel to change by the same number of complete
+*     turns. The coordinates on all the other intermediate axes do not
+*     change.
+*
+*     The native longitude may depend on any of the pixel axes, so the number
+*     of turns is found using the whole of the matrix formed by the PCi_j and
+*     CDELTi values.
+*
+*     If the header does not give the size of the image, the reference pixel
+*     is taken to be at its centre, unless the image would then be more than
+*     360 degrees across. The reference pixel is then taken to be a long way
+*     from the image, and the first pixel is used in place of the centre.
+*
+*     If the image has no distortion, the CRPIXj values in the FitsStore are
+*     changed. The change in pixel coordinates that is equivalent to one turn
+*     of longitude is 360 times the longitude column of the inverse of the
+*     matrix. A distortion is a function of the distance from the reference
+*     pixel, which therefore cannot be moved. In that case the FitsStore is
+*     not changed, and a Mapping is returned that subtracts the complete turns
+*     from the native longitude.
+*
+*     Nothing is done if the middle of the image is within the range, if the
+*     projection is not CAR, or if the CarLin attribute is set.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan, which supplies the size of the image.
+*     store
+*        Pointer to the FitsStore. Its celestial values must be in degrees,
+*        and its CTYPE values must not include any distortion code.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     naxes
+*        The number of intermediate world coordinate axes (WCSAXES).
+*     dist
+*        Pointer to a Mapping that applies a distortion to pixel coordinates
+*        relative to the reference pixel, or NULL if there is no distortion.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     NULL, or a pointer to a Mapping that must be applied to the
+*     intermediate world coordinates, after the CDELTi scaling.
+
+*  Notes:
+*     - The limits are included in the range. So a map of the whole sky with
+*     its reference pixel at one edge, whose middle is at a native longitude
+*     of +180 or -180 degrees, is not changed. The projection only covers half
+*     of such a map, and would only cover the other half if it were moved.
+*     - An error is reported if the matrix cannot be inverted. The exception
+*     is a diagonal matrix, which may have a zero for a pixel axis that has no
+*     effect on the world coordinates.
+*/
+
+/* Local Constants: */
+/* A map of the whole sky often has its middle at an odd number of half turns
+   from the reference point, which is exactly on the limit of the range. The
+   side of the limit on which it is found would then depend on rounding errors,
+   and so on the way in which the header describes the image. So a middle that
+   is outside the range by no more than this fraction of the sum of the sizes
+   of the terms that give its longitude is taken to be on the limit. The
+   rounding errors are also proportional to that sum, which increases with the
+   distance from the reference pixel. The value is much larger than the error in
+   the calculation, about 1.0E-15, and larger than the error in keyword values
+   that are given to 12 digits. But it is only 0.0001 of a pixel for a
+   reference pixel that is a million pixels away. */
+   const double tol = 1.0E-10;
+
+/* Local Variables: */
+   AstMapping *map1;     /* Mapping that applies the PCi_j matrix */
+   AstMapping *map2;     /* Mapping that applies the CDELTi values */
+   AstMapping *map;      /* Mapping from pixel offsets to IWC */
+   AstMapping *ret;      /* Returned Mapping */
+   char *ctype;          /* CTYPE value */
+   char type[ 4 ];       /* Celestial system */
+   double *crpix;        /* Reference pixel on each pixel axis */
+   double *first;        /* Offset to use if the reference pixel is distant */
+   double *iwc;          /* Position or offset in IWC */
+   double *pix;          /* Offset in pixel coordinates */
+   double *term;         /* Offset along one pixel axis */
+   double dim;           /* Number of pixels on a pixel axis */
+   double excess;        /* Distance outside the range (degrees) */
+   double lon;           /* Native longitude at middle of image (degrees) */
+   double pv;            /* Projection parameter value */
+   double scale;         /* Size of a pixel along a pixel axis (degrees) */
+   double size;          /* Sum of the absolute terms in "lon" (degrees) */
+   double turns;         /* Number of complete turns to add */
+   int axlat;            /* Index of latitude axis */
+   int axlon;            /* Index of longitude axis */
+   int axtype;           /* 1 for longitude, 2 for latitude, else 0 */
+   int distant;          /* Is the reference pixel a long way from the image? */
+   int i;                /* Axis index */
+   int nc;               /* Length of CTYPE string */
+
+/* Initialise. */
+   ret = NULL;
+
+/* Check the global status. */
+   if( !astOK || astGetCarLin( this ) ) return ret;
+
+/* Look for longitude and latitude axes with a CAR projection. */
+   axlon = -1;
+   axlat = -1;
+   for( i = 0; i < naxes; i++ ) {
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      axtype = ctype ? CelestialAxis( ctype, type ) : 0;
+      if( axtype ) {
+         nc = strlen( ctype );
+         if( nc > 4 && astWcsPrjType( ctype + nc - 4 ) == AST__CAR ) {
+            if( axtype == 1 ) {
+               axlon = i;
+            } else {
+               axlat = i;
+            }
+         }
+      }
+   }
+   if( axlon == -1 ) return ret;
+
+/* A distortion code with no coefficients gives a UnitMap. */
+   if( dist && astIsAUnitMap( dist ) ) dist = NULL;
+
+/* Get the Mapping from an offset in pixels to an offset in intermediate world
+   coordinates. */
+   map1 = (AstMapping *) WcsPCMatrix( store, s, naxes, method, class, status );
+   map2 = (AstMapping *) WcsCDeltMatrix( store, s, naxes, method, class,
+                                         status );
+   map = (AstMapping *) astCmpMap( map1, map2, 1, "", status );
+
+/* Allocate work space. */
+   crpix = astMalloc( sizeof( *crpix )*(size_t) naxes );
+   first = astMalloc( sizeof( *first )*(size_t) naxes );
+   iwc = astMalloc( sizeof( *iwc )*(size_t) naxes );
+   pix = astMalloc( sizeof( *pix )*(size_t) naxes );
+   term = astMalloc( sizeof( *term )*(size_t) naxes );
+   if( astOK ) {
+
+/* Get the offset from the reference pixel to the middle of the image. If the
+   size of the image is unknown on any pixel axis, assume that the reference
+   pixel is at the middle on such an axis. */
+      distant = 0;
+      for( i = 0; i < naxes; i++ ) term[ i ] = 0.0;
+      for( i = 0; i < naxes; i++ ) {
+         crpix[ i ] = GetItem( &(store->crpix), 0, i, s, NULL, method, class,
+                               status );
+         if( crpix[ i ] == AST__BAD ) crpix[ i ] = 0.0;
+         if( astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
+                          &dim ) ) {
+            pix[ i ] = 0.5*( dim + 1.0 ) - crpix[ i ];
+            first[ i ] = pix[ i ];
+
+/* This cannot be right if the reference pixel is before the start of the
+   image, or would make the image more than 360 degrees across. Images of the
+   whole sky often have an extra pixel, so allow for one at each end. */
+         } else {
+            pix[ i ] = 0.0;
+            first[ i ] = 0.5 - crpix[ i ];
+            term[ i ] = 1.0;
+            astTranN( map, 1, naxes, 1, term, 1, naxes, 1, iwc );
+            term[ i ] = 0.0;
+            scale = ( axlat == -1 ) ? fabs( iwc[ axlon ] ) :
+                                      hypot( iwc[ axlon ], iwc[ axlat ] );
+            if( scale != 0.0 && ( crpix[ i ] < 0.5 ||
+                                  scale*( crpix[ i ] - 1.5 ) > 180.0 ) ) {
+               distant = 1;
+            }
+         }
+      }
+
+/* In that case the reference pixel is a long way from the image, so use the
+   first pixel on every axis for which the size of the image is unknown. */
+      if( distant ) {
+         for( i = 0; i < naxes; i++ ) pix[ i ] = first[ i ];
+      }
+
+/* Apply any distortion. If only its inverse is defined, the undistorted offset
+   is used. */
+      if( dist && astGetTranForward( dist ) ) {
+         astTranN( dist, 1, naxes, 1, pix, 1, naxes, 1, term );
+         for( i = 0; i < naxes; i++ ) pix[ i ] = term[ i ];
+      }
+
+/* Get the native longitude there, as the sum of the terms for the separate
+   pixel axes. */
+      lon = 0.0;
+      size = 0.0;
+      for( i = 0; i < naxes; i++ ) term[ i ] = 0.0;
+      for( i = 0; i < naxes && lon != AST__BAD; i++ ) {
+         term[ i ] = pix[ i ];
+         astTranN( map, 1, naxes, 1, term, 1, naxes, 1, iwc );
+         term[ i ] = 0.0;
+         if( astOK && iwc[ axlon ] != AST__BAD &&
+             astISFINITE( iwc[ axlon ] ) ) {
+            lon += iwc[ axlon ];
+            size += fabs( iwc[ axlon ] );
+         } else {
+            lon = AST__BAD;
+         }
+      }
+
+/* If PVi_0 is not zero, the native longitude of the reference pixel is given
+   by PVi_1, which the WcsMap puts into the range -180 to +180 degrees. */
+      pv = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
+      if( lon != AST__BAD && pv != AST__BAD && pv != 0.0 ) {
+         pv = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+         if( pv != AST__BAD ) {
+            pv = AST__DR2D*palDrange( AST__DD2R*pv );
+            lon += pv;
+            size += fabs( pv );
+         }
+      }
+
+/* Find the smallest number of complete turns that brings this into the range
+   -180 to +180 degrees. */
+      turns = 0.0;
+      if( astOK && lon != AST__BAD ) {
+         excess = fabs( lon ) - 180.0 - tol*size;
+         if( excess > 0.0 ) {
+            turns = ceil( excess/360.0 );
+            if( lon > 0.0 ) turns = -turns;
+         }
+      }
+
+/* If there are any, and there is a distortion, return a Mapping that adds them
+   to the longitude. */
+      if( turns != 0.0 ) {
+         for( i = 0; i < naxes; i++ ) iwc[ i ] = 0.0;
+         iwc[ axlon ] = 360.0*turns;
+         if( dist ) {
+            ret = (AstMapping *) astShiftMap( naxes, iwc, "", status );
+
+/* Otherwise, find the pixel offset that is equivalent to them, and subtract it
+   from the reference pixel. It is bad on any pixel axis that has no effect on
+   the world coordinates. */
+         } else {
+            astTranN( map, 1, naxes, 1, iwc, 0, naxes, 1, pix );
+            for( i = 0; i < naxes && astOK; i++ ) {
+               if( pix[ i ] != AST__BAD && pix[ i ] != 0.0 ) {
+                  SetItem( &(store->crpix), 0, i, s, crpix[ i ] - pix[ i ],
+                           status );
+               }
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   crpix = astFree( crpix );
+   first = astFree( first );
+   iwc = astFree( iwc );
+   pix = astFree( pix );
+   term = astFree( term );
+   if( map1 ) map1 = astAnnul( map1 );
+   if( map2 ) map2 = astAnnul( map2 );
+   if( map ) map = astAnnul( map );
+
+/* Return the result. */
+   return ret;
+}
+
 static void ShowFits( AstFitsChan *this, int *status ){
 
 /*
@@ -32934,10 +33247,10 @@ static void SinkWrap( void (* sink)( const char * ), const char *line, int *stat
 }
 
 static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
-                                int latax, char s, FitsStore *store, double *dim,
-                                int inaxes[2], double crpix[2], double cd[4],
-                                const char *method, const char *class,
-                                int *status ){
+                                int latax, int car, char s, FitsStore *store,
+                                double *dim, int inaxes[2], double crpix[2],
+                                double cd[4], const char *method,
+                                const char *class, int *status ){
 /*
 *  Name:
 *     SIPIntWorld
@@ -32952,10 +33265,10 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 *  Synopsis:
 *     #include "fitschan.h"
 *     AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
-*                              int latax, char s, FitsStore *store, double *dim,
-*                              int inaxes[2], double crpix[2], double cd[4],
-*                              const char *method, const char *class,
-*                              int *status )
+*                              int latax, int car, char s, FitsStore *store,
+*                              double *dim, int inaxes[2], double crpix[2],
+*                              double cd[4], const char *method,
+*                              const char *class, int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -32972,7 +33285,8 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 *     Mapping is then searched for a PolyMap. If found, the Mapping prior
 *     to the PolyMap is checked to ensure it is a simple shift of origin.
 *     The Mapping following the PolyMap is checked to ensure it is a
-*     linear transformation with no shift of origin. The PolyMap itself
+*     linear transformation with no shift of origin (other than complete
+*     turns of longitude for a CAR projection). The PolyMap itself
 *     is checked to see if it conforms to the requirements of the SIP
 *     conventions. If any of these conditions are not met, NULL is
 *     returned as the function value. Otherwise, CRPIX values are created
@@ -32995,6 +33309,11 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 *     latax
 *        The zero-based index of the output of "map" corresponding to
 *        celestial latitude.
+*     car
+*        Is the projection CAR? If so, the Mapping following the PolyMap may
+*        shift the longitude by a number of complete turns, which is not
+*        described by the returned values. astRead adds the turns that are
+*        needed to bring such an image into the range of the projection.
 *     s
 *        The co-ordinate version character. A space means the primary
 *        axis descriptions. Otherwise the supplied character should be
@@ -33067,6 +33386,7 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    double lbnd[ 2 ];
    double scales[ 2 ];
    double shift[ 2 ];
+   double turns;           /* Longitude of complete turns (degrees) */
    double ubnd[ 2 ];
    double upx[ 11 ];
    double upy[ 11 ];
@@ -33118,6 +33438,9 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 
 /* Avoid compiler warnings */
    noutrem = 0;
+
+/* Assume that the longitude includes no complete turns. */
+   turns = 0.0;
 
 /* Get the number of inputs and outputs for the Mapping. */
    nin = astGetNin( map );
@@ -33371,6 +33694,14 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 
                   if( ok ) {
                      ok = astLinearApprox( map_upper, lbnd, ubnd, utol, fit );
+
+/* The shift may include a number of complete turns of longitude, in degrees, if
+   the projection is CAR. It may be AST__BAD if part of the image is outside
+   the range of the projection. */
+                     if( ok && car && fit[ 0 ] != AST__BAD ) {
+                        turns = 360.0*floor( fit[ 0 ]/360.0 + 0.5 );
+                        fit[ 0 ] -= turns;
+                     }
                      if( fabs( fit[ 0 ] ) > 1.0E-7 ||
                          fabs( fit[ 1 ] ) > 1.0E-7 ) ok = 0;
                   }
@@ -33423,11 +33754,22 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                }
 
 /* If the above tests were passed, transform the origin of IWC (the total map
-   output space) into grid coords. This gives CRPIX. */
+   output space) into grid coords. This gives CRPIX.
+
+   If the longitude includes complete turns, the reference pixel is outside
+   the range of the projection. The upper Mapping may contain a WcsMap, which
+   gives AST__BAD there. So use the lower Mapping alone. The SIP distortion is
+   a function of the distance from CRPIX, so CRPIX is where the lower Mapping
+   gives zero, even if the PolyMap has a constant term.
+
+   This is only done where it is needed. The inverse of the PolyMap is
+   approximate, so the two methods give slightly different values of CRPIX, and
+   the headers written for all other maps should stay as they are. */
                if( ok ) {
                   iwcxin = 0.0;
                   iwcyin = 0.0;
-                  astTran2( smap, 1, &iwcxin, &iwcyin, 0, crpix, crpix + 1 );
+                  astTran2( ( turns != 0.0 ) ? map_lower : smap, 1, &iwcxin,
+                            &iwcyin, 0, crpix, crpix + 1 );
 
 /* The inverse transformation may be undefined at the IWC origin, in which
    case there is no reference pixel and so the SIP conventions cannot be
@@ -35608,222 +35950,6 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
    return ret;
 }
 
-static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
-                      int axlat, const char *method, const char *class,
-                      int *status ){
-/*
-*  Name:
-*     ShiftCAR
-
-*  Purpose:
-*     Bring an image with a CAR projection into the valid range of longitude.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "fitschan.h"
-*     void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
-*                    int axlat, const char *method, const char *class,
-*                    int *status )
-
-*  Class Membership:
-*     FitsChan member function.
-
-*  Description:
-*     The CAR projection is only defined for native longitudes in the range
-*     -180 to +180 degrees, where zero is the native longitude of the
-*     reference pixel. If the centre of the image is outside this range,
-*     this function stores new CRPIX values that change the native
-*     longitude of every pixel by the same number of complete turns, and
-*     leave the values on all the other world axes unchanged.
-*
-*     Any pixel axis may contribute to the native longitude, for instance
-*     if the image is rotated or if the world axes are in a different order
-*     to the pixel axes. So the number of turns, and the change in CRPIX,
-*     are both found using the whole of the PCi_j matrix.
-*
-*     If the header does not give the size of the image, the reference pixel
-*     is taken to be at its centre, unless the image would then be more than
-*     360 degrees across. The reference pixel is then taken to be a long way
-*     from the image, and the first pixel is used in place of the centre.
-*
-*     Only the primary axis description is changed.
-
-*  Parameters:
-*     this
-*        Pointer to the FitsChan containing the original header cards.
-*     ret
-*        Pointer to a FitsChan containing the cards that take precedence
-*        over those in "this". Any matrix that is not supplied in the form
-*        of CDELTi and PCi_j values must already have been converted to that
-*        form. The new CRPIX values are stored here.
-*     axlon
-*        Zero based index of the longitude axis.
-*     axlat
-*        Zero based index of the latitude axis.
-*     method
-*        Pointer to a string holding the name of the calling method.
-*     class
-*        Pointer to a string holding the name of the supplied object class.
-*     status
-*        Pointer to the inherited status variable.
-
-*  Notes:
-*     - The header is left unchanged if there is no set of CRPIX values that
-*     has the required effect. This can only happen if the matrix is
-*     singular.
-*/
-
-/* Local Variables: */
-   double *crpix;      /* Reference pixel on each pixel axis */
-   double *mat;        /* Matrix giving degrees (etc) per pixel */
-   double *shift;      /* Change in each CRPIX value */
-   double cdelt;       /* CDELT value for the current world axis */
-   double scale;       /* Size of a pixel along the current pixel axis */
-   double turns;       /* Number of complete turns to remove */
-   double x;           /* Native longitude at the centre of the image */
-   double xfirst;      /* Effect on "x" of using the first pixel instead */
-   int dim;            /* Number of pixels along the current pixel axis */
-   int distant;        /* Is the reference pixel a long way from the image? */
-   int i;              /* World axis index */
-   int j;              /* Pixel axis index */
-   int jlon;           /* Pixel axis that only affects longitude */
-   int k;              /* Loop count */
-   int lbnd[ 2 ];      /* Lowest index in each field of the keyword */
-   int naxis;          /* Number of axes */
-   int ok;             /* Has a set of shifts been found? */
-   int ubnd[ 2 ];      /* Highest index in each field of the keyword */
-
-/* Check the global status. */
-   if( !astOK ) return;
-
-/* Find the highest axis index used by any of the relevant keywords. */
-   naxis = astMAX( axlon, axlat ) + 1;
-   for( k = 0; k < 2; k++ ) {
-      if( astKeyFields( k ? ret : this, "CTYPE%d", 1, ubnd, lbnd ) ) {
-         naxis = astMAX( naxis, ubnd[ 0 ] );
-      }
-      if( astKeyFields( k ? ret : this, "CRPIX%d", 1, ubnd, lbnd ) ) {
-         naxis = astMAX( naxis, ubnd[ 0 ] );
-      }
-      if( astKeyFields( k ? ret : this, "PC%d_%d", 2, ubnd, lbnd ) ) {
-         naxis = astMAX( naxis, astMAX( ubnd[ 0 ], ubnd[ 1 ] ) );
-      }
-   }
-
-/* Allocate work space. */
-   crpix = astMalloc( sizeof( *crpix )*naxis );
-   shift = astMalloc( sizeof( *shift )*naxis );
-   mat = astMalloc( sizeof( *mat )*naxis*naxis );
-   if( astOK ) {
-
-/* Get the matrix that converts an offset in pixels into an offset on each
-   world axis. An axis with no CDELT value has the default of 1.0, except
-   that a value must be supplied for the longitude axis. */
-      for( i = 0; i < naxis; i++ ) {
-         cdelt = 1.0;
-         GetValue2( ret, this, FormatKey( "CDELT", i + 1, -1, ' ', status ),
-                    AST__FLOAT, (void *) &cdelt, ( i == axlon ), method, class,
-                    status );
-         if( i == axlon || i == axlat ) {
-            cdelt *= CardFactor( ret, this, i, ' ', method, class, status );
-         }
-         for( j = 0; j < naxis; j++ ) {
-            mat[ i*naxis + j ] = ( i == j ) ? 1.0 : 0.0;
-            GetValue2( ret, this, FormatKey( "PC", i + 1, j + 1, ' ', status ),
-                       AST__FLOAT, (void *) ( mat + i*naxis + j ), 0, method,
-                       class, status );
-            mat[ i*naxis + j ] *= cdelt;
-         }
-      }
-
-/* Find the native longitude at the centre of the image. If the image size is
-   unknown on any pixel axis, assume that the reference pixel is at the centre
-   of the image on such an axis. It has a native longitude of zero. */
-      x = 0.0;
-      xfirst = 0.0;
-      distant = 0;
-      for( j = 0; j < naxis; j++ ) {
-         crpix[ j ] = 0.0;
-         GetValue2( ret, this, FormatKey( "CRPIX", j + 1, -1, ' ', status ),
-                    AST__FLOAT, (void *) ( crpix + j ), 0, method, class,
-                    status );
-         if( GetValue( this, FormatKey( "NAXIS", j + 1, -1, ' ', status ),
-                       AST__INT, &dim, 0, 0, method, class, status ) ) {
-            x += mat[ axlon*naxis + j ]*( 0.5*( (double) dim + 1.0 ) - crpix[ j ] );
-
-/* This cannot be right if the reference pixel is before the start of the
-   image, or would make the image more than 360 degrees across. Images of the
-   whole sky often have an extra pixel, so allow for one at each end. */
-         } else {
-            xfirst += mat[ axlon*naxis + j ]*( 0.5 - crpix[ j ] );
-            scale = hypot( mat[ axlon*naxis + j ], mat[ axlat*naxis + j ] );
-            if( scale != 0.0 && ( crpix[ j ] < 0.5 ||
-                                  scale*( crpix[ j ] - 1.5 ) > 180.0 ) ) {
-               distant = 1;
-            }
-         }
-      }
-
-/* In that case the reference pixel is a long way from the image, so use the
-   first pixel on every axis for which the image size is unknown. */
-      if( distant ) x += xfirst;
-
-/* Find the number of complete turns between this and the equivalent value in
-   the range -180 to +180. Do nothing if it is zero. */
-      turns = 0.0;
-      if( astOK && astISFINITE( x ) ) {
-         turns = floor( ( x - AST__DR2D*palDrange( AST__DD2R*x ) )/360.0 + 0.5 );
-      }
-      if( turns != 0.0 ) {
-
-/* If there is a pixel axis that affects the longitude and no other world
-   axis, all that is needed is to change the reference pixel on that axis.
-   This is done separately because it can be used even if some unrelated part
-   of the matrix is singular. If possible, use the pixel axis with the same
-   index as the longitude axis. */
-         jlon = -1;
-         for( k = 0; k < naxis && jlon == -1; k++ ) {
-            j = ( axlon + k ) % naxis;
-            if( mat[ axlon*naxis + j ] != 0.0 ) {
-               jlon = j;
-               for( i = 0; i < naxis; i++ ) {
-                  if( i != axlon && mat[ i*naxis + j ] != 0.0 ) jlon = -1;
-               }
-            }
-         }
-
-         for( j = 0; j < naxis; j++ ) shift[ j ] = 0.0;
-         if( jlon != -1 ) {
-            shift[ jlon ] = 360.0*turns/mat[ axlon*naxis + jlon ];
-            ok = 1;
-
-/* Otherwise, find the change in pixel position that is equivalent to a change
-   of the required number of turns in longitude and no change on any of the
-   other world axes. */
-         } else {
-            shift[ axlon ] = 360.0*turns;
-            ok = astMtrSolveVec( naxis, mat, shift );
-         }
-
-/* Store the new reference pixel. */
-         for( j = 0; j < naxis && ok; j++ ) {
-            if( shift[ j ] != 0.0 ) {
-               crpix[ j ] += shift[ j ];
-               SetValue( ret, FormatKey( "CRPIX", j + 1, -1, ' ', status ),
-                         (void *) ( crpix + j ), AST__FLOAT, NULL, status );
-            }
-         }
-      }
-   }
-
-/* Free resources. */
-   crpix = astFree( crpix );
-   shift = astFree( shift );
-   mat = astFree( mat );
-}
-
 static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                                const char *method, const char *class, int *status ){
 /*
@@ -37031,20 +37157,6 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             cvals = astFree( cvals );
             mvals = astFree( mvals );
          }
-      }
-
-/* MSX CAR projections.
-   ------------------- */
-      if( s == ' ' && !Ustrcmp( prj, "-CAR", status ) && !astGetCarLin( this ) ) {
-
-/* The CAR projection has valid projection plane points only for native
-   longitudes in the range [-180,+180]. The reference pixel (CRPIX) is at
-   native longitude zero.  We need to check that the reference point is not
-   so far outside the image that the entire image lies outside the range
-   [-180,+180]. If it is, we modify the CRPIX values by the number of
-   pixels corresponding to 360 degrees of longitude in order to bring the
-   array into the valid domain ([-180,+180]) of the projection. */
-         ShiftCAR( this, ret, axlon, axlat, method, class, status );
       }
 
 /* Replace RESTFREQ by RESTFRQ.
@@ -43710,6 +43822,7 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    AstMapping   *mapd4;      /* Pointer to fourth distortion Mapping */
    AstMapping   *map0;       /* Pointer to a Mapping */
    AstMapping   *map1;       /* Pointer to a Mapping */
+   AstMapping   *mapt;       /* Pointer to Mapping that adds complete turns */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
 
 /* Initialise the pointer to the returned Mapping. */
@@ -43725,6 +43838,13 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    Any distortion codes are removed from the CTYPE values in the FitsStore. */
    DistortMaps( this, store, s, naxes, &mapd1, &mapd2, &mapd3, &mapd4, method,
                 class, status );
+
+/* If the image has a CAR projection, ensure that it is within the range of
+   native longitude covered by the projection. This either moves the reference
+   pixel or, if there is a distortion, returns a Mapping to be applied to the
+   intermediate world coordinates. The only distortion that can be used with
+   this projection is SIP, which is described by "mapd2". */
+   mapt = ShiftCAR( this, store, s, naxes, mapd2, method, class, status );
 
 /* If distortion is to be applied now, initialise the returned Mapping to
    be the distortion. */
@@ -43782,6 +43902,14 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    ret = astAnnul( ret );
    map1 = astAnnul( map1 );
    ret = map0;
+
+/* Add any complete turns of longitude found above. */
+   if( mapt ) {
+      map0 = (AstMapping *) astCmpMap( ret, mapt, 1, "", status );
+      ret = astAnnul( ret );
+      mapt = astAnnul( mapt );
+      ret = map0;
+   }
 
 /* If distortion is to be applied now, combine the two Mappings. */
    if( mapd4 ) {
@@ -49131,7 +49259,10 @@ f     AST_READ.
 *     For instance, for a 2-D FITS-WCS header describing projected
 *     celestial longitude and latitude, the intermediate world
 *     coordinates represent offsets in degrees from the reference point
-*     within the plane of projection.
+*     within the plane of projection. The longitude offset may differ by a
+*     multiple of 360 degrees from the value defined by the header if the
+*     image has a CAR projection and is more than 180 degrees from its
+*     reference point.
 
 *  Applicability:
 *     FitsChan

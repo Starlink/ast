@@ -3177,6 +3177,759 @@ static void testskyreforder( int *status ) {
    }
 }
 
+/* A linear map with the CAR projection, for testcarturns. World axes "ilon"
+   and "ilat" are the longitude and latitude, and any other is a frequency.
+   The matrix gives the world axes as the first index. */
+typedef struct CarMap {
+   const char *what;
+   int naxis, ilon, ilat;
+   int dim[ 3 ];
+   double crpix[ 3 ], cdelt[ 3 ], pc[ 3 ][ 3 ];
+} CarMap;
+
+/* A SIP distortion, for testcarturns. The coefficients are those of u*u, u*v
+   and v*v, where u and v are the pixel coordinates relative to the reference
+   pixel. There are none in the header if "given" is zero. */
+typedef struct CarSip {
+   const char *what;
+   int given;
+   double a[ 3 ], b[ 3 ];
+   double tol;    /* Accuracy of the inverse, in pixels */
+} CarSip;
+
+/* Put a floating point value into a FitsChan, for keyword "name" of the axis
+   description "alt" (a blank string for the primary description). */
+static void putvalue( AstFitsChan *fc, const char *name, const char *alt,
+                      double value ) {
+   char key[ 20 ];
+
+   snprintf( key, sizeof key, "%s%s", name, alt );
+   astSetFitsF( fc, key, value, " ", 0 );
+}
+
+/* Add the cards which describe a CarMap to a FitsChan. The longitude at the
+   reference point is 30 degrees, and the latitude is zero. The matrix is
+   given in one of these forms:
+
+      P: PCi_j with CDELTi
+      C: CDi_j
+      U: PCi_j including the scale, with a CDELTi of one, as astropy writes
+      N: PCi_j including the scale, with no CDELTi
+      O: PCiiijjj with CDELTi
+
+   The sky coordinates are in units of "unit" degrees, called "cunit". */
+static void putcarmap( AstFitsChan *fc, const CarMap *map, char form,
+                       const char *cunit, double unit, const char *alt ) {
+   char key[ 20 ];
+   int i;
+   int j;
+
+   for( i = 0; i < map->naxis; i++ ) {
+      const int sky = ( i == map->ilon || i == map->ilat );
+      const double cdelt = map->cdelt[ i ]/( sky ? unit : 1.0 );
+      const int separate = ( form == 'P' || form == 'O' );
+      const double scale = separate ? 1.0 : cdelt;
+
+      snprintf( key, sizeof key, "NAXIS%d", i + 1 );
+      if( map->dim[ i ] ) astSetFitsI( fc, key, map->dim[ i ], " ", 1 );
+      snprintf( key, sizeof key, "CTYPE%d%s", i + 1, alt );
+      astSetFitsS( fc, key, ( i == map->ilon ) ? "GLON-CAR" :
+                            ( i == map->ilat ) ? "GLAT-CAR" : "FREQ", " ", 0 );
+      snprintf( key, sizeof key, "CUNIT%d%s", i + 1, alt );
+      astSetFitsS( fc, key, sky ? cunit : "Hz", " ", 0 );
+      snprintf( key, sizeof key, "CRPIX%d", i + 1 );
+      putvalue( fc, key, alt, map->crpix[ i ] );
+      snprintf( key, sizeof key, "CRVAL%d", i + 1 );
+      putvalue( fc, key, alt, ( i == map->ilon ) ? 30.0/unit :
+                              ( i == map->ilat ) ? 0.0 : 1.4E9 );
+      snprintf( key, sizeof key, "CDELT%d", i + 1 );
+      if( separate ) putvalue( fc, key, alt, cdelt );
+      if( form == 'U' ) putvalue( fc, key, alt, 1.0 );
+      for( j = 0; j < map->naxis; j++ ) {
+         snprintf( key, sizeof key, ( form == 'O' ) ? "PC%03d%03d" :
+                   ( form == 'C' ) ? "CD%d_%d" : "PC%d_%d", i + 1, j + 1 );
+         putvalue( fc, key, alt, scale*map->pc[ i ][ j ] );
+      }
+   }
+}
+
+/* Add a SIP distortion to a header made by putcarmap. */
+static void putcarsip( AstFitsChan *fc, const CarMap *map, const CarSip *sip,
+                       const char *alt ) {
+   static const char *const powers[] = { "2_0", "1_1", "0_2" };
+   char key[ 20 ];
+   int i;
+
+   for( i = 0; i < 2; i++ ) {
+      snprintf( key, sizeof key, "CTYPE%d%s", i + 1, alt );
+      astClear( fc, "Card" );
+      if( astFindFits( fc, key, NULL, 0 ) ) astDelFits( fc );
+      astSetFitsS( fc, key, ( i == map->ilon ) ? "GLON-CAR-SIP" :
+                                                 "GLAT-CAR-SIP", " ", 0 );
+   }
+   if( !sip->given ) return;
+   astSetFitsI( fc, "A_ORDER", 2, " ", 0 );
+   astSetFitsI( fc, "B_ORDER", 2, " ", 0 );
+   for( i = 0; i < 3; i++ ) {
+      snprintf( key, sizeof key, "A_%s", powers[ i ] );
+      putvalue( fc, key, alt, sip->a[ i ] );
+      snprintf( key, sizeof key, "B_%s", powers[ i ] );
+      putvalue( fc, key, alt, sip->b[ i ] );
+   }
+}
+
+/* Get the world coordinates that a CarMap gives to a pixel position, in the
+   units used by the CarMap and relative to the reference point. The reference
+   point is on the equator, so that each world coordinate is a linear function
+   of the pixel coordinates, after any SIP distortion ("sip" is NULL if there
+   is none). */
+static void carposition( const CarMap *map, const CarSip *sip,
+                         const double *pix, double *world ) {
+   double off[ 3 ];
+   double u;
+   double v;
+   int i;
+   int j;
+
+   for( j = 0; j < map->naxis; j++ ) off[ j ] = pix[ j ] - map->crpix[ j ];
+   if( sip ) {
+      u = off[ 0 ];
+      v = off[ 1 ];
+      off[ 0 ] += sip->a[ 0 ]*u*u + sip->a[ 1 ]*u*v + sip->a[ 2 ]*v*v;
+      off[ 1 ] += sip->b[ 0 ]*u*u + sip->b[ 1 ]*u*v + sip->b[ 2 ]*v*v;
+   }
+   for( i = 0; i < map->naxis; i++ ) {
+      world[ i ] = 0.0;
+      for( j = 0; j < map->naxis; j++ ) {
+         world[ i ] += map->cdelt[ i ]*map->pc[ i ][ j ]*off[ j ];
+      }
+   }
+}
+
+/* Read a header holding a CarMap, and check the positions of the corners and
+   the middle of the image, and that each goes back to the same pixel. "sip"
+   describes any SIP distortion, and is NULL if there is none. A corner is not
+   checked if "middle" is set. Returns the FrameSet, or NULL if it was not
+   read. */
+static AstFrameSet *checkcarmap( AstFitsChan *fc, const CarMap *map,
+                                 const CarSip *sip, const char *alt, int middle,
+                                 const char *what, int *status ) {
+   AstFrameSet *fs;
+   char msg[ 400 ];
+   double back[ 3 ];
+   double diff;
+   double got[ 3 ];
+   double pix[ 3 ];
+   double want[ 3 ];
+   int bad;
+   int i;
+   int icorner;
+   int j;
+
+   if( *status != 0 ) return NULL;
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs ) {
+      if( !astOK ) astClearStatus;
+      snprintf( msg, sizeof msg, "%s: the header could not be read", what );
+      stopit( 1170, msg, status );
+      return NULL;
+   }
+   if( alt[ 0 ] && !selectalternate( fs, status ) ) return NULL;
+
+/* The last position is the middle of the image. */
+   for( icorner = middle ? 8 : 0; icorner <= 8 && *status == 0; icorner++ ) {
+      for( j = 0; j < map->naxis; j++ ) {
+         pix[ j ] = ( icorner == 8 ) ? 0.5*( map->dim[ j ] + 1.0 ) :
+                    ( icorner >> j ) & 1 ? map->dim[ j ] : 1.0;
+      }
+      astTranN( fs, 1, map->naxis, 1, pix, 1, map->naxis, 1, got );
+      astTranN( fs, 1, map->naxis, 1, got, 0, map->naxis, 1, back );
+
+      carposition( map, sip, pix, want );
+
+      bad = !astOK;
+      for( i = 0; i < map->naxis; i++ ) {
+         if( i == map->ilon ) {
+            diff = remainder( got[ i ]*AST__DR2D - 30.0 - want[ i ], 360.0 );
+         } else if( i == map->ilat ) {
+            diff = got[ i ]*AST__DR2D - want[ i ];
+         } else {
+            diff = ( got[ i ] - 1.4E9 - want[ i ] )*1.0E-6;
+         }
+         if( !( fabs( diff ) < 1.0E-9 ) ) bad = 1;
+         if( !( fabs( back[ i ] - pix[ i ] ) < ( sip ? sip->tol : 1.0E-7 ) ) ) {
+            bad = 2;
+         }
+         if( bad ) {
+            snprintf( msg, sizeof msg, "%s: at position %d, axis %d is wrong "
+                      "by %.6g, and the pixel comes back as %.6g, not %.6g",
+                      what, icorner, i + 1, diff, back[ i ], pix[ i ] );
+            stopit( 1170 + bad, msg, status );
+         }
+      }
+   }
+   return fs;
+}
+
+/* Read a header holding a CarMap of the whole sky, whose middle is an odd
+   number of half turns from the reference point, and check that the projection
+   covers the half of the map which is nearer to the reference pixel. "axis" is
+   the pixel axis that is parallel to the equator. */
+static void checkcarhalf( AstFitsChan *fc, const CarMap *map, const char *alt,
+                          int axis, const char *what, int *status ) {
+   AstFrameSet *fs;
+   char msg[ 400 ];
+   const double mid = 0.5*( map->dim[ axis ] + 1.0 );
+   const int first = ( map->crpix[ axis ] < mid );
+   double back[ 2 ];
+   double got[ 2 ];
+   double pix[ 2 ];
+   double want[ 2 ];
+   int bad;
+   int half;
+
+   if( *status != 0 ) return;
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs ) {
+      if( !astOK ) astClearStatus;
+      snprintf( msg, sizeof msg, "%s: the header could not be read", what );
+      stopit( 1170, msg, status );
+      return;
+   }
+   if( alt[ 0 ] && !selectalternate( fs, status ) ) return;
+
+   for( half = 0; half < 2 && *status == 0; half++ ) {
+      pix[ 1 - axis ] = 20.0;
+      pix[ axis ] = ( half ? 1.5 : 0.5 )*mid;
+      astTranN( fs, 1, 2, 1, pix, 1, 2, 1, got );
+      carposition( map, NULL, pix, want );
+      if( half != first ) {
+         astTranN( fs, 1, 2, 1, got, 0, 2, 1, back );
+         bad = !( fabs( remainder( got[ map->ilon ]*AST__DR2D - 30.0 -
+                                   want[ map->ilon ], 360.0 ) ) < 1.0E-9 ) ||
+               !( fabs( got[ map->ilat ]*AST__DR2D -
+                        want[ map->ilat ] ) < 1.0E-9 ) ||
+               !( fabs( back[ 0 ] - pix[ 0 ] ) < 1.0E-7 ) ||
+               !( fabs( back[ 1 ] - pix[ 1 ] ) < 1.0E-7 );
+      } else {
+         bad = ( got[ map->ilon ] != AST__BAD );
+      }
+      if( bad || !astOK ) {
+         snprintf( msg, sizeof msg, "%s: the %s half of the map is %s", what,
+                   half ? "second" : "first", ( half == first ) ?
+                   "defined" : "wrong or undefined" );
+         stopit( 1177, msg, status );
+      }
+   }
+}
+
+/* Write a FrameSet, read from the header of a CarMap, as a FITS-WCS header, and
+   read that header again. The sky axes must be the first two. They are
+   exchanged while the FrameSet is written if "exchange" is set, and may be in
+   either order in the new header. Returns 0 if the FrameSet could not be
+   written, 1 if the new header gives the same positions to the corners of the
+   image, or leaves the same corners undefined, and -1 if it does not. */
+static int rewritecar( AstFrameSet *fs, const CarMap *map, int exchange,
+                       double fitstol ) {
+   const int order[ 3 ] = { 2, 1, 3 };
+   AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   AstFrameSet *back;
+   char *ctype;
+   char key[ 20 ];
+   double diff;
+   double got[ 3 ];
+   double pix[ 3 ];
+   double want[ 3 ];
+   int i;
+   int icorner;
+   int nwrite;
+   int swapped;
+
+   astSetD( fc, "FitsTol", fitstol );
+   for( i = 0; i < map->naxis; i++ ) {
+      snprintf( key, sizeof key, "NAXIS%d", i + 1 );
+      astSetFitsI( fc, key, map->dim[ i ], " ", 0 );
+   }
+   if( exchange ) astPermAxes( fs, order );
+   nwrite = astWrite( fc, fs );
+   if( exchange ) astPermAxes( fs, order );
+   if( nwrite != 1 || !astGetFitsS( fc, "CTYPE1", &ctype ) ) return 0;
+   swapped = strncmp( ctype, map->ilon ? "GLAT" : "GLON", 4 ) ? 1 : 0;
+
+   astClear( fc, "Card" );
+   back = astRead( fc );
+   if( !back ) return -1;
+   for( icorner = 0; icorner < 8; icorner++ ) {
+      for( i = 0; i < map->naxis; i++ ) {
+         pix[ i ] = ( icorner >> i ) & 1 ? map->dim[ i ] : 1.0;
+      }
+      astTranN( fs, 1, map->naxis, 1, pix, 1, map->naxis, 1, want );
+      astTranN( back, 1, map->naxis, 1, pix, 1, map->naxis, 1, got );
+      if( !astOK ) return -1;
+      for( i = 0; i < map->naxis; i++ ) {
+         const double value = got[ ( swapped && i < 2 ) ? 1 - i : i ];
+         if( value == AST__BAD && want[ i ] == AST__BAD ) continue;
+         if( value == AST__BAD || want[ i ] == AST__BAD ) return -1;
+         diff = value - want[ i ];
+         if( i == map->ilon ) diff = remainder( diff, 2.0*AST__DPI );
+         if( i != map->ilon && i != map->ilat ) diff *= 1.0E-6;
+         if( !( fabs( diff ) <= 1.0E-6 ) ) return -1;
+      }
+   }
+   return 1;
+}
+
+/* Check that a CAR map is put in the right place wherever its reference
+   pixel is, and that positions on the sky go back to the right pixel. The
+   projection only covers native longitudes, which are measured from the
+   reference point, between -180 and +180 degrees. So astRead must move the
+   reference pixel of a map that is outside this range by a number of turns. */
+static void testcarturns( int *status ) {
+   static const CarMap maps[] = {
+      { "inside the range", 2, 0, 1, { 100, 80 }, { 1000.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "one turn away", 2, 0, 1, { 100, 80 }, { 2100.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "two turns away", 2, 0, 1, { 100, 80 }, { -6500.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "rotated", 2, 0, 1, { 100, 80 }, { -1681.5, 1040.5 }, { -0.1, 0.1 },
+        { { 0.866025403784439, -0.5 }, { 0.5, 0.866025403784439 } } },
+/* The number of pixels to the reference pixel along the first axis is more
+   than half a turn, but the difference in longitude is not. */
+      { "rotated, inside the range", 2, 0, 1, { 100, 80 }, { -1828.3, 33.9 },
+        { -0.1, 0.1 }, { { 0.90630778703665, -0.422618261740699 },
+                         { 0.422618261740699, 0.90630778703665 } } },
+      { "rotated, of unknown size", 2, 0, 1, { 0, 0 }, { -1681.5, 1040.5 },
+        { -0.1, 0.1 }, { { 0.866025403784439, -0.5 },
+                         { 0.5, 0.866025403784439 } } },
+      { "sheared", 2, 0, 1, { 100, 80 }, { -1900.5, 40.5 }, { 0.1, 0.1 },
+        { { 1, 0 }, { 0.02, 1 } } },
+      { "transposed", 2, 0, 1, { 100, 80 }, { -50.5, 2090.5 }, { -0.1, 0.1 },
+        { { 0, 1 }, { 1, 0 } } },
+      { "latitude first", 2, 1, 0, { 100, 80 }, { 50.5, -2010.5 },
+        { 0.1, -0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "a cube", 3, 2, 0, { 20, 30, 40 }, { 366.5, 15.5, -1998.5 },
+        { 0.1, 1.0E4, -0.1 }, { { 0.984807753012208, 0, 0.17364817766693 },
+                                { 0.5, 1, 0.25 },
+                                { -0.17364817766693, 0,
+                                  0.984807753012208 } } },
+      { "with a frequency axis", 3, 0, 1, { 100, 80, 40 },
+        { 2100.5, 40.5, 1 }, { -0.1, 0.1, 1.0E4 },
+        { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } } };
+/* Maps with large pixels, whose middle is just inside and just outside the
+   range, by less than half a pixel. The last two are only outside by a
+   thousandth of a pixel. */
+   static const CarMap edges[] = {
+      { "middle at +179.7", 2, 0, 1, { 10, 10 }, { -174.2, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at +180.3", 2, 0, 1, { 10, 10 }, { -174.8, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -179.7", 2, 0, 1, { 10, 10 }, { 185.2, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -180.3", 2, 0, 1, { 10, 10 }, { 185.8, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at +180.001", 2, 0, 1, { 10, 10 }, { -174.501, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -180.001", 2, 0, 1, { 10, 10 }, { 185.501, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } } };
+/* A map with two corners outside the range. */
+   static const CarMap partial = { "partly outside the range", 2, 0, 1,
+      { 100, 80 }, { 1566.0444566227, -834.5 }, { -0.1, 0.1 },
+      { { 0.866025403784439, -0.5 }, { 0.5, 0.866025403784439 } } };
+/* A map of the whole sky with an extra column at each end, so that the first
+   pixel is outside the range. */
+   static const CarMap extra = { "whole sky", 2, 0, 1, { 722, 362 },
+      { 361.5, 181.5 }, { -0.5, 0.5 }, { { 1, 0 }, { 0, 1 } } };
+/* An image of 4000 x 3000 pixels of 1.2 arc-seconds. */
+   static const CarMap mosaic = { "mosaic", 2, 0, 1, { 4000, 3000 },
+      { 2300.5, 1500.5 }, { -1.0/3000.0, 1.0/3000.0 }, { { 1, 0 }, { 0, 1 } } };
+   static const struct { const char *name; double unit; } units[] = {
+      { "deg", 1.0 }, { "arcsec", 1.0/3600.0 }, { "rad", AST__DR2D } };
+   static const char forms[] = "PCUNO";
+/* The inverse of a distortion is a polynomial which AST fits near to the
+   reference pixel, so it is not accurate at a distance if the coefficients are
+   large. But the error is much less than one turn, which is 3600 pixels. */
+   static const CarSip sips[] = {
+      { "no", 0, { 0, 0, 0 }, { 0, 0, 0 }, 1.0E-7 },
+      { "zero", 1, { 0, 0, 0 }, { 0, 0, 0 }, 1.0E-7 },
+      { "small", 1, { 1.0E-9, 0, 0 }, { 0, -1.0E-9, 1.0E-9 }, 0.1 },
+      { "large", 1, { -1.0E-5, -2.0E-5, 3.0E-5 }, { 1.0E-5, 1.0E-5, -1.0E-5 },
+        100.0 } };
+/* Distortions which move the middle of the image from 175 to 190.3 degrees,
+   and from 205 to 167.2 degrees. */
+   static const struct { double crpix; CarSip sip; } across[] = {
+      { 1800.5, { "outward", 1, { -5.0E-5, 0, 0 }, { 0, 1.0E-6, 0 }, 100.0 } },
+      { 2100.5, { "inward", 1, { 9.0E-5, 0, 0 }, { 0, 1.0E-6, 0 }, 100.0 } } };
+/* Other latitudes of the reference point and positions of the native pole, in
+   degrees, and whether the sky axes are exchanged before the map is written.
+   AST__BAD means that there is no keyword. */
+   static const struct { double crval, lonpole, latpole; int exchange; }
+   poles[] = { { 0.0, 0.0, AST__BAD, 0 }, { 0.0, 180.0, AST__BAD, 0 },
+               { 10.0, AST__BAD, AST__BAD, 0 }, { -20.0, 150.0, -60.0, 0 },
+               { 0.0, AST__BAD, AST__BAD, 1 } };
+/* Shifts of origin, in degrees, that a SIP header cannot describe. */
+   static const struct { const char *proj; double shift; } shifts[] = {
+      { "CAR", 10.0 }, { "TAN", 360.0 } };
+/* Maps of the whole sky. The first two pixel sizes are exact in binary. For
+   the third, the middle of the map can be on either side of 180 degrees because
+   of rounding errors. The last is given to 12 digits, which puts the middle at
+   180.00000000009 degrees. */
+   static const struct { int size; double step; } skies[] = {
+      { 720, 0.5 }, { 768, 0.46875 }, { 678, 360.0/678.0 },
+      { 540, 0.666666666667 } };
+/* The number of whole turns between the reference point and the start of a map
+   of the whole sky. */
+   static const int starts[] = { 0, 1, 7, -1, -2 };
+   static const struct { double crpix, pv; } offsets[] = {
+      { 1050.5, 100.0 }, { -1949.5, 100.0 }, { -1949.5, 200.0 } };
+   static const char *const linear[] = { "NAXIS1  = 100", "NAXIS2  = 100",
+      "CTYPE1  = 'GLON-CAR'", "CTYPE2  = 'GLAT-CAR'", "CRPIX1  = 50.5",
+      "CRPIX2  = 50.5", "CRVAL1  = 120.0", "CRVAL2  = -45.0",
+      "CDELT1  = 0.005", "CDELT2  = 0.05", "CROTA2  = 40.0", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   CarMap map;
+   char key[ 20 ];
+   char what[ 200 ];
+   int i;
+   int iform;
+   int iunit;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+/* Every form of the matrix, in each unit, in the primary description and in
+   an alternate one beside a primary description that is inside the range.
+   There is no alternate version of PCiiijjj. */
+   for( i = 0; i < (int)( sizeof maps/sizeof maps[ 0 ] ); i++ ) {
+      for( iform = 0; forms[ iform ]; iform++ ) {
+         for( iunit = 0; iunit < 3; iunit++ ) {
+            snprintf( what, sizeof what, "CAR map %s, form %c, in %s",
+                      maps[ i ].what, forms[ iform ], units[ iunit ].name );
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, maps + i, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "" );
+            (void) checkcarmap( fc, maps + i, NULL, "", 0, what, status );
+
+            if( forms[ iform ] == 'O' ) continue;
+            strcat( what, ", alternate" );
+            map = maps[ i ];
+            map.crpix[ 0 ] = map.crpix[ 1 ] = map.crpix[ 2 ] = 1.0;
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarmap( fc, maps + i, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "A" );
+            (void) checkcarmap( fc, maps + i, NULL, "A", 0, what, status );
+         }
+      }
+   }
+
+/* The decision depends on the middle of the image. */
+   for( i = 0; i < (int)( sizeof edges/sizeof edges[ 0 ] ); i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, edges + i, 'P', "deg", 1.0, "" );
+      (void) checkcarmap( fc, edges + i, NULL, "", 1, edges[ i ].what, status );
+   }
+
+/* If the header does not give the size of the map, the reference pixel is taken
+   to be its middle, unless that makes the map more than one turn wide. */
+   for( iunit = 0; iunit < 3; iunit++ ) {
+      for( i = 0; i < 2; i++ ) {
+         const char *alt = i ? "A" : "";
+         fc = astFitsChan( NULL, NULL, " " );
+         if( i ) putcarmap( fc, maps, 'P', "deg", 1.0, "" );
+         putcarmap( fc, &extra, 'P', units[ iunit ].name, units[ iunit ].unit,
+                    alt );
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "NAXIS%d", NULL, 0 ) ) astDelFits( fc );
+         snprintf( what, sizeof what, "CAR map of the whole sky, of unknown "
+                   "size, in %s%s", units[ iunit ].name,
+                   i ? ", alternate" : "" );
+         (void) checkcarmap( fc, &extra, NULL, alt, 1, what, status );
+      }
+   }
+
+/* The header of a mosaic after astropy has converted its CD matrix, with the
+   reference pixel at two distances from the image. */
+   map = mosaic;
+   for( i = 0; i < 2; i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &map, 'U', "deg", 1.0, "" );
+      (void) checkcarmap( fc, &map, NULL, "", 0, "mosaic", status );
+      map.crpix[ 0 ] = 7000.5;
+   }
+
+/* A rotation given by CROTA2. */
+   fc = astFitsChan( NULL, NULL, " " );
+   map = maps[ 3 ];
+   map.pc[ 0 ][ 1 ] = 0.5;
+   map.pc[ 1 ][ 0 ] = -0.5;
+   map.crpix[ 1 ] = -959.5;
+   putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "PC%d_%d", NULL, 0 ) ) astDelFits( fc );
+   astSetFitsF( fc, "CROTA2", 30.0, " ", 0 );
+   (void) checkcarmap( fc, &map, NULL, "", 0, "CAR map with CROTA2", status );
+
+/* The reference point has a native longitude of its own. The first map is
+   outside the range only because of this, and the second is inside it for the
+   same reason. */
+   for( i = 0; i < 3; i++ ) {
+      map = maps[ 1 ];
+      map.crpix[ 0 ] = offsets[ i ].crpix;
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+      astSetFitsF( fc, "PV1_0", 1.0, " ", 0 );
+      astSetFitsF( fc, "PV1_1", offsets[ i ].pv, " ", 0 );
+      astSetFitsF( fc, "PV1_2", 0.0, " ", 0 );
+      snprintf( what, sizeof what, "CAR map with CRPIX1=%g, PV1_1=%g",
+                offsets[ i ].crpix, offsets[ i ].pv );
+      (void) checkcarmap( fc, &map, NULL, "", 0, what, status );
+   }
+
+/* Maps with a SIP distortion. A header written from one must give the same
+   positions, whether or not the map had to be moved, and wherever the native
+   pole is. The maps near the limit are not written with other poles, because
+   they cross the limit if the distortion is left out. */
+   for( i = 0; i < (int)( sizeof maps/sizeof maps[ 0 ] ) + 2; i++ ) {
+      const int nmap = (int)( sizeof maps/sizeof maps[ 0 ] );
+      const int npole = (int)( sizeof poles/sizeof poles[ 0 ] );
+      int ipole;
+      int isip;
+      map = maps[ ( i < nmap ) ? i : 0 ];
+      if( i >= nmap ) {
+         map.what = "near the limit";
+         map.crpix[ 0 ] = across[ i - nmap ].crpix;
+      }
+      if( map.ilon > 1 || map.dim[ 0 ] == 0 ) continue;
+      for( isip = 0; isip < ( ( i < nmap ) ? 4 : 1 ); isip++ ) {
+         const CarSip *sip = ( i < nmap ) ? sips + isip :
+                                            &across[ i - nmap ].sip;
+         for( iform = 0; iform < 4; iform++ ) {
+            const char *alt = ( iform < 2 ) ? "" : "A";
+            fc = astFitsChan( NULL, NULL, " " );
+            if( alt[ 0 ] ) {
+               CarMap primary = map;
+               primary.crpix[ 0 ] = primary.crpix[ 1 ] = 1.0;
+               putcarmap( fc, &primary, 'P', "deg", 1.0, "" );
+            }
+            putcarmap( fc, &map, forms[ iform%2 ], "deg", 1.0, alt );
+            putcarsip( fc, &map, sip, alt );
+            snprintf( what, sizeof what, "CAR map %s, form %c%s, with %s SIP "
+                      "coefficients", map.what, forms[ iform%2 ], alt,
+                      sip->what );
+            fs = checkcarmap( fc, &map, sip, alt, 0, what, status );
+            if( !fs || alt[ 0 ] || *status != 0 ) continue;
+            if( rewritecar( fs, &map, 0, 0.1 ) != 1 ) {
+               strcat( what, ": not read back as it was written" );
+               stopit( 1173, what, status );
+            }
+         }
+
+         for( ipole = 0; ipole < npole && i < nmap && *status == 0; ipole++ ) {
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarsip( fc, &map, sip, "" );
+            if( poles[ ipole ].lonpole != AST__BAD ) {
+               putvalue( fc, "LONPOLE", "", poles[ ipole ].lonpole );
+            }
+            if( poles[ ipole ].latpole != AST__BAD ) {
+               putvalue( fc, "LATPOLE", "", poles[ ipole ].latpole );
+            }
+            snprintf( key, sizeof key, "CRVAL%d", map.ilat + 1 );
+            astClear( fc, "Card" );
+            if( astFindFits( fc, key, NULL, 0 ) ) {
+               astSetFitsF( fc, key, poles[ ipole ].crval, " ", 1 );
+            }
+            astClear( fc, "Card" );
+            fs = astRead( fc );
+            if( !fs || rewritecar( fs, &map, poles[ ipole ].exchange,
+                                   0.1 ) != 1 ) {
+               snprintf( what, sizeof what, "CAR map %s, with %s SIP "
+                         "coefficients and pole %d: not read back as it was "
+                         "written", map.what, sip->what, ipole );
+               stopit( 1180, what, status );
+            }
+         }
+      }
+   }
+
+/* If part of a map is undefined, it is written without its distortion as long
+   as that is less than the tolerance. */
+   fc = astFitsChan( NULL, NULL, " " );
+   putcarmap( fc, &partial, 'P', "deg", 1.0, "" );
+   putcarsip( fc, &partial, sips + 2, "" );
+   putvalue( fc, "LONPOLE", "", 0.0 );
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs || rewritecar( fs, &partial, 0, 0.1 ) != 1 ) {
+      stopit( 1182, "a CAR map which is partly outside the range was not read "
+              "back as it was written", status );
+   }
+
+/* A SIP header cannot describe a distortion that is followed by a shift of
+   origin, unless the shift is a number of complete turns and the projection is
+   CAR. Insert a shift before the projection. */
+   for( i = 0; i < 2 && *status == 0; i++ ) {
+      const double shift[ 2 ] = { shifts[ i ].shift, 0.0 };
+      AstFrameSet *shifted;
+      AstMapping *full;
+      int iwc;
+      int j;
+      int sky;
+      fc = astFitsChan( NULL, NULL, "Iwc=1" );
+      putcarmap( fc, maps, 'P', "deg", 1.0, "" );
+      putcarsip( fc, maps, sips + 3, "" );
+      for( j = 0; j < 2; j++ ) {
+         snprintf( key, sizeof key, "CTYPE%d", j + 1 );
+         snprintf( what, sizeof what, "%s-%s-SIP", j ? "GLAT" : "GLON",
+                   shifts[ i ].proj );
+         astClear( fc, "Card" );
+         if( astFindFits( fc, key, NULL, 0 ) ) {
+            astSetFitsS( fc, key, what, " ", 1 );
+         }
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs || astGetI( fs, "Nframe" ) != 3 ) {
+         snprintf( what, sizeof what, "a %s map with a SIP distortion was not "
+                   "read with its IWC Frame", shifts[ i ].proj );
+         stopit( 1181, what, status );
+         break;
+      }
+      iwc = strcmp( astGetC( astGetFrame( fs, 2 ), "Domain" ), "IWC" ) ? 3 : 2;
+      sky = 5 - iwc;
+      full = (AstMapping *) astCmpMap( astGetMapping( fs, AST__BASE, iwc ),
+                                       astShiftMap( 2, shift, " " ), 1, " " );
+      full = (AstMapping *) astCmpMap( full, astGetMapping( fs, iwc, sky ), 1,
+                                       " " );
+      shifted = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
+      astAddFrame( shifted, AST__BASE, full, astGetFrame( fs, sky ) );
+      if( rewritecar( shifted, maps, 0, 1.0E-5 ) == -1 ) {
+         snprintf( what, sizeof what, "a %s map with a shift of %g degrees "
+                   "after a SIP distortion was not read back as it was "
+                   "written", shifts[ i ].proj, shifts[ i ].shift );
+         stopit( 1179, what, status );
+      }
+   }
+
+/* A header may describe only the inverse of a distortion. If SipReplace is
+   zero, AST can then only convert sky positions to pixels. The position has a
+   latitude of 0.2 degrees, and is 205 degrees from the reference point. */
+   if( *status == 0 ) {
+      double lat = 0.2*AST__DD2R;
+      double lon = 235.0*AST__DD2R;
+      double xout = 0.0;
+      double yout = 0.0;
+      fc = astFitsChan( NULL, NULL, "SipReplace=0" );
+      putcarmap( fc, maps + 1, 'P', "deg", 1.0, "" );
+      putcarsip( fc, maps + 1, sips, "" );
+      astSetFitsI( fc, "AP_ORDER", 2, " ", 0 );
+      astSetFitsI( fc, "BP_ORDER", 2, " ", 0 );
+      astSetFitsF( fc, "AP_2_0", 1.0E-6, " ", 0 );
+      astSetFitsF( fc, "AP_0_2", 0.0, " ", 0 );
+      astSetFitsF( fc, "BP_1_1", 1.0E-6, " ", 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( fs ) astTran2( fs, 1, &lon, &lat, 0, &xout, &yout );
+      if( !fs || !astOK ||
+          !( fabs( xout - 50.5 - 2050.0*2050.0E-6 ) < 1.0E-7 ) ||
+          !( fabs( yout - 42.5 + 2.0*2050.0E-6 ) < 1.0E-7 ) ) {
+         snprintf( what, sizeof what, "a CAR map with only the inverse of a "
+                   "SIP distortion gives pixel (%.10g,%.10g)", xout, yout );
+         stopit( 1178, what, status );
+      }
+   }
+
+/* Maps of the whole sky, whose middle is an odd number of half turns from the
+   reference point. */
+   for( i = 0; i < 80; i++ ) {
+      const int size = skies[ i & 3 ].size;
+      const int axis = ( i >> 2 ) & 1;
+      const int start = starts[ i >> 4 ];
+      const double step = skies[ i & 3 ].step*( ( i & 8 ) ? 1.0 : -1.0 );
+      const CarMap whole = { "", 2, 0, 1,
+         { axis ? 100 : size, axis ? size : 100 },
+         { axis ? 50.5 : 0.5 - start*size,
+           axis ? 0.5 - start*size : 50.5 }, { step, fabs( step ) },
+         { { !axis, axis }, { axis, !axis } } };
+      for( iform = 0; forms[ iform ]; iform++ ) {
+         for( iunit = 0; iunit < 3; iunit++ ) {
+            snprintf( what, sizeof what, "whole sky from turn %d, %d pixels "
+                      "of %g deg on axis %d, form %c, in %s", start, size,
+                      step, axis + 1, forms[ iform ], units[ iunit ].name );
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &whole, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "" );
+            checkcarhalf( fc, &whole, "", axis, what, status );
+
+            if( forms[ iform ] == 'O' ) continue;
+            strcat( what, ", alternate" );
+            fc = astFitsChan( NULL, NULL, " " );
+            map = whole;
+            map.crpix[ 0 ] = map.crpix[ 1 ] = 50.0;
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarmap( fc, &whole, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "A" );
+            checkcarhalf( fc, &whole, "A", axis, what, status );
+         }
+      }
+
+/* A distortion with coefficients that are zero makes no difference. */
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &whole, 'P', "deg", 1.0, "" );
+      putcarsip( fc, &whole, sips + 1, "" );
+      snprintf( what, sizeof what, "whole sky from turn %d, %d pixels of %g "
+                "deg on axis %d, with SIP", start, size, step, axis + 1 );
+      checkcarhalf( fc, &whole, "", axis, what, status );
+   }
+
+/* If CarLin is set, the longitude is not limited to one turn. */
+   if( *status == 0 ) {
+      double lat = 0.0;
+      double lon = 0.0;
+      double xin = 50.5;
+      double yin = 40.5;
+      fc = astFitsChan( NULL, NULL, "CarLin=1" );
+      putcarmap( fc, maps + 1, 'P', "deg", 1.0, "" );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( fs ) astTran2( fs, 1, &xin, &yin, 1, &lon, &lat );
+      if( !fs || !astOK || !( fabs( lon*AST__DR2D - 235.0 ) < 1.0E-9 ) ) {
+         snprintf( what, sizeof what, "a CAR map read with CarLin set is at "
+                   "longitude %.10g, not 235", lon*AST__DR2D );
+         stopit( 1174, what, status );
+      }
+   }
+
+/* A linear map is written with a CAR projection, which must have its reference
+   point on the equator and so may put it a long way from the image. */
+   if( *status == 0 ) {
+      fc = astFitsChan( NULL, NULL, "CarLin=1" );
+      for( i = 0; linear[ i ]; i++ ) astPutFits( fc, linear[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      astSetFitsI( fc, "NAXIS1", 100, " ", 0 );
+      astSetFitsI( fc, "NAXIS2", 100, " ", 0 );
+      if( !fs || astWrite( fc, fs ) != 1 ) {
+         stopit( 1175, "a linear map could not be written", status );
+      } else {
+         astClear( fc, "Card" );
+         back = astRead( fc );
+         if( !back || !( maxsep( back, fs ) <= 1.0E-10 ) ) {
+            stopit( 1176, "a linear map was not read back as it was written",
+                    status );
+         }
+      }
+   }
+
+   astEnd;
+}
+
 /* A Channel that writes to and reads from this list of lines. */
 static char dump_lines[ 100 ][ 200 ];
 static int dump_nline, dump_iline;
@@ -4136,6 +4889,7 @@ int main( void ) {
    testunitsoverwritten( status );
    testunknownsystems( status );
    testskyreforder( status );
+   testcarturns( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );
