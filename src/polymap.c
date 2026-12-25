@@ -300,6 +300,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        the powers of a block. It formed the powers of the AST__BAD flag
 *        value, which overflow, so a program that traps floating-point
 *        exceptions was stopped by a bad input.
+*     24-DEC-2026 (TIMJ):
+*        TransformLoopBlocked passes a block in which every point is flagged
+*        by astPolyPowersBlock to TransformLoopScalar in one call, without
+*        adding up its terms first. The sums were not used, so the results
+*        are unchanged, and large areas of bad positions take less time.
 *class--
 */
 
@@ -6744,12 +6749,14 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
 *     The rows of powers are formed by the astPolyPowersBlock method, which
 *     also flags the points whose rows cannot be used: in the base PolyMap
 *     class a point with a bad input value, whose rows hold zero in place of
-*     the powers of that input. After each block every flagged point is evaluated
-*     again by TransformLoopScalar, which applies the rules for bad values
-*     and whatever rules a sub-class applies to a point it cannot evaluate
-*     in a block. That re-evaluation reads the inputs of the point after the
-*     block's outputs have been written, so this function must not be used
-*     when an output array is also an input array.
+*     the powers of that input. After each block every flagged point is
+*     evaluated again by TransformLoopScalar, which applies the rules for
+*     bad values and whatever rules a sub-class applies to a point it cannot
+*     evaluate in a block. If every point of a block is flagged, its terms
+*     are not added up at all, and one call of TransformLoopScalar evaluates
+*     the whole block. The re-evaluation of a point reads its inputs after
+*     the block's outputs have been written, so this function must not be
+*     used when an output array is also an input array.
 
 *  Parameters:
 *     this
@@ -6863,6 +6870,26 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
          nredo = astPolyPowersBlock( this, rows, blen, ncoord_in, mxpow,
                                      ptr_in, start, n, forward, redo );
 
+/* Allocate the per-point workspace if this is the first block with such a
+   point. */
+         if( nredo && !work ) {
+            work = astCalloc( (size_t) ncoord_in, sizeof( double * ) );
+            for( in_coord = 0; astOK && in_coord < ncoord_in; in_coord++ ) {
+               work[ in_coord ] = astMalloc( sizeof( double )*
+                               (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
+            }
+            if( !astOK ) break;
+         }
+
+/* If every point is flagged, as happens over a large area of bad positions,
+   none of the sums formed below would be used. Evaluate the whole block
+   point by point instead. */
+         if( nredo == n ) {
+            TransformLoopScalar( this, forward, start, n, ncoord_in,
+                                 ncoord_out, work, ptr_in, ptr_out, status );
+            continue;
+         }
+
 /* For each output, accumulate the terms of its polynomial across the
    block. */
          for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
@@ -6912,18 +6939,9 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
    coefficients. The usual block has no flagged point and is not scanned. */
          for( point = 0; nredo && point < n; point++ ) {
             if( redo[ point ] ) {
-               if( !work ) {
-                  work = astCalloc( (size_t) ncoord_in, sizeof( double * ) );
-                  for( in_coord = 0; astOK && in_coord < ncoord_in; in_coord++ ) {
-                     work[ in_coord ] = astMalloc( sizeof( double )*
-                               (size_t) ( astMAX( 2, mxpow[ in_coord ] + 1 ) ) );
-                  }
-               }
-               if( astOK ) {
-                  TransformLoopScalar( this, forward, start + point, 1,
-                                       ncoord_in, ncoord_out, work, ptr_in,
-                                       ptr_out, status );
-               }
+               TransformLoopScalar( this, forward, start + point, 1,
+                                    ncoord_in, ncoord_out, work, ptr_in,
+                                    ptr_out, status );
             }
          }
       }

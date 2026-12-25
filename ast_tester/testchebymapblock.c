@@ -22,6 +22,8 @@
 *         which is inside, a NaN input, which is outside, and an output
 *         that uses no power of an input that is outside the box, which
 *         stays good;
+*       - blocks in which every point is outside the box or has a bad input,
+*         whose terms are not added up across the block;
 *       - three inputs and two outputs with the third input unused and
 *         holding bad and out-of-box values, two inputs and one output,
 *         and one input and one output;
@@ -295,6 +297,44 @@ static void test_outside_box( void ) {
    cm = astAnnul( cm );
 }
 
+/* Blocks in which every point is outside the box or has a bad input: the
+   first block of 256 points, where the first input is outside the box, and
+   the partial last block, where the first input of one point is bad and the
+   second input of the next is outside the box. Each output uses one input,
+   so it stays good where only the other cannot be used, and its values show
+   that every point of such a block was evaluated. */
+static void test_flagged_blocks( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstChebyMap *cm = astChebyMap( 2, 2, 2, SPLIT, 0, NULL, LBND, UBND, NULL,
+                                  NULL, " " );
+
+   fill( x, np, -BOX, BOX );
+   fill( y, np, -BOX, BOX );
+   for( int i = 0; i < 256; i++ ) x[ i ] = 2.0*BOX;
+   for( int i = 512; i < np; i++ ) {
+      if( i % 2 ) {
+         y[ i ] = -2.0*BOX;
+      } else {
+         x[ i ] = AST__BAD;
+      }
+   }
+   check_agree( "flagged blocks", (AstMapping *) cm, np, 2, in, 1, 2, out,
+                13 );
+   for( int i = 0; i < np; i++ ) {
+      int xbad = i < 256 || ( i >= 512 && i % 2 == 0 );
+      int ybad = i >= 512 && i % 2 == 1;
+      if( ( o1[ i ] == AST__BAD ) != xbad || ( o2[ i ] == AST__BAD ) != ybad ) {
+         fail( "flagged blocks: an output does not follow the one input "
+               "that it uses" );
+         break;
+      }
+   }
+   cm = astAnnul( cm );
+}
+
 /* Three inputs, the third unused and holding bad and out-of-box values. */
 static void test_dependence( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], z[ MAXPOINT ];
@@ -550,6 +590,7 @@ int main( void ) {
 
    test_cheby3();
    test_outside_box();
+   test_flagged_blocks();
    test_dependence();
    test_shapes();
    test_legacy();

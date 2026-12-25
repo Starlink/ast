@@ -202,6 +202,10 @@ by scanning the inputs for `AST__BAD`; that scan is replaced by `redo`.
 When the hook returns zero the block is not scanned at all, so the per-point
 test of every input that the loop did before is gone from the usual block,
 which is why the PolyMap forward sweeps also speed up.
+When the hook flags every point of the block, which is common where a large area
+of positions is bad or outside the domain, the terms are not accumulated, since
+none of the sums would be used, and one call of `TransformLoopScalar` evaluates
+the whole block.
 
 `Transform` uses the blocked loop when `npoint >= POLYMAP_BLOCK_MIN`, no
 output array is an input array, and either the `PolyPowers` slot is PolyMap's
