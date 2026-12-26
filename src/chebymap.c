@@ -255,6 +255,8 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        recognise a singular Jacobian matrix if rounding errors gave it a
 *        determinant above 1.0E-20. Whether the iteration was moved off a
 *        stationary point then depended on the units of the outputs.
+*     26-DEC-2026 (TIMJ):
+*        PolyPowers and PolyPowersBlock: do the arithmetic in vpoly.c.
 *class--
 */
 
@@ -276,6 +278,7 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 #include "object.h"              /* Base Object class */
 #include "pointset.h"            /* Sets of points/coordinates */
 #include "polymap.h"             /* Polynomial mappings (parent class) */
+#include "vpoly.h"               /* Arithmetic of polynomials */
 #include "cmpmap.h"              /* Compound mappings */
 #include "chebymap.h"            /* Interface definition for this class */
 #include "unitmap.h"             /* Unit mappings */
@@ -2786,7 +2789,6 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
    double *scales;
    double *offsets;
    double *pwork;
-   double *t;
    double x;
    int coord;
    int ip;
@@ -2835,7 +2837,7 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
 
 /* Otherwise, apply the required scaling to the input */
          } else {
-            x = x*scales[ coord ] + offsets[ coord ];
+            x = astVpolyScale1( x, scales[ coord ], offsets[ coord ] );
 
 /* At an endpoint the product has magnitude at most 1 + |offset|.
    Rounding the stored coefficients and evaluating the affine expression
@@ -2851,15 +2853,10 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
    associated with the transformation. */
             if( fabs( x ) <= 1.0 ) {
 
-/* The Chebyshev function of degree one is equal to x. */
-               t = pwork + 1;
-               *t = x;
-
-/* Form and store the remaining Chebyshev polynomial values at the input axis value.
-   Use the standard recurrence relation: Tn+1(x') = 2.x'.Tn(x') - Tn-1(x'). */
-               for( ip = 2; ip <= mxpow[ coord ]; ip++,t++ ) {
-                  t[ 1 ] = 2.0*x*t[ 0 ] - t[ -1 ];
-               }
+/* The Chebyshev function of degree one is equal to x. Form and store the
+   remaining Chebyshev polynomial values from it. */
+               pwork[ 1 ] = x;
+               astVpolyCheby1( mxpow[ coord ], pwork );
             } else {
                for( ip = 1; ip <= mxpow[ coord ]; ip++ ) pwork[ ip ] = AST__BAD;
             }
@@ -2947,13 +2944,8 @@ static int PolyPowersBlock( AstPolyMap *this_polymap, double **work,
    double *offsets;
    double *scales;
    double *t1;
-   double *tp;
-   double *tprev;
-   double *tprev2;
-   double x;
    int bad;
    int coord;
-   int ip;
    int nredo;
    int point;
 
@@ -2992,26 +2984,19 @@ static int PolyPowersBlock( AstPolyMap *this_polymap, double **work,
       t1 = work[ coord ] + stride;
       for( point = 0; point < npoint; point++ ) {
          bad = ( xvec[ point ] == AST__BAD );
-         x = bad ? 0.0 : xvec[ point ];
-         x = x*scales[ coord ] + offsets[ coord ];
-         bad |= !( fabs( x ) <= 1.0 );
-         t1[ point ] = bad ? 0.0 : x;
+         t1[ point ] = bad ? 0.0 : xvec[ point ];
          redo[ point ] |= bad;
+      }
+      astVpolyScale( npoint, scales[ coord ], offsets[ coord ], t1 );
+      for( point = 0; point < npoint; point++ ) {
+         bad = redo[ point ] | !( fabs( t1[ point ] ) <= 1.0 );
+         t1[ point ] = bad ? 0.0 : t1[ point ];
+         redo[ point ] = bad;
       }
 
 /* Form the remaining Chebyshev polynomial values at every point of the
-   block using the standard recurrence relation, as PolyPowers does for a
-   single point: Tn+1(x') = 2.x'.Tn(x') - Tn-1(x'). */
-      tprev2 = work[ coord ];
-      tprev = t1;
-      for( ip = 2; ip <= mxpow[ coord ]; ip++ ) {
-         tp = tprev + stride;
-         for( point = 0; point < npoint; point++ ) {
-            tp[ point ] = 2.0*t1[ point ]*tprev[ point ] - tprev2[ point ];
-         }
-         tprev2 = tprev;
-         tprev = tp;
-      }
+   block, as PolyPowers does for a single point. */
+      astVpolyCheby( npoint, mxpow[ coord ], stride, work[ coord ] );
    }
 
 /* Count the flagged points, so that the caller can skip a block without

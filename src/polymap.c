@@ -305,6 +305,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        by astPolyPowersBlock to TransformLoopScalar in one call, without
 *        adding up its terms first. The sums were not used, so the results
 *        are unchanged, and large areas of bad positions take less time.
+*     26-DEC-2026 (TIMJ):
+*        Do the arithmetic of polynomials in vpoly.c, which adds each term
+*        to a block of points in one pass, and uses a fused multiply-add if
+*        the processor has one. TransformLoopScalar leaves out a factor that
+*        is a zero power, as TransformLoopBlocked does.
 *class--
 */
 
@@ -333,6 +338,7 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include "chebymap.h"            /* Chebyshev polynomial mappings (subclass) */
 #include "unitmap.h"             /* Unit mappings */
 #include "shiftmap.h"            /* Shift of origin mappings */
+#include "vpoly.h"               /* Arithmetic of polynomials */
 #include "cminpack/cminpack.h"   /* Levenberg - Marquardt minimization */
 
 /* Error code definitions. */
@@ -350,10 +356,10 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include <float.h>
 
 /* The blocked transformation (see TransformLoopBlocked) evaluates the
-   polynomials over this many points at a time. The rows of powers and the
-   term buffer for a block of this size fit in a level-1 cache for the
-   polynomials in common use. */
-#define POLYMAP_BLOCK_POINTS 256
+   polynomials over this many points at a time. The rows of powers for a
+   block of this size fit in a level-1 cache for the polynomials in common
+   use. */
+#define POLYMAP_BLOCK_POINTS AST__VPOLY_BLOCK
 
 /* Below this many points the per-point loop is faster than the blocked
    loop, whose buffers cost more to set up than its arithmetic saves. */
@@ -5005,9 +5011,8 @@ static void PolyPowers( AstPolyMap *this, double **work, int ncoord,
 
 /* Otherwise, form and store the required powers of the input axis value. */
       } else {
-         for( ip = 1; ip <= mxpow[ coord ]; ip++ ) {
-            pwork[ ip ] = pwork[ ip - 1 ]*x;
-         }
+         pwork[ 1 ] = x;
+         astVpolyPowers1( mxpow[ coord ], pwork );
       }
    }
 }
@@ -5111,12 +5116,9 @@ static int PolyPowersBlock( AstPolyMap *this, double **work, int stride,
 
 /* Local Variables; */
    const double *xvec;
-   double *wp;
-   double *wprev;
    double *w1;
    int bad;
    int coord;
-   int ip;
    int nbad;
    int nredo;
    int point;
@@ -5148,14 +5150,7 @@ static int PolyPowersBlock( AstPolyMap *this, double **work, int stride,
 /* Form each higher power at every point of the block, each being the
    previous power times the input value, as astPolyPowers forms it for a
    single point. */
-      wprev = w1;
-      for( ip = 2; ip <= mxpow[ coord ]; ip++ ) {
-         wp = wprev + stride;
-         for( point = 0; point < npoint; point++ ) {
-            wp[ point ] = wprev[ point ]*w1[ point ];
-         }
-         wprev = wp;
-      }
+      astVpolyPowers( npoint, mxpow[ coord ], stride, work[ coord ] );
    }
 
 /* If any input value is bad, flag each point that has one for evaluation
@@ -6517,9 +6512,6 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
 /* Local Variables: */
    double **coeff;               /* Pointer to coefficient value arrays */
    double *outcof;               /* Pointer to next coefficient value */
-   double outval;                /* Output axis value */
-   double term;                  /* Term to be added to output value */
-   double xp;                    /* Exponentiated input axis value */
    int ***power;                 /* Pointer to coefficient power arrays */
    int **outpow;                 /* Pointer to next set of axis powers */
    int *mxpow;                   /* Pointer to max used power for each input */
@@ -6527,6 +6519,8 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
    int ico;                      /* Coefficient index */
    int in_coord;                 /* Index of input coordinate */
    int allgood;                  /* Are the powers of every input good? */
+   int coeffgood;                /* Is every coefficient good? */
+   int good;                     /* Is the output value good? */
    int nc;                       /* No. of coefficients in polynomial */
    int out_coord;                /* Index of output coordinate */
    int own_work;                 /* Was the workspace allocated here? */
@@ -6566,6 +6560,15 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
 /* Perform coordinate arithmetic. */
 /* ------------------------------ */
    if ( astOK ) {
+
+/* Bad coefficients are rare, so find out now whether there are any, to save
+   looking for them at every point. */
+      coeffgood = 1;
+      for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+         for( ico = 0; ico < ncoeff[ out_coord ]; ico++ ) {
+            if( coeff[ out_coord ][ ico ] == AST__BAD ) coeffgood = 0;
+         }
+      }
 
 /* Loop to apply the polynomial to each point in turn.*/
       for ( point = start; point < start + npoint; point++ ) {
@@ -6612,90 +6615,29 @@ static void TransformLoopScalar( AstPolyMap *this, int forward, int start,
             }
          }
 
-/* If they are, accumulate the terms of each output with no test on any
-   input. The zero power of every input is exactly 1.0, and multiplying by
-   it leaves the term unchanged bit for bit, so a term uses the same
-   multiplications in the same order as the loop below, which skips the
-   zero powers, and the results are identical. */
-         if( allgood ) {
-            for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
-               outval = 0.0;
+/* Loop round each output. It is bad if any of its coefficients is bad, or if
+   any of its terms uses a non-zero power of a bad input. */
+         for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
+            nc = ncoeff[ out_coord ];
+            good = 1;
+            if( !allgood || !coeffgood ) {
                outcof = coeff[ out_coord ];
                outpow = power[ out_coord ];
-               nc = ncoeff[ out_coord ];
-               for ( ico = 0; ico < nc && outval != AST__BAD;
-                     ico++, outcof++, outpow++ ) {
-                  term = *outcof;
-                  if( term == AST__BAD ) {
-                     outval = AST__BAD;
-                  } else {
-                     for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-                        term *= work[ in_coord ][ (*outpow)[ in_coord ] ];
-                     }
-                     outval += term;
-                  }
-               }
-               ptr_out[ out_coord ][ point ] = outval;
-            }
-
-/* Otherwise some power is bad, so apply the rules for bad values: an
-   output is bad if any of its terms uses a non-zero power of a bad input,
-   or has a bad coefficient. Loop round each output. */
-         } else {
-            for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
-
-/* Initialise the output value. */
-               outval = 0.0;
-
-/* Get pointers to the coefficients and powers for this output. */
-               outcof = coeff[ out_coord ];
-               outpow = power[ out_coord ];
-
-/* Loop round all polynomial coefficients.*/
-               nc = ncoeff[ out_coord ];
-               for ( ico = 0; ico < nc && outval != AST__BAD;
-                     ico++, outcof++, outpow++ ) {
-
-/* Initialise the current term to be equal to the value of the coefficient.
-   If it is bad, store a bad output value. */
-                  term = *outcof;
-                  if( term == AST__BAD ) {
-                     outval = AST__BAD;
-
-/* Otherwise, loop round all inputs */
-                  } else {
-                     for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-
-/* Get the power of the current input axis value used by the current
-   coefficient. If it is zero, pass on. */
-                        pow = (*outpow)[ in_coord ];
-                        if( pow > 0 ) {
-
-/* Get the axis value raised to the appropriate power. */
-                           xp = work[ in_coord ][ pow ];
-
-/* If bad, set the output value bad and break. */
-                           if( xp == AST__BAD ) {
-                              outval = AST__BAD;
-                              break;
-
-/* Otherwise multiply the current term by the exponentiated axis value. */
-                           } else {
-                              term *= xp;
-                           }
-                        }
+               for( ico = 0; ico < nc && good; ico++, outcof++, outpow++ ) {
+                  if( *outcof == AST__BAD ) good = 0;
+                  for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
+                     pow = (*outpow)[ in_coord ];
+                     if( pow > 0 && work[ in_coord ][ pow ] == AST__BAD ) {
+                        good = 0;
                      }
                   }
-
-/* Increment the output value by the current term of the polynomial. */
-                  if( outval != AST__BAD ) outval += term;
-
                }
-
-/* Store the output value. */
-               ptr_out[ out_coord ][ point ] = outval;
-
             }
+
+/* If it is good, add up its terms. */
+            ptr_out[ out_coord ][ point ] = !good ? AST__BAD :
+                        astVpolySum1( ncoord_in, nc, coeff[ out_coord ],
+                                      power[ out_coord ], work );
          }
       }
    }
@@ -6738,13 +6680,12 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
 *     PolyMap at a set of points, taking the points in blocks of
 *     POLYMAP_BLOCK_POINTS with the loop over points innermost. For each
 *     block it first forms each power of each input at every point of the
-*     block, then for each output adds each term across the block: the
-*     term starts as the coefficient at every point and is multiplied by
-*     the row of each power it uses. The arithmetic at each point is the
-*     same as that of TransformLoopScalar in the same order, so the results
-*     are identical, but the innermost loops are loops over independent
-*     points that the compiler can vectorise, and the block's rows of
-*     powers stay in cache while the terms are accumulated.
+*     block, then for each output adds each term across the block (see
+*     vpoly.c). The arithmetic at each point is the same as that of
+*     TransformLoopScalar in the same order, so the results are identical,
+*     but the innermost loops are loops over independent points that the
+*     compiler can vectorise, and the block's rows of powers stay in cache
+*     while the terms are accumulated.
 *
 *     The rows of powers are formed by the astPolyPowersBlock method, which
 *     also flags the points whose rows cannot be used: in the base PolyMap
@@ -6785,14 +6726,10 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
    double **coeff;               /* Pointer to coefficient value arrays */
    double **rows;                /* Zero-power row of each input */
    double **work;                /* Per-point workspace for flagged points */
-   double *buf;                  /* Rows of powers for a block, then the term */
-   double *outcof;               /* Pointer to next coefficient value */
+   double *buf;                  /* Rows of powers for a block */
    double *pout;                 /* Output values for the current block */
-   double *term;                 /* Value of the current term at each point */
-   double *wp;                   /* Row holding the current power */
-   double c;                     /* Current coefficient value */
+   double *wp;                   /* Zero-power row of the current input */
    int ***power;                 /* Pointer to coefficient power arrays */
-   int **outpow;                 /* Pointer to next set of axis powers */
    int *mxpow;                   /* Pointer to max used power for each input */
    int *ncoeff;                  /* Pointer to no. of coefficients */
    int *redo;                    /* Points to evaluate again one at a time */
@@ -6806,7 +6743,6 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
    int nrows;                    /* Total number of rows of powers */
    int out_coord;                /* Index of output coordinate */
    int point;                    /* Index of point within the block */
-   int pow;                      /* Next axis power */
    int start;                    /* Index of the first point in the block */
 
 /* Check the global error status. */
@@ -6839,19 +6775,17 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
       }
    }
 
-/* Allocate the rows of powers and the term buffer as one block of memory,
-   with a pointer to the zero-power row of each input and a flag for each
+/* Allocate the rows of powers as one block of memory, with a pointer to the zero-power row of each input and a flag for each
    point of a block. The per-point workspace is only needed if a point must
    be evaluated again, so it is allocated when the first such point is
    found. */
    blen = astMIN( POLYMAP_BLOCK_POINTS, npoint );
-   buf = astMalloc( sizeof( double )*(size_t) ( nrows + 1 )*(size_t) blen );
+   buf = astMalloc( sizeof( double )*(size_t) nrows*(size_t) blen );
    rows = astMalloc( sizeof( double * )*(size_t) ncoord_in );
    redo = astMalloc( sizeof( int )*(size_t) blen );
    work = NULL;
 
    if( astOK ) {
-      term = buf + (size_t) nrows*(size_t) blen;
 
 /* The zero-power row of every input is 1.0 at every point, and is the same
    for every block. Fill the rows once. */
@@ -6890,45 +6824,20 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
             continue;
          }
 
-/* For each output, accumulate the terms of its polynomial across the
-   block. */
+/* For each output, add up the terms of its polynomial across the block. A
+   bad coefficient makes the output bad at every point, as in
+   TransformLoopScalar. */
          for( out_coord = 0; out_coord < ncoord_out; out_coord++ ) {
             pout = ptr_out[ out_coord ] + start;
             nc = ncoeff[ out_coord ];
-            outcof = coeff[ out_coord ];
-            outpow = power[ out_coord ];
-
-/* Initialise the output values. */
-            for( point = 0; point < n; point++ ) pout[ point ] = 0.0;
-
-/* Loop round all polynomial coefficients. */
-            for( ico = 0; ico < nc; ico++, outcof++, outpow++ ) {
-               c = *outcof;
-
-/* A bad coefficient makes this output bad at every point, as in
-   TransformLoopScalar, so there is no need to consider the remaining
-   coefficients. */
-               if( c == AST__BAD ) {
-                  for( point = 0; point < n; point++ ) pout[ point ] = AST__BAD;
-                  break;
-               }
-
-/* Initialise the term at every point to the coefficient value, then
-   multiply in the row of each input power the term uses. */
-               for( point = 0; point < n; point++ ) term[ point ] = c;
-
-               for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-                  pow = (*outpow)[ in_coord ];
-                  if( pow > 0 ) {
-                     wp = buf + (size_t) ( row0[ in_coord ] + pow )*(size_t) blen;
-                     for( point = 0; point < n; point++ ) {
-                        term[ point ] *= wp[ point ];
-                     }
-                  }
-               }
-
-/* Add the term to the output value at every point. */
-               for( point = 0; point < n; point++ ) pout[ point ] += term[ point ];
+            for( ico = 0; ico < nc; ico++ ) {
+               if( coeff[ out_coord ][ ico ] == AST__BAD ) break;
+            }
+            if( ico < nc ) {
+               for( point = 0; point < n; point++ ) pout[ point ] = AST__BAD;
+            } else {
+               astVpolySum( n, ncoord_in, nc, coeff[ out_coord ],
+                            power[ out_coord ], rows, blen, pout );
             }
          }
 

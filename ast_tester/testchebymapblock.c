@@ -22,6 +22,10 @@
 *         which is inside, a NaN input, which is outside, and an output
 *         that uses no power of an input that is outside the box, which
 *         stays good;
+*       - the edges of boxes whose scales and offsets are not exact, and the
+*         inverse there;
+*       - calls that must raise no floating-point exception, whatever the
+*         bad values in them;
 *       - blocks in which every point is outside the box or has a bad input,
 *         whose terms are not added up across the block;
 *       - three inputs and two outputs with the third input unused and
@@ -295,6 +299,115 @@ static void test_outside_box( void ) {
             "is bad" );
    }
    cm = astAnnul( cm );
+}
+
+/* Positions on the edges of boxes whose scales and offsets are not exact,
+   and the doubles just inside them, are good, and so are the inverses of
+   their images. */
+static void test_edges( void ) {
+   static const double box[ 3 ][ 2 ] = {
+      { 0.1, 0.3 }, { -3.0, 13.0 }, { 1.0e6, 1.0e6 + 0.7 }
+   };
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double r1[ MAXPOINT ], r2[ MAXPOINT ];
+   static const double coeff[ 5*4 ] = {
+      1.0,  1, 1, 0,
+      0.05, 1, 2, 0,
+      1.0,  2, 0, 1,
+      0.1,  2, 1, 0,
+      0.02, 2, 0, 3
+   };
+   const double *in[ 2 ] = { x, y };
+   const double *fin[ 2 ] = { o1, o2 };
+   double *out[ 2 ] = { o1, o2 };
+   double *back[ 2 ] = { r1, r2 };
+   int np = 600;
+   char msg[ 200 ];
+
+   for( int bx = 0; bx < 3; bx++ ) {
+      for( int by = 0; by < 3; by++ ) {
+         double lb[ 2 ], ub[ 2 ];
+         lb[ 0 ] = box[ bx ][ 0 ];
+         ub[ 0 ] = box[ bx ][ 1 ];
+         lb[ 1 ] = box[ by ][ 0 ];
+         ub[ 1 ] = box[ by ][ 1 ];
+         AstChebyMap *cm = astChebyMap( 2, 2, 5, coeff, 0, NULL, lb, ub,
+                                        NULL, NULL, " " );
+         for( int i = 0; i < np; i++ ) {
+            int ix = i % 4, iy = ( i/4 ) % 4;
+            x[ i ] = ( ix == 0 ) ? lb[ 0 ] : ( ix == 1 ) ? ub[ 0 ] :
+                     ( ix == 2 ) ? nextafter( lb[ 0 ], ub[ 0 ] ) :
+                                   nextafter( ub[ 0 ], lb[ 0 ] );
+            y[ i ] = ( iy == 0 ) ? lb[ 1 ] : ( iy == 1 ) ? ub[ 1 ] :
+                     ( iy == 2 ) ? nextafter( lb[ 1 ], ub[ 1 ] ) :
+                                   nextafter( ub[ 1 ], lb[ 1 ] );
+         }
+         snprintf( msg, sizeof msg, "edges of boxes %d and %d", bx, by );
+         check_agree( msg, (AstMapping *) cm, np, 2, in, 1, 2, out, 1 );
+         for( int i = 0; i < np; i++ ) {
+            if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) {
+               snprintf( msg, sizeof msg, "edges of boxes %d and %d: point %d "
+                         "is bad", bx, by, i );
+               fail( msg );
+               break;
+            }
+         }
+         check_agree( msg, (AstMapping *) cm, np, 2, fin, 0, 2, back, 1 );
+         for( int i = 0; i < np; i++ ) {
+            if( r1[ i ] == AST__BAD || r2[ i ] == AST__BAD ||
+                fabs( r1[ i ] - x[ i ] ) > 0.5e-6*( ub[ 0 ] - lb[ 0 ] ) ||
+                fabs( r2[ i ] - y[ i ] ) > 0.5e-6*( ub[ 1 ] - lb[ 1 ] ) ) {
+               snprintf( msg, sizeof msg, "edges of boxes %d and %d: the "
+                         "inverse of point %d is wrong", bx, by, i );
+               fail( msg );
+               break;
+            }
+         }
+         cm = astAnnul( cm );
+      }
+   }
+}
+
+/* Bad values, and positions outside the box, are never used in arithmetic
+   that could raise a floating-point exception. */
+static void test_quiet( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const int chunk[ 3 ] = { 1, 7, 600 };
+   double coeff[ 12*4 ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   char msg[ 200 ];
+
+   fill( x, np, -BOX, BOX );
+   fill( y, np, -BOX, BOX );
+   for( int i = 0; i < np; i += 3 ) x[ i ] = AST__BAD;
+   for( int i = 0; i < np; i += 5 ) y[ i ] = AST__BAD;
+   for( int i = 1; i < np; i += 7 ) x[ i ] = 1.0e300;
+   memcpy( coeff, CHEBY3, sizeof coeff );
+   for( int badco = 0; badco < 2; badco++ ) {
+      if( badco ) coeff[ 11*4 ] = AST__BAD;
+      AstChebyMap *cm = astChebyMap( 2, 2, 12, coeff, 0, NULL, LBND, UBND,
+                                     NULL, NULL, " " );
+      for( int i = 0; i < 3; i++ ) {
+         feclearexcept( TRAPS );
+         tran_chunked( (AstMapping *) cm, np, 2, in, 1, 2, out, chunk[ i ] );
+         if( fetestexcept( TRAPS ) ) {
+            snprintf( msg, sizeof msg, "quiet: a call of %d points raised a "
+                      "floating-point exception", chunk[ i ] );
+            fail( msg );
+         }
+      }
+      for( int i = 0; i < np; i++ ) {
+         int good = i % 3 && i % 5 && i % 7 != 1;
+         if( ( o1[ i ] != AST__BAD ) != good ||
+             ( o2[ i ] != AST__BAD ) != ( good && !badco ) ) {
+            fail( "quiet: bad values are not where they should be" );
+            break;
+         }
+      }
+      cm = astAnnul( cm );
+   }
 }
 
 /* Blocks in which every point is outside the box or has a bad input: the
@@ -590,6 +703,8 @@ int main( void ) {
 
    test_cheby3();
    test_outside_box();
+   test_edges();
+   test_quiet();
    test_flagged_blocks();
    test_dependence();
    test_shapes();

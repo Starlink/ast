@@ -19,6 +19,10 @@
 *         at the first and last point of a block, and the rule that an
 *         output is bad only if one of its terms uses a non-zero power of
 *         the bad input;
+*       - terms with a zero power in each position, and terms with up to
+*         five factors;
+*       - calls that must raise no floating-point exception, whatever the
+*         bad values in them;
 *       - blocks in which every point has a bad input, whose terms are not
 *         added up across the block;
 *       - a PolyMap with three inputs whose third input is never used, with
@@ -49,7 +53,7 @@
 #include "ast.h"
 
 #define MAXPOINT 1100
-#define MAXAXES 3
+#define MAXAXES 5
 
 /* Degree-2 two-dimensional PolyMap, 10 terms: the SIP-like distortion of a
    Roman WCS. Rows are { coeff, output (1-based), power of x, power of y }. */
@@ -243,13 +247,16 @@ static void test_poly2( void ) {
 /* An output that uses no power of a bad input stays good. */
 static void test_dependence( void ) {
    static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double g1[ MAXPOINT ], g2[ MAXPOINT ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
+   double *good[ 2 ] = { g1, g2 };
    int np = 600;
    AstPolyMap *pm = astPolyMap( 2, 2, 5, DEP, 0, NULL, " " );
 
    fill( x, np, -10.0, 10.0 );
    fill( y, np, -10.0, 10.0 );
+   astTranP( pm, np, 2, in, 1, 2, good );
    for( int i = 0; i < np; i += 5 ) x[ i ] = AST__BAD;
    y[ 300 ] = AST__BAD;
    check_agree( "dependence", (AstMapping *) pm, np, 2, in, 1, 2, out, 7 );
@@ -263,7 +270,37 @@ static void test_dependence( void ) {
                "input, does not follow it" );
          break;
       }
+      if( o2[ i ] != AST__BAD && !same_bits( o2 + i, g2 + i, 1 ) ) {
+         fail( "dependence: a bad first input changed the second output" );
+         break;
+      }
    }
+   pm = astAnnul( pm );
+}
+
+/* Terms in which the last, the first or every input has a zero power, with
+   coefficients that are not exact, so that a zero power that was multiplied
+   by rather than left out would change the rounding of the sum. */
+static void test_zero_powers( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static const double coeff[ 8*4 ] = {
+      1.0/3.0, 1, 1, 0,
+      1.0/7.0, 1, 0, 1,
+      0.1,     1, 2, 0,
+      0.3,     1, 0, 0,
+      0.3,     2, 0, 0,
+      0.1,     2, 0, 1,
+      1.0/7.0, 2, 1, 0,
+      1.0/3.0, 2, 1, 1
+   };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstPolyMap *pm = astPolyMap( 2, 2, 8, coeff, 0, NULL, " " );
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   check_agree( "zero powers", (AstMapping *) pm, np, 2, in, 1, 2, out, 7 );
    pm = astAnnul( pm );
 }
 
@@ -364,6 +401,73 @@ static void test_bad_coefficient( void ) {
          break;
       }
    }
+   pm = astAnnul( pm );
+}
+
+/* Five inputs, and terms with one to five factors. */
+static void test_many_inputs( void ) {
+   static double x[ 5 ][ MAXPOINT ], o1[ MAXPOINT ];
+   static const double coeff[ 7*7 ] = {
+      1.0/3.0, 1, 1, 0, 0, 0, 0,
+      1.0/7.0, 1, 0, 1, 0, 2, 0,
+      0.1,     1, 1, 0, 1, 0, 1,
+      0.3,     1, 1, 2, 0, 1, 1,
+      0.7,     1, 1, 1, 1, 1, 0,
+      1.1,     1, 2, 1, 3, 1, 1,
+      0.9,     1, 0, 0, 0, 0, 0
+   };
+   const double *in[ 5 ] = { x[ 0 ], x[ 1 ], x[ 2 ], x[ 3 ], x[ 4 ] };
+   double *out[ 1 ] = { o1 };
+   int np = 600;
+   AstPolyMap *pm = astPolyMap( 5, 1, 7, coeff, 0, NULL, " " );
+
+   for( int i = 0; i < 5; i++ ) fill( x[ i ], np, -2.0, 2.0 );
+   x[ 4 ][ 50 ] = AST__BAD;
+   check_agree( "five inputs", (AstMapping *) pm, np, 5, in, 1, 1, out, 7 );
+   if( o1[ 50 ] != AST__BAD || o1[ 51 ] == AST__BAD ) {
+      fail( "five inputs: bad values are not where the bad input is" );
+   }
+   pm = astAnnul( pm );
+}
+
+/* Transform "npoint" points in calls of 1, 7 and "npoint" points, and check
+   that none raises a floating-point exception. */
+static void check_quiet( const char *what, AstMapping *map, int npoint,
+                         const double **in, double **out ) {
+   int chunk[ 3 ] = { 1, 7, 0 };
+   char msg[ 200 ];
+   chunk[ 2 ] = npoint;
+   for( int i = 0; i < 3; i++ ) {
+      feclearexcept( TRAPS );
+      tran_chunked( map, npoint, 2, in, 1, 2, out, chunk[ i ] );
+      if( fetestexcept( TRAPS ) ) {
+         snprintf( msg, sizeof msg, "%s: a call of %d points raised a "
+                   "floating-point exception", what, chunk[ i ] );
+         fail( msg );
+      }
+   }
+}
+
+/* Bad values are never used in arithmetic. */
+static void test_quiet( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   double coeff[ 5*4 ];
+   int np = 600;
+   AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY2, 0, NULL, " " );
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   for( int i = 0; i < np; i += 3 ) x[ i ] = AST__BAD;
+   for( int i = 0; i < np; i += 5 ) y[ i ] = AST__BAD;
+   check_quiet( "bad inputs", (AstMapping *) pm, np, in, out );
+   pm = astAnnul( pm );
+
+   memcpy( coeff, DEP, sizeof coeff );
+   coeff[ 4*4 ] = AST__BAD;
+   pm = astPolyMap( 2, 2, 5, coeff, 0, NULL, " " );
+   check_quiet( "bad inputs and coefficient", (AstMapping *) pm, np, in, out );
    pm = astAnnul( pm );
 }
 
@@ -468,6 +572,9 @@ int main( void ) {
 
    test_poly2();
    test_dependence();
+   test_zero_powers();
+   test_many_inputs();
+   test_quiet();
    test_bad_blocks();
    test_shapes();
    test_bad_coefficient();
