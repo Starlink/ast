@@ -1,6 +1,6 @@
 # Design: faster PolyMap and ChebyMap for large numbers of points
 
-Status: for the owner's approval.
+Status: approved 2026-12-26.
 
 ## Intent
 
