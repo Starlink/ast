@@ -322,8 +322,8 @@ AC_CHECK_SIZEOF(long)
 AC_CHECK_SIZEOF(long long)
 
 
-# The kernels in src/vmath.c need the compiler to follow their arithmetic
-# exactly as written, without fusing or rearranging it, and to be free to
+# The kernels in src/vmath.c and src/vpoly.c need the compiler to follow their
+# arithmetic exactly as written, without fusing or rearranging it, and to be free to
 # vectorise it. Use each of these options that the compiler accepts.
 # -fno-fast-math comes first because it resets the others in Clang.
 # -mprefer-vector-width=512 is for x86-64 processors with AVX-512, for some of
