@@ -148,6 +148,9 @@
 *        Added protected function astMtrTranShift.
 *     22-DEC-2026 (TIMJ):
 *        Added protected functions astMtrSolve and astMtrSolveVec.
+*     26-DEC-2026 (TIMJ):
+*        Moved the limits used by astMtrSolveVec here from matrixmap.c, for
+*        use by classes that solve two equations in their own loops.
 *-
 */
 
@@ -166,10 +169,26 @@
 /* --------------- */
 #if defined(astCLASS)            /* Protected */
 #include <stddef.h>
+#include <float.h>
 #endif
 
 /* Macros */
 /* ====== */
+
+#if defined(astCLASS)            /* Protected */
+
+/* astMtrSolveVec takes a 2x2 or 3x3 matrix to be singular if its determinant
+   is less than this fraction of the sum of the absolute values of the terms
+   that are added to form it. It allows for errors of a few times DBL_EPSILON
+   in each element. */
+#define MTRSOLVE_DETTOL (16*DBL_EPSILON)
+
+/* The range of that sum for which astMtrSolveVec evaluates the terms
+   directly. The terms may underflow or overflow outside it. */
+#define MTRSOLVE_MINSUM 1.0E-200
+#define MTRSOLVE_MAXSUM 1.0E200
+
+#endif
 
 /* Define a dummy __attribute__ macro for use on non-GNU compilers. */
 #ifndef __GNUC__

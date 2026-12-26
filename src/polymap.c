@@ -316,6 +316,9 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        forward transformation and all their derivatives, and IterInverse
 *        uses it to evaluate them together in each iteration. A derivative
 *        of a term with a bad coefficient is bad.
+*     26-DEC-2026 (TIMJ):
+*        IterInverse solves the equations of one or two axes in its own
+*        loop, without calling astMtrSolveVec.
 *class--
 */
 
@@ -2780,6 +2783,55 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Do not change positions that have already converged. */
             if( !flags[ ipoint ] ) {
+
+/* Do the usual cases of one and two axes here. This does what the code below does,
+   with the formulae and tests of astMtrSolveVec, but without calling it or
+   looping over axes. If the equations cannot be solved in this way, for
+   any reason, go on to that code. */
+               if( ncoord == 2 ) {
+                  const double a = ptr_work[ 2 ][ ipoint ];
+                  const double b = ptr_work[ 3 ][ ipoint ];
+                  const double c = ptr_work[ 4 ][ ipoint ];
+                  const double d = ptr_work[ 5 ][ ipoint ];
+                  const double v0 = ptr_work[ 0 ][ ipoint ];
+                  const double v1 = ptr_work[ 1 ][ ipoint ];
+                  if( a != AST__BAD && b != AST__BAD && c != AST__BAD &&
+                      d != AST__BAD && v0 != AST__BAD && v1 != AST__BAD ) {
+                     const double p0 = a*d;
+                     const double p1 = b*c;
+                     const double sum = fabs( p0 ) + fabs( p1 );
+                     const double det = p0 - p1;
+                     if( sum > MTRSOLVE_MINSUM && sum < MTRSOLVE_MAXSUM &&
+                         fabs( det ) > MTRSOLVE_DETTOL*sum ) {
+                        const double dx0 = ( d*v0 - b*v1 )/det;
+                        const double dx1 = ( a*v1 - c*v0 )/det;
+                        const double x0 = ptr_in[ 0 ][ ipoint ] + dx0;
+                        const double x1 = ptr_in[ 1 ][ ipoint ] + dx1;
+                        ptr_in[ 0 ][ ipoint ] = x0;
+                        ptr_in[ 1 ][ ipoint ] = x1;
+                        if( dx0*dx0 + dx1*dx1 <= maxerr*( x0*x0 + x1*x1 ) ) {
+                           flags[ ipoint ] = 1;
+                           nconv++;
+                        }
+                        continue;
+                     }
+                  }
+               } else if( ncoord == 1 ) {
+                  const double a = ptr_work[ 1 ][ ipoint ];
+                  const double v = ptr_work[ 0 ][ ipoint ];
+                  if( a != AST__BAD && v != AST__BAD &&
+                      fabs( a ) > MTRSOLVE_MINSUM &&
+                      fabs( a ) < MTRSOLVE_MAXSUM ) {
+                     const double dx = v/a;
+                     const double x = ptr_in[ 0 ][ ipoint ] + dx;
+                     ptr_in[ 0 ][ ipoint ] = x;
+                     if( dx*dx <= maxerr*( x*x ) ) {
+                        flags[ ipoint ] = 1;
+                        nconv++;
+                     }
+                     continue;
+                  }
+               }
 
 /* Get the numerical values for the elements of the Jacobian matrix at
    the current point. Note if any are bad. */

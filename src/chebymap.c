@@ -262,6 +262,9 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        forward transformation and all their derivatives. LinearGuess and
 *        IterInverse use it to evaluate them together, and IterSteps keeps
 *        the derivatives found at an accepted trial position.
+*     26-DEC-2026 (TIMJ):
+*        IterInverse solves the equations of one or two axes in its own
+*        loop, without calling astMtrSolveVec.
 *class--
 */
 
@@ -2166,6 +2169,100 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 
 /* Do not change positions that have already been resolved. */
             if( !flags[ ipoint ] ) {
+
+/* Do the usual cases of one and two axes here, for a position at which everything is
+   finite and the equations are not singular. This does what the code below
+   does, with the formulae and tests of astMtrSolveVec, but without calling
+   it or looping over axes. Any other position goes on to that code. */
+               if( ncoord == 2 ) {
+                  double v0 = ptr_work[ 0 ][ ipoint ];
+                  double v1 = ptr_work[ 1 ][ ipoint ];
+                  double a = ptr_work[ 2 ][ ipoint ];
+                  double b = ptr_work[ 3 ][ ipoint ];
+                  double c = ptr_work[ 4 ][ ipoint ];
+                  double d = ptr_work[ 5 ][ ipoint ];
+                  if( astISGOOD( v0 ) && astISGOOD( v1 ) && astISGOOD( a ) &&
+                      astISGOOD( b ) && astISGOOD( c ) && astISGOOD( d ) &&
+                      ( v0 != 0.0 || v1 != 0.0 ) ) {
+                     double s0, s1;
+                     a *= width[ 0 ];
+                     b *= width[ 1 ];
+                     c *= width[ 0 ];
+                     d *= width[ 1 ];
+                     s0 = fabs( a ) + fabs( b );
+                     s1 = fabs( c ) + fabs( d );
+                     if( s0 > SINGULAR_SLOPE*outscale[ 0 ] && isfinite( s0 ) &&
+                         s1 > SINGULAR_SLOPE*outscale[ 1 ] && isfinite( s1 ) ) {
+                        double det, p0, p1, sum;
+                        a /= s0;
+                        b /= s0;
+                        v0 /= s0;
+                        c /= s1;
+                        d /= s1;
+                        v1 /= s1;
+                        norm = astMAX( fabs( v0 ), fabs( v1 ) );
+                        p0 = a*d;
+                        p1 = b*c;
+                        sum = fabs( p0 ) + fabs( p1 );
+                        det = p0 - p1;
+                        if( isfinite( norm ) && sum > MTRSOLVE_MINSUM &&
+                            fabs( det ) > MTRSOLVE_DETTOL*sum ) {
+                           const double step0 = ( d*v0 - b*v1 )/det;
+                           const double step1 = ( a*v1 - c*v0 )/det;
+                           stepnorm = astMAX( fabs( step0 ), fabs( step1 ) );
+                           if( stepnorm <= tol && norm <= tol ) {
+                              xx = ptr_in[ 0 ][ ipoint ] + step0*width[ 0 ];
+                              ptr_in[ 0 ][ ipoint ] = astMAX( lbnd[ 0 ],
+                                                      astMIN( ubnd[ 0 ], xx ) );
+                              xx = ptr_in[ 1 ][ ipoint ] + step1*width[ 1 ];
+                              ptr_in[ 1 ][ ipoint ] = astMAX( lbnd[ 1 ],
+                                                      astMIN( ubnd[ 1 ], xx ) );
+                              flags[ ipoint ] = 1;
+                              nconv++;
+                              continue;
+                           } else if( isfinite( stepnorm ) && iter < maxiter ) {
+                              steps[ 2*ipoint ] = step0;
+                              steps[ 2*ipoint + 1 ] = step1;
+                              scales[ 2*ipoint ] = s0;
+                              scales[ 2*ipoint + 1 ] = s1;
+                              norms[ ipoint ] = norm;
+                              stepping[ ipoint ] = 1;
+                              continue;
+                           }
+                        }
+                     }
+                  }
+
+/* With one axis the scaled matrix is plus or minus one, so the step has the
+   size of the scaled residual. */
+               } else if( ncoord == 1 ) {
+                  const double v = ptr_work[ 0 ][ ipoint ];
+                  double a = ptr_work[ 1 ][ ipoint ];
+                  if( astISGOOD( v ) && astISGOOD( a ) && v != 0.0 ) {
+                     double s;
+                     a *= width[ 0 ];
+                     s = fabs( a );
+                     if( s > SINGULAR_SLOPE*outscale[ 0 ] && isfinite( s ) &&
+                         isfinite( v/s ) ) {
+                        const double step = v/a;
+                        norm = fabs( step );
+                        if( norm <= tol ) {
+                           xx = ptr_in[ 0 ][ ipoint ] + step*width[ 0 ];
+                           ptr_in[ 0 ][ ipoint ] = astMAX( lbnd[ 0 ],
+                                                   astMIN( ubnd[ 0 ], xx ) );
+                           flags[ ipoint ] = 1;
+                           nconv++;
+                           continue;
+                        } else if( iter < maxiter ) {
+                           steps[ ipoint ] = step;
+                           scales[ ipoint ] = s;
+                           norms[ ipoint ] = norm;
+                           stepping[ ipoint ] = 1;
+                           continue;
+                        }
+                     }
+                  }
+               }
 
 /* Get the numerical values for the elements of the Jacobian matrix at
    the current point. */

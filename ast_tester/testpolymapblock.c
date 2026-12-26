@@ -35,6 +35,9 @@
 *       - the iterative inverse after the PolyMap has been used, copied, read
 *         back, inverted twice and unlocked, and with points that are bad or
 *         have no solution;
+*       - the position returned by the iterative inverse with one, two and
+*         three axes, with outputs of ordinary size and very small ones;
+*       - a PolyMap and a ChebyMap that have no terms, as read from a dump;
 *       - a ChebyMap, whose powers are Chebyshev polynomials formed for a
 *         block by its own method (testchebymapblock covers it fully);
 *       - exactly eight and seven points, either side of the threshold;
@@ -510,6 +513,61 @@ static void test_inverses( void ) {
    pm = astAnnul( pm );
 }
 
+/* The iterative inverse returns to the original position with one, two and
+   three axes. With the smallest outputs the determinant of the equations is
+   too small to be formed directly. */
+static void test_round_trip( void ) {
+   static const double unit[ 3 ] = { 1.0, 1.0e-120, 1.0e-250 };
+   static double x[ 3 ][ MAXPOINT ], y[ 3 ][ MAXPOINT ], z[ 3 ][ MAXPOINT ];
+   const double *in[ 3 ] = { x[ 0 ], x[ 1 ], x[ 2 ] };
+   const double *mid_in[ 3 ] = { y[ 0 ], y[ 1 ], y[ 2 ] };
+   double *mid[ 3 ] = { y[ 0 ], y[ 1 ], y[ 2 ] };
+   double *out[ 3 ] = { z[ 0 ], z[ 1 ], z[ 2 ] };
+   int np = 600;
+
+   for( int i = 0; i < 3; i++ ) fill( x[ i ], np, -100.0, 100.0 );
+
+   for( int nax = 1; nax <= 3; nax++ ) {
+      for( int iunit = 0; iunit < 3; iunit++ ) {
+
+/* Each output is a multiple of its own input, plus a little of the next
+   input (or of its own, with one axis) and of its own square. */
+         double coeff[ 9*5 ] = { 0.0 };
+         double *pc = coeff;
+         for( int i = 0; i < nax; i++ ) {
+            *(pc++) = 1.5*unit[ iunit ];
+            *(pc++) = i + 1;
+            pc[ i ] = 1;
+            pc += nax;
+            *(pc++) = 0.25*unit[ iunit ];
+            *(pc++) = i + 1;
+            pc[ ( i + 1 ) % nax ] = 1;
+            pc += nax;
+            *(pc++) = 1.0e-4*unit[ iunit ];
+            *(pc++) = i + 1;
+            pc[ i ] = 2;
+            pc += nax;
+         }
+         AstPolyMap *pm = astPolyMap( nax, nax, 3*nax, coeff, 0, NULL,
+                                      "NiterInverse=20,TolInverse=1.0E-10" );
+         astTranP( pm, np, nax, in, 1, nax, mid );
+         astTranP( pm, np, nax, mid_in, 0, nax, out );
+         for( int i = 0; i < nax && astOK; i++ ) {
+            for( int k = 0; k < np; k++ ) {
+               if( !( fabs( z[ i ][ k ] - x[ i ][ k ] ) <= 1.0e-9 ) ) {
+                  printf( "axes %d, unit %g, axis %d, point %d: %.17g not "
+                          "%.17g\n", nax, unit[ iunit ], i, k, z[ i ][ k ],
+                          x[ i ][ k ] );
+                  fail( "round trip: the inverse is not accurate" );
+                  break;
+               }
+            }
+         }
+         pm = astAnnul( pm );
+      }
+   }
+}
+
 /* The iterative inverse gives the same bits after the PolyMap has been used,
    copied, dumped and read back, inverted twice, and unlocked and locked. */
 static void test_inverse_after_use( void ) {
@@ -691,6 +749,7 @@ int main( void ) {
    test_shapes();
    test_bad_coefficient();
    test_inverses();
+   test_round_trip();
    test_inverse_after_use();
    test_inverse_failures();
    test_no_terms();
