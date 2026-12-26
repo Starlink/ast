@@ -22,9 +22,13 @@
 *        T(n+1) = fma( 2*x, T(n), -T(n-1) )
 *        x = fma( x, scale, offset )
 *
-*     Every processor that has one gives the same results, if they are
-*     finite, whatever its type and whatever the compiler. The others round
-*     each product and each sum.
+*     On x86-64 the functions for a block are compiled three times, for any
+*     processor, for those with AVX2 and FMA and for those with AVX-512 as
+*     well, and the choice is made when they are used.
+*
+*     Every processor that has a fused multiply-add gives the same results,
+*     if they are finite, whatever its type and whatever the compiler. The
+*     others round each product and each sum.
 
 *  Notes:
 *     - A factor that is a zero power is left out of its term. It must not be
@@ -463,6 +467,73 @@ static VMATH_INLINE double Sum1Kernel( int ncoord, int nterm,
    return sum;
 }
 
+/* The builds for particular x86-64 processors. With one point AVX-512 has
+   nothing to offer, so there the build for AVX2 is used on every processor
+   that has it. The powers of one point are the same in any build. */
+#if VMATH_USE_AVX2
+static VMATH_AVX2
+void PowersAvx2( int n, int mxpow, int stride, double *rows ) {
+   PowersKernel( n, mxpow, stride, rows );
+}
+
+static VMATH_AVX2
+void ChebyAvx2( int n, int mxpow, int stride, double *rows ) {
+   ChebyKernel( n, mxpow, stride, rows, VPOLY_FMA );
+}
+
+static VMATH_AVX2
+void ScaleAvx2( int n, double scale, double offset, double *x ) {
+   ScaleKernel( n, scale, offset, x, VPOLY_FMA );
+}
+
+static VMATH_AVX2
+void SumAvx2( int n, int ncoord, int nterm, const double *coeff,
+              int *const *power, double *const *rows, int stride,
+              double *out ) {
+   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, VPOLY_FMA );
+}
+
+static VMATH_AVX2
+void Cheby1Avx2( int mxpow, double *powers ) {
+   Cheby1Kernel( mxpow, powers, VPOLY_FMA );
+}
+
+static VMATH_AVX2
+double Scale1Avx2( double x, double scale, double offset ) {
+   return Scale1Kernel( x, scale, offset, VPOLY_FMA );
+}
+
+static VMATH_AVX2
+double Sum1Avx2( int ncoord, int nterm, const double *coeff,
+                 int *const *power, double *const *powers ) {
+   return Sum1Kernel( ncoord, nterm, coeff, power, powers, VPOLY_FMA );
+}
+#endif
+
+#if VMATH_USE_AVX512
+static VMATH_AVX512
+void PowersAvx512( int n, int mxpow, int stride, double *rows ) {
+   PowersKernel( n, mxpow, stride, rows );
+}
+
+static VMATH_AVX512
+void ChebyAvx512( int n, int mxpow, int stride, double *rows ) {
+   ChebyKernel( n, mxpow, stride, rows, VPOLY_FMA );
+}
+
+static VMATH_AVX512
+void ScaleAvx512( int n, double scale, double offset, double *x ) {
+   ScaleKernel( n, scale, offset, x, VPOLY_FMA );
+}
+
+static VMATH_AVX512
+void SumAvx512( int n, int ncoord, int nterm, const double *coeff,
+                int *const *power, double *const *rows, int stride,
+                double *out ) {
+   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, VPOLY_FMA );
+}
+#endif
+
 void astVpolyPowers( int n, int mxpow, int stride, double *rows ) {
 /*
 *  Name:
@@ -485,6 +556,18 @@ void astVpolyPowers( int n, int mxpow, int stride, double *rows ) {
 *        not changed. Rows 2 to "mxpow" are filled, each power being the one
 *        below it times the input.
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      PowersAvx512( n, mxpow, stride, rows );
+      return;
+   }
+#endif
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      PowersAvx2( n, mxpow, stride, rows );
+      return;
+   }
+#endif
    PowersKernel( n, mxpow, stride, rows );
 }
 
@@ -501,6 +584,18 @@ void astVpolyCheby( int n, int mxpow, int stride, double *rows ) {
 *     polynomial of the first kind of degree "p" at the input. It uses the
 *     recurrence T(n+1) = 2*x*T(n) - T(n-1).
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      ChebyAvx512( n, mxpow, stride, rows );
+      return;
+   }
+#endif
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      ChebyAvx2( n, mxpow, stride, rows );
+      return;
+   }
+#endif
    ChebyKernel( n, mxpow, stride, rows, BASE_FMA );
 }
 
@@ -512,6 +607,18 @@ void astVpolyScale( int n, double scale, double offset, double *x ) {
 *  Purpose:
 *     Replace each of a block of values by x*scale + offset.
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      ScaleAvx512( n, scale, offset, x );
+      return;
+   }
+#endif
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      ScaleAvx2( n, scale, offset, x );
+      return;
+   }
+#endif
    ScaleKernel( n, scale, offset, x, BASE_FMA );
 }
 
@@ -546,6 +653,18 @@ void astVpolySum( int n, int ncoord, int nterm, const double *coeff,
 *        Returned holding the sum at each point. It must not overlap the
 *        rows.
 */
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      SumAvx512( n, ncoord, nterm, coeff, power, rows, stride, out );
+      return;
+   }
+#endif
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      SumAvx2( n, ncoord, nterm, coeff, power, rows, stride, out );
+      return;
+   }
+#endif
    SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, BASE_FMA );
 }
 
@@ -571,6 +690,12 @@ void astVpolyCheby1( int mxpow, double *powers ) {
 *     Do as astVpolyCheby does for one point: "powers[ p ]" is the value of
 *     degree "p".
 */
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      Cheby1Avx2( mxpow, powers );
+      return;
+   }
+#endif
    Cheby1Kernel( mxpow, powers, BASE_FMA );
 }
 
@@ -582,6 +707,9 @@ double astVpolyScale1( double x, double scale, double offset ) {
 *  Purpose:
 *     Return x*scale + offset, as astVpolyScale gives it.
 */
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) return Scale1Avx2( x, scale, offset );
+#endif
    return Scale1Kernel( x, scale, offset, BASE_FMA );
 }
 
@@ -595,5 +723,8 @@ double astVpolySum1( int ncoord, int nterm, const double *coeff,
 *     Return the sum that astVpolySum gives, for one point: "powers[ i ]"
 *     points to the powers of input "i" at the point.
 */
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) return Sum1Avx2( ncoord, nterm, coeff, power, powers );
+#endif
    return Sum1Kernel( ncoord, nterm, coeff, power, powers, BASE_FMA );
 }

@@ -138,7 +138,8 @@ static double ref_sum( int ncoord, int nterm, const double *coeff,
 /* ------------------------- */
 typedef struct Build {
    const char *name;
-   int fused;
+   int (*have)( void );                /* Can this processor run it? */
+   int (*fused)( void );               /* Does it use fused arithmetic? */
    void (*powers)( int, int, int, double * );
    void (*cheby)( int, int, int, double * );
    void (*scale)( int, double, double, double * );
@@ -181,14 +182,39 @@ static double sum1_##suffix( int ncoord, int nterm, const double *coeff, \
 KERNELS(plain,0)
 KERNELS(fused,1)
 
+static int yes( void ) { return 1; }
+static int no( void ) { return 0; }
+
+#if VMATH_USE_AVX2 || VMATH_USE_AVX512
+/* Do the builds for processors with a fused multiply-add use it? */
+static int with_fma( void ) { return VPOLY_FMA; }
+#endif
+
+/* Do the public functions? */
+static int public_fma( void ) {
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) return VPOLY_FMA;
+#endif
+   return BASE_FMA;
+}
+
 static const Build builds[] = {
-   { "plain kernels", 0, powers_plain, cheby_plain, scale_plain, sum_plain,
-     astVpolyPowers1, cheby1_plain, scale1_plain, sum1_plain },
-   { "fused kernels", 1, powers_fused, cheby_fused, scale_fused, sum_fused,
-     astVpolyPowers1, cheby1_fused, scale1_fused, sum1_fused },
-   { "public functions", VMATH_HAS_FMA && VPOLY_FMA, astVpolyPowers,
-     astVpolyCheby, astVpolyScale, astVpolySum, astVpolyPowers1,
-     astVpolyCheby1, astVpolyScale1, astVpolySum1 }
+   { "plain kernels", yes, no, powers_plain, cheby_plain, scale_plain,
+     sum_plain, astVpolyPowers1, cheby1_plain, scale1_plain, sum1_plain },
+   { "fused kernels", yes, yes, powers_fused, cheby_fused, scale_fused,
+     sum_fused, astVpolyPowers1, cheby1_fused, scale1_fused, sum1_fused },
+#if VMATH_USE_AVX2
+   { "AVX2", HaveAvx2, with_fma, PowersAvx2, ChebyAvx2, ScaleAvx2, SumAvx2,
+     astVpolyPowers1, Cheby1Avx2, Scale1Avx2, Sum1Avx2 },
+#endif
+#if VMATH_USE_AVX512
+   { "AVX-512", HaveAvx512, with_fma, PowersAvx512, ChebyAvx512,
+     ScaleAvx512, SumAvx512, astVpolyPowers1, astVpolyCheby1,
+     astVpolyScale1, astVpolySum1 },
+#endif
+   { "public functions", yes, public_fma, astVpolyPowers, astVpolyCheby,
+     astVpolyScale, astVpolySum, astVpolyPowers1, astVpolyCheby1,
+     astVpolyScale1, astVpolySum1 }
 };
 #define NBUILD ( (int)( sizeof( builds )/sizeof( builds[ 0 ] ) ) )
 
@@ -214,7 +240,7 @@ static void check_rows( const char *test, const Build *b, int cheby, int n,
 
    for( point = 0; point < n; point++ ) {
       if( cheby ) {
-         ref_cheby( mxpow, x[ point ], want, b->fused );
+         ref_cheby( mxpow, x[ point ], want, b->fused() );
       } else {
          ref_powers( mxpow, x[ point ], want );
       }
@@ -268,7 +294,7 @@ static void test_scale( const Build *b ) {
       memcpy( x, x0, sizeof( x[ 0 ] )*(size_t)( n + 1 ) );
       b->scale( n, scale, offset, x );
       for( point = 0; point < n; point++ ) {
-         double want = ref_ma( x0[ point ], scale, offset, b->fused );
+         double want = ref_ma( x0[ point ], scale, offset, b->fused() );
          check( "test_scale", b->name, n, point, x[ point ], want );
          check( "test_scale", "one point", n, point,
                 b->scale1( x0[ point ], scale, offset ), want );
@@ -303,7 +329,7 @@ static void check_sum( const char *test, const Build *b, int n, int stride,
    for( point = 0; point < n; point++ ) {
       double want;
       for( i = 0; i < ncoord; i++ ) ref_powers( MXPOW, x[ i ][ point ], p[ i ] );
-      want = ref_sum( ncoord, nterm, coeff, power, p, b->fused );
+      want = ref_sum( ncoord, nterm, coeff, power, p, b->fused() );
       check( test, b->name, n, point, out[ point ], want );
       check( test, "one point", n, point,
              b->sum1( ncoord, nterm, coeff, power, powers ), want );
@@ -389,12 +415,17 @@ static void test_special( const Build *b ) {
 int main( void ) {
    int ib;
    for( ib = 0; ib < NBUILD; ib++ ) {
+      if( !builds[ ib ].have() ) {
+         printf( " testvpoly: %s: not on this processor\n",
+                 builds[ ib ].name );
+         continue;
+      }
       test_rows( builds + ib );
       test_scale( builds + ib );
       test_sum( builds + ib );
       test_special( builds + ib );
       printf( " testvpoly: %s (%s)\n", builds[ ib ].name,
-              builds[ ib ].fused ? "fused" : "not fused" );
+              builds[ ib ].fused() ? "fused" : "not fused" );
    }
    if( nfail ) {
       printf( " testvpoly: %d failures\n", nfail );
