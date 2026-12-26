@@ -310,6 +310,7 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        to a block of points in one pass, and uses a fused multiply-add if
 *        the processor has one. TransformLoopScalar leaves out a factor that
 *        is a zero power, as TransformLoopBlocked does.
+*        Transform uses blocks for eight or more points, not sixteen.
 *class--
 */
 
@@ -363,7 +364,7 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 
 /* Below this many points the per-point loop is faster than the blocked
    loop, whose buffers cost more to set up than its arithmetic saves. */
-#define POLYMAP_BLOCK_MIN 16
+#define POLYMAP_BLOCK_MIN 8
 
 /* Module Variables. */
 /* ================= */

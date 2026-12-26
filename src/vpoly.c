@@ -72,6 +72,8 @@
 #include "vpoly.h"
 #include "vmath_build.h"
 
+#include <stddef.h>
+
 /* Module Macros. */
 /* ============== */
 
@@ -229,6 +231,34 @@ static VMATH_INLINE void Add3( int n, double c, const double *restrict f1,
    }
 }
 
+static VMATH_INLINE void AddPair( int n, double c, int nf,
+                                  const double *restrict f1,
+                                  const double *restrict f2, double d,
+                                  int ng, const double *restrict g1,
+                                  const double *restrict g2,
+                                  double *restrict out, int use_fma ) {
+/*
+*  Name:
+*     AddPair
+
+*  Purpose:
+*     Add two terms, the first with "nf" factors and the second with "ng",
+*     to a sum at each point.
+
+*  Description:
+*     This gives the bits of two calls of Add1 or Add2, but reads and writes
+*     the sum once. "nf" and "ng" must be constants equal to one or two, so
+*     that the tests are not compiled.
+*/
+   int i;
+   for( i = 0; i < n; i++ ) {
+      double sum = ( nf == 1 ) ? MA( c, f1[ i ], out[ i ] ) :
+                                 MA( c*f1[ i ], f2[ i ], out[ i ] );
+      out[ i ] = ( ng == 1 ) ? MA( d, g1[ i ], sum ) :
+                               MA( d*g1[ i ], g2[ i ], sum );
+   }
+}
+
 static VMATH_INLINE void Product3( int n, double c, const double *restrict f1,
                                    const double *restrict f2,
                                    const double *restrict f3,
@@ -271,6 +301,29 @@ static VMATH_INLINE void AddProduct( int n, const double *restrict work,
    for( i = 0; i < n; i++ ) out[ i ] = MA( work[ i ], f[ i ], out[ i ] );
 }
 
+static VMATH_INLINE int Factors( int ncoord, const int *pw,
+                                 double *const *rows, int stride,
+                                 const double **f, int *next ) {
+/*
+*  Name:
+*     Factors
+
+*  Purpose:
+*     Find the rows of the first factors of a term, up to four of them.
+
+*  Description:
+*     The factors are the inputs whose power "pw" is not zero. Their number
+*     is returned, and "*next" is the first input not looked at.
+*/
+   int nf = 0;
+   int i;
+   for( i = 0; i < ncoord && nf < 4; i++ ) {
+      if( pw[ i ] > 0 ) f[ nf++ ] = rows[ i ] + (long) pw[ i ]*stride;
+   }
+   *next = i;
+   return nf;
+}
+
 static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
                                     const double *coeff, int *const *power,
                                     double *const *rows, int stride,
@@ -283,8 +336,9 @@ static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
 *     Add up the terms of an output. See astVpolySum.
 
 *  Description:
-*     A term with up to three factors is added in one pass over the points.
-*     One with more forms its product in a work array first.
+*     A term with up to three factors is added in one pass over the points,
+*     and two neighbours with one or two factors each in a pass between them.
+*     A term with more forms its product in a work array first.
 */
    double work[ AST__VPOLY_BLOCK ];
    int i;
@@ -294,16 +348,34 @@ static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
 
    for( k = 0; k < nterm; k++ ) {
       const int *pw = power[ k ];
-      const double *f[ 4 ];
+      const double *f[ 4 ] = { NULL, NULL, NULL, NULL };
+      const double *g[ 4 ] = { NULL, NULL, NULL, NULL };
       double c = coeff[ k ];
-      int nf = 0;
+      int nf = Factors( ncoord, pw, rows, stride, f, &i );
+      int ng = 0;
 
-/* Find the rows of up to four factors. */
-      for( i = 0; i < ncoord && nf < 4; i++ ) {
-         if( pw[ i ] > 0 ) f[ nf++ ] = rows[ i ] + (long) pw[ i ]*stride;
+/* If this term has one or two factors, see if the next has too. */
+      if( ( nf == 1 || nf == 2 ) && k + 1 < nterm ) {
+         int j;
+         ng = Factors( ncoord, power[ k + 1 ], rows, stride, g, &j );
       }
+      if( ng == 1 || ng == 2 ) {
+         double d = coeff[ ++k ];
+         if( nf == 1 && ng == 1 ) {
+            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out,
+                     use_fma );
+         } else if( nf == 1 ) {
+            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out,
+                     use_fma );
+         } else if( ng == 1 ) {
+            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out,
+                     use_fma );
+         } else {
+            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out,
+                     use_fma );
+         }
 
-      if( nf == 0 ) {
+      } else if( nf == 0 ) {
          Add0( n, c, out );
       } else if( nf == 1 ) {
          Add1( n, c, f[ 0 ], out, use_fma );
@@ -374,23 +446,19 @@ static VMATH_INLINE double Sum1Kernel( int ncoord, int nterm,
       const int *pw = power[ k ];
       double t = coeff[ k ];
 
-/* Find the first factor. */
-      for( i = 0; i < ncoord && pw[ i ] == 0; i++ );
-      if( i == ncoord ) {
-         sum += t;
-
-/* Multiply by each factor when the next is found, so that the last is left
-   to go with the addition. */
-      } else {
-         double pending = powers[ i ][ pw[ i ] ];
-         for( i++; i < ncoord; i++ ) {
-            if( pw[ i ] > 0 ) {
-               t *= pending;
-               pending = powers[ i ][ pw[ i ] ];
-            }
-         }
-         sum = MA( t, pending, sum );
+/* Each factor is multiplied in when the next is found, so that the last is
+   left to go with the addition. Starting from a factor of 1.0, which
+   changes nothing, serves for a term with no factors as well. The choice
+   is made by selection, since the pattern of zero powers is hard for a
+   processor to predict. */
+      double pending = 1.0;
+      for( i = 0; i < ncoord; i++ ) {
+         double next = powers[ i ][ pw[ i ] ];
+         double times = pw[ i ] > 0 ? pending : 1.0;
+         pending = pw[ i ] > 0 ? next : pending;
+         t *= times;
       }
+      sum = MA( t, pending, sum );
    }
    return sum;
 }

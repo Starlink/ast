@@ -7,10 +7,10 @@
 *     transforms at once.
 
 *  Description:
-*     A PolyMap evaluates sixteen or more points in blocks, with the loop
+*     A PolyMap evaluates eight or more points in blocks, with the loop
 *     over points innermost, and fewer points one at a time. The two loops
 *     must agree bit for bit, so this test transforms the same points in
-*     one call and in calls of fewer than sixteen points and compares the
+*     one call and in calls of fewer than eight points and compares the
 *     results exactly. It covers:
 *
 *       - a degree-2 two-dimensional PolyMap over several blocks, with a
@@ -34,7 +34,7 @@
 *         every point at once;
 *       - a ChebyMap, whose powers are Chebyshev polynomials formed for a
 *         block by its own method (testchebymapblock covers it fully);
-*       - exactly sixteen and fifteen points, either side of the threshold;
+*       - exactly eight and seven points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
 
@@ -219,7 +219,7 @@ static void test_poly2( void ) {
 
    fill( x, np, -2048.0, 2048.0 );
    fill( y, np, -2048.0, 2048.0 );
-   check_agree( "poly2", (AstMapping *) pm, np, 2, in, 1, 2, out, 13 );
+   check_agree( "poly2", (AstMapping *) pm, np, 2, in, 1, 2, out, 7 );
 
 /* Bad inputs scattered through the points and at the edges of the blocks
    of 256 points. */
@@ -232,7 +232,7 @@ static void test_poly2( void ) {
    x[ 511 ] = AST__BAD;
    x[ np - 1 ] = AST__BAD;
    check_agree( "poly2 with bad inputs", (AstMapping *) pm, np, 2, in, 1, 2,
-                out, 13 );
+                out, 7 );
    for( int i = 0; i < np; i++ ) {
       int bad = ( x[ i ] == AST__BAD || y[ i ] == AST__BAD );
       if( ( o1[ i ] == AST__BAD ) != bad || ( o2[ i ] == AST__BAD ) != bad ) {
@@ -353,7 +353,7 @@ static void test_shapes( void ) {
    fill( x, np, -100.0, 100.0 );
    fill( y, np, -100.0, 100.0 );
    for( int i = 0; i < np; i++ ) z[ i ] = ( i % 3 ) ? AST__BAD : 1.0;
-   check_agree( "three inputs", (AstMapping *) pm, np, 3, in, 1, 2, out, 9 );
+   check_agree( "three inputs", (AstMapping *) pm, np, 3, in, 1, 2, out, 7 );
    for( int i = 0; i < np; i++ ) {
       if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) {
          fail( "three inputs: a bad value in an unused input made an "
@@ -393,7 +393,7 @@ static void test_bad_coefficient( void ) {
    fill( x, np, -10.0, 10.0 );
    fill( y, np, -10.0, 10.0 );
    check_agree( "bad coefficient", (AstMapping *) pm, np, 2, in, 1, 2, out,
-                11 );
+                7 );
    for( int i = 0; i < np; i++ ) {
       if( o2[ i ] != AST__BAD || o1[ i ] == AST__BAD ) {
          fail( "bad coefficient: the second output is not bad everywhere, "
@@ -486,10 +486,10 @@ static void test_inverses( void ) {
 
    pm = astPolyMap( 2, 2, 4, LIN_F, 4, LIN_I, " " );
    check_agree( "inverse coefficients", (AstMapping *) pm, np, 2, in, 0, 2,
-                out, 13 );
+                out, 7 );
    astInvert( pm );
    check_agree( "inverted PolyMap", (AstMapping *) pm, np, 2, in, 1, 2, out,
-                13 );
+                7 );
    if( fabs( o1[ 0 ] - ( 0.5*x[ 0 ] - 0.125*y[ 0 ] ) ) > 1.0e-9 ) {
       fail( "inverted PolyMap: the inverse coefficients were not used" );
    }
@@ -500,7 +500,7 @@ static void test_inverses( void ) {
       fail( "iterative inverse: IterInverse is not on by default" );
    }
    check_agree( "iterative inverse", (AstMapping *) pm, np, 2, in, 0, 2, out,
-                13 );
+                7 );
    if( o1[ 100 ] != AST__BAD || o1[ 101 ] == AST__BAD ) {
       fail( "iterative inverse: bad values are not where the bad input is" );
    }
@@ -522,21 +522,21 @@ static void test_chebymap( void ) {
    fill( x, np, -2048.0, 2048.0 );
    fill( y, np, -2048.0, 2048.0 );
    x[ 8 ] = AST__BAD;
-   check_agree( "ChebyMap", (AstMapping *) cm, np, 2, in, 1, 2, out, 13 );
+   check_agree( "ChebyMap", (AstMapping *) cm, np, 2, in, 1, 2, out, 7 );
    cm = astAnnul( cm );
 }
 
 /* Either side of the threshold between the two loops. */
 static void test_threshold( void ) {
-   static double x[ 16 ], y[ 16 ], o1[ 16 ], o2[ 16 ];
+   static double x[ 8 ], y[ 8 ], o1[ 8 ], o2[ 8 ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
    AstPolyMap *pm = astPolyMap( 2, 2, 10, POLY2, 0, NULL, " " );
 
-   fill( x, 16, -2048.0, 2048.0 );
-   fill( y, 16, -2048.0, 2048.0 );
-   check_agree( "sixteen points", (AstMapping *) pm, 16, 2, in, 1, 2, out, 1 );
-   check_agree( "fifteen points", (AstMapping *) pm, 15, 2, in, 1, 2, out, 1 );
+   fill( x, 8, -2048.0, 2048.0 );
+   fill( y, 8, -2048.0, 2048.0 );
+   check_agree( "eight points", (AstMapping *) pm, 8, 2, in, 1, 2, out, 1 );
+   check_agree( "seven points", (AstMapping *) pm, 7, 2, in, 1, 2, out, 1 );
    pm = astAnnul( pm );
 }
 
