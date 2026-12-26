@@ -134,6 +134,9 @@ f     The Box class does not define any new routines beyond those
 *     19-NOV-2026 (TIMJ):
 *        Simplify: do not test or annul the Polygon that could replace the
 *        Box if neither order of its vertices gave one.
+*     25-DEC-2026 (TIMJ):
+*        Simplify: do not try to replace the Box with a Polygon if any of
+*        its corners has no position in the current Frame.
 *class--
 */
 
@@ -3657,6 +3660,7 @@ static AstMapping *Simplify( AstMapping *this_mapping, int *status ) {
    int *outperm;                 /* Output axis permutation array */
    int closed;                   /* Was original Region closed? */
    int feed;                     /* Source of value for current axis */
+   int good;                     /* Do all corners have a position? */
    int right_handed;             /* Is the new Frame right handed? */
    int ic;                       /* Axis index */
    int isInterval;               /* Is the simplified Box an Interval */
@@ -3958,18 +3962,26 @@ static AstMapping *Simplify( AstMapping *this_mapping, int *status ) {
                ptr2 = astGetPoints( ps2 );
                if( astOK ) {
 
-/* Create a Polygon from these points. */
+/* Create a Polygon from these points. This cannot be done if any of the
+   corners has no position in the current Frame. */
+                  good = 1;
                   for( ic = 0; ic < 4; ic++ ) {
                      corners[ ic ] = ptr2[ 0 ][ ic ];
                      corners[ 4 + ic ] = ptr2[ 1 ][ ic ];
+                     if( corners[ ic ] == AST__BAD ||
+                         corners[ 4 + ic ] == AST__BAD ) good = 0;
                   }
-                  newpoly = astPolygon( frm, 4, 4, corners, unc, "", status );
+                  if( good ) newpoly = astPolygon( frm, 4, 4, corners, unc,
+                                                   "", status );
 
-/* If the Polygon is bounded, break out of the loop. */
-                  if( isSkyFrame ) {
+/* If there is a Polygon and it is bounded, break out of the loop. */
+                  if( !newpoly ) {
+                     right_way_round = 0;
+                  } else if( isSkyFrame ) {
                      ps5 = astTransform( newpoly, ps4, 1, NULL );
                      ptr5 = astGetPoints( ps5 );
-                     right_way_round = ( ( ptr5[ 0 ][ 0 ] != AST__BAD ) && ( ptr5[ 1 ][ 0 ] != AST__BAD ) );
+                     right_way_round = astOK && ptr5[ 0 ][ 0 ] != AST__BAD &&
+                                       ptr5[ 1 ][ 0 ] != AST__BAD;
                      ps5 = astAnnul( ps5 );
                   } else {
                      right_way_round = astGetBounded( newpoly );

@@ -1665,6 +1665,368 @@ static void testpaddedtimesys( int *status ) {
    fc = astAnnul( fc );
 }
 
+/* Check that a date keyword with no value is treated as absent. */
+static void testblankdates( int *status ) {
+   static const struct { const char *cards[ 2 ]; double mjd; } dates[] = {
+      { { "MJD-AVG =", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-AVG =", "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 },
+      { { "DATE-AVG=", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG =", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "DATE-BEG=", "DATE-OBS= '2020-01-01T00:00:00'" }, 58849.0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char msg[ 100 ];
+   double epoch;
+   int i;
+   int irow;
+
+   for( irow = 0; irow < (int)( sizeof dates / sizeof dates[ 0 ] ) &&
+                  *status == 0; irow++ ) {
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+      for( i = 0; i < 2; i++ ) astPutFits( fc, dates[ irow ].cards[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs ) {
+         snprintf( msg, sizeof msg, "blank date row %d could not be read", irow );
+         stopit( 1105, msg, status );
+      } else {
+         epoch = 2000.0 + ( dates[ irow ].mjd - 51544.5 )/365.25;
+         if( fabs( astGetD( fs, "Epoch" ) - epoch ) > 1.0E-8 ) {
+            snprintf( msg, sizeof msg,
+                      "blank date row %d gave Epoch %.10f, not %.10f",
+                      irow, astGetD( fs, "Epoch" ), epoch );
+            stopit( 1106, msg, status );
+         }
+         fs = astAnnul( fs );
+      }
+      fc = astAnnul( fc );
+   }
+}
+
+/* Check which date keyword supplies the Epoch, and that the DATE-AVG,
+   DATE-BEG and MJD-BEG cards are left in the FitsChan. */
+static void testepochkeywords( int *status ) {
+   static const struct { const char *cards[ 4 ]; double mjd; } dates[] = {
+      { { "DATE-OBS= '2020-01-01T00:00:00'" }, 58849.0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 },
+      { { "MJD-OBS = 58848.0", "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG = 58852.0", "DATE-BEG= '2020-01-02T00:00:00'" }, 58852.0 },
+      { { "MJD-AVG = 58853.0", "DATE-AVG= '2020-01-03T00:00:00'" }, 58853.0 },
+      { { "DATE-AVG= 'unknown'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 58850.0 },
+      { { "MJD-BEG = 58852.0",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 58851.0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   const char *kept[] = { "DATE-AVG", "DATE-BEG", "MJD-BEG" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char msg[ 100 ];
+   char name[ 9 ];
+   double epoch;
+   int i;
+   int irow;
+   int k;
+
+   for( irow = 0; irow < (int)( sizeof dates / sizeof dates[ 0 ] ) &&
+                  *status == 0; irow++ ) {
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+      for( i = 0; i < 4 && dates[ irow ].cards[ i ]; i++ ) {
+         astPutFits( fc, dates[ irow ].cards[ i ], 0 );
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs ) {
+         snprintf( msg, sizeof msg, "date row %d could not be read", irow );
+         stopit( 1090, msg, status );
+      } else {
+         epoch = 2000.0 + ( dates[ irow ].mjd - 51544.5 )/365.25;
+         if( fabs( astGetD( fs, "Epoch" ) - epoch ) > 1.0E-8 ) {
+            snprintf( msg, sizeof msg, "date row %d gave Epoch %.10f, not %.10f",
+                      irow, astGetD( fs, "Epoch" ), epoch );
+            stopit( 1091, msg, status );
+         }
+         for( i = 0; i < 4 && dates[ irow ].cards[ i ]; i++ ) {
+            for( k = 0; k < 3; k++ ) {
+               snprintf( name, sizeof name, "%.8s", dates[ irow ].cards[ i ] );
+               name[ strcspn( name, " =" ) ] = 0;
+               if( strcmp( name, kept[ k ] ) ) continue;
+               astClear( fc, "Card" );
+               if( !astFindFits( fc, name, NULL, 0 ) ) {
+                  snprintf( msg, sizeof msg, "date row %d removed %s", irow, name );
+                  stopit( 1092, msg, status );
+               }
+            }
+         }
+         fs = astAnnul( fs );
+      }
+      fc = astAnnul( fc );
+   }
+}
+
+/* Check that the date keywords left in a FitsChan agree with the Epoch of a
+   FrameSet written back to it. */
+static void testdatewriteback( int *status ) {
+   static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                      "FITS-AIPS", "FITS-AIPS++" };
+   static const struct {
+      const char *dates[ 3 ];
+      double epoch;
+      int average;
+   } cases[] = {
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 0.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 1990.5, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 1990.5, 1 },
+/* Midnight at the start of MJD 45723, which is not exactly representable
+   as a time of day after conversion between time scales. */
+      { { "DATE-OBS= '2020-01-01T00:00:00'",
+          "DATE-BEG= '2020-01-02T00:00:00'" },
+        2000.0 + ( 45723.0 - 51544.5 )/365.25, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG = 58851.0",
+          "DATE-AVG= '2020-01-03T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG = 58851.0" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-BEG = 58850.0" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-AVG= 'unknown'",
+          "DATE-BEG= '2020-01-02T00:00:00'" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-AVG =" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-AVG=" }, 2010.0, 1 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "MJD-BEG =" }, 2010.0, 0 },
+      { { "DATE-OBS= '2020-01-01T00:00:00'", "DATE-BEG=" }, 2010.0, 0 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'",
+                           "TIMESYS = 'TDB'", NULL };
+   const char *kept[] = { "DATE-AVG", "DATE-BEG" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char after[ 2 ][ 81 ];
+   char before[ 2 ][ 81 ];
+   char msg[ 100 ];
+   int had[ 2 ];
+   int has[ 2 ];
+   int i;
+   int icase;
+   int ienc;
+   int k;
+
+   for( ienc = 0; ienc < 5; ienc++ ) {
+      for( icase = 0; icase < (int)( sizeof cases / sizeof cases[ 0 ] ) &&
+                      *status == 0; icase++ ) {
+         fc = astFitsChan( NULL, NULL, " " );
+         astSetC( fc, "Encoding", encodings[ ienc ] );
+/* The AIPS encodings cannot hold ICRS, so give them an FK5 header. */
+         for( i = 0; cards[ i ]; i++ ) {
+            if( !strncmp( encodings[ ienc ], "FITS-AIPS", 9 ) &&
+                !strncmp( cards[ i ], "RADESYS", 7 ) ) {
+               astPutFits( fc, "EQUINOX = 2000.0", 0 );
+            } else {
+               astPutFits( fc, cards[ i ], 0 );
+            }
+         }
+         for( i = 0; i < 3 && cases[ icase ].dates[ i ]; i++ ) {
+            astPutFits( fc, cases[ icase ].dates[ i ], 0 );
+         }
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s case %d could not be read",
+                      encodings[ ienc ], icase );
+            stopit( 1093, msg, status );
+            fc = astAnnul( fc );
+            continue;
+         }
+
+         for( k = 0; k < 2; k++ ) {
+            astClear( fc, "Card" );
+            had[ k ] = astFindFits( fc, kept[ k ], before[ k ], 0 );
+         }
+
+         if( cases[ icase ].epoch != 0.0 ) {
+            astSetD( fs, "Epoch", cases[ icase ].epoch );
+         }
+         astClear( fc, "Card" );
+         if( astWrite( fc, fs ) != 1 ) {
+            snprintf( msg, sizeof msg, "%s case %d could not be written",
+                      encodings[ ienc ], icase );
+            stopit( 1094, msg, status );
+         }
+         fs = astAnnul( fs );
+
+         for( k = 0; k < 2; k++ ) {
+            astClear( fc, "Card" );
+            has[ k ] = astFindFits( fc, kept[ k ], after[ k ], 0 );
+         }
+
+/* A blank MJD-AVG or DATE-AVG card is given a value. */
+         for( i = 0; i < 3 && cases[ icase ].dates[ i ]; i++ ) {
+            const char *filled = NULL;
+            if( !strcmp( cases[ icase ].dates[ i ], "MJD-AVG =" ) ) {
+               filled = "MJD-AVG";
+            } else if( !strcmp( cases[ icase ].dates[ i ], "DATE-AVG=" ) ) {
+               filled = "DATE-AVG";
+            }
+            if( filled ) {
+               astClear( fc, "Card" );
+               if( !astTestFits( fc, filled, NULL ) ) {
+                  snprintf( msg, sizeof msg, "%s case %d left %s with no value",
+                            encodings[ ienc ], icase, filled );
+                  stopit( 1107, msg, status );
+               }
+            }
+         }
+
+         if( cases[ icase ].epoch == 0.0 ) {
+            if( !has[ 0 ] || strcmp( before[ 0 ], after[ 0 ] ) ) {
+               snprintf( msg, sizeof msg, "%s altered an up to date DATE-AVG",
+                         encodings[ ienc ] );
+               stopit( 1095, msg, status );
+            }
+         } else {
+            astClear( fc, "Card" );
+            fs = astRead( fc );
+            if( !fs ) {
+               snprintf( msg, sizeof msg, "%s case %d could not be read again",
+                         encodings[ ienc ], icase );
+               stopit( 1096, msg, status );
+            } else {
+               if( fabs( astGetD( fs, "Epoch" ) - cases[ icase ].epoch ) > 1.0E-8 ) {
+                  snprintf( msg, sizeof msg, "%s case %d read back Epoch %.10f",
+                            encodings[ ienc ], icase, astGetD( fs, "Epoch" ) );
+                  stopit( 1097, msg, status );
+               }
+               fs = astAnnul( fs );
+            }
+         }
+
+         if( had[ 1 ] && ( !has[ 1 ] || strcmp( before[ 1 ], after[ 1 ] ) ) ) {
+            snprintf( msg, sizeof msg, "%s case %d altered DATE-BEG",
+                      encodings[ ienc ], icase );
+            stopit( 1098, msg, status );
+         }
+         if( has[ 0 ] != cases[ icase ].average ) {
+            snprintf( msg, sizeof msg, "%s case %d %s DATE-AVG",
+                      encodings[ ienc ], icase,
+                      has[ 0 ] ? "added" : "has no" );
+            stopit( 1099, msg, status );
+         }
+         fc = astAnnul( fc );
+      }
+   }
+}
+
+/* Check that a DATE-OBS written for a time at, or just before, midnight can
+   be read. */
+static void testdatemidnight( int *status ) {
+   static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                      "FITS-AIPS", "FITS-AIPS++" };
+/* Midnights which are not exactly representable as a time of day after
+   conversion between time scales, followed by the midnight at which the
+   format of DATE-OBS changes. The old format holds only the day, so that
+   the last Epoch need not be recovered to better than a day. */
+   static const struct { double mjd; double tol; } dates[] = {
+      { 58850.0, 1.0E-8 }, { 58851.0, 1.0E-8 }, { 51179.0, 1.1/365.25 } };
+   const char *cards[] = { "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100",
+                           "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10",
+                           "CRVAL2  = 20", "CDELT1  = -0.001",
+                           "CDELT2  = 0.001", "CTYPE1  = 'RA---TAN'",
+                           "CTYPE2  = 'DEC--TAN'", "EQUINOX = 2000.0",
+                           "TIMESYS = 'TDB'",
+                           "DATE-OBS= '2020-01-01T00:00:00'", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char card[ 81 ];
+   char msg[ 160 ];
+   double epoch;
+   int i;
+   int idate;
+   int ienc;
+
+   for( ienc = 0; ienc < 5; ienc++ ) {
+      for( idate = 0; idate < 3 && *status == 0; idate++ ) {
+         fc = astFitsChan( NULL, NULL, " " );
+         astSetC( fc, "Encoding", encodings[ ienc ] );
+         for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be read",
+                      encodings[ ienc ], idate );
+            stopit( 1100, msg, status );
+            fc = astAnnul( fc );
+            continue;
+         }
+
+         epoch = 2000.0 + ( dates[ idate ].mjd - 51544.5 )/365.25;
+         astSetD( fs, "Epoch", epoch );
+         astClear( fc, "Card" );
+         if( astWrite( fc, fs ) != 1 ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be written",
+                      encodings[ ienc ], idate );
+            stopit( 1101, msg, status );
+         }
+         fs = astAnnul( fs );
+
+/* Remove MJD-OBS, so that DATE-OBS is the only date left. */
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "MJD-OBS", NULL, 0 ) ) astDelFits( fc );
+
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "%f", card, 1 ) ) {
+            if( strstr( card, "T24:" ) ) {
+               snprintf( msg, sizeof msg, "%s wrote %.32s", encodings[ ienc ],
+                         card );
+               stopit( 1102, msg, status );
+            }
+         }
+
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            snprintf( msg, sizeof msg, "%s date %d could not be read again",
+                      encodings[ ienc ], idate );
+            stopit( 1103, msg, status );
+         } else {
+            if( fabs( astGetD( fs, "Epoch" ) - epoch ) > dates[ idate ].tol ) {
+               snprintf( msg, sizeof msg, "%s date %d read back Epoch %.10f",
+                         encodings[ ienc ], idate, astGetD( fs, "Epoch" ) );
+               stopit( 1104, msg, status );
+            }
+            fs = astAnnul( fs );
+         }
+         fc = astAnnul( fc );
+      }
+   }
+}
+
 static void testemptykeepsattributes( int *status ) {
    AstFitsChan *fc;
    const char *what[] = { "astEmptyFits", "astPutCards", "astWriteFits" };
@@ -1837,6 +2199,1735 @@ static void testotherlogaxis( int *status ) {
       }
       fc = astAnnul( fc );
    }
+}
+
+/* Read a header given as a NULL terminated list of cards, returning the
+   FrameSet and, in "fc", the FitsChan it was read from. */
+static AstFrameSet *readcards( const char *const *cards, AstFitsChan **fc ) {
+   int i;
+
+   *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,Warnings=BadUnit" );
+   for( i = 0; cards[ i ]; i++ ) astPutFits( *fc, cards[ i ], 0 );
+   astClear( *fc, "Card" );
+   return astRead( *fc );
+}
+
+/* Check that two FrameSets put three pixels at the same sky positions.
+   The last three arguments give the number of axes and the zero-based
+   indices of the longitude and latitude axes. */
+static void samesky( AstFrameSet *fs, AstFrameSet *ref, const char *what,
+                     int naxis, int ilon, int ilat, int *status ) {
+   const double pix[ 3 ][ 2 ] = { { 1, 1 }, { 50, 50 }, { 100, 20 } };
+   char msg[ 160 ];
+   double in[ 3 ];
+   double out[ 3 ];
+   double want[ 3 ];
+   int i;
+
+   for( i = 0; i < 3 && *status == 0; i++ ) {
+      in[ 0 ] = in[ 1 ] = in[ 2 ] = 1.0;
+      in[ ilon ] = pix[ i ][ 0 ];
+      in[ ilat ] = pix[ i ][ 1 ];
+      astTranN( fs, 1, naxis, 1, in, 1, naxis, 1, out );
+      astTranN( ref, 1, naxis, 1, in, 1, naxis, 1, want );
+      if( !astOK || !( fabs( out[ ilon ] - want[ ilon ] ) <= 1.0E-13 ) ||
+          !( fabs( out[ ilat ] - want[ ilat ] ) <= 1.0E-13 ) ) {
+         snprintf( msg, sizeof msg,
+                   "%s: pixel %d is at (%.15g,%.15g), not (%.15g,%.15g)",
+                   what, i, out[ ilon ], out[ ilat ], want[ ilon ],
+                   want[ ilat ] );
+         stopit( 1111, msg, status );
+      }
+   }
+}
+
+/* Make the alternate description "A" the current Frame, returning zero if
+   there is none. */
+static int selectalternate( AstFrameSet *fs, int *status ) {
+   int i;
+
+   for( i = astGetI( fs, "Nframe" ); i > 1; i-- ) {
+      if( !strcmp( astGetC( astGetFrame( fs, i ), "Ident" ), "A" ) ) {
+         astSetI( fs, "Current", i );
+         return 1;
+      }
+   }
+   stopit( 1113, "the alternate description was not read", status );
+   return 0;
+}
+
+/* Check that the CUNIT keywords of celestial axes are honoured. */
+static void testcelestialunits( int *status ) {
+#define SIZE "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100", \
+             "CRPIX1  = 50", "CRPIX2  = 50", "RADESYS = 'ICRS'"
+#define TAN "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'"
+#define DEG "CRVAL1  = 10", "CRVAL2  = 20", "CDELT1  = -0.001", \
+            "CDELT2  = 0.001"
+#define ARCSEC "CRVAL1  = 36000", "CRVAL2  = 72000", "CDELT1  = -3.6", \
+               "CDELT2  = 3.6", "CUNIT1  = 'arcsec'", "CUNIT2  = 'arcsec'"
+   static const char *degrees[] = { SIZE, TAN, DEG, NULL };
+   static const char *arcsec[] = { SIZE, TAN, ARCSEC, NULL };
+   static const char *arcmin[] = { SIZE, TAN, "CRVAL1  = 600",
+      "CRVAL2  = 1200", "CD1_1   = -0.06", "CD2_2   = 0.06",
+      "CUNIT1  = 'arcmin'", "CUNIT2  = 'arcmin'", NULL };
+   static const char *mixed[] = { SIZE, TAN, "CRVAL1  = 10",
+      "CRVAL2  = 72000", "CDELT1  = -0.001", "CDELT2  = 3.6",
+      "CUNIT2  = 'arcsec'", NULL };
+   static const char *spelt[] = { SIZE, TAN, DEG, "CUNIT1  = 'DEGREES'",
+      "CUNIT2  = 'DEGREES'", NULL };
+   static const char *unknown[] = { SIZE, TAN, DEG, "CUNIT1  = 'furlong'",
+                                    NULL };
+   static const char *nonlinear[] = { SIZE, TAN, DEG, "CUNIT2  = 'log(deg)'",
+                                      NULL };
+   static const char *empty[] = { SIZE, TAN, DEG, "CUNIT1  = ''", NULL };
+   static const char *novalue[] = { SIZE, TAN, DEG, "CUNIT1  =", NULL };
+/* Projections whose translation on reading uses CRVAL or CDELT. The CAR
+   reference pixel is far enough outside the image for a CDELT taken to be
+   in degrees to move it by a whole turn. */
+   static const char *ncp[] = { SIZE, "CTYPE1  = 'RA---NCP'",
+      "CTYPE2  = 'DEC--NCP'", DEG, NULL };
+   static const char *ncpsec[] = { SIZE, "CTYPE1  = 'RA---NCP'",
+      "CTYPE2  = 'DEC--NCP'", ARCSEC, NULL };
+   static const char *ncpempty[] = { SIZE, "CTYPE1  = 'RA---NCP'",
+      "CTYPE2  = 'DEC--NCP'", DEG, "CUNIT1  = ''", "CUNIT2  = ''", NULL };
+   static const char *gls[] = { SIZE, "CTYPE1  = 'RA---GLS'",
+      "CTYPE2  = 'DEC--GLS'", DEG, NULL };
+   static const char *glssec[] = { SIZE, "CTYPE1  = 'RA---GLS'",
+      "CTYPE2  = 'DEC--GLS'", ARCSEC, NULL };
+   static const char *car[] = { "NAXIS   = 2", "NAXIS1  = 100",
+      "NAXIS2  = 100", "CRPIX1  = -1000", "CRPIX2  = 50",
+      "CTYPE1  = 'GLON-CAR'", "CTYPE2  = 'GLAT-CAR'", DEG, NULL };
+   static const char *carsec[] = { "NAXIS   = 2", "NAXIS1  = 100",
+      "NAXIS2  = 100", "CRPIX1  = -1000", "CRPIX2  = 50",
+      "CTYPE1  = 'GLON-CAR'", "CTYPE2  = 'GLAT-CAR'", ARCSEC, NULL };
+   static const char *crota[] = { SIZE, TAN, DEG, "CROTA2  = 30", NULL };
+   static const char *crotamixed[] = { SIZE, TAN, "CRVAL1  = 10",
+      "CRVAL2  = 72000", "CDELT1  = -0.001", "CDELT2  = 3.6",
+      "CUNIT2  = 'arcsec'", "CROTA2  = 30", NULL };
+   static const struct { const char *what; const char **cards;
+                         const char **ref; int nwarn; } rows[] = {
+      { "arcsec", arcsec, degrees, 0 },
+      { "arcmin CD matrix", arcmin, degrees, 0 },
+      { "arcsec latitude", mixed, degrees, 0 },
+      { "DEGREES", spelt, degrees, 0 },
+      { "furlong", unknown, degrees, 1 },
+      { "log(deg)", nonlinear, degrees, 1 },
+      { "empty CUNIT", empty, degrees, 0 },
+      { "empty CUNIT with NCP", ncpempty, ncp, 0 },
+      { "NCP in arcsec", ncpsec, ncp, 0 },
+      { "GLS in arcsec", glssec, gls, 0 },
+      { "CAR in arcsec", carsec, car, 0 },
+      { "CROTA with mixed units", crotamixed, crota, 0 } };
+   static const char *alternate[] = { SIZE, TAN, DEG,
+      "CRPIX1A = 50", "CRPIX2A = 50", "CTYPE1A = 'RA---TAN'",
+      "CTYPE2A = 'DEC--TAN'", "CRVAL1A = 36000", "CRVAL2A = 72000",
+      "CDELT1A = -3.6", "CDELT2A = 3.6", "CUNIT1A = 'arcsec'",
+      "CUNIT2A = 'arcsec'", NULL };
+#define CUBE "NAXIS   = 3", "NAXIS1  = 100", "NAXIS2  = 10", \
+             "NAXIS3  = 100", "CRPIX1  = 50", "CRPIX2  = 1", \
+             "CRPIX3  = 50", "CTYPE1  = 'DEC--TAN'", "CTYPE2  = 'WAVE'", \
+             "CTYPE3  = 'RA---TAN'", "CRVAL2  = 5.0E-7", \
+             "CDELT2  = 1.0E-9", "CUNIT2  = 'm'", "RADESYS = 'ICRS'"
+   static const char *cube[] = { CUBE, "CRVAL1  = 20", "CDELT1  = 0.001",
+      "CRVAL3  = 10", "CDELT3  = -0.001", NULL };
+   static const char *cubesec[] = { CUBE, "CRVAL1  = 72000",
+      "CDELT1  = 3.6", "CRVAL3  = 36000", "CDELT3  = -3.6",
+      "CUNIT1  = 'arcsec'", "CUNIT3  = 'arcsec'", NULL };
+#undef SIZE
+#undef TAN
+#undef DEG
+#undef ARCSEC
+#undef CUBE
+   AstFitsChan *fc;
+   AstFitsChan *fcref;
+   AstFrameSet *fs;
+   AstFrameSet *ref;
+   AstKeyMap *warnings;
+   char card[ 81 ];
+   char msg[ 160 ];
+   int i;
+   int nwarn;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   for( i = 0; i < (int)( sizeof rows / sizeof rows[ 0 ] ) &&
+               *status == 0; i++ ) {
+      fs = readcards( rows[ i ].cards, &fc );
+      ref = readcards( rows[ i ].ref, &fcref );
+      if( !fs || !ref ) {
+         snprintf( msg, sizeof msg, "%s: header could not be read",
+                   rows[ i ].what );
+         stopit( 1110, msg, status );
+      } else {
+         warnings = astWarnings( fc );
+         nwarn = warnings ? astMapSize( warnings ) : 0;
+         if( nwarn != rows[ i ].nwarn ) {
+            snprintf( msg, sizeof msg, "%s: %d warnings, not %d",
+                      rows[ i ].what, nwarn, rows[ i ].nwarn );
+            stopit( 1112, msg, status );
+         }
+         samesky( fs, ref, rows[ i ].what, 2, 0, 1, status );
+      }
+   }
+
+/* A CUNIT card with no value is an error. */
+   if( *status == 0 ) {
+      fs = readcards( novalue, &fc );
+      if( fs || astStatus != AST__FUNDEF ) {
+         astClearStatus;
+         stopit( 1119, "a CUNIT card with no value was not reported as "
+                 "undefined", status );
+      } else {
+         astClearStatus;
+      }
+   }
+
+/* The warning is given by a FitsChan whose Warnings attribute is unset. */
+   if( *status == 0 ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      for( i = 0; unknown[ i ]; i++ ) astPutFits( fc, unknown[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      astClear( fc, "Card" );
+/* Blank ASTWARN cards surround the text of each warning. */
+      nwarn = 0;
+      while( astFindFits( fc, "ASTWARN", card, 1 ) ) {
+         if( strstr( card, "furlong" ) ) nwarn++;
+      }
+      if( !fs || nwarn != 1 ) {
+         stopit( 1120, "CUNIT='furlong' did not give one ASTWARN card of text",
+                 status );
+      }
+   }
+
+/* Both the primary and an alternate description. */
+   fs = readcards( alternate, &fc );
+   ref = readcards( degrees, &fcref );
+   if( *status == 0 ) {
+      if( !fs || !ref ) {
+         stopit( 1110, "the alternate header could not be read", status );
+      } else {
+         samesky( fs, ref, "primary beside alternate", 2, 0, 1, status );
+         if( selectalternate( fs, status ) ) {
+            samesky( fs, ref, "alternate", 2, 0, 1, status );
+         }
+      }
+   }
+
+/* Celestial axes which are not adjacent, nor in the usual order. */
+   fs = readcards( cubesec, &fc );
+   ref = readcards( cube, &fcref );
+   if( *status == 0 ) {
+      if( !fs || !ref ) {
+         stopit( 1110, "the cube header could not be read", status );
+      } else {
+         samesky( fs, ref, "latitude, wavelength, longitude", 3, 2, 0, status );
+      }
+   }
+
+/* A header written back must not mix the new values, in degrees, with the
+   old units. */
+   fs = readcards( arcsec, &fc );
+   ref = readcards( degrees, &fcref );
+   if( *status == 0 ) {
+      astClear( fc, "Card" );
+      if( astWrite( fc, fs ) != 1 ) {
+         stopit( 1114, "the arcsec FrameSet could not be written", status );
+      } else {
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "%f", card, 1 ) ) {
+            if( !strncmp( card, "CUNIT", 5 ) && strstr( card, "arcsec" ) ) {
+               stopit( 1115, "an arcsec CUNIT card was left in the header",
+                       status );
+            }
+         }
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            stopit( 1116, "the written header could not be read", status );
+         } else {
+            samesky( fs, ref, "written back", 2, 0, 1, status );
+         }
+      }
+   }
+
+/* The same for a header with an alternate description. */
+   fs = readcards( alternate, &fc );
+   if( *status == 0 && fs ) {
+      astClear( fc, "Card" );
+      if( astWrite( fc, fs ) != 1 ) {
+         stopit( 1121, "the alternate FrameSet could not be written", status );
+      } else {
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "%f", card, 1 ) ) {
+            if( !strncmp( card, "CUNIT", 5 ) && strstr( card, "arcsec" ) ) {
+               stopit( 1122, "an arcsec CUNIT card was left beside an "
+                       "alternate", status );
+            }
+         }
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         if( !fs ) {
+            stopit( 1123, "the written alternate could not be read", status );
+         } else {
+            samesky( fs, ref, "alternate written back, primary", 2, 0, 1,
+                     status );
+            if( selectalternate( fs, status ) ) {
+               samesky( fs, ref, "alternate written back", 2, 0, 1, status );
+            }
+         }
+      }
+   }
+
+   astEnd;
+}
+
+/* Check that CUNIT, which describes the look-up table of a -TAB axis, does
+   not rescale the values that index the table. */
+static void testtabunits( int *status ) {
+   const double lon[] = { 0.10, 0.11, 0.13, 0.16, 0.20 };
+   const double lat[] = { 0.30, 0.31, 0.33, 0.36, 0.40 };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   AstFrameSet *fs1;
+   AstFrameSet *fs2;
+   AstMapping *map;
+   char card[ 81 ];
+
+   if( *status != 0 ) return;
+   astBegin;
+   map = (AstMapping *) astCmpMap( astLutMap( 5, lon, 1.0, 1.0, " " ),
+                                   astLutMap( 5, lat, 1.0, 1.0, " " ), 0, " " );
+   fs = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, map, astSkyFrame( " " ) );
+   fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,TabOK=1" );
+   astPutFits( fc, "NAXIS1  = 5", 0 );
+   astPutFits( fc, "NAXIS2  = 5", 0 );
+   if( astWrite( fc, fs ) != 1 ) {
+      stopit( 1117, "a -TAB celestial axis pair was not written", status );
+   } else {
+      astClear( fc, "Card" );
+      fs1 = astRead( fc );
+      astClear( fc, "Card" );
+      astWrite( fc, fs );
+      astSetFitsS( fc, "CUNIT1", "arcsec", NULL, 1 );
+      astSetFitsS( fc, "CUNIT2", "arcsec", NULL, 1 );
+      astClear( fc, "Card" );
+      fs2 = astRead( fc );
+      if( !fs1 || !fs2 ) {
+         stopit( 1118, "a -TAB celestial header could not be read", status );
+      } else {
+         samesky( fs2, fs1, "-TAB with CUNIT", 2, 0, 1, status );
+      }
+
+/* A CROTA rotation, which is read only in the absence of a PC or CD
+   matrix, uses the ratio of the CDELT values. */
+      astClear( fc, "Card" );
+      astWrite( fc, fs );
+      astClear( fc, "Card" );
+      while( astFindFits( fc, "PC%1d_%1d", card, 0 ) ) astDelFits( fc );
+      astSetFitsF( fc, "CROTA2", 30.0, NULL, 1 );
+      astClear( fc, "Card" );
+      fs1 = astRead( fc );
+      astClear( fc, "Card" );
+      astWrite( fc, fs );
+      astClear( fc, "Card" );
+      while( astFindFits( fc, "PC%1d_%1d", card, 0 ) ) astDelFits( fc );
+      astSetFitsF( fc, "CROTA2", 30.0, NULL, 1 );
+      astSetFitsS( fc, "CUNIT2", "arcsec", NULL, 1 );
+      astClear( fc, "Card" );
+      fs2 = astRead( fc );
+      if( !fs1 || !fs2 ) {
+         stopit( 1124, "a -TAB header with CROTA could not be read", status );
+      } else {
+         samesky( fs2, fs1, "-TAB with CROTA", 2, 0, 1, status );
+      }
+   }
+   astEnd;
+}
+
+/* Put the cards of a NULL terminated list into a FitsChan and rewind it. */
+static void putcards( AstFitsChan *fc, const char *const *cards ) {
+   int i;
+
+   for( i = 0; cards[ i ]; i++ ) astPutFits( fc, cards[ i ], 0 );
+   astClear( fc, "Card" );
+}
+
+/* Write "fs" into "fc", and check that the header written reads back to the
+   same sky positions, for the primary description and, if "alt" is set,
+   for the alternate. */
+static void writeover( AstFitsChan *fc, AstFrameSet *fs, const char *what,
+                       int alt, int naxis, int ilon, int ilat, int *status ) {
+   AstFrameSet *back;
+   char msg[ 160 ];
+
+   astClear( fc, "Card" );
+   if( astWrite( fc, fs ) != 1 ) {
+      snprintf( msg, sizeof msg, "%s: could not be written", what );
+      stopit( 1125, msg, status );
+      return;
+   }
+   astClear( fc, "Card" );
+   back = astRead( fc );
+   if( !back ) {
+      snprintf( msg, sizeof msg, "%s: could not be read back", what );
+      stopit( 1126, msg, status );
+      return;
+   }
+   samesky( back, fs, what, naxis, ilon, ilat, status );
+   if( alt && selectalternate( back, status ) ) {
+      samesky( back, fs, what, naxis, ilon, ilat, status );
+   }
+}
+
+/* Check that a header written over one which has not been read does not
+   leave the units of the old header beside values in degrees. */
+static void testunitsoverwritten( int *status ) {
+   static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF",
+                                      "FITS-AIPS", "FITS-AIPS++" };
+#define IMAGE "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100", \
+              "CRPIX1  = 50", "CRPIX2  = 50", "CTYPE1  = 'RA---TAN'", \
+              "CTYPE2  = 'DEC--TAN'", "EQUINOX = 2000.0"
+   static const char *degrees[] = { IMAGE, "CRVAL1  = 10", "CRVAL2  = 20",
+      "CDELT1  = -0.001", "CDELT2  = 0.001", NULL };
+   static const char *arcsec[] = { IMAGE, "CRVAL1  = 36000",
+      "CRVAL2  = 72000", "CDELT1  = -3.6", "CDELT2  = 3.6",
+      "CUNIT1  = 'arcsec'", "CUNIT2  = 'arcsec'", NULL };
+   static const char *novalue[] = { IMAGE, "CRVAL1  = 36000",
+      "CRVAL2  = 72000", "CDELT1  = -3.6", "CDELT2  = 3.6",
+      "CUNIT1  =", "CUNIT2  =", NULL };
+/* FITS-PC writes an alternate only if it shares the primary equinox, so
+   the headers with alternates use ICRS, which has none. */
+#define ICRS "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100", \
+             "CRPIX1  = 50", "CRPIX2  = 50", "CTYPE1  = 'RA---TAN'", \
+             "CTYPE2  = 'DEC--TAN'", "RADESYS = 'ICRS'", "RADESYSA= 'ICRS'"
+   static const char *alternate[] = { ICRS, "CRVAL1  = 10", "CRVAL2  = 20",
+      "CDELT1  = -0.001", "CDELT2  = 0.001", "CRPIX1A = 50",
+      "CRPIX2A = 50", "CTYPE1A = 'RA---TAN'", "CTYPE2A = 'DEC--TAN'",
+      "CRVAL1A = 10", "CRVAL2A = 20", "CDELT1A = -0.001",
+      "CDELT2A = 0.001", NULL };
+   static const char *oldalternate[] = { ICRS, "CRPIX1A = 50",
+      "CRPIX2A = 50", "CTYPE1A = 'RA---TAN'", "CTYPE2A = 'DEC--TAN'",
+      "CRVAL1A = 36000", "CRVAL2A = 72000", "CDELT1A = -3.6",
+      "CDELT2A = 3.6", "CUNIT1A = 'arcsec'", "CUNIT2A = 'arcsec'", NULL };
+/* The names which FITS-PC gives to the units of an alternate. */
+   static const char *oldpcalternate[] = { ICRS, "C1NIT1  = 'arcsec'",
+      "C1NIT2  = 'arcsec'", NULL };
+#undef IMAGE
+#undef ICRS
+#define CLASSAXES "NAXIS1  = 1024", "NAXIS2  = 100", "NAXIS3  = 100", \
+      "CTYPE1  = 'FREQ'", "CTYPE2  = 'RA---TAN'", "CTYPE3  = 'DEC--TAN'", \
+      "CRVAL1  = 1.420405752E9", "CRPIX1  = 513.0", "CRPIX2  = 50.0", \
+      "CRPIX3  = 50.0", "CDELT1  = 1.0E6", "CUNIT1  = 'Hz'", \
+      "RESTFRQ = 1.420405752E9", "SPECSYS = 'BARYCENT'", \
+      "RADESYS = 'FK5'", "EQUINOX = 2000.0"
+   static const char *cube[] = { CLASSAXES, "CRVAL2  = 100.0",
+      "CRVAL3  = 45.0", "CDELT2  = -0.01", "CDELT3  = 0.01", NULL };
+   static const char *cubesec[] = { CLASSAXES, "CRVAL2  = 360000",
+      "CRVAL3  = 162000", "CDELT2  = -36", "CDELT3  = 36",
+      "CUNIT2  = 'arcsec'", "CUNIT3  = 'arcsec'", NULL };
+#undef CLASSAXES
+   static const struct { const char *what; const char **from;
+                         const char **over; int alt; } alts[] = {
+      { "FITS-WCS", alternate, oldalternate, 1 },
+      { "FITS-PC", alternate, oldalternate, 1 },
+      { "FITS-PC", alternate, oldpcalternate, 1 } };
+   AstFitsChan *fc;
+   AstFitsChan *fcfrom;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   char card[ 81 ];
+   char msg[ 160 ];
+   int i;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   fs = readcards( degrees, &fcfrom );
+   for( i = 0; i < 5 && *status == 0; i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      astSetC( fc, "Encoding", encodings[ i ] );
+      putcards( fc, arcsec );
+      snprintf( msg, sizeof msg, "%s over arcsec", encodings[ i ] );
+      writeover( fc, fs, msg, 0, 2, 0, 1, status );
+
+      fc = astFitsChan( NULL, NULL, " " );
+      astSetC( fc, "Encoding", encodings[ i ] );
+      putcards( fc, novalue );
+      snprintf( msg, sizeof msg, "%s over blank units", encodings[ i ] );
+      writeover( fc, fs, msg, 0, 2, 0, 1, status );
+
+/* Writing back to the FitsChan a header was read from does not bring back
+   the cards which were read. */
+      fc = astFitsChan( NULL, NULL, " " );
+      astSetC( fc, "Encoding", encodings[ i ] );
+      putcards( fc, arcsec );
+      back = astRead( fc );
+      astClear( fc, "Card" );
+      if( !back || astWrite( fc, back ) != 1 ) {
+         snprintf( msg, sizeof msg, "%s: could not be written back",
+                   encodings[ i ] );
+         stopit( 1128, msg, status );
+      }
+      astClear( fc, "Card" );
+      if( astFindFits( fc, "CUNIT%d", card, 0 ) ) {
+         snprintf( msg, sizeof msg, "%s brought back a CUNIT card",
+                   encodings[ i ] );
+         stopit( 1129, msg, status );
+      }
+
+/* No card is added to a header which had none. */
+      fc = astFitsChan( NULL, NULL, " " );
+      astSetC( fc, "Encoding", encodings[ i ] );
+      astWrite( fc, fs );
+      astClear( fc, "Card" );
+      if( astFindFits( fc, "CUNIT%d", card, 0 ) ) {
+         snprintf( msg, sizeof msg, "%s added a CUNIT card", encodings[ i ] );
+         stopit( 1127, msg, status );
+      }
+   }
+
+   for( i = 0; i < 3 && *status == 0; i++ ) {
+      fs = readcards( alts[ i ].from, &fcfrom );
+      fc = astFitsChan( NULL, NULL, " " );
+      astSetC( fc, "Encoding", alts[ i ].what );
+      putcards( fc, alts[ i ].over );
+      snprintf( msg, sizeof msg, "%s over an arcsec alternate (%d)",
+                alts[ i ].what, i );
+      writeover( fc, fs, msg, alts[ i ].alt, 2, 0, 1, status );
+   }
+
+   if( *status == 0 ) {
+      fs = readcards( cube, &fcfrom );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-CLASS" );
+      putcards( fc, cubesec );
+      writeover( fc, fs, "FITS-CLASS over arcsec", 0, 3, 1, 2, status );
+   }
+
+   astEnd;
+}
+
+/* Check the Mapping from pixel to sky coordinates of a FrameSet against
+   positions found earlier. */
+static void samepixels( AstFrameSet *fs, const double *xwant,
+                        const double *ywant, const char *what, int *status ) {
+   const double xin[ 2 ] = { 1, 100 };
+   const double yin[ 2 ] = { 1, 20 };
+   char msg[ 160 ];
+   double xout[ 2 ];
+   double yout[ 2 ];
+   int i;
+
+   astTran2( fs, 2, xin, yin, 1, xout, yout );
+   for( i = 0; i < 2 && *status == 0; i++ ) {
+      if( fabs( xout[ i ] - xwant[ i ] ) > 1.0E-10 ||
+          fabs( yout[ i ] - ywant[ i ] ) > 1.0E-10 ) {
+         snprintf( msg, sizeof msg, "%s changed the Mapping", what );
+         stopit( 1150, msg, status );
+      }
+   }
+}
+
+/* Put "frm", whose first two axes are XXLN and XXLT, into a FrameSet, with
+   "map" giving its coordinates from pixel coordinates, and check that the
+   codes can be changed through the FrameSet without changing that Mapping. */
+static void changecodes( void *frm, AstMapping *map, const char *what,
+                         int *status ) {
+   const double in[ 3 ][ 2 ] = { { 1, 100 }, { 1, 20 }, { 1, 2 } };
+   AstFrameSet *fs;
+   char msg[ 160 ];
+   double out[ 3 ][ 2 ];
+   double want[ 3 ][ 2 ];
+   int i;
+   int naxes;
+
+   if( *status != 0 ) return;
+
+   naxes = astGetI( frm, "Naxes" );
+   fs = astFrameSet( astFrame( naxes, "Domain=GRID" ), " " );
+   astAddFrame( fs, AST__BASE, map, frm );
+   astTranN( fs, 2, naxes, 2, in[ 0 ], 1, naxes, 2, want[ 0 ] );
+
+   astSet( fs, "Symbol(1)=YYLN,Symbol(2)=YYLT" );
+   if( !astOK ) {
+      astClearStatus;
+      snprintf( msg, sizeof msg, "the codes of %s could not be changed", what );
+      stopit( 1162, msg, status );
+      return;
+   }
+
+   astTranN( fs, 2, naxes, 2, in[ 0 ], 1, naxes, 2, out[ 0 ] );
+   for( i = 0; i < 2*naxes && *status == 0; i++ ) {
+      if( want[ i/2 ][ i%2 ] == AST__BAD ||
+          fabs( out[ i/2 ][ i%2 ] - want[ i/2 ][ i%2 ] ) > 1.0E-10 ) {
+         snprintf( msg, sizeof msg, "changing the codes of %s changed the "
+                   "Mapping", what );
+         stopit( 1163, msg, status );
+      }
+   }
+}
+
+/* Check that SkyFrames of two different unknown systems are not aligned, and
+   that a FrameSet holding one can still be changed. */
+static void testunknownsystems( int *status ) {
+#define IMAGE "NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100", \
+              "CRPIX1  = 50", "CRPIX2  = 50", "CRVAL1  = 10", \
+              "CRVAL2  = 20", "CDELT1  = -0.001", "CDELT2  = 0.001"
+   static const char *xx[] = { IMAGE, "CTYPE1  = 'XXLN-CAR'",
+                               "CTYPE2  = 'XXLT-CAR'", NULL };
+   static const char *yy[] = { IMAGE, "CTYPE1  = 'YYLN-CAR'",
+                               "CTYPE2  = 'YYLT-CAR'", NULL };
+#undef IMAGE
+   const double xin[ 2 ] = { 1, 100 };
+   const double yin[ 2 ] = { 1, 20 };
+   const int swap[ 2 ] = { 2, 1 };
+   AstFitsChan *fcxx;
+   AstFitsChan *fcyy;
+   AstFitsChan *out;
+   AstFrameSet *back;
+   AstFrameSet *cvt;
+   AstFrameSet *pix;
+   AstFrameSet *plain;
+   AstBox *box;
+   AstCmpFrame *inner;
+   AstCircle *circle;
+   AstCircle *other;
+   AstInterval *interval;
+   AstMapping *map3;
+   const double mid = 50.0;
+   const double radius = 0.01;
+   const double zlo = 0.0;
+   const double zhi = 3.0;
+   double centre[ 2 ];
+   double lower[ 3 ];
+   double upper[ 3 ];
+   const char *codes = "System=Unknown,Symbol(1)=XXLN,Symbol(2)=XXLT";
+   AstFrameSet *fsxx;
+   AstFrameSet *fsxx2;
+   AstFrameSet *fsyy;
+   AstMapping *map;
+   AstSkyFrame *unknown;
+   double xwant[ 2 ];
+   double ywant[ 2 ];
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   fsxx = readcards( xx, &fcxx );
+   fsxx2 = readcards( xx, &fcxx );
+   fsyy = readcards( yy, &fcyy );
+   if( !fsxx || !fsxx2 || !fsyy ) {
+      stopit( 1151, "unknown system header could not be read", status );
+      astEnd;
+      return;
+   }
+
+   if( astConvert( fsxx, fsyy, "SKY" ) ) {
+      stopit( 1152, "XXLN was aligned with YYLN", status );
+   }
+
+   cvt = astConvert( fsxx, fsxx2, "SKY" );
+   if( !cvt ) {
+      stopit( 1153, "XXLN could not be aligned with XXLN", status );
+   } else {
+      map = astSimplify( astGetMapping( cvt, AST__BASE, AST__CURRENT ) );
+      if( !astIsAUnitMap( map ) ) {
+         stopit( 1154, "XXLN to XXLN did not give a UnitMap", status );
+      }
+   }
+
+/* A SkyFrame which names no system can be aligned with either. */
+   unknown = astSkyFrame( "System=Unknown" );
+   if( !astConvert( fsxx, unknown, "SKY" ) ) {
+      stopit( 1155, "XXLN could not be aligned with System=Unknown", status );
+   }
+
+/* FITS holds such a SkyFrame as UNLN/UNLT, which names no system either.
+   The header is read again because astConvert changes the Base Frame. */
+   pix = readcards( xx, &fcxx );
+   plain = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+   astAddFrame( plain, AST__BASE,
+                astGetMapping( pix, AST__BASE, AST__CURRENT ), unknown );
+   out = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   if( astWrite( out, plain ) != 1 ) {
+      stopit( 1159, "System=Unknown could not be written", status );
+   }
+   astClear( out, "Card" );
+   back = astRead( out );
+   if( !back ) {
+      stopit( 1160, "System=Unknown could not be read back", status );
+   } else if( !astConvert( back, fsxx, "SKY" ) ||
+              !astConvert( fsxx, back, "SKY" ) ) {
+      stopit( 1161, "XXLN could not be aligned with UNLN", status );
+   }
+
+/* The order of the axes makes no difference. */
+   astPermAxes( fsyy, swap );
+   if( astConvert( fsxx, fsyy, "SKY" ) ) {
+      stopit( 1156, "XXLN was aligned with permuted YYLN", status );
+   }
+   astPermAxes( fsxx2, swap );
+   if( !astConvert( fsxx, fsxx2, "SKY" ) ) {
+      stopit( 1157, "XXLN could not be aligned with permuted XXLN", status );
+   }
+
+/* Changing a FrameSet leaves its Mapping alone. */
+   astTran2( fsxx, 2, xin, yin, 1, xwant, ywant );
+   astSet( fsxx, "Title=Test" );
+   samepixels( fsxx, xwant, ywant, "setting Title", status );
+   astSet( fsxx, "Symbol(1)=YYLN,Symbol(2)=YYLT" );
+   if( !astOK ) {
+      stopit( 1158, "the axis symbols could not be changed", status );
+   }
+   samepixels( fsxx, xwant, ywant, "setting the symbols", status );
+
+/* The same is true where the SkyFrame is inside a CmpFrame or a Region. */
+   pix = readcards( xx, &fcxx );
+   map = astGetMapping( pix, AST__BASE, AST__CURRENT );
+   map3 = (AstMapping *) astCmpMap( map, astUnitMap( 1, " " ), 0, " " );
+
+/* Each Region is large enough, and placed, to hold every position which
+   changecodes transforms. Positions outside a Region would be AST__BAD. */
+   astTran2( map, 1, &mid, &mid, 1, &centre[ 0 ], &centre[ 1 ] );
+   lower[ 0 ] = centre[ 0 ] - radius;
+   lower[ 1 ] = centre[ 1 ] - radius;
+   lower[ 2 ] = zlo;
+   upper[ 0 ] = centre[ 0 ] + radius;
+   upper[ 1 ] = centre[ 1 ] + radius;
+   upper[ 2 ] = zhi;
+   circle = astCircle( astSkyFrame( "%s", codes ), 1, centre, &radius, NULL, " " );
+   interval = astInterval( astFrame( 1, " " ), &zlo, &zhi, NULL, " " );
+   box = astBox( astCmpFrame( astSkyFrame( "%s", codes ), astFrame( 1, " " ), " " ),
+                 1, lower, upper, NULL, " " );
+   changecodes( astCmpFrame( astSkyFrame( "%s", codes ), astFrame( 1, " " ), " " ),
+                map3, "a CmpFrame", status );
+   changecodes( circle, map, "a Circle", status );
+   changecodes( astCmpFrame( circle, astFrame( 1, " " ), " " ), map3,
+                "a CmpFrame holding a Circle", status );
+   changecodes( box, map3, "a Box in a CmpFrame", status );
+   changecodes( astCmpRegion( circle, circle, AST__OR, " " ), map,
+                "a CmpRegion", status );
+   changecodes( astPrism( circle, interval, " " ), map3, "a Prism", status );
+
+/* A FrameSet is a Frame too, and can be a component of a CmpFrame. */
+   inner = astCmpFrame( astFrameSet( astSkyFrame( "%s", codes ), " " ),
+                        astFrame( 1, " " ), " " );
+   changecodes( inner, map3, "a CmpFrame holding a FrameSet", status );
+   changecodes( astBox( inner, 1, lower, upper, NULL, " " ), map3,
+                "a Box holding a FrameSet", status );
+
+/* Regions of two different unknown systems are not aligned either. */
+   other = astCircle( astSkyFrame( "System=Unknown,Symbol(1)=YYLN" ), 1, centre,
+                      &radius, NULL, " " );
+   if( astConvert( circle, other, "SKY" ) ) {
+      stopit( 1164, "a Circle in XXLN was aligned with one in YYLN", status );
+   }
+
+/* astFindFrame does not find one unknown system in another. */
+   if( astFindFrame( astSkyFrame( "%s", codes ),
+                     astSkyFrame( "System=Unknown,Symbol(1)=YYLN" ), " " ) ) {
+      stopit( 1165, "astFindFrame matched XXLN with YYLN", status );
+   }
+
+/* Codes of the form xLON are codes too. */
+   if( astConvert( astSkyFrame( "System=Unknown,Symbol(1)=XLON" ),
+                   astSkyFrame( "System=Unknown,Symbol(1)=YLON" ), "SKY" ) ) {
+      stopit( 1166, "XLON was aligned with YLON", status );
+   }
+   if( astConvert( astSkyFrame( "System=Unknown,Symbol(1)=XLON" ),
+                   astSkyFrame( "%s", codes ), "SKY" ) ) {
+      stopit( 1167, "XLON was aligned with XXLN", status );
+   }
+
+/* Symbols which are not codes do not distinguish one system from another. */
+   if( !astConvert( astSkyFrame( "System=Unknown,Symbol(1)=Lambda" ),
+                    astSkyFrame( "System=Unknown,Symbol(1)=Phi" ), "SKY" ) ||
+       !astConvert( astSkyFrame( "System=Unknown,Symbol(1)=Lambda" ),
+                    astSkyFrame( "%s", codes ), "SKY" ) ) {
+      stopit( 1168, "Symbols which are not codes prevented alignment", status );
+   }
+
+   astEnd;
+}
+
+/* Get the index, counting from one, of the longitude (or, if "lat" is set,
+   the latitude) axis of the current Frame of a FrameSet. */
+static int skyaxis( AstFrameSet *fs, int lat ) {
+   return astGetI( fs, lat ? "LatAxis" : "LonAxis" );
+}
+
+/* Get the value in radians of SkyRef or SkyRefP on the longitude or latitude
+   axis. */
+static double refvalue( AstFrameSet *fs, const char *attr, int lat ) {
+   char name[ 20 ];
+
+   snprintf( name, sizeof name, "%s(%d)", attr, skyaxis( fs, lat ) );
+   return astGetD( fs, name );
+}
+
+/* Get the largest difference between the directions, as unit vectors, that
+   two FrameSets give to three pixels. The axes of the two current Frames may
+   be in different orders. */
+static double maxsep( AstFrameSet *fs1, AstFrameSet *fs2 ) {
+   const double xin[ 3 ] = { 1, 60, 100 };
+   const double yin[ 3 ] = { 1, 57, 20 };
+   double out[ 2 ][ 3 ];
+   double ret = 0.0;
+   double vec[ 2 ][ 3 ][ 3 ];
+   int i;
+   int j;
+
+   for( i = 0; i < 2; i++ ) {
+      AstFrameSet *fs = i ? fs2 : fs1;
+      double *lat = out[ skyaxis( fs, 1 ) - 1 ];
+      double *lon = out[ skyaxis( fs, 0 ) - 1 ];
+      astTran2( fs, 3, xin, yin, 1, out[ 0 ], out[ 1 ] );
+      for( j = 0; j < 3; j++ ) {
+         if( lon[ j ] == AST__BAD || lat[ j ] == AST__BAD ) return AST__BAD;
+         vec[ i ][ j ][ 0 ] = cos( lat[ j ] )*cos( lon[ j ] );
+         vec[ i ][ j ][ 1 ] = cos( lat[ j ] )*sin( lon[ j ] );
+         vec[ i ][ j ][ 2 ] = sin( lat[ j ] );
+      }
+   }
+   for( i = 0; i < 3; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         ret = fmax( ret, fabs( vec[ 0 ][ i ][ j ] - vec[ 1 ][ i ][ j ] ) );
+      }
+   }
+   return ret;
+}
+
+/* Read a header for an image with a given rotation and latitude, in degrees,
+   at its reference point. */
+static AstFrameSet *readrotated( const char *lontype, const char *lattype,
+                                 int rot, double dec ) {
+   AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+   const double c = 0.001*cos( rot*AST__DD2R );
+   const double s = 0.001*sin( rot*AST__DD2R );
+
+   astSetFitsS( fc, "CTYPE1", lontype, " ", 0 );
+   astSetFitsS( fc, "CTYPE2", lattype, " ", 0 );
+   astSetFitsS( fc, "RADESYS", "ICRS", " ", 0 );
+   astSetFitsF( fc, "CRPIX1", 50.0, " ", 0 );
+   astSetFitsF( fc, "CRPIX2", 50.0, " ", 0 );
+   astSetFitsF( fc, "CRVAL1", 30.0, " ", 0 );
+   astSetFitsF( fc, "CRVAL2", dec, " ", 0 );
+   astSetFitsF( fc, "CD1_1", -c, " ", 0 );
+   astSetFitsF( fc, "CD1_2", s, " ", 0 );
+   astSetFitsF( fc, "CD2_1", s, " ", 0 );
+   astSetFitsF( fc, "CD2_2", c, " ", 0 );
+   astClear( fc, "Card" );
+   return astRead( fc );
+}
+
+/* Is every comment on a CTYPE card, and every CNAME value, on the axis that
+   it describes? The arguments "lontext" and "lattext" give the text for each
+   axis. Text which is neither of these is ignored. */
+static int labelled( AstFitsChan *fc, const char *lontext,
+                     const char *lattext ) {
+   static const char *names[ 4 ][ 2 ] = { { "CTYPE1", "CNAME1" },
+                                          { "CTYPE2", "CNAME2" },
+                                          { "CTYPE1A", "CNAME1A" },
+                                          { "CTYPE2A", "CNAME2A" } };
+   char card[ 81 ];
+   const char *wrong;
+   int i;
+   int j;
+
+   for( i = 0; i < 4; i++ ) {
+      wrong = "";
+      for( j = 0; j < 2; j++ ) {
+         astClear( fc, "Card" );
+         if( !astFindFits( fc, names[ i ][ j ], card, 0 ) ) continue;
+         if( j == 0 ) {
+            wrong = ( strstr( card, "'OFLN" ) || strstr( card, "'RA--" ) ||
+                      strstr( card, "'GLON" ) ) ? lattext : lontext;
+         }
+         if( strstr( card, wrong ) ) return 0;
+      }
+   }
+   return 1;
+}
+
+/* Write an offset SkyFrame to a header, letting AST choose the order of the
+   axes, and read it back. Return a description of the first thing found to
+   be wrong, or NULL. The arguments are the FrameSet, which must have its
+   longitude axis first, whether SkyRefP is set, and settings for the axis
+   Labels, "First" for the longitude axis and "Second" for the latitude. */
+static const char *offsetfault( AstFrameSet *fs, int refp,
+                                const char *labels ) {
+   AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   AstFrameSet *back;
+   char lontext[ 40 ];
+   char lattext[ 40 ];
+   int lat;
+
+/* The comments for CTYPE give the symbol, without its leading "D", of each
+   axis that has no Label. */
+   snprintf( lontext, sizeof lontext, "/ %s offset from",
+             astGetC( fs, "Symbol(1)" ) + 1 );
+   snprintf( lattext, sizeof lattext, "/ %s offset from",
+             astGetC( fs, "Symbol(2)" ) + 1 );
+   if( labels[ 0 ] ) astSet( fs, "%s", labels );
+
+   if( astWrite( fc, fs ) != 1 ) return "it could not be written";
+   if( !labelled( fc, lontext, lattext ) ) {
+      return "a CTYPE comment is on the wrong axis";
+   }
+   if( !labelled( fc, "First", "Second" ) ) {
+      return "a label is on the wrong axis";
+   }
+
+   astClear( fc, "Card" );
+   back = astRead( fc );
+   if( !back ) return "it could not be read back";
+   if( strcmp( astGetC( back, "SkyRefIs" ), astGetC( fs, "SkyRefIs" ) ) ) {
+      return "SkyRefIs changed";
+   }
+   if( astTest( back, "SkyRefP(1)" ) != refp ||
+       astTest( back, "SkyRefP(2)" ) != refp ) {
+      return "the state of SkyRefP changed";
+   }
+   for( lat = 0; lat < 2; lat++ ) {
+      if( fabs( refvalue( back, "SkyRef", lat ) -
+                refvalue( fs, "SkyRef", lat ) ) > 1.0E-13 ) {
+         return "SkyRef changed";
+      }
+      if( fabs( refvalue( back, "SkyRefP", lat ) -
+                refvalue( fs, "SkyRefP", lat ) ) > 1.0E-13 ) {
+         return "SkyRefP changed";
+      }
+   }
+   if( !( maxsep( back, fs ) <= 1.0E-10 ) ) return "the offsets changed";
+
+   astSet( back, "SkyRefIs=Ignored" );
+   astSet( fs, "SkyRefIs=Ignored" );
+   if( !( maxsep( back, fs ) <= 1.0E-10 ) ) {
+      return "the absolute positions changed";
+   }
+   return NULL;
+}
+
+/* Check that an offset SkyFrame is unchanged after being written to a header
+   and read back, whatever order AST chooses for the axes. The order depends
+   on the rotation of the image and on its latitude. */
+static void testskyreforder( int *status ) {
+
+/* The rotation and latitude of each image, in degrees. Between them, AST
+   swaps the axes of neither, one or both of the offset description and the
+   absolute one, for each value of SkyRefIs. */
+   static const struct {
+      int rot;
+      double dec;
+   } images[ 8 ] = { { 0, -40.0 }, { 45, -40.0 }, { 225, -40.0 },
+                     { 315, -40.0 }, { 30, 90.0 }, { 90, -89.99999 },
+                     { 150, 89.9 }, { 60, -90.0 } };
+   static const char *types[ 2 ][ 2 ] = { { "RA---TAN", "DEC--TAN" },
+                                          { "GLON-TAN", "GLAT-TAN" } };
+   static const char *skyrefis[ 2 ] = { "Origin", "Pole" };
+   static const char *labels[ 4 ] = { "", "Label(1)=First",
+                                      "Label(2)=Second",
+                                      "Label(1)=First,Label(2)=Second" };
+   AstFrameSet *fs;
+   char first[ 200 ];
+   char msg[ 300 ];
+   const char *fault;
+   const char *label;
+   double dec;
+   int icase;
+   int iref;
+   int isys;
+   int nbad;
+   int refp;
+   int rot;
+
+   if( *status != 0 ) return;
+
+   nbad = 0;
+   first[ 0 ] = 0;
+   for( icase = 0; icase < 8*8*4 && astOK; icase++ ) {
+      isys = icase % 2;
+      iref = ( icase/2 ) % 2;
+      refp = ( icase/4 ) % 2;
+      label = labels[ ( icase/8 ) % 4 ];
+      rot = images[ icase/32 ].rot;
+      dec = images[ icase/32 ].dec;
+
+      astBegin;
+      fs = readrotated( types[ isys ][ 0 ], types[ isys ][ 1 ], rot, dec );
+      astSet( fs, "SkyRef(1)=%.17g,SkyRef(2)=%.17g", 30.0*AST__DD2R,
+              dec*AST__DD2R );
+      if( refp ) astSet( fs, "SkyRefP(1)=1.7,SkyRefP(2)=0.35" );
+      astSetC( fs, "SkyRefIs", skyrefis[ iref ] );
+      fault = offsetfault( fs, refp, label );
+      if( fault && !nbad++ ) {
+         snprintf( first, sizeof first, "%s, SkyRefIs=%s, SkyRefP %s, '%s', "
+                   "rotation %d, latitude %.5f: %s", types[ isys ][ 0 ],
+                   skyrefis[ iref ], refp ? "set" : "unset", label, rot,
+                   dec, fault );
+      }
+      astEnd;
+   }
+   if( nbad ) {
+      snprintf( msg, sizeof msg, "%d of %d offset SkyFrames changed in a "
+                "header. The first is %s", nbad, icase, first );
+      stopit( 1169, msg, status );
+   }
+}
+
+/* A linear map with the CAR projection, for testcarturns. World axes "ilon"
+   and "ilat" are the longitude and latitude, and any other is a frequency.
+   The matrix gives the world axes as the first index. */
+typedef struct CarMap {
+   const char *what;
+   int naxis, ilon, ilat;
+   int dim[ 3 ];
+   double crpix[ 3 ], cdelt[ 3 ], pc[ 3 ][ 3 ];
+} CarMap;
+
+/* A SIP distortion, for testcarturns. The coefficients are those of u*u, u*v
+   and v*v, where u and v are the pixel coordinates relative to the reference
+   pixel. There are none in the header if "given" is zero. */
+typedef struct CarSip {
+   const char *what;
+   int given;
+   double a[ 3 ], b[ 3 ];
+   double tol;    /* Accuracy of the inverse, in pixels */
+} CarSip;
+
+/* Put a floating point value into a FitsChan, for keyword "name" of the axis
+   description "alt" (a blank string for the primary description). */
+static void putvalue( AstFitsChan *fc, const char *name, const char *alt,
+                      double value ) {
+   char key[ 20 ];
+
+   snprintf( key, sizeof key, "%s%s", name, alt );
+   astSetFitsF( fc, key, value, " ", 0 );
+}
+
+/* Add the cards which describe a CarMap to a FitsChan. The longitude at the
+   reference point is 30 degrees, and the latitude is zero. The matrix is
+   given in one of these forms:
+
+      P: PCi_j with CDELTi
+      C: CDi_j
+      U: PCi_j including the scale, with a CDELTi of one, as astropy writes
+      N: PCi_j including the scale, with no CDELTi
+      O: PCiiijjj with CDELTi
+
+   The sky coordinates are in units of "unit" degrees, called "cunit". */
+static void putcarmap( AstFitsChan *fc, const CarMap *map, char form,
+                       const char *cunit, double unit, const char *alt ) {
+   char key[ 20 ];
+   int i;
+   int j;
+
+   for( i = 0; i < map->naxis; i++ ) {
+      const int sky = ( i == map->ilon || i == map->ilat );
+      const double cdelt = map->cdelt[ i ]/( sky ? unit : 1.0 );
+      const int separate = ( form == 'P' || form == 'O' );
+      const double scale = separate ? 1.0 : cdelt;
+
+      snprintf( key, sizeof key, "NAXIS%d", i + 1 );
+      if( map->dim[ i ] ) astSetFitsI( fc, key, map->dim[ i ], " ", 1 );
+      snprintf( key, sizeof key, "CTYPE%d%s", i + 1, alt );
+      astSetFitsS( fc, key, ( i == map->ilon ) ? "GLON-CAR" :
+                            ( i == map->ilat ) ? "GLAT-CAR" : "FREQ", " ", 0 );
+      snprintf( key, sizeof key, "CUNIT%d%s", i + 1, alt );
+      astSetFitsS( fc, key, sky ? cunit : "Hz", " ", 0 );
+      snprintf( key, sizeof key, "CRPIX%d", i + 1 );
+      putvalue( fc, key, alt, map->crpix[ i ] );
+      snprintf( key, sizeof key, "CRVAL%d", i + 1 );
+      putvalue( fc, key, alt, ( i == map->ilon ) ? 30.0/unit :
+                              ( i == map->ilat ) ? 0.0 : 1.4E9 );
+      snprintf( key, sizeof key, "CDELT%d", i + 1 );
+      if( separate ) putvalue( fc, key, alt, cdelt );
+      if( form == 'U' ) putvalue( fc, key, alt, 1.0 );
+      for( j = 0; j < map->naxis; j++ ) {
+         snprintf( key, sizeof key, ( form == 'O' ) ? "PC%03d%03d" :
+                   ( form == 'C' ) ? "CD%d_%d" : "PC%d_%d", i + 1, j + 1 );
+         putvalue( fc, key, alt, scale*map->pc[ i ][ j ] );
+      }
+   }
+}
+
+/* Add a SIP distortion to a header made by putcarmap. */
+static void putcarsip( AstFitsChan *fc, const CarMap *map, const CarSip *sip,
+                       const char *alt ) {
+   static const char *const powers[] = { "2_0", "1_1", "0_2" };
+   char key[ 20 ];
+   int i;
+
+   for( i = 0; i < 2; i++ ) {
+      snprintf( key, sizeof key, "CTYPE%d%s", i + 1, alt );
+      astClear( fc, "Card" );
+      if( astFindFits( fc, key, NULL, 0 ) ) astDelFits( fc );
+      astSetFitsS( fc, key, ( i == map->ilon ) ? "GLON-CAR-SIP" :
+                                                 "GLAT-CAR-SIP", " ", 0 );
+   }
+   if( !sip->given ) return;
+   astSetFitsI( fc, "A_ORDER", 2, " ", 0 );
+   astSetFitsI( fc, "B_ORDER", 2, " ", 0 );
+   for( i = 0; i < 3; i++ ) {
+      snprintf( key, sizeof key, "A_%s", powers[ i ] );
+      putvalue( fc, key, alt, sip->a[ i ] );
+      snprintf( key, sizeof key, "B_%s", powers[ i ] );
+      putvalue( fc, key, alt, sip->b[ i ] );
+   }
+}
+
+/* Get the world coordinates that a CarMap gives to a pixel position, in the
+   units used by the CarMap and relative to the reference point. The reference
+   point is on the equator, so that each world coordinate is a linear function
+   of the pixel coordinates, after any SIP distortion ("sip" is NULL if there
+   is none). */
+static void carposition( const CarMap *map, const CarSip *sip,
+                         const double *pix, double *world ) {
+   double off[ 3 ];
+   double u;
+   double v;
+   int i;
+   int j;
+
+   for( j = 0; j < map->naxis; j++ ) off[ j ] = pix[ j ] - map->crpix[ j ];
+   if( sip ) {
+      u = off[ 0 ];
+      v = off[ 1 ];
+      off[ 0 ] += sip->a[ 0 ]*u*u + sip->a[ 1 ]*u*v + sip->a[ 2 ]*v*v;
+      off[ 1 ] += sip->b[ 0 ]*u*u + sip->b[ 1 ]*u*v + sip->b[ 2 ]*v*v;
+   }
+   for( i = 0; i < map->naxis; i++ ) {
+      world[ i ] = 0.0;
+      for( j = 0; j < map->naxis; j++ ) {
+         world[ i ] += map->cdelt[ i ]*map->pc[ i ][ j ]*off[ j ];
+      }
+   }
+}
+
+/* Read a header holding a CarMap, and check the positions of the corners and
+   the middle of the image, and that each goes back to the same pixel. "sip"
+   describes any SIP distortion, and is NULL if there is none. A corner is not
+   checked if "middle" is set. Returns the FrameSet, or NULL if it was not
+   read. */
+static AstFrameSet *checkcarmap( AstFitsChan *fc, const CarMap *map,
+                                 const CarSip *sip, const char *alt, int middle,
+                                 const char *what, int *status ) {
+   AstFrameSet *fs;
+   char msg[ 400 ];
+   double back[ 3 ];
+   double diff;
+   double got[ 3 ];
+   double pix[ 3 ];
+   double want[ 3 ];
+   int bad;
+   int i;
+   int icorner;
+   int j;
+
+   if( *status != 0 ) return NULL;
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs ) {
+      if( !astOK ) astClearStatus;
+      snprintf( msg, sizeof msg, "%s: the header could not be read", what );
+      stopit( 1170, msg, status );
+      return NULL;
+   }
+   if( alt[ 0 ] && !selectalternate( fs, status ) ) return NULL;
+
+/* The last position is the middle of the image. */
+   for( icorner = middle ? 8 : 0; icorner <= 8 && *status == 0; icorner++ ) {
+      for( j = 0; j < map->naxis; j++ ) {
+         pix[ j ] = ( icorner == 8 ) ? 0.5*( map->dim[ j ] + 1.0 ) :
+                    ( icorner >> j ) & 1 ? map->dim[ j ] : 1.0;
+      }
+      astTranN( fs, 1, map->naxis, 1, pix, 1, map->naxis, 1, got );
+      astTranN( fs, 1, map->naxis, 1, got, 0, map->naxis, 1, back );
+
+      carposition( map, sip, pix, want );
+
+      bad = !astOK;
+      for( i = 0; i < map->naxis; i++ ) {
+         if( i == map->ilon ) {
+            diff = remainder( got[ i ]*AST__DR2D - 30.0 - want[ i ], 360.0 );
+         } else if( i == map->ilat ) {
+            diff = got[ i ]*AST__DR2D - want[ i ];
+         } else {
+            diff = ( got[ i ] - 1.4E9 - want[ i ] )*1.0E-6;
+         }
+         if( !( fabs( diff ) < 1.0E-9 ) ) bad = 1;
+         if( !( fabs( back[ i ] - pix[ i ] ) < ( sip ? sip->tol : 1.0E-7 ) ) ) {
+            bad = 2;
+         }
+         if( bad ) {
+            snprintf( msg, sizeof msg, "%s: at position %d, axis %d is wrong "
+                      "by %.6g, and the pixel comes back as %.6g, not %.6g",
+                      what, icorner, i + 1, diff, back[ i ], pix[ i ] );
+            stopit( 1170 + bad, msg, status );
+         }
+      }
+   }
+   return fs;
+}
+
+/* Read a header holding a CarMap of the whole sky, whose middle is an odd
+   number of half turns from the reference point, and check that the projection
+   covers the half of the map which is nearer to the reference pixel. "axis" is
+   the pixel axis that is parallel to the equator. */
+static void checkcarhalf( AstFitsChan *fc, const CarMap *map, const char *alt,
+                          int axis, const char *what, int *status ) {
+   AstFrameSet *fs;
+   char msg[ 400 ];
+   const double mid = 0.5*( map->dim[ axis ] + 1.0 );
+   const int first = ( map->crpix[ axis ] < mid );
+   double back[ 2 ];
+   double got[ 2 ];
+   double pix[ 2 ];
+   double want[ 2 ];
+   int bad;
+   int half;
+
+   if( *status != 0 ) return;
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs ) {
+      if( !astOK ) astClearStatus;
+      snprintf( msg, sizeof msg, "%s: the header could not be read", what );
+      stopit( 1170, msg, status );
+      return;
+   }
+   if( alt[ 0 ] && !selectalternate( fs, status ) ) return;
+
+   for( half = 0; half < 2 && *status == 0; half++ ) {
+      pix[ 1 - axis ] = 20.0;
+      pix[ axis ] = ( half ? 1.5 : 0.5 )*mid;
+      astTranN( fs, 1, 2, 1, pix, 1, 2, 1, got );
+      carposition( map, NULL, pix, want );
+      if( half != first ) {
+         astTranN( fs, 1, 2, 1, got, 0, 2, 1, back );
+         bad = !( fabs( remainder( got[ map->ilon ]*AST__DR2D - 30.0 -
+                                   want[ map->ilon ], 360.0 ) ) < 1.0E-9 ) ||
+               !( fabs( got[ map->ilat ]*AST__DR2D -
+                        want[ map->ilat ] ) < 1.0E-9 ) ||
+               !( fabs( back[ 0 ] - pix[ 0 ] ) < 1.0E-7 ) ||
+               !( fabs( back[ 1 ] - pix[ 1 ] ) < 1.0E-7 );
+      } else {
+         bad = ( got[ map->ilon ] != AST__BAD );
+      }
+      if( bad || !astOK ) {
+         snprintf( msg, sizeof msg, "%s: the %s half of the map is %s", what,
+                   half ? "second" : "first", ( half == first ) ?
+                   "defined" : "wrong or undefined" );
+         stopit( 1177, msg, status );
+      }
+   }
+}
+
+/* Write a FrameSet, read from the header of a CarMap, as a FITS-WCS header, and
+   read that header again. The sky axes must be the first two. They are
+   exchanged while the FrameSet is written if "exchange" is set, and may be in
+   either order in the new header. Returns 0 if the FrameSet could not be
+   written, 1 if the new header gives the same positions to the corners of the
+   image, or leaves the same corners undefined, and -1 if it does not. */
+static int rewritecar( AstFrameSet *fs, const CarMap *map, int exchange,
+                       double fitstol ) {
+   const int order[ 3 ] = { 2, 1, 3 };
+   AstFitsChan *fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+   AstFrameSet *back;
+   char *ctype;
+   char key[ 20 ];
+   double diff;
+   double got[ 3 ];
+   double pix[ 3 ];
+   double want[ 3 ];
+   int i;
+   int icorner;
+   int nwrite;
+   int swapped;
+
+   astSetD( fc, "FitsTol", fitstol );
+   for( i = 0; i < map->naxis; i++ ) {
+      snprintf( key, sizeof key, "NAXIS%d", i + 1 );
+      astSetFitsI( fc, key, map->dim[ i ], " ", 0 );
+   }
+   if( exchange ) astPermAxes( fs, order );
+   nwrite = astWrite( fc, fs );
+   if( exchange ) astPermAxes( fs, order );
+   if( nwrite != 1 || !astGetFitsS( fc, "CTYPE1", &ctype ) ) return 0;
+   swapped = strncmp( ctype, map->ilon ? "GLAT" : "GLON", 4 ) ? 1 : 0;
+
+   astClear( fc, "Card" );
+   back = astRead( fc );
+   if( !back ) return -1;
+   for( icorner = 0; icorner < 8; icorner++ ) {
+      for( i = 0; i < map->naxis; i++ ) {
+         pix[ i ] = ( icorner >> i ) & 1 ? map->dim[ i ] : 1.0;
+      }
+      astTranN( fs, 1, map->naxis, 1, pix, 1, map->naxis, 1, want );
+      astTranN( back, 1, map->naxis, 1, pix, 1, map->naxis, 1, got );
+      if( !astOK ) return -1;
+      for( i = 0; i < map->naxis; i++ ) {
+         const double value = got[ ( swapped && i < 2 ) ? 1 - i : i ];
+         if( value == AST__BAD && want[ i ] == AST__BAD ) continue;
+         if( value == AST__BAD || want[ i ] == AST__BAD ) return -1;
+         diff = value - want[ i ];
+         if( i == map->ilon ) diff = remainder( diff, 2.0*AST__DPI );
+         if( i != map->ilon && i != map->ilat ) diff *= 1.0E-6;
+         if( !( fabs( diff ) <= 1.0E-6 ) ) return -1;
+      }
+   }
+   return 1;
+}
+
+/* Check that a CAR map is put in the right place wherever its reference
+   pixel is, and that positions on the sky go back to the right pixel. The
+   projection only covers native longitudes, which are measured from the
+   reference point, between -180 and +180 degrees. So astRead must move the
+   reference pixel of a map that is outside this range by a number of turns. */
+static void testcarturns( int *status ) {
+   static const CarMap maps[] = {
+      { "inside the range", 2, 0, 1, { 100, 80 }, { 1000.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "one turn away", 2, 0, 1, { 100, 80 }, { 2100.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "two turns away", 2, 0, 1, { 100, 80 }, { -6500.5, 40.5 },
+        { -0.1, 0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "rotated", 2, 0, 1, { 100, 80 }, { -1681.5, 1040.5 }, { -0.1, 0.1 },
+        { { 0.866025403784439, -0.5 }, { 0.5, 0.866025403784439 } } },
+/* The number of pixels to the reference pixel along the first axis is more
+   than half a turn, but the difference in longitude is not. */
+      { "rotated, inside the range", 2, 0, 1, { 100, 80 }, { -1828.3, 33.9 },
+        { -0.1, 0.1 }, { { 0.90630778703665, -0.422618261740699 },
+                         { 0.422618261740699, 0.90630778703665 } } },
+      { "rotated, of unknown size", 2, 0, 1, { 0, 0 }, { -1681.5, 1040.5 },
+        { -0.1, 0.1 }, { { 0.866025403784439, -0.5 },
+                         { 0.5, 0.866025403784439 } } },
+      { "sheared", 2, 0, 1, { 100, 80 }, { -1900.5, 40.5 }, { 0.1, 0.1 },
+        { { 1, 0 }, { 0.02, 1 } } },
+      { "transposed", 2, 0, 1, { 100, 80 }, { -50.5, 2090.5 }, { -0.1, 0.1 },
+        { { 0, 1 }, { 1, 0 } } },
+      { "latitude first", 2, 1, 0, { 100, 80 }, { 50.5, -2010.5 },
+        { 0.1, -0.1 }, { { 1, 0 }, { 0, 1 } } },
+      { "a cube", 3, 2, 0, { 20, 30, 40 }, { 366.5, 15.5, -1998.5 },
+        { 0.1, 1.0E4, -0.1 }, { { 0.984807753012208, 0, 0.17364817766693 },
+                                { 0.5, 1, 0.25 },
+                                { -0.17364817766693, 0,
+                                  0.984807753012208 } } },
+      { "with a frequency axis", 3, 0, 1, { 100, 80, 40 },
+        { 2100.5, 40.5, 1 }, { -0.1, 0.1, 1.0E4 },
+        { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } } };
+/* Maps with large pixels, whose middle is just inside and just outside the
+   range, by less than half a pixel. The last two are only outside by a
+   thousandth of a pixel. */
+   static const CarMap edges[] = {
+      { "middle at +179.7", 2, 0, 1, { 10, 10 }, { -174.2, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at +180.3", 2, 0, 1, { 10, 10 }, { -174.8, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -179.7", 2, 0, 1, { 10, 10 }, { 185.2, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -180.3", 2, 0, 1, { 10, 10 }, { 185.8, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at +180.001", 2, 0, 1, { 10, 10 }, { -174.501, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } },
+      { "middle at -180.001", 2, 0, 1, { 10, 10 }, { 185.501, 5.5 }, { 1, 1 },
+        { { 1, 0 }, { 0, 1 } } } };
+/* A map with two corners outside the range. */
+   static const CarMap partial = { "partly outside the range", 2, 0, 1,
+      { 100, 80 }, { 1566.0444566227, -834.5 }, { -0.1, 0.1 },
+      { { 0.866025403784439, -0.5 }, { 0.5, 0.866025403784439 } } };
+/* A map of the whole sky with an extra column at each end, so that the first
+   pixel is outside the range. */
+   static const CarMap extra = { "whole sky", 2, 0, 1, { 722, 362 },
+      { 361.5, 181.5 }, { -0.5, 0.5 }, { { 1, 0 }, { 0, 1 } } };
+/* An image of 4000 x 3000 pixels of 1.2 arc-seconds. */
+   static const CarMap mosaic = { "mosaic", 2, 0, 1, { 4000, 3000 },
+      { 2300.5, 1500.5 }, { -1.0/3000.0, 1.0/3000.0 }, { { 1, 0 }, { 0, 1 } } };
+   static const struct { const char *name; double unit; } units[] = {
+      { "deg", 1.0 }, { "arcsec", 1.0/3600.0 }, { "rad", AST__DR2D } };
+   static const char forms[] = "PCUNO";
+/* The inverse of a distortion is a polynomial which AST fits near to the
+   reference pixel, so it is not accurate at a distance if the coefficients are
+   large. But the error is much less than one turn, which is 3600 pixels. */
+   static const CarSip sips[] = {
+      { "no", 0, { 0, 0, 0 }, { 0, 0, 0 }, 1.0E-7 },
+      { "zero", 1, { 0, 0, 0 }, { 0, 0, 0 }, 1.0E-7 },
+      { "small", 1, { 1.0E-9, 0, 0 }, { 0, -1.0E-9, 1.0E-9 }, 0.1 },
+      { "large", 1, { -1.0E-5, -2.0E-5, 3.0E-5 }, { 1.0E-5, 1.0E-5, -1.0E-5 },
+        100.0 } };
+/* Distortions which move the middle of the image from 175 to 190.3 degrees,
+   and from 205 to 167.2 degrees. */
+   static const struct { double crpix; CarSip sip; } across[] = {
+      { 1800.5, { "outward", 1, { -5.0E-5, 0, 0 }, { 0, 1.0E-6, 0 }, 100.0 } },
+      { 2100.5, { "inward", 1, { 9.0E-5, 0, 0 }, { 0, 1.0E-6, 0 }, 100.0 } } };
+/* Other latitudes of the reference point and positions of the native pole, in
+   degrees, and whether the sky axes are exchanged before the map is written.
+   AST__BAD means that there is no keyword. */
+   static const struct { double crval, lonpole, latpole; int exchange; }
+   poles[] = { { 0.0, 0.0, AST__BAD, 0 }, { 0.0, 180.0, AST__BAD, 0 },
+               { 10.0, AST__BAD, AST__BAD, 0 }, { -20.0, 150.0, -60.0, 0 },
+               { 0.0, AST__BAD, AST__BAD, 1 } };
+/* Shifts of origin, in degrees, that a SIP header cannot describe. */
+   static const struct { const char *proj; double shift; } shifts[] = {
+      { "CAR", 10.0 }, { "TAN", 360.0 } };
+/* Maps of the whole sky. The first two pixel sizes are exact in binary. For
+   the third, the middle of the map can be on either side of 180 degrees because
+   of rounding errors. The last is given to 12 digits, which puts the middle at
+   180.00000000009 degrees. */
+   static const struct { int size; double step; } skies[] = {
+      { 720, 0.5 }, { 768, 0.46875 }, { 678, 360.0/678.0 },
+      { 540, 0.666666666667 } };
+/* The number of whole turns between the reference point and the start of a map
+   of the whole sky. */
+   static const int starts[] = { 0, 1, 7, -1, -2 };
+   static const struct { double crpix, pv; } offsets[] = {
+      { 1050.5, 100.0 }, { -1949.5, 100.0 }, { -1949.5, 200.0 } };
+   static const char *const linear[] = { "NAXIS1  = 100", "NAXIS2  = 100",
+      "CTYPE1  = 'GLON-CAR'", "CTYPE2  = 'GLAT-CAR'", "CRPIX1  = 50.5",
+      "CRPIX2  = 50.5", "CRVAL1  = 120.0", "CRVAL2  = -45.0",
+      "CDELT1  = 0.005", "CDELT2  = 0.05", "CROTA2  = 40.0", NULL };
+   AstFitsChan *fc;
+   AstFrameSet *back;
+   AstFrameSet *fs;
+   CarMap map;
+   char key[ 20 ];
+   char what[ 200 ];
+   int i;
+   int iform;
+   int iunit;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+/* Every form of the matrix, in each unit, in the primary description and in
+   an alternate one beside a primary description that is inside the range.
+   There is no alternate version of PCiiijjj. */
+   for( i = 0; i < (int)( sizeof maps/sizeof maps[ 0 ] ); i++ ) {
+      for( iform = 0; forms[ iform ]; iform++ ) {
+         for( iunit = 0; iunit < 3; iunit++ ) {
+            snprintf( what, sizeof what, "CAR map %s, form %c, in %s",
+                      maps[ i ].what, forms[ iform ], units[ iunit ].name );
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, maps + i, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "" );
+            (void) checkcarmap( fc, maps + i, NULL, "", 0, what, status );
+
+            if( forms[ iform ] == 'O' ) continue;
+            strcat( what, ", alternate" );
+            map = maps[ i ];
+            map.crpix[ 0 ] = map.crpix[ 1 ] = map.crpix[ 2 ] = 1.0;
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarmap( fc, maps + i, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "A" );
+            (void) checkcarmap( fc, maps + i, NULL, "A", 0, what, status );
+         }
+      }
+   }
+
+/* The decision depends on the middle of the image. */
+   for( i = 0; i < (int)( sizeof edges/sizeof edges[ 0 ] ); i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, edges + i, 'P', "deg", 1.0, "" );
+      (void) checkcarmap( fc, edges + i, NULL, "", 1, edges[ i ].what, status );
+   }
+
+/* If the header does not give the size of the map, the reference pixel is taken
+   to be its middle, unless that makes the map more than one turn wide. */
+   for( iunit = 0; iunit < 3; iunit++ ) {
+      for( i = 0; i < 2; i++ ) {
+         const char *alt = i ? "A" : "";
+         fc = astFitsChan( NULL, NULL, " " );
+         if( i ) putcarmap( fc, maps, 'P', "deg", 1.0, "" );
+         putcarmap( fc, &extra, 'P', units[ iunit ].name, units[ iunit ].unit,
+                    alt );
+         astClear( fc, "Card" );
+         while( astFindFits( fc, "NAXIS%d", NULL, 0 ) ) astDelFits( fc );
+         snprintf( what, sizeof what, "CAR map of the whole sky, of unknown "
+                   "size, in %s%s", units[ iunit ].name,
+                   i ? ", alternate" : "" );
+         (void) checkcarmap( fc, &extra, NULL, alt, 1, what, status );
+      }
+   }
+
+/* The header of a mosaic after astropy has converted its CD matrix, with the
+   reference pixel at two distances from the image. */
+   map = mosaic;
+   for( i = 0; i < 2; i++ ) {
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &map, 'U', "deg", 1.0, "" );
+      (void) checkcarmap( fc, &map, NULL, "", 0, "mosaic", status );
+      map.crpix[ 0 ] = 7000.5;
+   }
+
+/* A rotation given by CROTA2. */
+   fc = astFitsChan( NULL, NULL, " " );
+   map = maps[ 3 ];
+   map.pc[ 0 ][ 1 ] = 0.5;
+   map.pc[ 1 ][ 0 ] = -0.5;
+   map.crpix[ 1 ] = -959.5;
+   putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "PC%d_%d", NULL, 0 ) ) astDelFits( fc );
+   astSetFitsF( fc, "CROTA2", 30.0, " ", 0 );
+   (void) checkcarmap( fc, &map, NULL, "", 0, "CAR map with CROTA2", status );
+
+/* The reference point has a native longitude of its own. The first map is
+   outside the range only because of this, and the second is inside it for the
+   same reason. */
+   for( i = 0; i < 3; i++ ) {
+      map = maps[ 1 ];
+      map.crpix[ 0 ] = offsets[ i ].crpix;
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+      astSetFitsF( fc, "PV1_0", 1.0, " ", 0 );
+      astSetFitsF( fc, "PV1_1", offsets[ i ].pv, " ", 0 );
+      astSetFitsF( fc, "PV1_2", 0.0, " ", 0 );
+      snprintf( what, sizeof what, "CAR map with CRPIX1=%g, PV1_1=%g",
+                offsets[ i ].crpix, offsets[ i ].pv );
+      (void) checkcarmap( fc, &map, NULL, "", 0, what, status );
+   }
+
+/* Maps with a SIP distortion. A header written from one must give the same
+   positions, whether or not the map had to be moved, and wherever the native
+   pole is. The maps near the limit are not written with other poles, because
+   they cross the limit if the distortion is left out. */
+   for( i = 0; i < (int)( sizeof maps/sizeof maps[ 0 ] ) + 2; i++ ) {
+      const int nmap = (int)( sizeof maps/sizeof maps[ 0 ] );
+      const int npole = (int)( sizeof poles/sizeof poles[ 0 ] );
+      int ipole;
+      int isip;
+      map = maps[ ( i < nmap ) ? i : 0 ];
+      if( i >= nmap ) {
+         map.what = "near the limit";
+         map.crpix[ 0 ] = across[ i - nmap ].crpix;
+      }
+      if( map.ilon > 1 || map.dim[ 0 ] == 0 ) continue;
+      for( isip = 0; isip < ( ( i < nmap ) ? 4 : 1 ); isip++ ) {
+         const CarSip *sip = ( i < nmap ) ? sips + isip :
+                                            &across[ i - nmap ].sip;
+         for( iform = 0; iform < 4; iform++ ) {
+            const char *alt = ( iform < 2 ) ? "" : "A";
+            fc = astFitsChan( NULL, NULL, " " );
+            if( alt[ 0 ] ) {
+               CarMap primary = map;
+               primary.crpix[ 0 ] = primary.crpix[ 1 ] = 1.0;
+               putcarmap( fc, &primary, 'P', "deg", 1.0, "" );
+            }
+            putcarmap( fc, &map, forms[ iform%2 ], "deg", 1.0, alt );
+            putcarsip( fc, &map, sip, alt );
+            snprintf( what, sizeof what, "CAR map %s, form %c%s, with %s SIP "
+                      "coefficients", map.what, forms[ iform%2 ], alt,
+                      sip->what );
+            fs = checkcarmap( fc, &map, sip, alt, 0, what, status );
+            if( !fs || alt[ 0 ] || *status != 0 ) continue;
+            if( rewritecar( fs, &map, 0, 0.1 ) != 1 ) {
+               strcat( what, ": not read back as it was written" );
+               stopit( 1173, what, status );
+            }
+         }
+
+         for( ipole = 0; ipole < npole && i < nmap && *status == 0; ipole++ ) {
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarsip( fc, &map, sip, "" );
+            if( poles[ ipole ].lonpole != AST__BAD ) {
+               putvalue( fc, "LONPOLE", "", poles[ ipole ].lonpole );
+            }
+            if( poles[ ipole ].latpole != AST__BAD ) {
+               putvalue( fc, "LATPOLE", "", poles[ ipole ].latpole );
+            }
+            snprintf( key, sizeof key, "CRVAL%d", map.ilat + 1 );
+            astClear( fc, "Card" );
+            if( astFindFits( fc, key, NULL, 0 ) ) {
+               astSetFitsF( fc, key, poles[ ipole ].crval, " ", 1 );
+            }
+            astClear( fc, "Card" );
+            fs = astRead( fc );
+            if( !fs || rewritecar( fs, &map, poles[ ipole ].exchange,
+                                   0.1 ) != 1 ) {
+               snprintf( what, sizeof what, "CAR map %s, with %s SIP "
+                         "coefficients and pole %d: not read back as it was "
+                         "written", map.what, sip->what, ipole );
+               stopit( 1180, what, status );
+            }
+         }
+      }
+   }
+
+/* If part of a map is undefined, it is written without its distortion as long
+   as that is less than the tolerance. */
+   fc = astFitsChan( NULL, NULL, " " );
+   putcarmap( fc, &partial, 'P', "deg", 1.0, "" );
+   putcarsip( fc, &partial, sips + 2, "" );
+   putvalue( fc, "LONPOLE", "", 0.0 );
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   if( !fs || rewritecar( fs, &partial, 0, 0.1 ) != 1 ) {
+      stopit( 1182, "a CAR map which is partly outside the range was not read "
+              "back as it was written", status );
+   }
+
+/* A SIP header cannot describe a distortion that is followed by a shift of
+   origin, unless the shift is a number of complete turns and the projection is
+   CAR. Insert a shift before the projection. */
+   for( i = 0; i < 2 && *status == 0; i++ ) {
+      const double shift[ 2 ] = { shifts[ i ].shift, 0.0 };
+      AstFrameSet *shifted;
+      AstMapping *full;
+      int iwc;
+      int j;
+      int sky;
+      fc = astFitsChan( NULL, NULL, "Iwc=1" );
+      putcarmap( fc, maps, 'P', "deg", 1.0, "" );
+      putcarsip( fc, maps, sips + 3, "" );
+      for( j = 0; j < 2; j++ ) {
+         snprintf( key, sizeof key, "CTYPE%d", j + 1 );
+         snprintf( what, sizeof what, "%s-%s-SIP", j ? "GLAT" : "GLON",
+                   shifts[ i ].proj );
+         astClear( fc, "Card" );
+         if( astFindFits( fc, key, NULL, 0 ) ) {
+            astSetFitsS( fc, key, what, " ", 1 );
+         }
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( !fs || astGetI( fs, "Nframe" ) != 3 ) {
+         snprintf( what, sizeof what, "a %s map with a SIP distortion was not "
+                   "read with its IWC Frame", shifts[ i ].proj );
+         stopit( 1181, what, status );
+         break;
+      }
+      iwc = strcmp( astGetC( astGetFrame( fs, 2 ), "Domain" ), "IWC" ) ? 3 : 2;
+      sky = 5 - iwc;
+      full = (AstMapping *) astCmpMap( astGetMapping( fs, AST__BASE, iwc ),
+                                       astShiftMap( 2, shift, " " ), 1, " " );
+      full = (AstMapping *) astCmpMap( full, astGetMapping( fs, iwc, sky ), 1,
+                                       " " );
+      shifted = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
+      astAddFrame( shifted, AST__BASE, full, astGetFrame( fs, sky ) );
+      if( rewritecar( shifted, maps, 0, 1.0E-5 ) == -1 ) {
+         snprintf( what, sizeof what, "a %s map with a shift of %g degrees "
+                   "after a SIP distortion was not read back as it was "
+                   "written", shifts[ i ].proj, shifts[ i ].shift );
+         stopit( 1179, what, status );
+      }
+   }
+
+/* A header may describe only the inverse of a distortion. If SipReplace is
+   zero, AST can then only convert sky positions to pixels. The position has a
+   latitude of 0.2 degrees, and is 205 degrees from the reference point. */
+   if( *status == 0 ) {
+      double lat = 0.2*AST__DD2R;
+      double lon = 235.0*AST__DD2R;
+      double xout = 0.0;
+      double yout = 0.0;
+      fc = astFitsChan( NULL, NULL, "SipReplace=0" );
+      putcarmap( fc, maps + 1, 'P', "deg", 1.0, "" );
+      putcarsip( fc, maps + 1, sips, "" );
+      astSetFitsI( fc, "AP_ORDER", 2, " ", 0 );
+      astSetFitsI( fc, "BP_ORDER", 2, " ", 0 );
+      astSetFitsF( fc, "AP_2_0", 1.0E-6, " ", 0 );
+      astSetFitsF( fc, "AP_0_2", 0.0, " ", 0 );
+      astSetFitsF( fc, "BP_1_1", 1.0E-6, " ", 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( fs ) astTran2( fs, 1, &lon, &lat, 0, &xout, &yout );
+      if( !fs || !astOK ||
+          !( fabs( xout - 50.5 - 2050.0*2050.0E-6 ) < 1.0E-7 ) ||
+          !( fabs( yout - 42.5 + 2.0*2050.0E-6 ) < 1.0E-7 ) ) {
+         snprintf( what, sizeof what, "a CAR map with only the inverse of a "
+                   "SIP distortion gives pixel (%.10g,%.10g)", xout, yout );
+         stopit( 1178, what, status );
+      }
+   }
+
+/* Maps of the whole sky, whose middle is an odd number of half turns from the
+   reference point. */
+   for( i = 0; i < 80; i++ ) {
+      const int size = skies[ i & 3 ].size;
+      const int axis = ( i >> 2 ) & 1;
+      const int start = starts[ i >> 4 ];
+      const double step = skies[ i & 3 ].step*( ( i & 8 ) ? 1.0 : -1.0 );
+      const CarMap whole = { "", 2, 0, 1,
+         { axis ? 100 : size, axis ? size : 100 },
+         { axis ? 50.5 : 0.5 - start*size,
+           axis ? 0.5 - start*size : 50.5 }, { step, fabs( step ) },
+         { { !axis, axis }, { axis, !axis } } };
+      for( iform = 0; forms[ iform ]; iform++ ) {
+         for( iunit = 0; iunit < 3; iunit++ ) {
+            snprintf( what, sizeof what, "whole sky from turn %d, %d pixels "
+                      "of %g deg on axis %d, form %c, in %s", start, size,
+                      step, axis + 1, forms[ iform ], units[ iunit ].name );
+            fc = astFitsChan( NULL, NULL, " " );
+            putcarmap( fc, &whole, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "" );
+            checkcarhalf( fc, &whole, "", axis, what, status );
+
+            if( forms[ iform ] == 'O' ) continue;
+            strcat( what, ", alternate" );
+            fc = astFitsChan( NULL, NULL, " " );
+            map = whole;
+            map.crpix[ 0 ] = map.crpix[ 1 ] = 50.0;
+            putcarmap( fc, &map, 'P', "deg", 1.0, "" );
+            putcarmap( fc, &whole, forms[ iform ], units[ iunit ].name,
+                       units[ iunit ].unit, "A" );
+            checkcarhalf( fc, &whole, "A", axis, what, status );
+         }
+      }
+
+/* A distortion with coefficients that are zero makes no difference. */
+      fc = astFitsChan( NULL, NULL, " " );
+      putcarmap( fc, &whole, 'P', "deg", 1.0, "" );
+      putcarsip( fc, &whole, sips + 1, "" );
+      snprintf( what, sizeof what, "whole sky from turn %d, %d pixels of %g "
+                "deg on axis %d, with SIP", start, size, step, axis + 1 );
+      checkcarhalf( fc, &whole, "", axis, what, status );
+   }
+
+/* If CarLin is set, the longitude is not limited to one turn. */
+   if( *status == 0 ) {
+      double lat = 0.0;
+      double lon = 0.0;
+      double xin = 50.5;
+      double yin = 40.5;
+      fc = astFitsChan( NULL, NULL, "CarLin=1" );
+      putcarmap( fc, maps + 1, 'P', "deg", 1.0, "" );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      if( fs ) astTran2( fs, 1, &xin, &yin, 1, &lon, &lat );
+      if( !fs || !astOK || !( fabs( lon*AST__DR2D - 235.0 ) < 1.0E-9 ) ) {
+         snprintf( what, sizeof what, "a CAR map read with CarLin set is at "
+                   "longitude %.10g, not 235", lon*AST__DR2D );
+         stopit( 1174, what, status );
+      }
+   }
+
+/* A linear map is written with a CAR projection, which must have its reference
+   point on the equator and so may put it a long way from the image. */
+   if( *status == 0 ) {
+      fc = astFitsChan( NULL, NULL, "CarLin=1" );
+      for( i = 0; linear[ i ]; i++ ) astPutFits( fc, linear[ i ], 0 );
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+      astSetFitsI( fc, "NAXIS1", 100, " ", 0 );
+      astSetFitsI( fc, "NAXIS2", 100, " ", 0 );
+      if( !fs || astWrite( fc, fs ) != 1 ) {
+         stopit( 1175, "a linear map could not be written", status );
+      } else {
+         astClear( fc, "Card" );
+         back = astRead( fc );
+         if( !back || !( maxsep( back, fs ) <= 1.0E-10 ) ) {
+            stopit( 1176, "a linear map was not read back as it was written",
+                    status );
+         }
+      }
+   }
+
+   astEnd;
 }
 
 /* A Channel that writes to and reads from this list of lines. */
@@ -2789,6 +4880,16 @@ int main( void ) {
    testfloatsign( status );
    testeclipticequinox( status );
    testpaddedtimesys( status );
+   testblankdates( status );
+   testepochkeywords( status );
+   testdatewriteback( status );
+   testdatemidnight( status );
+   testcelestialunits( status );
+   testtabunits( status );
+   testunitsoverwritten( status );
+   testunknownsystems( status );
+   testskyreforder( status );
+   testcarturns( status );
    testemptykeepsattributes( status );
    testdumpload( status );
    testremovealltables( status );

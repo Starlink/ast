@@ -7263,6 +7263,11 @@ coordinate systems. Because these are represented in AST by SkyFrames
 Domain value for a SkyFrame is SKY. Since there is only one sky, you
 probably won't need to change this very often.
 
+\item[BODY]\mbox{}\\
+Identifies the domain used to describe positions on the surface of a body in the solar system, such as the Sun, the Moon or a planet.
+The AST BodyFrame (\secref{ss:solarsystem}) class describes positions within this domain.
+The default Domain value for a BodyFrame is BODY, and not SKY, because these positions are not directions on the sky.
+
 \item[SPECTRUM]\mbox{}\\
 Identifies the domain used to describe positions within an
 electro-magnetic spectrum. The AST SpecFrame (\secref{ss:specframes})
@@ -9251,6 +9256,1544 @@ Note that it does no harm to assign values to qualifying attributes
 which are not relevant to the main System or TimeScale value. Any such
 values are stored, but are not used unless the System and/or TimeScale
 value is later set so that they become relevant.
+
+\cleardoublepage
+\section{\xlabel{ss_solarsystem}\label{ss:solarsystem}Solar and Planetary Coordinate Systems (BodyFrames)}
+
+Images of the Sun use their own coordinate systems, which depend on where the observer was.
+This section describes these systems, and how to convert between them and the other celestial coordinate systems supported by the SkyFrame (\secref{ss:skyframes}).
+It also describes the BodyFrame, which represents positions on the surface of the Sun, the Moon, a planet or any other body in the solar system.
+It shows how to find the position on the Sun that is seen in each pixel of an image, and how to use maps of the Moon and planets.
+
+\subsection{\label{ss:directionsandpositions}Directions and Positions}
+
+A SkyFrame describes a direction.
+Its two axis values give the longitude and latitude of the line of sight from an observer to a source, but not the distance to the source.
+Most sources are so far away that they are seen in almost the same direction from anywhere in the solar system, so for most celestial coordinate systems it does not matter where the observer is.
+
+The Sun is different.
+Two observers in different parts of the solar system see it against different stars, and each of them sees a different side of it.
+For this reason, solar images usually give directions relative to the centre of the Sun, as seen by the observer who took the image.
+Coordinates of this kind are called \emph{helioprojective} coordinates.
+A SkyFrame supports two such systems, which are selected using its System attribute:
+
+\begin{quote}
+\begin{description}
+
+\item[HPC]\mbox{}\\
+Helioprojective-Cartesian coordinates.
+The longitude and latitude are the angles to the west and to the north of the centre of the Sun, where north is the direction of the north pole of the Sun.
+They are normally less than a degree, and are formatted in arc-seconds by default.
+As for any other SkyFrame, the axis values themselves are in radians.
+
+\item[HPR]\mbox{}\\
+Helioprojective-Radial coordinates.
+These give the same directions in polar form.
+The longitude is the position angle around the centre of the Sun, measured from north through east, and the latitude is the angular distance from the centre of the Sun, less 90 degrees.
+
+\end{description}
+\end{quote}
+
+Converting helioprojective coordinates to a system such as ICRS adds back the direction of the centre of the Sun, and the orientation of its north pole, as they were seen by the observer.
+AST can only calculate these if it knows the date of the observation and the position of the observer.
+So a helioprojective SkyFrame should always have a value for its Epoch attribute, and for the attributes that describe the observer (\secref{ss:solarobserver}).
+
+Because it holds a direction, a SkyFrame does not say which point on the Sun is seen.
+The same spot on the surface of the Sun has different helioprojective coordinates for each observer.
+
+A BodyFrame describes a position instead.
+Its two axis values give a longitude and a latitude on the surface of a body, in the same way as those that describe a place on the Earth.
+On the Sun these are called \emph{heliographic} coordinates.
+They are the same for every observer.
+
+So use a SkyFrame to say in which direction something is seen, and a BodyFrame to say where it is on the Sun or on another body.
+Only a SkyFrame can describe things that are seen beside the Sun and not on it, such as its outer atmosphere (the \emph{corona}), planets and stars.
+For the Sun, AST can convert between the two if it knows the date of the observation and the position of the observer (\secref{ss:positionsonthesun}).
+It cannot do this for any other body.
+
+\subsection{\label{ss:solarimages}Solar Images}
+
+The FITS header of a solar image normally describes helioprojective coordinates using CTYPE values that begin with ``HPLN'' and ``HPLT''.
+Here is an example, for an image from a spacecraft:
+
+\small
+\begin{terminalv}
+NAXIS   = 2
+NAXIS1  = 1024
+NAXIS2  = 1024
+CTYPE1  = 'HPLN-TAN'
+CTYPE2  = 'HPLT-TAN'
+CUNIT1  = 'arcsec'
+CUNIT2  = 'arcsec'
+CRPIX1  = 512.5
+CRPIX2  = 512.5
+CRVAL1  = 0.0
+CRVAL2  = 0.0
+CDELT1  = 3.75
+CDELT2  = 3.75
+DATE-AVG= '2022-10-24T19:47:33'
+DSUN_OBS= 9.3489464E10
+HGLN_OBS= -21.8
+HGLT_OBS= 3.5
+\end{terminalv}
+\normalsize
+
+The last three keywords give the position of the spacecraft (see \secref{ss:solarobserver}).
+If you read this header as described in \secref{ss:howtoreadwcs}, you obtain a FrameSet whose current Frame is a SkyFrame with a System value of ``HPC'', in which the date and the observer have already been set.
+You can then use it in the same way as any other calibration.
+For instance, this finds the helioprojective coordinates of a pixel, and then its right ascension and declination:
+
+c+
+\small
+\begin{terminalv}
+const char *xtext, *ytext;
+double x, y, xw, yw;
+
+...
+
+/* Find the helioprojective coordinates of the pixel. */
+x = 592.5;
+y = 392.5;
+astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( wcsinfo, 1, xw );
+ytext = astFormat( wcsinfo, 2, yw );
+
+...
+
+/* Change the calibration to ICRS, and transform the pixel again. */
+astSet( wcsinfo, "System=ICRS" );
+astTran2( wcsinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( wcsinfo, 1, xw );
+ytext = astFormat( wcsinfo, 2, yw );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CHARACTER * ( 20 ) XTEXT, YTEXT
+      DOUBLE PRECISION X( 1 ), Y( 1 ), XW( 1 ), YW( 1 )
+
+      ...
+
+*  Find the helioprojective coordinates of the pixel.
+      X( 1 ) = 592.5D0
+      Y( 1 ) = 392.5D0
+      CALL AST_TRAN2( WCSINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( WCSINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( WCSINFO, 2, YW( 1 ), STATUS )
+
+      ...
+
+*  Change the calibration to ICRS, and transform the pixel again.
+      CALL AST_SET( WCSINFO, 'System=ICRS', STATUS )
+      CALL AST_TRAN2( WCSINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( WCSINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( WCSINFO, 2, YW( 1 ), STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The first pair of strings is ``300.00'' and ``-450.00'', since the pixel is 300 arc-seconds to the west and 450 arc-seconds to the south of the centre of the Sun.
+The second is ``12:39:17.6'' and ``-0:56:53'', which is the direction in which the spacecraft saw it.
+
+Two solar images are aligned in the way described in \secref{ss:registeringimages}.
+If the calibrations of the images are
+c+
+``wcsinfo1'' and ``wcsinfo2'',
+c-
+f+
+WCSINFO1 and WCSINFO2,
+f-
+the following finds the pixel in the second image that corresponds to a given pixel in the first:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Make the pixel coordinates of each image current. */
+astInvert( wcsinfo1 );
+astInvert( wcsinfo2 );
+
+/* Align the images on the sky, and transform a position. */
+cvt = astConvert( wcsinfo1, wcsinfo2, "SKY" );
+if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Make the pixel coordinates of each image current.
+      CALL AST_INVERT( WCSINFO1, STATUS )
+      CALL AST_INVERT( WCSINFO2, STATUS )
+
+*  Align the images on the sky, and transform a position.
+      CVT = AST_CONVERT( WCSINFO1, WCSINFO2, 'SKY', STATUS )
+      IF( CVT .NE. AST__NULL ) THEN
+         CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+If the images are cubes that also have a spectral axis, the Domain of their calibrations is ``SKY-SPECTRUM'', so give that name in the list instead of ``SKY''.
+c+
+Positions then have three values, so transform them with astTranN.
+c-
+f+
+Positions then have three values, so transform them with AST\_TRANN.
+f-
+
+When both calibrations are helioprojective, the images are aligned so that positions with the same offset from the centre of the Sun match, whatever the dates of the images and the positions of the observers.
+This is usually what is needed for two images taken at the same time from the Earth, or from close to it.
+The offsets seen from the centre of the Earth differ by less than 0.3 arc-seconds from those seen by an observer as far out as geosynchronous orbit, and by about 10 arc-seconds from those seen at the L1 point between the Earth and the Sun.
+No allowance is made for the rotation of the Sun between the two dates.
+
+To align two images by their direction on the sky instead, set the AlignSystem attribute of both calibrations at the start of this example, before they are inverted:
+
+c+
+\small
+\begin{terminalv}
+astSet( wcsinfo1, "AlignSystem=ICRS" );
+astSet( wcsinfo2, "AlignSystem=ICRS" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( WCSINFO1, 'AlignSystem=ICRS', STATUS )
+      CALL AST_SET( WCSINFO2, 'AlignSystem=ICRS', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The images of the Sun then only overlap if the Sun was in the same direction for both observers.
+It moves by about a degree each day as seen from the Earth.
+
+\subsection{\label{ss:solarobserver}The Position of the Observer}
+
+AST takes the position of the observer from the first of the following that applies:
+
+\begin{enumerate}
+
+\item If any of the SunObsLon, SunObsLat and SunObsDist attributes has been set, the position is given by these three attributes.
+They describe the position relative to the Sun, so they can be used for a spacecraft anywhere in the solar system.
+Any that has not been set takes its default value, which is zero for SunObsLon and SunObsLat, and one astronomical unit for SunObsDist.
+
+\item If both ObsLon and ObsLat have been set, the observer is at the position on the Earth given by ObsLon, ObsLat and ObsAlt.
+
+\item Otherwise, the observer is at the centre of the Earth.
+
+\end{enumerate}
+
+SunObsLon and SunObsLat are \emph{Stonyhurst heliographic} coordinates, in degrees.
+These are a longitude and latitude on the Sun.
+Latitude is measured from the solar equator, and longitude from the meridian that faces the Earth, increasing towards the west limb as seen from the Earth.
+So the Earth itself is always at a longitude of zero.
+SunObsDist is the distance from the centre of the Sun to the observer, in metres.
+It does not affect conversions between celestial coordinate systems, so it can be left unset if it is not known.
+
+When a FITS header is read, these attributes are set from the keywords listed in \secref{ss:fitswcssolar}, and ObsLon, ObsLat and ObsAlt from the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
+If the header does not say where the observer was, but you know, set the attributes in the FrameSet as soon as you have read it, before converting it to another system:
+
+c+
+\small
+\begin{terminalv}
+astSet( wcsinfo, "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+astSet( wcsinfo, "System=ICRS" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( WCSINFO, 'SunObsLon=-21.8, SunObsLat=3.5, '//
+     :              'SunObsDist=9.3489464E10', STATUS )
+      CALL AST_SET( WCSINFO, 'System=ICRS', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The attributes can also be given when a SkyFrame is created.
+This finds the conversion from the helioprojective coordinates seen by the same spacecraft to ICRS, without using a header:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+AstSkyFrame *hpc, *icrs;
+
+...
+
+hpc = astSkyFrame( "System=HPC, Epoch=MJD 59876.825488,"
+                   "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+icrs = astSkyFrame( "System=ICRS" );
+cvt = astConvert( hpc, icrs, "" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT, HPC, ICRS
+
+      ...
+
+      HPC = AST_SKYFRAME( 'System=HPC, Epoch=MJD 59876.825488, '//
+     :                    'SunObsLon=-21.8, SunObsLat=3.5, '//
+     :                    'SunObsDist=9.3489464E10', STATUS )
+      ICRS = AST_SKYFRAME( 'System=ICRS', STATUS )
+      CVT = AST_CONVERT( HPC, ICRS, ' ', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+Note that the Epoch attribute is in the TDB time scale, whereas the dates in FITS headers are normally in UTC.
+The conversion is done for you when a header is read.
+
+\subsection{The BodyFrame Model}
+
+A BodyFrame is a specialised form of SkyFrame (\secref{ss:skyframes}), so it is also a Frame (\secref{ss:frames}) and a Mapping (\secref{ss:mappings}), and it inherits the properties and behaviour of all of these.
+When used as a Mapping, it implements a unit transformation, exactly like a basic Frame (\secref{ss:frameasmapping}).
+
+When used as a Frame, a BodyFrame represents positions on the surface of a body in the solar system.
+The Body attribute holds the name of the body, which is the Sun by default.
+Any name can be given.
+AST knows the shapes of the Sun, the Moon and the planets, and the conventions that are used for them and for most of the larger moons of the other planets.
+Positions on one body cannot be converted to positions on another.
+
+Like a SkyFrame, a BodyFrame has two axes, which are a longitude and a latitude in radians, and distances are measured along great circles.
+But its positions are not directions on the sky, so the default value of its Domain attribute is ``BODY'' and not ``SKY''.
+
+Latitude is measured from the equator of the body, and is positive to the north.
+Most bodies are slightly flattened by their rotation, so there are two ways to measure it, which are selected using the LatType attribute:
+
+\begin{quote}
+\begin{description}
+
+\item[Centric]\mbox{}\\
+Planetocentric latitude, which is the default.
+This is the angle at the centre of the body between the point and the equator.
+
+\item[Graphic]\mbox{}\\
+Planetographic latitude.
+This is the angle between the plane of the equator and the line that is perpendicular to the surface at the point.
+The latitudes on maps of the Earth are of this type.
+
+\end{description}
+\end{quote}
+
+The two types are the same at the equator and at the poles.
+Between these they differ by up to 0.34 degrees on Mars, which is 20 kilometres on the surface, and by up to 3.84 degrees on Jupiter.
+AST converts one to the other using the radii of the body, which are given by the RadiusA, RadiusB and RadiusC attributes and have default values for the Sun, the Moon and the planets.
+For any other body, set the radii before you convert latitudes.
+
+Longitude can increase to the east or to the west, as given by the LonDir attribute.
+When a body is seen from the outside with its north pole at the top, east on its surface is to the right.
+The default value of LonDir depends on the body and on the type of latitude (see \secref{ss:planetarymaps}).
+
+The System attribute selects the meridian from which longitude is measured.
+Bodies other than the Sun have only one system, which is called ``FIXED'' because the meridian is fixed to the surface.
+
+The Sun is taken to be a sphere, so both types of latitude are the same, and its longitudes increase to the east, which is the direction in which it rotates.
+As seen from the Earth with north at the top, this is from left to right.
+The right hand edge of the disc is nevertheless known as the west limb, because it is on the west side of the Sun on the sky.
+There is no landmark on the Sun from which to measure longitude, like the one at Greenwich on the Earth.
+Two systems are in common use, and are selected using the System attribute:
+
+\begin{quote}
+\begin{description}
+
+\item[FIXED]\mbox{}\\
+Carrington longitude, which is the default.
+The zero of longitude rotates with the Sun, so a feature such as a sunspot keeps nearly the same longitude from one day to the next.
+This system is used for maps of the whole Sun, and to compare images taken on different dates.
+Longitudes are normally between 0 and 360 degrees.
+``CARRINGTON'' is accepted as another name for this system.
+
+\item[STONYHURST]\mbox{}\\
+Stonyhurst longitude.
+The zero of longitude is the meridian that faces the Earth, so the longitude shows where a feature is on the side of the Sun that is seen from the Earth.
+It increases by about 13.2 degrees each day, as the rotation of the Sun carries the feature across the disc.
+Longitudes are normally between -180 and 180 degrees.
+
+\end{description}
+\end{quote}
+
+A latitude is the same in both systems.
+A longitude that is found using a Mapping can be a whole turn away from the range given above.
+c+
+Use astNorm to put it into that range.
+c-
+f+
+Use AST\_NORM to put it into that range.
+f-
+
+\subsection{Creating a BodyFrame}
+
+The BodyFrame constructor function is particularly simple and a BodyFrame with default attributes is created as follows:
+
+c+
+\small
+\begin{terminalv}
+#include "star/ast.h"
+AstBodyFrame *bodyframe;
+
+...
+
+bodyframe = astBodyFrame( "" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INCLUDE 'AST_PAR'
+      INTEGER BODYFRAME, STATUS
+
+      STATUS = 0
+
+      ...
+
+      BODYFRAME = AST_BODYFRAME( ' ', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+Such a BodyFrame would represent Carrington longitude and latitude on the Sun.
+To describe another body, set the Body attribute, and LatType if the latitudes are planetographic, for instance with ``Body=Mars, LatType=Graphic''.
+
+The date of the observation is needed to convert between the two systems that are used on the Sun, because the Sun rotates.
+It is given by the Epoch attribute, and is the date on which the light from the Sun reached the observer.
+The light left the Sun some minutes earlier, so the distance of the observer is needed as well.
+It is given by the attributes described in \secref{ss:solarobserver}.
+Set all of these when the BodyFrame is created, if you want to change its System later.
+For example, this finds the Stonyhurst longitude that a feature at a Carrington longitude of 173.2 degrees and a latitude of -13.5 degrees had when the spacecraft took the image in \secref{ss:solarimages}:
+
+c+
+\small
+\begin{terminalv}
+AstBodyFrame *carr, *ston;
+AstFrameSet *cvt;
+const char *text;
+double lat, lon, lat1, lon1;
+
+...
+
+carr = astBodyFrame( "System=CARRINGTON, Epoch=MJD 59876.825488,"
+                     "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+ston = astCopy( carr );
+astSet( ston, "System=STONYHURST" );
+cvt = astConvert( carr, ston, "" );
+
+/* Read the position, which gives axis values in radians, and transform it. */
+astUnformat( carr, 1, "173.2", &lon );
+astUnformat( carr, 2, "-13.5", &lat );
+astTran2( cvt, 1, &lon, &lat, 1, &lon1, &lat1 );
+text = astFormat( ston, 1, lon1 );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CARR, CVT, NC, STON
+      CHARACTER * ( 20 ) TEXT
+      DOUBLE PRECISION LAT( 1 ), LON( 1 ), LAT1( 1 ), LON1( 1 )
+
+      ...
+
+      CARR = AST_BODYFRAME( 'System=CARRINGTON, '//
+     :                      'Epoch=MJD 59876.825488, '//
+     :                      'SunObsLon=-21.8, SunObsLat=3.5, '//
+     :                      'SunObsDist=9.3489464E10', STATUS )
+      STON = AST_COPY( CARR, STATUS )
+      CALL AST_SET( STON, 'System=STONYHURST', STATUS )
+      CVT = AST_CONVERT( CARR, STON, ' ', STATUS )
+
+*  Read the position, which gives axis values in radians, and transform
+*  it.
+      NC = AST_UNFORMAT( CARR, 1, '173.2', LON( 1 ), STATUS )
+      NC = AST_UNFORMAT( CARR, 2, '-13.5', LAT( 1 ), STATUS )
+      CALL AST_TRAN2( CVT, 1, LON, LAT, .TRUE., LON1, LAT1, STATUS )
+      TEXT = AST_FORMAT( STON, 1, LON1( 1 ), STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The string is ``-10.2705'', so the feature was about 10 degrees to the east of the centre of the disc as seen from the Earth.
+The spacecraft was at a longitude of -21.8 degrees, so it saw the feature about 12 degrees to the west of the centre.
+
+There is usually no need to set these attributes yourself.
+The FITS header of a map of the Sun has CTYPE values that begin with ``CRLN'' and ``CRLT'' for Carrington coordinates, or with ``HGLN'' and ``HGLT'' for Stonyhurst coordinates.
+If you read such a header as described in \secref{ss:howtoreadwcs}, the current Frame of the FrameSet is a BodyFrame that has the date and the observer given by the header.
+The next section shows how to obtain a BodyFrame from the header of an image.
+
+\subsection{\label{ss:positionsonthesun}Positions on the Sun}
+
+An image of the Sun shows its surface as seen by one observer.
+Given the date and the observer, AST can find which point on the surface is seen in each pixel.
+For this, use
+c+
+astFindFrame
+c-
+f+
+AST\_FINDFRAME
+f-
+to search the calibration of the image for Carrington coordinates.
+In this example,
+c+
+``wcsinfo''
+c-
+f+
+WCSINFO
+f-
+is the FrameSet that is obtained by reading the header in \secref{ss:solarimages}, before any change is made to it:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *carrinfo;
+const char *xtext, *ytext;
+double x, y, xw, yw;
+
+...
+
+/* Find the conversion from pixels to Carrington coordinates. */
+carrinfo = astFindFrame( wcsinfo, astBodyFrame( "System=CARRINGTON" ), "" );
+
+/* Find the position on the Sun that is seen in a pixel. */
+if( carrinfo != AST__NULL ) {
+   x = 592.5;
+   y = 392.5;
+   astTran2( carrinfo, 1, &x, &y, 1, &xw, &yw );
+   xtext = astFormat( carrinfo, 1, xw );
+   ytext = astFormat( carrinfo, 2, yw );
+}
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CARRINFO
+      CHARACTER * ( 20 ) XTEXT, YTEXT
+      DOUBLE PRECISION X( 1 ), Y( 1 ), XW( 1 ), YW( 1 )
+
+      ...
+
+*  Find the conversion from pixels to Carrington coordinates.
+      CARRINFO = AST_FINDFRAME( WCSINFO,
+     :                          AST_BODYFRAME( 'System=CARRINGTON',
+     :                                         STATUS ), ' ', STATUS )
+
+*  Find the position on the Sun that is seen in a pixel.
+      IF( CARRINFO .NE. AST__NULL ) THEN
+         X( 1 ) = 592.5D0
+         Y( 1 ) = 392.5D0
+         CALL AST_TRAN2( CARRINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+         XTEXT = AST_FORMAT( CARRINFO, 1, XW( 1 ), STATUS )
+         YTEXT = AST_FORMAT( CARRINFO, 2, YW( 1 ), STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+The strings are ``173.1841'' and ``-13.4973'', which are the Carrington longitude and latitude in degrees.
+The result is a second calibration of the same image, and the original one is not changed.
+
+To draw a grid of Carrington longitude and latitude over the image, give the new calibration to a Plot in place of the original one.
+Apart from this, the grid is drawn as described in \secref{ss:howtoplotgrid}.
+You can draw it over the axes of another Plot that has the same values of
+c+
+``gbox'' and ``pbox''.
+c-
+f+
+GBOX and PBOX.
+f-
+Here, the first Plot labels the edges of the image with helioprojective coordinates:
+
+c+
+\small
+\begin{terminalv}
+AstPlot *plot, *skyplot;
+
+...
+
+/* Label the edges of the image with helioprojective coordinates. */
+skyplot = astPlot( wcsinfo, gbox, pbox, "Title=The Sun on 2022 October 24" );
+astGrid( skyplot );
+
+/* Draw a grid of Carrington longitude and latitude over the image. */
+plot = astPlot( carrinfo, gbox, pbox, "Grid=1, Border=1, Gap=0.5236,"
+                "DrawTitle=0, Tol=0.003, Colour=2" );
+astGrid( plot );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER PLOT, SKYPLOT
+
+      ...
+
+*  Label the edges of the image with helioprojective coordinates.
+      SKYPLOT = AST_PLOT( WCSINFO, GBOX, PBOX,
+     :                    'Title=The Sun on 2022 October 24', STATUS )
+      CALL AST_GRID( SKYPLOT, STATUS )
+
+*  Draw a grid of Carrington longitude and latitude over the image.
+      PLOT = AST_PLOT( CARRINFO, GBOX, PBOX,
+     :                 'Grid=1, Border=1, Gap=0.5236, '//
+     :                 'DrawTitle=0, Tol=0.003, Colour=2', STATUS )
+      CALL AST_GRID( PLOT, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The result is shown in Figure~\ref{fig:solargrid}.
+\begin{figure}[tb]
+\begin{center}
+c+
+\includegraphics[width=0.65\textwidth]{sun211_figures/solargrid}
+c-
+f+
+\includegraphics[width=0.65\textwidth]{sun210_figures/solargrid}
+f-
+\caption[Helioprojective axes and a grid of Carrington coordinates for an image of the Sun.]{Helioprojective axes and a grid of Carrington coordinates for an image of the Sun.
+The edges of the image are labelled with helioprojective longitude and latitude.
+The lines on the disc are 30 degrees apart in Carrington longitude and latitude, which are labelled in degrees.
+The thick line is the outline of a region of the surface.}
+\label{fig:solargrid}
+\end{center}
+\end{figure}
+The lines of the grid end at the edge of the disc, and those on the far side of the Sun are not drawn.
+Setting the Border attribute draws the edge itself, and a value of Tol that is smaller than the default makes it smoother.
+The Gap attribute is the interval between the lines, in radians.
+AST rounds it to a convenient value, so the lines may not be at the spacing that you ask for.
+The value used here gives 30 degrees, but 0.2618, which is 15 degrees, would give 10 degrees.
+
+You can also outline a part of the surface, such as the area covered by a map.
+The following creates a Polygon, which is a type of Region, from the Carrington coordinates of its four corners, and draws its outline, which is the thick line in the figure:
+
+c+
+\small
+\begin{terminalv}
+AstPolygon *region;
+AstRegion *outline;
+
+...
+
+/* The Carrington coordinates of the corners, in radians. */
+const double corners[ 2 ][ 4 ] = {
+   { 2.30, 2.30, 2.80, 2.80 }, { 0.40, 0.70, 0.70, 0.40 }
+};
+
+/* Create the region, and convert it to the pixel coordinates of the image. */
+region = astPolygon( astGetFrame( carrinfo, AST__CURRENT ), 4, 4,
+                     (const double *) corners, NULL, "SimpVertices=0" );
+outline = astMapRegion( region,
+                        astGetMapping( carrinfo, AST__CURRENT, AST__BASE ),
+                        astGetFrame( carrinfo, AST__BASE ) );
+
+/* Draw the outline. Frame 2 in the Plot has the pixel coordinates. */
+astAddFrame( plot, 2, astUnitMap( 2, "" ), outline );
+astSet( plot, "Colour(border)=3, Width(border)=2" );
+astBorder( plot );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      DOUBLE PRECISION CORNERS( 4, 2 )
+      INTEGER OUTLINE, REGION
+      LOGICAL HOLES
+
+*  The Carrington coordinates of the corners, in radians.
+      DATA CORNERS / 2.30D0, 2.30D0, 2.80D0, 2.80D0,
+     :               0.40D0, 0.70D0, 0.70D0, 0.40D0 /
+
+      ...
+
+*  Create the region, and convert it to the pixel coordinates of the
+*  image.
+      REGION = AST_POLYGON( AST_GETFRAME( CARRINFO, AST__CURRENT,
+     :                                    STATUS ),
+     :                      4, 4, CORNERS, AST__NULL,
+     :                      'SimpVertices=0', STATUS )
+      OUTLINE = AST_MAPREGION( REGION,
+     :                         AST_GETMAPPING( CARRINFO, AST__CURRENT,
+     :                                         AST__BASE, STATUS ),
+     :                         AST_GETFRAME( CARRINFO, AST__BASE,
+     :                                       STATUS ), STATUS )
+
+*  Draw the outline. Frame 2 in the Plot has the pixel coordinates.
+      CALL AST_ADDFRAME( PLOT, 2, AST_UNITMAP( 2, ' ', STATUS ),
+     :                   OUTLINE, STATUS )
+      CALL AST_SET( PLOT, 'Colour(border)=3, Width(border)=2',
+     :              STATUS )
+      HOLES = AST_BORDER( PLOT, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+List the corners in clockwise order, as seen on the Sun with north at the top.
+Listed the other way round, they describe the rest of the surface.
+The edges of the region are great circles on the Sun, which are curved in the image.
+c+
+By default, astMapRegion converts only the corners, and joins them again with straight lines.
+c-
+f+
+By default, AST\_MAPREGION converts only the corners, and joins them again with straight lines.
+f-
+For this region, that would put the northern edge up to 4.5 pixels away from its correct place.
+Setting the SimpVertices attribute to zero keeps the exact shape.
+
+The current Frame of the new calibration is a BodyFrame that has the date and the observer of the image, so you can change it to Stonyhurst coordinates:
+
+c+
+\small
+\begin{terminalv}
+astSet( carrinfo, "System=STONYHURST" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( CARRINFO, 'System=STONYHURST', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The pixel used above then has a longitude of ``-10.2864''.
+
+A cube that holds images at many wavelengths has three axes, but a BodyFrame has only two.
+c+
+So astFindFrame does not find Carrington coordinates in the calibration of a cube, unless you set the MaxAxes attribute of the BodyFrame to three.
+c-
+f+
+So AST\_FINDFRAME does not find Carrington coordinates in the calibration of a cube, unless you set the MaxAxes attribute of the BodyFrame to three.
+f-
+The result gives the longitude and latitude of each pixel, without the wavelength.
+To keep the wavelength as well, search for a CmpFrame that contains a BodyFrame and a SpecFrame.
+In this example,
+c+
+``cubeinfo''
+c-
+f+
+CUBEINFO
+f-
+is the calibration of the cube:
+
+c+
+\small
+\begin{terminalv}
+AstBodyFrame *carr;
+AstCmpFrame *carrspec;
+AstFrameSet *carrinfo;
+double pixel[ 3 ], pos[ 3 ];
+
+...
+
+/* Find the Carrington longitude and latitude of a pixel in the cube. */
+carr = astBodyFrame( "System=CARRINGTON, MaxAxes=3" );
+carrinfo = astFindFrame( cubeinfo, carr, "" );
+if( carrinfo != AST__NULL ) {
+   astTranN( carrinfo, 1, 3, 1, pixel, 1, 2, 1, pos );
+}
+
+...
+
+/* Find the Carrington longitude and latitude, and the wavelength. */
+carr = astBodyFrame( "System=CARRINGTON" );
+carrspec = astCmpFrame( carr, astSpecFrame( "" ), "" );
+carrinfo = astFindFrame( cubeinfo, carrspec, "" );
+if( carrinfo != AST__NULL ) {
+   astTranN( carrinfo, 1, 3, 1, pixel, 1, 3, 1, pos );
+}
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CARR, CARRINFO, CARRSPEC
+      DOUBLE PRECISION PIXEL( 1, 3 ), POS( 1, 3 )
+
+      ...
+
+*  Find the Carrington longitude and latitude of a pixel in the cube.
+      CARR = AST_BODYFRAME( 'System=CARRINGTON, MaxAxes=3', STATUS )
+      CARRINFO = AST_FINDFRAME( CUBEINFO, CARR, ' ', STATUS )
+      IF( CARRINFO .NE. AST__NULL ) THEN
+         CALL AST_TRANN( CARRINFO, 1, 3, 1, PIXEL, .TRUE., 2, 1, POS,
+     :                   STATUS )
+      END IF
+
+      ...
+
+*  Find the Carrington longitude and latitude, and the wavelength.
+      CARR = AST_BODYFRAME( 'System=CARRINGTON', STATUS )
+      CARRSPEC = AST_CMPFRAME( CARR, AST_SPECFRAME( ' ', STATUS ), ' ',
+     :                         STATUS )
+      CARRINFO = AST_FINDFRAME( CUBEINFO, CARRSPEC, ' ', STATUS )
+      IF( CARRINFO .NE. AST__NULL ) THEN
+         CALL AST_TRANN( CARRINFO, 1, 3, 1, PIXEL, .TRUE., 3, 1, POS,
+     :                   STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+The values are in the order of the Frames that you searched for, whatever the order of the axes in the cube.
+
+Use these calibrations to find positions, but write the original one to the FITS header of the image or cube.
+The pixels of an image are not evenly spaced in heliographic coordinates, so a header with heliographic axes can only describe them approximately, over a small part of the Sun.
+c+
+If the Encoding attribute of the FitsChan is FITS-WCS, astWrite only writes such a header if the FitsChan has the NAXIS$i$ cards that give the size of the image, and if the pixels are close enough to being evenly spaced over the whole image (see the FitsTol attribute).
+If either of these conditions is not met, it writes nothing and returns zero.
+c-
+f+
+If the Encoding attribute of the FitsChan is FITS-WCS, AST\_WRITE only writes such a header if the FitsChan has the NAXIS$i$ cards that give the size of the image, and if the pixels are close enough to being evenly spaced over the whole image (see the FitsTol attribute).
+If either of these conditions is not met, it writes nothing and returns zero.
+f-
+
+Now suppose that another observer took an image of the Sun from a different direction, and that
+c+
+``wcsinfo1'' and ``wcsinfo2''
+c-
+f+
+WCSINFO1 and WCSINFO2
+f-
+are the calibrations of the two images, as they were read from their headers.
+In particular, they should not have been inverted, as they are in \secref{ss:solarimages}.
+To find where a feature in the first image appears in the second, find the Carrington coordinates of both images and align them in the ``BODY'' domain:
+
+c+
+\small
+\begin{terminalv}
+AstBodyFrame *carr;
+AstFrameSet *carrinfo1, *carrinfo2, *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Find the Carrington coordinates of each image. */
+carr = astBodyFrame( "System=CARRINGTON" );
+carrinfo1 = astFindFrame( wcsinfo1, carr, "" );
+carrinfo2 = astFindFrame( wcsinfo2, carr, "" );
+if( carrinfo1 != AST__NULL && carrinfo2 != AST__NULL ) {
+
+/* Make the pixel coordinates of each image current. */
+   astInvert( carrinfo1 );
+   astInvert( carrinfo2 );
+
+/* Align the images on the surface of the Sun, and transform a position. */
+   cvt = astConvert( carrinfo1, carrinfo2, "BODY" );
+   if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+}
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CARR, CARRINFO1, CARRINFO2, CVT
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Find the Carrington coordinates of each image.
+      CARR = AST_BODYFRAME( 'System=CARRINGTON', STATUS )
+      CARRINFO1 = AST_FINDFRAME( WCSINFO1, CARR, ' ', STATUS )
+      CARRINFO2 = AST_FINDFRAME( WCSINFO2, CARR, ' ', STATUS )
+      IF( CARRINFO1 .NE. AST__NULL .AND.
+     :    CARRINFO2 .NE. AST__NULL ) THEN
+
+*  Make the pixel coordinates of each image current.
+         CALL AST_INVERT( CARRINFO1, STATUS )
+         CALL AST_INVERT( CARRINFO2, STATUS )
+
+*  Align the images on the surface of the Sun, and transform a position.
+         CVT = AST_CONVERT( CARRINFO1, CARRINFO2, 'BODY', STATUS )
+         IF( CVT .NE. AST__NULL ) THEN
+            CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+         END IF
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+If the second image was taken from the Earth at the same time, the feature that was 300 arc-seconds to the west and 450 arc-seconds to the south of the centre of the Sun in the first image is 169 arc-seconds to the east and 307 arc-seconds to the south of it in the second.
+Because Carrington longitudes rotate with the Sun, this also works for two images taken on different dates.
+
+An image can be aligned with a map of the whole Sun in the same way.
+Here is the header of a simple map in Carrington coordinates, with pixels of one degree:
+
+\small
+\begin{terminalv}
+NAXIS   = 2
+NAXIS1  = 360
+NAXIS2  = 180
+CTYPE1  = 'CRLN-CAR'
+CTYPE2  = 'CRLT-CAR'
+CUNIT1  = 'deg'
+CUNIT2  = 'deg'
+CRPIX1  = 180.5
+CRPIX2  = 90.5
+CRVAL1  = 180.0
+CRVAL2  = 0.0
+CDELT1  = 1.0
+CDELT2  = 1.0
+\end{terminalv}
+\normalsize
+
+Such a map is usually made from images taken over many days, so it often has no date and no observer.
+Neither is needed here, because Carrington coordinates do not depend on them, and the ones that belong to the image are used to find the position that is seen in each of its pixels.
+If
+c+
+``mapinfo''
+c-
+f+
+MAPINFO
+f-
+is the FrameSet that is read from this header, and
+c+
+``wcsinfo''
+c-
+f+
+WCSINFO
+f-
+is still the calibration that was read from the header of the image, the following finds where a pixel of the image falls on the map:
+
+c+
+\small
+\begin{terminalv}
+AstFrame *used;
+AstFrameSet *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Make the pixel coordinates of the image and of the map current. */
+astInvert( wcsinfo );
+astInvert( mapinfo );
+
+/* Align the image with the map. */
+cvt = astConvert( wcsinfo, mapinfo, "" );
+
+/* Check that they were aligned on the Sun, and transform a position. */
+used = astGetFrame( mapinfo, AST__BASE );
+if( cvt != AST__NULL && !strcmp( astGetC( used, "Domain" ), "BODY" ) ) {
+   astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+}
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT, USED
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Make the pixel coordinates of the image and of the map current.
+      CALL AST_INVERT( WCSINFO, STATUS )
+      CALL AST_INVERT( MAPINFO, STATUS )
+
+*  Align the image with the map.
+      CVT = AST_CONVERT( WCSINFO, MAPINFO, ' ', STATUS )
+
+*  Check that they were aligned on the Sun, and transform a position.
+      USED = AST_GETFRAME( MAPINFO, AST__BASE, STATUS )
+      IF( CVT .NE. AST__NULL .AND.
+     :    AST_GETC( USED, 'Domain', STATUS ) .EQ. 'BODY' ) THEN
+         CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+The pixel at (592.5, 392.5) falls at (173.68, 77.00) on the map.
+
+The list of domains is blank here, because the Domain of the image is ``SKY'' and that of the map is ``BODY''.
+This lets
+c+
+astConvert
+c-
+f+
+AST\_CONVERT
+f-
+use any of the Frames in the two FrameSets.
+If the image and the map cannot be aligned on the Sun, for instance because the map is one of Mars, it uses the Frames that hold the pixel coordinates.
+The conversion that it returns then gives each pixel of the image the same coordinates in the map, which has no meaning.
+The check in the example detects this.
+c+
+When astConvert returns a conversion, the base Frame of each FrameSet is the one that was used to align them, so its Domain is ``GRID'' and not ``BODY'' if the pixels were matched.
+c-
+f+
+When AST\_CONVERT returns a conversion, the base Frame of each FrameSet is the one that was used to align them, so its Domain is ``GRID'' and not ``BODY'' if the pixels were matched.
+f-
+
+Both calibrations are left inverted.
+If they were aligned on the Sun, invert them again if you want to use them to find the coordinates of pixels.
+c+
+To put the whole image on to the pixels of the map, give the same Mapping to astResample$<$X$>$ (see \appref{ss:functiondescriptions}).
+c-
+f+
+To put the whole image on to the pixels of the map, give the same Mapping to AST\_RESAMPLE$<$X$>$ (see \appref{ss:functiondescriptions}).
+f-
+
+\subsection{\label{ss:planetarymaps}Maps of the Moon and Planets}
+
+A map of the surface of a planet, a moon or another small body is described by a BodyFrame in the same way as a map of the Sun.
+Here is the header of a simple map of Mars, with four pixels to a degree:
+
+\small
+\begin{terminalv}
+NAXIS   = 2
+NAXIS1  = 1440
+NAXIS2  = 720
+CTYPE1  = 'MALN-CAR'
+CTYPE2  = 'MALT-CAR'
+CUNIT1  = 'deg'
+CUNIT2  = 'deg'
+CRPIX1  = 720.5
+CRPIX2  = 360.5
+CRVAL1  = 180.0
+CRVAL2  = 0.0
+CDELT1  = -0.25
+CDELT2  = 0.25
+WCSNAME = 'Mars planetographic, positive west'
+A_RADIUS= 3396190.0
+B_RADIUS= 3396190.0
+C_RADIUS= 3376200.0
+\end{terminalv}
+\normalsize
+
+The first two letters of the CTYPE values stand for the body.
+Those for the Moon are ``SE'', and the others are listed in \secref{ss:fitswcsplanets}.
+The last three keywords give the radii of the body in metres.
+WCSNAME is only a name in most headers, but it is important here.
+Nothing else in the header says which type of latitude was used, or in which direction longitude increases.
+
+If you read this header as described in \secref{ss:howtoreadwcs}, the current Frame of the FrameSet is a BodyFrame with a Body value of ``Mars'', a LatType of ``Graphic'' and a LonDir of ``West''.
+You can use the FrameSet to find the coordinates of a pixel, and set these attributes to convert them to planetocentric coordinates:
+
+c+
+\small
+\begin{terminalv}
+const char *xtext, *ytext;
+double x, y, xw, yw;
+
+...
+
+/* Find the planetographic coordinates of the pixel. */
+x = 905.5;
+y = 436.5;
+astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( mapinfo, 1, xw );
+ytext = astFormat( mapinfo, 2, yw );
+
+...
+
+/* Change the calibration to planetocentric coordinates, and transform the
+   pixel again. */
+astSet( mapinfo, "LatType=Centric, LonDir=East" );
+astTran2( mapinfo, 1, &x, &y, 1, &xw, &yw );
+xtext = astFormat( mapinfo, 1, xw );
+ytext = astFormat( mapinfo, 2, yw );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CHARACTER * ( 20 ) XTEXT, YTEXT
+      DOUBLE PRECISION X( 1 ), Y( 1 ), XW( 1 ), YW( 1 )
+
+      ...
+
+*  Find the planetographic coordinates of the pixel.
+      X( 1 ) = 905.5D0
+      Y( 1 ) = 436.5D0
+      CALL AST_TRAN2( MAPINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( MAPINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( MAPINFO, 2, YW( 1 ), STATUS )
+
+      ...
+
+*  Change the calibration to planetocentric coordinates, and transform
+*  the pixel again.
+      CALL AST_SET( MAPINFO, 'LatType=Centric, LonDir=East', STATUS )
+      CALL AST_TRAN2( MAPINFO, 1, X, Y, .TRUE., XW, YW, STATUS )
+      XTEXT = AST_FORMAT( MAPINFO, 1, XW( 1 ), STATUS )
+      YTEXT = AST_FORMAT( MAPINFO, 2, YW( 1 ), STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The first pair of strings is ``133.7500'' and ``19.0000'', which is a longitude of 133.75 degrees west, close to the volcano Olympus Mons.
+The second is ``-133.7500'' and ``18.7927''.
+This longitude is a whole turn less than 226.25 degrees east.
+c+
+Use astNorm if you want longitudes between 0 and 360 degrees.
+c-
+f+
+Use AST\_NORM if you want longitudes between 0 and 360 degrees.
+f-
+The latitude was converted using the radii in the header.
+
+A map with equal steps in planetographic latitude does not have equal steps in planetocentric latitude, unless the body is a sphere, so a FITS header cannot describe it with planetocentric latitudes.
+c+
+If you give the calibration that was changed above to astWrite, and the Encoding attribute of the FitsChan is FITS-WCS, it writes nothing and returns zero.
+c-
+f+
+If you give the calibration that was changed above to AST\_WRITE, and the Encoding attribute of the FitsChan is FITS-WCS, it writes nothing and returns zero.
+f-
+This is so even for the few maps that a header could describe, such as a gnomonic map centred on a pole, unless the FitsChan has the NAXIS$i$ cards that give the size of the map.
+With the NATIVE encoding, which is the default for an empty FitsChan, any calibration can be written, but only AST can read it.
+To write a FITS-WCS header, first change it back to the type of latitude with which the map was made:
+
+c+
+\small
+\begin{terminalv}
+astSet( mapinfo, "LatType=Graphic, LonDir=West" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SET( MAPINFO, 'LatType=Graphic, LonDir=West', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The header that AST writes for such a map always gives the type of latitude and the direction of longitude in the value of WCSNAME.
+
+To draw a grid over a map, give its calibration to a Plot as described in \secref{ss:howtoplotgrid}.
+For example, suppose that these lines replace the ones with the same keywords in the header above, which gives a map with an orthographic projection:
+
+\small
+\begin{terminalv}
+NAXIS1  = 480
+NAXIS2  = 480
+CTYPE1  = 'MALN-SIN'
+CTYPE2  = 'MALT-SIN'
+CRPIX1  = 240.5
+CRPIX2  = 240.5
+CRVAL1  = 135.0
+CRVAL2  = 25.0
+\end{terminalv}
+\normalsize
+
+If
+c+
+``mapinfo''
+c-
+f+
+MAPINFO
+f-
+is the FrameSet that is read from the new header, the following draws the grid in Figure~\ref{fig:marsgrid}:
+
+c+
+\small
+\begin{terminalv}
+plot = astPlot( mapinfo, gbox, pbox,
+                "Grid=1, Border=1, Gap=0.5236, Tol=0.003" );
+astGrid( plot );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      PLOT = AST_PLOT( MAPINFO, GBOX, PBOX,
+     :                 'Grid=1, Border=1, Gap=0.5236, Tol=0.003',
+     :                 STATUS )
+      CALL AST_GRID( PLOT, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+\begin{figure}[tb]
+\begin{center}
+c+
+\includegraphics[width=0.55\textwidth]{sun211_figures/marsgrid}
+c-
+f+
+\includegraphics[width=0.55\textwidth]{sun210_figures/marsgrid}
+f-
+\caption[A grid of planetographic coordinates on a map of Mars.]{A grid of planetographic coordinates on a map of Mars with an orthographic projection.
+The lines are 30 degrees apart, and are labelled in degrees.
+Longitude increases to the west, which is to the left.}
+\label{fig:marsgrid}
+\end{center}
+\end{figure}
+The title is the value of WCSNAME.
+
+Two maps of the same body are aligned in the ``BODY'' domain, which is the Domain of a BodyFrame.
+If
+c+
+``mapinfo1'' and ``mapinfo2''
+c-
+f+
+MAPINFO1 and MAPINFO2
+f-
+are the calibrations of the maps, the following finds the pixel in the second map that corresponds to a given pixel in the first:
+
+c+
+\small
+\begin{terminalv}
+AstFrameSet *cvt;
+double x1, y1, x2, y2;
+
+...
+
+/* Make the pixel coordinates of each map current. */
+astInvert( mapinfo1 );
+astInvert( mapinfo2 );
+
+/* Align the maps on the surface of the body, and transform a position. */
+cvt = astConvert( mapinfo1, mapinfo2, "BODY" );
+if( cvt != AST__NULL ) astTran2( cvt, 1, &x1, &y1, 1, &x2, &y2 );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER CVT
+      DOUBLE PRECISION X1( 1 ), Y1( 1 ), X2( 1 ), Y2( 1 )
+
+      ...
+
+*  Make the pixel coordinates of each map current.
+      CALL AST_INVERT( MAPINFO1, STATUS )
+      CALL AST_INVERT( MAPINFO2, STATUS )
+
+*  Align the maps on the surface of the body, and transform a position.
+      CVT = AST_CONVERT( MAPINFO1, MAPINFO2, 'BODY', STATUS )
+      IF( CVT .NE. AST__NULL ) THEN
+         CALL AST_TRAN2( CVT, 1, X1, Y1, .TRUE., X2, Y2, STATUS )
+      END IF
+\end{terminalv}
+\normalsize
+f-
+
+AST allows for any difference in the type of latitude or in the direction of longitude.
+c+
+If the maps are of different bodies, astConvert returns a null pointer.
+c-
+f+
+If the maps are of different bodies, AST\_CONVERT returns AST\_\_NULL.
+f-
+This is only so if ``BODY'' is the only domain in the list.
+Do not use the list ``SKY,PIXEL,GRID'' that is given for images of the sky in \secref{ss:registeringimages}.
+It does not contain ``BODY'', so each pixel of the first map would be matched with the pixel that has the same coordinates in the second, even if both maps are of the same body.
+
+\subsubsection{The Direction of Longitude}
+
+If LonDir is not set, AST follows the recommendations of the International Astronomical Union (IAU), which depend on the type of latitude:
+
+\begin{itemize}
+
+\item Longitudes that are used with planetocentric latitudes increase to the east on every body.
+
+\item Longitudes that are used with planetographic latitudes increase in the direction that makes the longitude at the centre of the disc grow with time, as seen by a distant observer.
+So the direction depends on which way the body rotates.
+It is to the west for Mercury, Mars, Jupiter, Saturn, Neptune and most of their moons, and to the east for Venus, Uranus and its moons, which rotate the other way.
+
+\item The Sun, the Earth and the Moon are exceptions to this rule.
+Their longitudes increase to the east with both types of latitude.
+
+\item The rule is not used for dwarf planets, asteroids and comets.
+Their longitudes also increase to the east with both types of latitude.
+
+\end{itemize}
+
+The same place on Mars therefore has a planetographic longitude of 133.75 degrees and a planetocentric longitude of 226.25 degrees.
+The direction is part of the coordinates, and not only a matter of how they are displayed.
+Always state it when you give a planetographic longitude.
+
+When AST reads a header, it takes the latitudes to be planetocentric if WCSNAME contains ``centric'', as in ``planetocentric'' or ``bodycentric'', and planetographic if it does not.
+It takes the direction from the word ``east'' or ``west'' in WCSNAME.
+If neither word is there, or if both are, LonDir is left unset, and the direction is the one given above.
+Maps written by astropy or by GDAL are exceptions (see \secref{ss:solarpitfalls}).
+
+\subsection{\label{ss:solarpitfalls}Points to Watch}
+
+\begin{itemize}
+
+\item \textbf{Positions off the disc of the Sun.}
+A pixel that does not show the surface of the Sun has no position on it, so its heliographic coordinates are returned as AST\_\_BAD.
+In the other direction, the same value is returned for a point on the far side of the Sun, which the observer cannot see.
+What is seen in every other pixel is taken to be on the surface, at the distance from the centre of the Sun given by the SunRadius attribute.
+The position found for something high above the surface, such as a loop of gas in the corona, is that of the surface behind it.
+
+\item \textbf{The Sun does not rotate as a solid body.}
+Carrington coordinates, and all conversions made by AST, take the Sun to rotate rigidly, once every 25.38 days (about 27.3 days as seen from the Earth).
+The real surface rotates faster than this near the equator, and more slowly near the poles.
+So features slowly change their Carrington longitude, by about half a degree a day at the equator, and by two degrees a day or more near the poles.
+Allow for this when comparing images taken many days apart.
+
+\item \textbf{Maps with units that AST does not understand.}
+Maps of the whole Sun from some archives do not follow the FITS standard.
+For instance, those made from the observations of the MDI and HMI instruments, on the SOHO and SDO spacecraft, have ``CRLN-CEA'' and ``CRLT-CEA'' axes, but give the size of a pixel as a step in the sine of the latitude, and have a header with
+\verb?CUNIT2 = 'Sine Latitude'?.
+AST can read such a header, but takes the values to be in degrees, so all of the latitudes that it gives are wrong and close to zero.
+When this happens it issues a ``BadUnit'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}):
+
+\small
+\begin{terminalv}
+CUNIT2='Sine Latitude' is not an angle: degrees assumed
+\end{terminalv}
+\normalsize
+
+For the ``CEA'' projection, you can correct the header before reading it by changing CUNIT2 to ``deg'' and multiplying CDELT2 by $180/\pi$.
+These maps also have a negative value for CDELT1, although longitude increases with pixel number, so change its sign as well.
+
+The synoptic maps from the GONG network cannot be read as they are.
+They have a second description of the same pixels, given by the keywords that end in ``A'', with a ``CRN-CEA'' axis that holds the number of rotations of the Sun.
+AST does not know this type of axis, and reports an error.
+Either set the IgnoreBadAlt attribute of the FitsChan to one before reading the header, or remove the cards for WCSNAMEA, CTYPE1A, CTYPE2A, CRPIX1A, CRPIX2A, CRVAL1A, CRVAL2A, PV2\_1A, CDELT1A and CDELT2A.
+You should also multiply CDELT2 by $180/\pi$, because it is again a step in the sine of the latitude.
+There is no ``BadUnit'' warning for these maps, because they have no CUNIT2 keyword.
+The value of CDELT1 is correct.
+
+\item \textbf{BodyFrames with no date.}
+If a BodyFrame has no value for its Epoch, the date is taken to be J2000.0 when its System is changed, which gives a Stonyhurst longitude that has no meaning.
+This applies to the calibration of a map whose header has no date.
+c+
+It also applies to a BodyFrame that you give to astConvert, because the result contains a copy of it as it was.
+Use astFindFrame, as in \secref{ss:positionsonthesun}, to obtain a BodyFrame that has the date and the observer of the image.
+c-
+f+
+It also applies to a BodyFrame that you give to AST\_CONVERT, because the result contains a copy of it as it was.
+Use AST\_FINDFRAME, as in \secref{ss:positionsonthesun}, to obtain a BodyFrame that has the date and the observer of the image.
+f-
+
+\item \textbf{Observers who are far apart.}
+Each observer sees a different point on the Sun at a given offset from its centre.
+So if the observers of two images are far apart, aligning the images as described in \secref{ss:solarimages} has no meaning on the disc of the Sun.
+Align them on the surface of the Sun instead (\secref{ss:positionsonthesun}).
+
+\item \textbf{Changing the observer or the date.}
+If the current Frame of a FrameSet is already helioprojective, setting its Epoch or its observer does not change the helioprojective coordinates of any pixel.
+It therefore changes the directions on the sky that they represent.
+When changing a FrameSet from another system to a helioprojective one, set the Epoch and the observer first, or in the same call to
+c+
+astSet.
+c-
+f+
+AST\_SET.
+f-
+
+\item \textbf{Headers with an unusable observer.}
+Some headers give an observer that is incomplete or not plausible, for instance with a distance in kilometres instead of metres.
+AST ignores such values, and issues a ``BadSunObs'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}).
+If the direction of the observer from the Sun cannot be found, the observer is taken to be on the Earth.
+c+
+Use astWarnings to check for warnings after reading a header.
+c-
+f+
+Use AST\_WARNINGS to check for warnings after reading a header.
+f-
+
+\item \textbf{Writing more than one description.}
+A FITS header has room for only one date and one observer.
+When a FrameSet is written to a FITS header, any Frame that holds helioprojective or Stonyhurst coordinates, other than the current Frame, is left out if its date or observer would be changed by this (see \secref{ss:fitswcssolar}).
+In the same way, a header has room for the radii and the name of only one body (see \secref{ss:fitswcsplanets}).
+
+\item \textbf{Maps that do not give the direction of longitude.}
+Some software writes maps with planetographic latitudes in which longitude increases to the east, and does not say so in the header.
+AST recognises two sources of such maps.
+The astropy library sets WCSNAME to ``Planetographic Body-Fixed'' or ``Bodycentric Body-Fixed'', and its longitudes always increase to the east.
+So AST sets LonDir to ``East'' if WCSNAME is exactly one of these, including the case of each letter.
+The other source is the GDAL library (see \secref{ss:gdalmaps}).
+For any other such map, AST uses the direction that the IAU recommends, which is to the west on Mars, and gives a longitude that is wrong when it is converted to another direction or aligned with another map.
+When a header has planetographic latitudes and does not give the direction, AST issues a ``NoLonDir'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}) if the recommended direction is to the west, or if the body is a satellite that it does not know.
+The warning begins with this text:
+
+\small
+\begin{terminalv}
+The header does not say whether longitudes on Mars increase to the east
+or to the west, which should be stated by keyword WCSNAME.
+\end{terminalv}
+\normalsize
+
+If you know that the longitudes in the header increase to the east, correct the BodyFrame:
+
+c+
+\small
+\begin{terminalv}
+AstFrame *frame;
+
+...
+
+frame = astGetFrame( mapinfo, AST__CURRENT );
+astSet( frame, "LonDir=East" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER FRAME
+
+      ...
+
+      FRAME = AST_GETFRAME( MAPINFO, AST__CURRENT, STATUS )
+      CALL AST_SET( FRAME, 'LonDir=East', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+This changes the meaning of the longitudes, and leaves the longitude of each pixel as it was.
+Do not set LonDir in the FrameSet itself.
+That has the opposite effect, because a FrameSet converts the coordinates of its pixels when one of these attributes is changed.
+In the example, it would change 133.75 degrees west to 226.25 degrees east, which is the same place.
+
+\item \textbf{Maps that astropy reads.}
+The astropy library takes the longitudes in every map of a body to increase to the east, and ignores the direction that AST writes in WCSNAME.
+So it reads a west-positive map written by AST as east-positive: a longitude of 44 degrees west is taken to be 44 degrees east.
+If a map is to be read by astropy, set LonDir to ``East'' in the FrameSet before writing it.
+Unlike the correction above, this converts the longitudes, so that each pixel still shows the same place.
+
+\item \textbf{Maps of dwarf planets, asteroids and comets.}
+Longitudes on these bodies always increase to the east by default, whichever way the body rotates.
+Some older maps of them do not follow this, and AST does not issue a warning about them.
+So check how such a map was made if its header does not give the direction.
+
+\item \textbf{Maps with no name for the body.}
+The CTYPE values of a map of an asteroid begin with ``ASLN'' and ``ASLT'', and only the OBJECT keyword says which asteroid it is.
+Without this keyword, AST sets the Body attribute to ``AS''.
+Two maps like this appear to be of the same body and can be aligned with each other, even if they show different asteroids.
+The same is true of maps of satellites, dwarf planets and comets.
+
+\item \textbf{The longitude systems of Jupiter.}
+Three systems of longitude are used for Jupiter, known as System I, II and III.
+They rotate at different rates, because the clouds near the equator move faster than those elsewhere, and faster than the interior of the planet.
+A FITS header does not say which of them was used, so AST cannot tell them apart, and aligns two maps that use different ones as if they were the same.
+The same is true of the systems used for Saturn.
+
+\end{itemize}
+
+\subsection{\label{ss:gdalmaps}Maps Written by GDAL}
+
+Do not trust the positions given by a FITS file that the GDAL library wrote for a map of a planet, a moon or another body until you have checked them.
+Many of them are wrong, some by as much as 180 degrees.
+The faults are in the headers, and nothing in a header shows whether it has them, so AST cannot put them right.
+
+Many programs use GDAL to convert maps from one format to another.
+It does not name itself in a FITS header, but AST recognises these headers from an unusual combination of keywords, and issues a ``BadGDAL'' warning (see the Warnings attribute in \appref{ss:attributedescriptions}).
+The warning begins with this text:
+
+\small
+\begin{terminalv}
+The header seems to have been written by GDAL. The positions that GDAL
+writes are often wrong, for instance if the map is not centred on
+longitude zero and the equator, or if the body is not a sphere. Check
+them against features with known coordinates.
+\end{terminalv}
+\normalsize
+
+There may be no warning if GDAL was given a FITS file with no PC\emph{i\_j} cards, such as one that AST wrote for a map that is not rotated.
+If GDAL cut out part of such a map, the positions can be wrong, and the header can describe a map of another body as one of the Earth.
+So a map without this warning is not always right.
+
+AST does not change any of the positions in such a header, but it does choose the direction of longitude, which GDAL never gives.
+If the three radii in the header are equal, AST sets LonDir to ``East'', which is right for nearly all of these maps.
+If they are not, the map may use one of the coordinate systems of the IAU in which longitude increases to the west.
+AST then uses the direction that the IAU recommends, and also issues the ``NoLonDir'' warning described in \secref{ss:solarpitfalls} if this is to the west.
+
+GDAL does not write WCSNAME, CUNIT1 or CUNIT2, but it copies them if it is given a FITS file that has them.
+If the header has any of these, AST finds the direction of longitude in the same way as for a map that is not from GDAL, and the ``BadGDAL'' warning is the only difference.
+
+These faults were found in maps written by version 3.13.4 of GDAL:
+
+\begin{itemize}
+
+\item CRPIX2 is wrong unless the image extends equally far above and below the origin of the map projection.
+The origin is a pole in a polar map, and is on the equator in most others.
+
+\item CRPIX1 is wrong unless the central longitude of the map projection is zero.
+If the central longitude is more than 180 degrees, CRVAL1 is also wrong, because it is written as a value that is 180 degrees too small.
+
+\item CRVAL2 is zero in an orthographic map, even if the map is not centred on the equator.
+
+\item A false easting or northing in the map projection is ignored.
+
+\item Longitudes are wrong by 180 degrees in a polar stereographic map of the north pole.
+
+\item Positions are wrong if the pixels are not square, if the projection has a standard parallel other than the equator, or if it is the transverse Mercator projection.
+
+\item Latitudes are wrong if the body is not a sphere.
+In maps with a ``CAR'', ``MER'' or ``SFL'' projection, and in polar maps (``STG'') that do not extend beyond the equator, the error is up to 0.4 degrees for Mars and 7 degrees for Saturn.
+In an orthographic map (``SIN''), it is larger than this near the north and south edges, for instance 2 degrees at a latitude of 83 degrees on Mars, and 20 degrees at the same latitude on Saturn.
+
+\item Every body other than the Moon and the eight planets is described as the Earth, both by CTYPE and by OBJECT.
+So is any body that is not named by the coordinate system of the map, for instance if GDAL was given this system as a PROJ string.
+
+\end{itemize}
+
+Version 3.2.2 writes the same headers, but stores the rows of the image in the opposite order.
+So north and south are exchanged in the maps that it writes, even if there is no other fault.
+The header does not give the version.
+
+Before you use one of these maps, find the pixels that show two features with known coordinates, such as craters, and compare these with the coordinates that AST gives.
+Choose features that are far from each other, from the equator and from longitude zero, since some of the faults have little effect near these.
+If they do not agree, convert the map from its original format in some other way.
+
+If only the body is wrong, correct the BodyFrame.
+For instance, GDAL describes a map of Ganymede as one of the Earth.
+Set LonDir at the same time, because its default value depends on the body:
+
+c+
+\small
+\begin{terminalv}
+AstFrame *frame;
+
+...
+
+frame = astGetFrame( mapinfo, AST__CURRENT );
+astSet( frame, "Body=Ganymede, LonDir=East" );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      INTEGER FRAME
+
+      ...
+
+      FRAME = AST_GETFRAME( MAPINFO, AST__CURRENT, STATUS )
+      CALL AST_SET( FRAME, 'Body=Ganymede, LonDir=East', STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+This keeps the radii from the header, and the longitude and latitude of each pixel.
+Do not set Body in the FrameSet itself, because a position on one body cannot be converted to a position on another.
+Check the direction of longitude as well, and use ``West'' if that is right.
+The IAU also has systems for Ganymede and a few other moons in which longitude increases to the west although the body is a sphere, and GDAL writes the same header for them.
 
 \cleardoublepage
 \section{\label{ss:cmpframes}Compound Frames (CmpFrames)}
@@ -17918,6 +19461,7 @@ Object             - Base class for all AST Objects
                StcCatalogEntryLocation - Represents an an IVOA STC-X CatalogEntryLocation
                StcObsDataLocation - Represents an an IVOA STC-X ObsDataLocation
          SkyFrame  - Celestial coordinate system description
+            BodyFrame - Description of positions on the surface of a body
          SpecFrame - Spectral coordinate system description
             DSBSpecFrame - Dual sideband spectral coordinate system description
          TimeFrame - Time coordinate system description
@@ -18289,7 +19833,13 @@ HEALPix) are supported.}{Determined by the System attribute
 of the SkyFrame and the WcsType attribute of the
 WcsMap within the FrameSet.}
 
-\fitskey{CUNIT\emph{ia}}{Ignored (assumed to be 'degrees').}{Not written.}
+\fitskey{CUNIT\emph{ia}}{Used to convert the CRVAL and CDELT values of
+celestial axes to degrees, unless the axis uses the ``-TAB'' algorithm.
+Assumed to be 'degrees' if absent, or, with a ``BadUnit'' warning, if not
+a unit of angle.}{Not written for celestial axes, whose values are always
+in degrees, except that a card already present is changed to ``deg'', and
+that it is always written for solar and planetary axes (see
+\secref{ss:fitswcssolar} and \secref{ss:fitswcsplanets}).}
 
 \fitskey{PV\emph{i\_ma}}{Used to create the pixel to WCS Mapping (values
 are stored as attributes of a WcsMap within this Mapping).}{Values are
@@ -18319,9 +19869,10 @@ written if using FITS-AIPS and FITS-AIPS++ encodings. Determined by the Equinox 
 of the SkyFrame.}
 
 \fitskey{MJD-OBS}{Used to set the Epoch attribute of the
-SkyFrame. DATE-OBS is used if MJD-OBS is not present. A default value based on
-RADESYS and EQUINOX is used if used if DATE-OBS is not present
-either.}{Determined by the Epoch attribute of the SkyFrame. Only written
+SkyFrame.
+The first of MJD-AVG, DATE-AVG, MJD-BEG, DATE-BEG, MJD-OBS and DATE-OBS that is present is used.
+DATE-OBS comes last because its meaning has never been fixed.
+A default value based on RADESYS and EQUINOX is used if none of these is present.}{Determined by the Epoch attribute of the SkyFrame. Only written
 if this attribute has been set to an explicit value (in which case
 DATE-OBS is also written).}
 
@@ -18331,6 +19882,155 @@ DATE-OBS is also written).}
 \caption{Use of FITS-WCS Paper II keywords}
 \label{tab:fitspaper2}
 \end{table}
+
+\subsubsection{\label{ss:fitswcssolar}Solar Coordinates}
+Solar images and maps use coordinate systems that are not listed in paper II (see \secref{ss:solarsystem}).
+Table \ref{tab:fitssolar} describes the use made by AST of the keywords that identify these systems, and of those that give the position of the observer and the radius of the Sun.
+The latter apply to all axis descriptions in the header, whatever the system.
+RADESYS and EQUINOX are not written for these systems, and have no effect when they are read.
+So if a header has no date, the Epoch attribute is left unset, whereas for other celestial coordinate systems it is given a value based on RADESYS and EQUINOX.
+
+\begin{table}[htbp]
+\begin{tabular}{|l|p{2.0in}|p{2.0in}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Read}}
+& \multicolumn{1}{c|}{\textbf{Write}} \\ \hline
+
+\fitskey{CTYPE\emph{ia}}{``HPLN/HPLT'' and ``HRLN/HRLT'' give a SkyFrame
+with a System of ``HPC'' and ``HPR''. ``CRLN/CRLT'' and ``HGLN/HGLT'' give a
+BodyFrame with a System of ``FIXED'' (Carrington coordinates) and
+``STONYHURST''.}{The same values are written for these Frames, with any
+projection type.}
+
+\fitskey{CUNIT\emph{ia}}{Used as for any celestial axis.}{Always written
+(as ``deg'', the default), because some solar software needs it.}
+
+\fitskey{WCSNAME\emph{a}}{Used to set the Title attribute of a
+BodyFrame.}{Holds the Title of a BodyFrame, if it has been set.}
+
+\fitskey{HGLN\_OBS, HGLT\_OBS}{Used to set the SunObsLon and SunObsLat
+attributes of the SkyFrame or BodyFrame, if both are present.}{Written if both
+SunObsLon and SunObsLat have been set.}
+
+\fitskey{CRLN\_OBS, CRLT\_OBS}{Used to set SunObsLon and SunObsLat if either
+HGLN\_OBS or HGLT\_OBS is missing. They are Carrington coordinates, which
+rotate with the Sun, so they are converted using the date and DSUN\_OBS, and
+are ignored without DSUN\_OBS. HGLT\_OBS is used if CRLT\_OBS is
+missing.}{Never written. Cards already present are left unchanged.}
+
+\fitskey{DSUN\_OBS}{Used to set the SunObsDist attribute if there is also a
+usable longitude and latitude. A value less than the radius of the Sun is
+ignored.}{Written if SunObsLon, SunObsLat and SunObsDist have all been set.}
+
+\fitskey{RSUN\_REF}{Used to set the SunRadius attribute. Ignored if it
+differs from the default value of SunRadius by more than 5 per
+cent.}{Written if SunRadius has been set.}
+
+\hline
+\end{tabular}
+\vspace{3.mm}
+\caption{Use of keywords for solar observations}
+\label{tab:fitssolar}
+\end{table}
+
+If a value is ignored because it is not plausible, or because the position of the observer is incomplete, a ``BadSunObs'' warning is issued.
+
+The Title of a BodyFrame is shortened if it is too long for the WCSNAME card.
+If it contains characters that a FITS header cannot hold, such as accented letters, WCSNAME is not written.
+
+If the Mapping from pixel coordinates to a BodyFrame is linear, the header is written with a ``CAR'' projection, which covers 180 degrees of longitude on each side of its reference point.
+The reference point is put at the centre of the image, so that it can cover the whole Sun.
+This needs the size of the image, so put the NAXIS1 and NAXIS2 keywords into the FitsChan before writing the FrameSet.
+Without them the reference point is close to the first pixel.
+Then, if the map is more than 180 degrees wide, either no header is written, or only part of the map can be read back from it.
+
+The keywords that give the position of the observer and the radius of the Sun have no alternate form, and only the primary axis description supplies the date of observation and the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
+So when writing a FrameSet, an alternate description of helioprojective or Stonyhurst coordinates is left out if the header would give it another date or another observer.
+A difference in SunRadius alone does not cause this, and the first value is written.
+Carrington coordinates do not depend on the date or the observer, so an alternate description of them is never left out for this reason, but it has the date and the observer of the header when it is read back.
+If the primary description has Carrington coordinates, the observer that is written is that of the first helioprojective or Stonyhurst description, if there is one.
+
+If the FitsChan already has cards for another observer, they are changed to describe the observer that is written, or removed if that observer is on the Earth.
+OBSGEO-X, OBSGEO-Y and OBSGEO-Z cards are removed as well if it is the centre of the Earth.
+But if the header in the FitsChan has not been read, any alternate description in it that is not replaced stays there, and is then read with the new observer.
+To avoid this, read the old header first, or write to an empty FitsChan.
+
+\subsubsection{\label{ss:fitswcsplanets}Planetary Coordinates}
+Maps of the Moon, the planets and other bodies use the CTYPE values and the keywords for the radii that were proposed by Marmo et al.\ (2018, \emph{Earth and Space Science}, 5, 640).
+The first two characters of CTYPE identify the body:
+
+\begin{center}
+\begin{tabular}{|l|l||l|l||l|l|}
+\hline
+\textbf{Code} & \textbf{Body} & \textbf{Code} & \textbf{Body} &
+\textbf{Code} & \textbf{Body} \\ \hline
+ME & Mercury & JU & Jupiter & ST & A satellite other than the Moon \\
+VE & Venus & SA & Saturn & AS & An asteroid \\
+EA & The Earth & UR & Uranus & DW & A dwarf planet \\
+SE & The Moon & NE & Neptune & CO & A comet \\
+MA & Mars & & & & \\ \hline
+\end{tabular}
+\end{center}
+
+They are followed by ``LN'' for a longitude axis or ``LT'' for a latitude axis.
+Table \ref{tab:fitsplanets} describes the use made by AST of the keywords that have a special meaning for these axes (see also \secref{ss:planetarymaps}).
+
+\begin{table}[htbp]
+\begin{tabular}{|l|p{1.65in}|p{1.65in}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Read}}
+& \multicolumn{1}{c|}{\textbf{Write}} \\ \hline
+
+\fitskey{CTYPE\emph{ia}}{Gives a BodyFrame with a System of ``FIXED'', and
+sets its Body and BodyCode attributes.}{Determined by the BodyCode attribute.
+Nothing is written for a BodyFrame whose BodyCode is not one of those listed
+above.}
+
+\fitskey{CUNIT\emph{ia}}{Used as for any celestial axis.}{Always written.}
+
+\fitskey{WCSNAME\emph{a}}{Used to set the Title and LatType attributes of the
+BodyFrame, and LonDir if it gives a direction or is a name that astropy writes (see \secref{ss:solarpitfalls}). The Domain is not set.}{Always written. Holds the
+Title, if it has been set and states the correct LatType and LonDir in words. Otherwise
+holds text such as ``Mars planetographic, positive west''.}
+
+\fitskey{A\_RADIUS, B\_RADIUS, C\_RADIUS}{Used to set the RadiusA, RadiusB and
+RadiusC attributes. Ignored if A\_RADIUS or C\_RADIUS is missing. If only
+B\_RADIUS is missing, A\_RADIUS is used in its place.}{Written, in
+metres, if all three radii are known. If they are not, any cards already present
+are removed.}
+
+\fitskey{OBJECT}{Gives the name of the body if the code is ST, AS, DW or CO.
+Not used for any other code.}{Written only for these four codes, if the header
+does not already hold the name of the body.}
+
+\hline
+\end{tabular}
+\vspace{3.mm}
+\caption{Use of keywords for maps of the Moon, planets and other bodies}
+\label{tab:fitsplanets}
+\end{table}
+
+If the value of a radius is not usable, or if some of the radii are missing, a ``BadBody'' warning is issued.
+The same warning is issued if OBJECT is needed but is blank, or is the name of a known body that has another code.
+The Body attribute is then set to the two letters of the code, as it is if there is no OBJECT keyword.
+
+If the header seems to have been written by the GDAL library, a ``BadGDAL'' warning is issued.
+LonDir is then set to ``East'' if the three radii are equal and there is no WCSNAME, CUNIT1 or CUNIT2 keyword (see \secref{ss:gdalmaps}).
+
+Any date in the header sets the Epoch attribute, but no conversion depends on it.
+RADESYS and EQUINOX are not written, and have no effect when they are read.
+The keywords that describe an observer of the Sun are neither read nor written.
+
+The text that is written to WCSNAME always contains ``bodycentric'' if the latitudes are planetocentric, because some other software looks for this word.
+So a Title such as ``Planetocentric, positive east'' is replaced by the standard text.
+
+The radii and OBJECT have no alternate form, so when writing a FrameSet, an alternate description of a body is left out if the header would give it other radii or another name.
+An alternate description of the same body with another type of latitude or another direction of longitude can be written, and has its own WCSNAME.
+
+If the FitsChan already holds a header that has not been read, any alternate description in it that is not replaced stays there, and is then read with the new radii and the new OBJECT.
+To avoid this, read the old header first, or write to an empty FitsChan.
+
+A map in which the Mapping from pixel coordinates to the BodyFrame is linear is written with a ``CAR'' projection, as described for the Sun in \secref{ss:fitswcssolar}.
 
 \subsubsection{Requirements for a Successful Write Operation}
 When writing a FrameSet in which the WCS

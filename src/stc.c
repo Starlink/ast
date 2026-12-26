@@ -89,6 +89,9 @@ f     - AST_GETSTCNCOORD: Returns the number of AstroCoords elements in an Stc
 *        dump without question.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     24-DEC-2026 (TIMJ):
+*        astInitStc: report an error for an AstroCoords Region on the surface of
+*        a body if the Stc is on the sky, and the reverse.
 *class--
 */
 
@@ -114,6 +117,7 @@ f     - AST_GETSTCNCOORD: Returns the number of AstroCoords elements in an Stc
 #include "object.h"              /* Base Object class */
 #include "unitmap.h"             /* Unit Mappings */
 #include "region.h"              /* Regions (parent class) */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "channel.h"             /* I/O channels */
 #include "stc.h"                 /* Interface definition for this class */
 #include "keymap.h"              /* Lists of value/key pairs */
@@ -1752,9 +1756,14 @@ static AstKeyMap *MakeAstroCoordsKeyMap( AstRegion *reg, AstKeyMap *coord,
                   break;
 
 /* Check that the Region pointers can be converted to the coordinate
-   system represented by the supplied Region. */
+   system represented by the supplied Region. A direction on the sky and a
+   position on the surface of a body describe different things. */
                } else {
-                  fs = astConvert( obj, reg, "" );
+                  if( astBodyVersusSky( obj, reg ) == AST__UNLIKE ) {
+                     fs = NULL;
+                  } else {
+                     fs = astConvert( obj, reg, "" );
+                  }
                   if( !fs ) {
                      obj = astAnnul( obj );
                      astError( AST__STCKEY, "astInitStc(%s): The \"%s\" "

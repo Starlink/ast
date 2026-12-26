@@ -1,6 +1,6 @@
 # The units given by CUNIT are ignored on celestial axes
 
-**Status:** open
+**Status:** fixed, 24 December 2026, in the primary axis description and the alternate ones, but not for axes that use the `-TAB` algorithm. See [Resolution](#resolution).
 **Date:** 24 December 2026
 **Affects:** `src/fitschan.c` (`WcsCelestial`).
 
@@ -65,3 +65,23 @@ Few headers use anything but degrees, but one that does is read wrongly without 
 - Report an error if the unit is not an angle.
 - Do the same for the alternate axis descriptions (`CUNITia`), and for the coordinates of axes that use the `-TAB` algorithm.
 - Include the unit in the round trip tests, with WCSLIB as an independent check.
+
+## Resolution
+
+`astRead` now converts `CRVALi`, and `CDELTi` or `CDi_j`, from the unit given by `CUNITi` to degrees, for each celestial axis of the primary description and of every alternate one (`CUNITia`).
+The reproducer prints `one pixel is 1.00 arcsec`, and AST gives the WCSLIB value in every row of the table, both in a primary description and in an alternate one.
+
+- `FitsToStore` calls the new function `CelestialUnits`, which scales the values in the FitsStore, so `WcsCelestial` still finds degrees there.
+  `LONPOLE`, `LATPOLE` and the projection parameters are left alone.
+- `SpecTrans` needs some of the values before that, to translate `CROTAi` and the NCP and GLS projections, and uses the new function `CardFactor` to convert them.
+- A unit that is not an angle does not cause an error, since such a header could be read before.
+  The values are taken to be in degrees, and the new "BadUnit" warning is issued, which is included in the default value of the `Warnings` attribute.
+- `astWrite` still writes these values in degrees.
+  It always writes a `CUNITi` card, with the value `deg`, for solar and planetary coordinates.
+  For any other celestial axis it only does so in place of a `CUNITi` card that the FitsChan already has.
+
+The part that is not fixed is the `-TAB` algorithm.
+The coordinates in the table are still taken to be in degrees whatever `CUNITi` says, with no warning.
+To fix that, `WcsCelestial` would have to include the factor when it scales the values that come from the table.
+
+`testcelestialunits` in `ast_tester/testfitschan.c` checks these cases, and `testtabunits` in the same file records what is done for `-TAB` axes.

@@ -1,6 +1,7 @@
 #define astCLASS
 #include "yamlchan.h"
 #include "axis.h"
+#include "bodyframe.h"
 #include "box.h"
 #include "channel.h"
 #include "chebymap.h"
@@ -101,6 +102,7 @@
 *     RFWS: R.F. Warren-Smith (Starlink)
 *     DSB: David S. Berry (Starlink)
 *     RO: Russell Owen (LSST)
+*     TIMJ: Tim Jenness
 
 *  History:
 *     18-NOV-1997 (RFWS):
@@ -119,6 +121,8 @@
 *        Added the StcsChan class.
 *     20-APR-2016 (RO):
 *        Added the UnitNormMap class.
+*     24-DEC-2026 (TIMJ):
+*        Added the BodyFrame class.
 *-
 */
 
@@ -129,6 +133,7 @@ AstLoaderType *astGetLoader( const char *class, int *status ) {
 if ( !strcmp( class, #name ) ) return (AstLoaderType *) astLoad##name##_
 
    LOAD(Axis);
+   LOAD(BodyFrame);
    LOAD(Box);
    LOAD(Channel);
    LOAD(ChebyMap);

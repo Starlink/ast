@@ -219,6 +219,7 @@ AstGlobals *astGlobalsInit_( void ) {
       INIT( Region );
       INIT( Xml );
       INIT( XmlChan );
+      INIT( BodyFrame );
       INIT( Box );
       INIT( Circle );
       INIT( CmpRegion );

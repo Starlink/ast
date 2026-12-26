@@ -39,7 +39,9 @@ endif
 
 # star_compat/ C headers + Fortran INCLUDE files needed to build the tests
 # from a dist tarball (the .c stubs ship via libstar_compat_la_SOURCES).
+# solar_reference.h is included by testsolar.c and testbodyframe.c.
 noinst_HEADERS = \
+    solar_reference.h \
     star_compat/CNF_PAR \
     star_compat/ERR_PAR \
     star_compat/NUM_DEC \
@@ -138,6 +140,7 @@ C_TESTS = \
     testmaskboundary_c \
     testresimp \
     testskyframe_c \
+    testsolar \
     testspecflux_c \
     testspecframe_c \
     testsplinemap_c \
@@ -363,6 +366,10 @@ testmaskboundary_c_LDADD   = $(CTEST_LDADD)
 testskyframe_c_SOURCES = testskyframe.c
 testskyframe_c_CFLAGS  = $(AM_CFLAGS)
 testskyframe_c_LDADD   = $(CTEST_LDADD)
+
+testsolar_SOURCES = testsolar.c
+testsolar_CFLAGS  = $(AM_CFLAGS)
+testsolar_LDADD   = $(CTEST_LDADD)
 
 testspecflux_c_SOURCES = testspecflux.c
 testspecflux_c_CFLAGS  = $(AM_CFLAGS)
@@ -751,6 +758,19 @@ check_PROGRAMS += testgridgap
 TESTS += testgridgap
 testgridgap_SOURCES = testgridgap.c
 testgridgap_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_log.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+check_PROGRAMS += testbodyframe
+TESTS += testbodyframe
+testbodyframe_SOURCES = testbodyframe.c
+testbodyframe_CFLAGS = $(AM_CFLAGS)
+testbodyframe_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast.la \
     $(top_builddir)/libast_grf_log.la \
     $(top_builddir)/libast_grf3d.la \

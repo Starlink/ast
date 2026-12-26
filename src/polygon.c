@@ -158,6 +158,11 @@ f     - AST_OUTLINE<X>: Create a Polygon outlining values in a pixel array
 *        length can be halved no further, or an error occurs, and begin
 *        with the largest finite length if five times the length of the
 *        edge is not finite. The search otherwise had no end.
+*     25-DEC-2026 (TIMJ):
+*        SkyArea: allow for a SkyFrame that has latitude as its first axis,
+*        and find the angles in the base Frame, in which the vertices are
+*        defined. The area could be that of the rest of the sky, so that the
+*        value of the Negated attribute, and the bounds, were wrong.
 
 *class--
 */
@@ -5556,6 +5561,7 @@ static double SkyArea( AstPolygon *this, int *status ){
 */
 
 /* Local Variables: */
+   AstFrame *fr;
    AstRegion *this_region;
    double **ptr;
    double a[2];
@@ -5565,6 +5571,7 @@ static double SkyArea( AstPolygon *this, int *status ){
    double result;
    int ivert;
    int nvert;
+   int swapped;
 
 /* Initialise. */
    result = 0.0;
@@ -5581,6 +5588,22 @@ static double SkyArea( AstPolygon *this, int *status ){
 
 /* Get the number of vertices. */
    nvert = astGetNpoint( this_region->points );
+
+/* The vertices are defined in the base Frame. If that is not a SkyFrame, the
+   axis values at the vertices are not longitudes and latitudes, and so the
+   area returned by this function has no meaning. The current Frame, which is
+   known to be a SkyFrame, is used in that case only so that there is a Frame
+   with which to do the calculation. */
+   fr = astGetFrame( this_region->frameset, AST__BASE );
+   if( !astIsASkyFrame( fr ) ) {
+      fr = astAnnul( fr );
+      fr = astGetFrame( this_region->frameset, AST__CURRENT );
+   }
+
+/* The inside of a Polygon does not depend on the order of the axes, but the
+   sign of the angle returned by astAngle does: it is positive if the
+   rotation is from axis 2 to axis 1. Note if latitude is the first axis. */
+   swapped = ( astGetLatAxis( fr ) == 0 );
 
 /* Loop round all vertices. */
    for( ivert = 0; ivert < nvert; ivert++ ){
@@ -5604,13 +5627,22 @@ static double SkyArea( AstPolygon *this, int *status ){
          c[1] = ptr[1][nvert-1];
       }
 
-/* Find the angle at the current vertex, in the range 0 - 2*PI. */
-      angle = astAngle( this, a, b, c );
+/* Find the angle at the current vertex, in the range 0 - 2*PI. The angle is
+   AST__BAD if the vertex is at the same position as one of its neighbours, as
+   when a Polygon is closed by repeating its first vertex. AST__BAD is a huge
+   negative value, so the area is then also huge and negative, and the caller
+   takes the Polygon to be the smaller part of the sky. Do not change the sign
+   of AST__BAD, so that this is so for either order of the axes. */
+      angle = astAngle( fr, a, b, c );
+      if( swapped && angle != AST__BAD ) angle = -angle;
       if( angle < 0.0 ) angle += 2*AST__DPI;
 
 /* Increment the total angle. */
       result += angle;
    }
+
+/* Free resources. */
+   fr = astAnnul( fr );
 
 /* Calculate the solid angle subtended by the polygon. */
    result -= (nvert-2)*AST__DPI;

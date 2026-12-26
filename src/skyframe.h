@@ -107,6 +107,11 @@
 *        Added dtai to AstSkyLastTable.
 *     29-SEP-2026 (EMB):
 *        Added astFreeSkyFrameGlobals.
+*     24-DEC-2026 (TIMJ):
+*        Added the SunObsDist, SunObsLat, SunObsLon and SunRadius attributes,
+*        and the astSunObserver method.
+*     24-DEC-2026 (TIMJ):
+*        Added AST__SKYHPC and AST__SKYHPR.
 *-
 */
 
@@ -152,6 +157,11 @@
 #define AST__UNKNOWN       11
 #define AST__AZEL          12
 
+/* The helioprojective systems have a longer prefix because slamap.h uses
+   AST__HPC and AST__HPR to identify the systems used by astSTPConv. */
+#define AST__SKYHPC        13
+#define AST__SKYHPR        14
+
 /* Define constants used to size global arrays in this module. */
 /* Define other numerical constants for use in this module. */
 #define AST__SKYFRAME_GETATTRIB_BUFF_LEN 200
@@ -195,6 +205,10 @@ typedef struct AstSkyFrame {
    double equinox;               /* Modified Julian Date of mean equinox */
    int neglon;                   /* Display negative longitude values? */
    double skytol;                /* Smallest significant distance */
+   double sunobslon;             /* Stonyhurst longitude of observer (rad) */
+   double sunobslat;             /* Heliographic latitude of observer (rad) */
+   double sunobsdist;            /* Distance from Sun to observer (m) */
+   double sunradius;             /* Radius of the Sun (m) */
    int alignoffset;              /* Align SkyFrame in offset coords? */
    int skyrefis;                 /* Nature of offset coord system */
    double skyref[ 2 ];           /* Origin or pole of offset coord system */
@@ -250,6 +264,26 @@ typedef struct AstSkyFrameVtab {
    int (* TestSkyTol)( AstSkyFrame *, int * );
    void (* ClearSkyTol)( AstSkyFrame *, int * );
    void (* SetSkyTol)( AstSkyFrame *, double, int * );
+
+   double (* GetSunObsDist)( AstSkyFrame *, int * );
+   int (* TestSunObsDist)( AstSkyFrame *, int * );
+   void (* ClearSunObsDist)( AstSkyFrame *, int * );
+   void (* SetSunObsDist)( AstSkyFrame *, double, int * );
+
+   double (* GetSunObsLat)( AstSkyFrame *, int * );
+   int (* TestSunObsLat)( AstSkyFrame *, int * );
+   void (* ClearSunObsLat)( AstSkyFrame *, int * );
+   void (* SetSunObsLat)( AstSkyFrame *, double, int * );
+
+   double (* GetSunObsLon)( AstSkyFrame *, int * );
+   int (* TestSunObsLon)( AstSkyFrame *, int * );
+   void (* ClearSunObsLon)( AstSkyFrame *, int * );
+   void (* SetSunObsLon)( AstSkyFrame *, double, int * );
+
+   double (* GetSunRadius)( AstSkyFrame *, int * );
+   int (* TestSunRadius)( AstSkyFrame *, int * );
+   void (* ClearSunRadius)( AstSkyFrame *, int * );
+   void (* SetSunRadius)( AstSkyFrame *, double, int * );
 
    double (* GetSkyRef)( AstSkyFrame *, int, int * );
    int (* TestSkyRef)( AstSkyFrame *, int, int * );
@@ -380,6 +414,28 @@ int astTestSkyTol_( AstSkyFrame *, int * );
 void astClearSkyTol_( AstSkyFrame *, int * );
 void astSetSkyTol_( AstSkyFrame *, double, int * );
 
+double astGetSunObsDist_( AstSkyFrame *, int * );
+int astTestSunObsDist_( AstSkyFrame *, int * );
+void astClearSunObsDist_( AstSkyFrame *, int * );
+void astSetSunObsDist_( AstSkyFrame *, double, int * );
+
+double astGetSunObsLat_( AstSkyFrame *, int * );
+int astTestSunObsLat_( AstSkyFrame *, int * );
+void astClearSunObsLat_( AstSkyFrame *, int * );
+void astSetSunObsLat_( AstSkyFrame *, double, int * );
+
+double astGetSunObsLon_( AstSkyFrame *, int * );
+int astTestSunObsLon_( AstSkyFrame *, int * );
+void astClearSunObsLon_( AstSkyFrame *, int * );
+void astSetSunObsLon_( AstSkyFrame *, double, int * );
+
+double astGetSunRadius_( AstSkyFrame *, int * );
+int astTestSunRadius_( AstSkyFrame *, int * );
+void astClearSunRadius_( AstSkyFrame *, int * );
+void astSetSunRadius_( AstSkyFrame *, double, int * );
+
+void astSunObserver_( AstSkyFrame *, double[ 3 ], int * );
+
 #endif
 
 /* Function interfaces. */
@@ -501,6 +557,28 @@ astINVOKE(V,astTestProjection_(astCheckSkyFrame(this),STATUS_PTR))
 #define astGetSkyTol(this) astINVOKE(V,astGetSkyTol_(astCheckSkyFrame(this),STATUS_PTR))
 #define astSetSkyTol(this,value) astINVOKE(V,astSetSkyTol_(astCheckSkyFrame(this),value,STATUS_PTR))
 #define astTestSkyTol(this) astINVOKE(V,astTestSkyTol_(astCheckSkyFrame(this),STATUS_PTR))
+
+#define astClearSunObsDist(this) astINVOKE(V,astClearSunObsDist_(astCheckSkyFrame(this),STATUS_PTR))
+#define astGetSunObsDist(this) astINVOKE(V,astGetSunObsDist_(astCheckSkyFrame(this),STATUS_PTR))
+#define astSetSunObsDist(this,value) astINVOKE(V,astSetSunObsDist_(astCheckSkyFrame(this),value,STATUS_PTR))
+#define astTestSunObsDist(this) astINVOKE(V,astTestSunObsDist_(astCheckSkyFrame(this),STATUS_PTR))
+
+#define astClearSunObsLat(this) astINVOKE(V,astClearSunObsLat_(astCheckSkyFrame(this),STATUS_PTR))
+#define astGetSunObsLat(this) astINVOKE(V,astGetSunObsLat_(astCheckSkyFrame(this),STATUS_PTR))
+#define astSetSunObsLat(this,value) astINVOKE(V,astSetSunObsLat_(astCheckSkyFrame(this),value,STATUS_PTR))
+#define astTestSunObsLat(this) astINVOKE(V,astTestSunObsLat_(astCheckSkyFrame(this),STATUS_PTR))
+
+#define astClearSunObsLon(this) astINVOKE(V,astClearSunObsLon_(astCheckSkyFrame(this),STATUS_PTR))
+#define astGetSunObsLon(this) astINVOKE(V,astGetSunObsLon_(astCheckSkyFrame(this),STATUS_PTR))
+#define astSetSunObsLon(this,value) astINVOKE(V,astSetSunObsLon_(astCheckSkyFrame(this),value,STATUS_PTR))
+#define astTestSunObsLon(this) astINVOKE(V,astTestSunObsLon_(astCheckSkyFrame(this),STATUS_PTR))
+
+#define astClearSunRadius(this) astINVOKE(V,astClearSunRadius_(astCheckSkyFrame(this),STATUS_PTR))
+#define astGetSunRadius(this) astINVOKE(V,astGetSunRadius_(astCheckSkyFrame(this),STATUS_PTR))
+#define astSetSunRadius(this,value) astINVOKE(V,astSetSunRadius_(astCheckSkyFrame(this),value,STATUS_PTR))
+#define astTestSunRadius(this) astINVOKE(V,astTestSunRadius_(astCheckSkyFrame(this),STATUS_PTR))
+
+#define astSunObserver(this,vec) astINVOKE(V,astSunObserver_(astCheckSkyFrame(this),vec,STATUS_PTR))
 
 #endif
 #endif

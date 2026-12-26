@@ -477,6 +477,7 @@ ast_add_test(testmocboundary)
 ast_add_test(testunitnorm)
 ast_add_test(testmathmap)
 ast_add_test(testobjectkeymap)
+ast_add_test(testsolar)
 
 # --- Tests needing data files ---
 ast_add_test(testsplinemap_c)
@@ -1352,6 +1353,14 @@ ast_add_test(testgridgap
                $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
 )
 
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+ast_add_test(testbodyframe
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+)
+
 # testgridgeom checks the geometry of the grid astGrid draws against the
 # Mapping, one ctest per row of fixtures/plot/geometry.txt (added below).  It
 # is built here without the argument-less ctest that ast_add_test would add.
@@ -1666,6 +1675,23 @@ if(PLPLOT_FOUND)
     )
     target_include_directories(testplot3d_c SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplot3d_c PRIVATE ${PLPLOT_LIBRARY_DIRS})
+
+    # gen_manual_figures draws the grids of solar and planetary coordinates in
+    # SUN/210 and SUN/211.  It is built so that the figures can be drawn again,
+    # but is not run as a test.
+    add_executable(gen_manual_figures gen_manual_figures.c plplotutil.c)
+    target_include_directories(gen_manual_figures PRIVATE ${TEST_INCLUDES})
+    target_include_directories(gen_manual_figures SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_link_directories(gen_manual_figures PRIVATE ${PLPLOT_LIBRARY_DIRS})
+    target_link_libraries(gen_manual_figures PRIVATE
+        ast
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_err-static>
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot>
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot>
+        ${PLPLOT_LIBRARIES}
+        m)
+    target_compile_definitions(gen_manual_figures PRIVATE HAVE_CONFIG_H)
+    ast_apply_dev_options(gen_manual_figures)
 
     # --- Plotter smoke tests ---
     # Run testplotter using the inline settings in fixtures/plot/cases.txt.

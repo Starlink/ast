@@ -375,6 +375,27 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        Make the SkyFrame used for formatting and unformatting ObsLat and
 *        ObsLon values belong to the calling thread, rather than a global
 *        variable locked to one thread.
+*     24-DEC-2026 (TIMJ):
+*        System: say when two unknown celestial coordinate systems are taken
+*        to be the same.
+*     24-DEC-2026 (TIMJ):
+*        System and AlignSystem: describe the helioprojective coordinate
+*        systems of a SkyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvertX: flag the template used for the first match, so that a
+*        class can make both matches in the same way.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction, Domain and System: describe the values used
+*        by a BodyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvert, astFindFrame: describe the choice between Frames in a
+*        FrameSet that describe the sky and those that describe a body.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction and System: describe the values used by a
+*        BodyFrame for any body.
+*     25-DEC-2026 (TIMJ):
+*        astAxNorm: describe the effect of the NegLon attribute, and the use
+*        of the method by a CmpFrame, a FrameSet and a Region.
 *class--
 */
 
@@ -1724,13 +1745,25 @@ f        The global status.
 *     SkyFrame
 c        If "oper"
 f        If OPER
-*        is 0, longitude values are returned in the range [0,2*PI].
+*        is 0, longitude values are returned in the range [-PI,PI] if the
+*        NegLon attribute is non-zero, and in the range [0,2*PI] otherwise.
 c        If "oper"
 f        If OPER
 *        is 1, longitude values are returned in either the range
-*        [0,2*PI] or [-PI,PI]. The choice is made so that that the
+*        [0,2*PI] or [-PI,PI]. The choice is made so that the
 *        resulting list has the smallest range. Latitude values are
-*        always returned in the range [-PI,PI].
+*        always returned in the range [-PI,PI]. A latitude that is beyond
+*        a pole is left there, because
+c        astNorm
+f        AST_NORM
+*        can only bring it back by changing the longitude as well.
+*     CmpFrame
+*        The supplied axis values are normalised by the component Frame
+*        that contains the axis.
+*     FrameSet
+*        The supplied axis values are normalised by the current Frame.
+*     Region
+*        The supplied axis values are normalised by the encapsulated Frame.
 *     All other classes of Frame
 *        The supplied axis values are returned unchanged.
 
@@ -3068,6 +3101,14 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        forward and inverse transformations are defined (as indicated
 *        by the TranForward and TranInverse attributes). If only one
 *        transformation is defined, the forward one is preferred.
+*        - If the two Frames found in this way would convert between
+*        directions on the sky (described by a SkyFrame) and positions on
+*        the surface of a body (described by a BodyFrame), the same field is
+*        searched again, in the same order, for two Frames that both
+*        describe the sky or both describe a body. If there are any, they
+*        are used instead, unless the preference described above is for the
+*        first pair. Frames that describe anything else, such as pixel
+*        coordinates, are not considered in this second search.
 *        - If the domain of the intermediate coordinate system matches
 c        the current "domainlist" field, the conversion path is
 f        the current DOMAINLIST field, the conversion path is
@@ -3308,6 +3349,14 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    the common axis number/order). */
             common0 = astCopy( icom ? from : to );
             astSetPreserveAxes( common0, 0 );
+
+/* Flag this copy as the template for the first of two matches, and say which
+   of the supplied Frames it came from. A class for which the choice of
+   alignment system depends on both of the supplied Frames can then make that
+   choice in the first match, and pass it on to the second match by storing
+   it in "common1". */
+            astSetFrameFlags( common0, astGetFrameFlags( common0 ) |
+                              ( icom ? AST__FROMFLAG : AST__TOFLAG ) );
 
 /* Also, if the current domain is not blank, set the Domain attribute (so
    we will only find coordinate systems which match the current
@@ -4066,6 +4115,12 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        defined (as indicated by the TranForward and TranInverse
 *        attributes). If only one transformation is defined, the
 *        forward one is preferred.
+*        - If the template describes directions on the sky (a SkyFrame) and
+*        the Frame found describes positions on the surface of a body (a
+*        BodyFrame), or the reverse, the same field is searched again, in the
+*        same order, for a Frame of the same kind as the template. If there
+*        is one, it is used instead, unless the preference described above
+*        is for the first Frame.
 *        - If a match is found and the domain of the resulting Frame also
 c        matches the current "domainlist" field, it is
 f        matches the current DOMAINLIST field, it is
@@ -10908,6 +10963,14 @@ static void SetFrameFlags( AstFrame *this, int flags, int *status ){
 *        0 - Used to indicate if the Frame is currently involved in an
 *        attempt to restore the integrity of a FrameSet following
 *        changes to the attribute values of the Frame.
+*
+*        1 - Used to indicate that the Frame is a copy of the "to" Frame
+*        supplied to astConvert, and is being used as the template in the
+*        first of the two matches that astConvert makes. The target of that
+*        match is the "from" Frame, and its result is a temporary Frame that
+*        is then used as the template to match the "to" Frame.
+*
+*        2 - As for bit 1, but with the "to" and "from" Frames swapped.
 
 *-
 */
@@ -12527,6 +12590,12 @@ static int ValidateSystem( AstFrame *this, AstSystemType system, const char *met
 *        The SkyFrame class re-defines the default Direction value to
 *        suggest that certain axes (e.g. right ascension) should be
 *        plotted in reverse when appropriate.
+*     BodyFrame
+*        The BodyFrame class re-defines the default Direction value to be 1
+*        for both axes, unless longitudes increase to the west (see attribute
+*        LonDir), when it is zero for the longitude axis. This is the
+*        direction in which longitudes increase when the body is seen from the
+*        outside with north at the top.
 *     FrameSet
 *        The Direction attribute of a FrameSet axis is the same as
 *        that of its current Frame (as specified by the Current
@@ -13667,6 +13736,9 @@ f     used (by AST_FINDFRAME) as a template to match another (target)
 *     SkyFrame
 *        The SkyFrame class re-defines the default Domain value to be
 *        "SKY".
+*     BodyFrame
+*        The BodyFrame class re-defines the default Domain value to be
+*        "BODY".
 *     CmpFrame
 *        The CmpFrame class re-defines the default Domain value to be
 *        of the form "<dom1>-<dom2>", where <dom1> and <dom2> are the
@@ -13870,7 +13942,42 @@ f     The Mapping returned by astFindFrame or astConvert will use the
 *        The AlignSystem attribute of a FrameSet is the same as that of its
 *        current Frame (as specified by the Current attribute).
 *     SkyFrame
-*        The default AlignSystem attribute for a SkyFrame is "ICRS".
+*        The default AlignSystem attribute for a SkyFrame is "ICRS". The
+*        exception is that two SkyFrames which both have a System value of
+*        "HPC" or "HPR" are aligned in "HPC" if no AlignSystem value has been
+*        set.
+*
+*        Aligning in "HPC" keeps each position at the same offset from the
+*        centre of the Sun, as each observer sees it, whatever the Epochs and
+*        the positions of the two observers (see attribute SunObsDist). A
+*        feature on the Sun has nearly the same offsets for all observers who
+*        look at the same time and are near the Earth. The offsets seen from
+*        the centre of the Earth differ by less than 0.3 arc-seconds from
+*        those seen by an observer as far out as geosynchronous orbit, but by
+*        about 10 arc-seconds from those seen at the L1 point between the
+*        Earth and the Sun. If the observers are far apart, the result has no
+*        meaning on the disc of the Sun, since each observer sees a different
+*        point on the Sun at a given offset. No allowance is made for the
+*        rotation of the Sun between the two Epochs.
+*
+*        Set AlignSystem to "ICRS" to align two such SkyFrames by direction
+*        on the sky instead. Images of the Sun then only overlap if the Sun
+*        was in the same direction for both observers. It moves by about a
+*        degree each day as seen from the Earth.
+*
+c        Note, astEqual only tests whether two Frames are related by a unit
+f        Note, AST_EQUAL only tests whether two Frames are related by a unit
+*        Mapping. So by default it finds that two "HPC" SkyFrames are equal
+*        even if they have different observers or Epochs. Compare the values
+*        of the attributes to find out if they differ.
+*     BodyFrame
+*        The default AlignSystem attribute for a BodyFrame is "FIXED", so that
+*        each point on the surface of the body is aligned with itself. If two
+*        BodyFrames that describe the Sun have different Epochs, this allows
+*        for the rotation of the Sun between them. If AlignSystem is set to
+*        "STONYHURST", which can only be used for the Sun, positions are
+*        aligned if they have the same longitude relative to the Earth, and no
+*        allowance is made for the rotation.
 *     SpecFrame
 *        The default AlignSystem attribute for a SpecFrame is "Wave"
 *        (wavelength).
@@ -14007,6 +14114,42 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        set a value for the Equinox attribute will be ignored, since this
 *        system is always referred to J2000.0.
 *
+*        - "HPC": Helioprojective-Cartesian coordinates, which give
+*        directions relative to the centre of the Sun, as seen by a
+*        particular observer. The centre of the Sun is at zero longitude and
+*        zero latitude, and the north pole of the Sun is on the meridian of
+*        zero longitude. Longitude increases to the west, which is the
+*        opposite direction to right ascension. By default, values are
+*        formatted in arc-seconds, and longitudes to the east of the centre
+*        of the Sun are negative (see attribute NegLon).
+*
+*        The position of the Sun on the sky depends on the date and on where
+*        it is seen from, so this system should be qualified by an Epoch, in
+*        the TDB timescale, and by the position of the observer. The observer
+*        can be anywhere in the solar system. The position is given by the
+*        SunObsLon, SunObsLat and SunObsDist attributes, or by ObsLon, ObsLat
+*        and ObsAlt for an observer on the Earth, and is the centre of the
+*        Earth if none of these is set. See attribute SunObsDist for details.
+*
+*        Two SkyFrames that use "HPC" or "HPR" are aligned in "HPC" unless
+*        the AlignSystem attribute has been set. For this reason, changing the
+*        Epoch or the observer of the current Frame of a FrameSet that is
+*        already in one of these systems does not change the coordinates of
+*        any position, and so changes the directions on the sky that they
+*        represent. When the System of a FrameSet is changed to "HPC" or
+c        "HPR", set the Epoch and the observer first, or in the same call to
+c        astSet.
+f        "HPR", set the Epoch and the observer first, or in the same call to
+f        AST_SET.
+*
+*        - "HPR": Helioprojective-Radial coordinates, which give the same
+*        directions as "HPC" in polar form. The longitude is the position
+*        angle around the centre of the Sun, measured from solar north through
+*        east. The latitude is the angular distance from the centre of the
+*        Sun, less 90 degrees, as in FITS. So the centre of the Sun is at a
+*        latitude of -90 degrees. This system should be qualified in the same
+*        way as "HPC".
+*
 *        - "ICRS": The Internation Celestial Reference System, realised
 *        through the Hipparcos catalogue. Whilst not an equatorial system
 *        by definition, the ICRS is very close to the FK5 (J2000) system
@@ -14025,8 +14168,19 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        - "SUPERGALACTIC": De Vaucouleurs Supergalactic coordinates.
 *
 *        - "UNKNOWN": Any other general spherical coordinate system. No
-*        Mapping can be created between a pair of SkyFrames if either of the
-*        SkyFrames has System set to "Unknown".
+*        Mapping can be created between a SkyFrame with System set to
+*        "Unknown" and a SkyFrame with any other System value. Two SkyFrames
+*        which both have System set to "Unknown" are taken to use the same
+*        system, and so are related by a unit Mapping, unless the Symbol
+*        attributes of both longitude axes have been set to FITS codes of
+*        the form "xxLN" or "xLON" in which the letters before "LN" or "LON"
+*        differ, as happens when FITS headers with different unknown CTYPE
+*        codes are read. No Mapping can be created between two such
+*        SkyFrames, unless both have a non-zero AlignOffset value and a
+*        SkyRefIs value other than "Ignored", in which case they are aligned
+*        in offset coordinates. The Symbol "UNLN", which is used in FITS
+*        headers written for an unknown system with no code of its own, is
+*        not taken to be a code.
 *
 *        Currently, the default System value is "ICRS". However, this
 *        default may change in future as new astrometric standards
@@ -14035,6 +14189,26 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        this is what you intend (and can tolerate any associated slight
 *        change in future). If you intend to use the ICRS system
 *        indefinitely, then you should specify it explicitly.
+*     BodyFrame
+*        The BodyFrame class supports the following System values, which
+*        differ in the meridian from which longitudes on the surface of a
+*        body are measured (the default is "FIXED"). None of the systems of a
+*        SkyFrame can be used:
+*
+*        - "FIXED" or "CARRINGTON": The meridian rotates with the body, so
+*        that a feature on the surface keeps nearly the same longitude. The
+*        value is returned as "FIXED", whichever name is used to set it.
+*        On the Sun, these are Carrington longitudes. On any other body, they
+*        are measured from its prime meridian.
+*
+*        - "STONYHURST": The meridian is the one that faces the Earth. This
+*        can only be used for the Sun. An error is reported if the
+*        coordinates of any other body have to be converted. This
+*        system should be qualified with an Epoch value, and with the
+*        position of the observer (see attribute SunObsDist). The latter
+*        gives the time taken by light to travel from the Sun, during which
+*        the Sun rotates. Its effect is about 0.08 degrees for each
+*        astronomical unit.
 *     SpecFrame
 *        The SpecFrame class supports the following System values and
 *        associated spectral coordinate systems (the default is "WAVE" -

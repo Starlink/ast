@@ -51,6 +51,7 @@ static void init_classes( void ) {
    astBegin;
    frame = astFrame( 2, " " );
    (void) astSkyFrame( " " );
+   (void) astBodyFrame( " " );
    (void) astSpecFrame( " " );
    (void) astTimeFrame( " " );
    (void) astFluxFrame( 1.0, NULL, " " );

@@ -133,6 +133,9 @@ f     The CmpRegion class does not define any new routines beyond those
 *        no longer reported as bounded if one is inside the other or they
 *        are the same. It is then the inner Region, which is not bounded,
 *        and it has no boundary mesh.
+*     24-DEC-2026 (TIMJ):
+*        astInitCmpRegion: report an error if one Region is on the surface of a
+*        body and the other is on the sky.
 *class--
 */
 
@@ -154,6 +157,7 @@ f     The CmpRegion class does not define any new routines beyond those
 #include "object.h"              /* Base Object class */
 #include "pointset.h"            /* Sets of points/coordinates */
 #include "region.h"              /* Regions (parent class) */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "channel.h"             /* I/O channels */
 #include "nullregion.h"          /* Boundless Regions */
 #include "cmpregion.h"           /* Interface definition for this class */
@@ -4765,8 +4769,14 @@ AstCmpRegion *astInitCmpRegion_( void *mem, size_t size, int init,
    reg1 = astCopy( region1 );
    reg2 = astCopy( region2 );
 
-/* Get the Mapping from the second to the first Region. */
-   fs = astConvert( reg2, reg1, "" );
+/* Get the Mapping from the second to the first Region. A Region on the
+   surface of a body and one on the sky cannot be combined, since neither
+   describes all the positions of the other. */
+   if( astBodyVersusSky( reg2, reg1 ) == AST__UNLIKE ) {
+      fs = NULL;
+   } else {
+      fs = astConvert( reg2, reg1, "" );
+   }
 
 /* Report an error if not possible. */
    if( fs == NULL ) {

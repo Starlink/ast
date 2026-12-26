@@ -16,7 +16,8 @@ f     AST_SKYFRAME
 *     celestial coordinate system to be represented is specified by
 *     setting the SkyFrame's System attribute (currently, the default
 *     is ICRS) qualified, as necessary, by a mean Equinox value and/or
-*     an Epoch.
+*     an Epoch. Coordinate systems centred on the Sun, as seen by a particular
+*     observer, are also qualified by the position of the observer.
 *
 *     For each of the supported celestial coordinate systems, a SkyFrame
 *     can apply an optional shift of origin to create a coordinate system
@@ -57,6 +58,10 @@ f     display by using AST_FORMAT.
 *     - SkyRefIs: Selects the nature of the offset coordinate system
 *     - SkyRefP: Position defining orientation of the offset coordinate system
 *     - SkyTol: Smallest significant shift in sky coordinates
+*     - SunObsDist: Distance from the Sun to the observer
+*     - SunObsLat: Stonyhurst heliographic latitude of the observer
+*     - SunObsLon: Stonyhurst heliographic longitude of the observer
+*     - SunRadius: Radius of the Sun
 
 *  Functions:
 *     In addition to those
@@ -414,6 +419,62 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     22-DEC-2026 (EMB):
 *         Added astFreeSkyFrameGlobals to annul the cached TDB and LAST
 *         TimeFrames when a thread exits.
+*     24-DEC-2026 (TIMJ):
+*        SubFrame: do not align two unknown systems whose longitude axis
+*        Symbols hold different FITS codes.
+*     24-DEC-2026 (TIMJ):
+*        Added the SunObsDist, SunObsLat, SunObsLon and SunRadius attributes,
+*        and the astSunObserver method.
+*     24-DEC-2026 (TIMJ):
+*        - Added the HPC and HPR systems. Two SkyFrames that use them are
+*        aligned in HPC by default.
+*        - The default Direction of the longitude axis, and the default
+*        NegLon, are one if System is HPC.
+*        - Overlay: clear the attributes that describe the axes if the System
+*        changes to or from a helioprojective system.
+*     24-DEC-2026 (TIMJ):
+*        - SubFrame: use the same alignment system for both of the matches
+*        made by astConvert if the System or AlignSystem of either Frame is
+*        helioprojective.
+*        - Overlay: remove the position of any spacecraft if the template is
+*        helioprojective and describes an observer on the Earth. Transfer the
+*        observer before or after the System, as needed to convert SkyRef and
+*        SkyRefP correctly.
+*        - The default NegLon value is zero if SkyRefIs is Pole and System is
+*        HPC.
+*     24-DEC-2026 (TIMJ):
+*        Overlay: do not set AlignSystem in the template if it was not already
+*        set. This happened if the result was not a SkyFrame, as when a
+*        CmpFrame is matched by trying each pairing of its axes.
+*     24-DEC-2026 (TIMJ):
+*        MakeSkyMapping: if two SkyFrames with the same Epoch are at
+*        different sites, take account of this when converting between them
+*        in AZEL, or when aligning them in AZEL.
+*     24-DEC-2026 (TIMJ):
+*        NegLon, SkyRefIs and SunObsDist: say how a BodyFrame uses them.
+*     24-DEC-2026 (TIMJ):
+*        Match: match the axes of a BodyFrame in the target only if it has no
+*        axes that belong to another sort of SkyFrame.
+*        SunObsDist, SunObsLat, SunObsLon and SunRadius: say how they relate a
+*        BodyFrame to other SkyFrames.
+*     24-DEC-2026 (TIMJ):
+*        Match: ignore the axes of a BodyFrame that describes any body except
+*        the Sun.
+*     25-DEC-2026 (TIMJ):
+*        Override astAxNorm, so that latitudes are returned in the range
+*        [-PI,PI], and longitudes in the range used by astNorm if "oper" is
+*        zero. The Axis does not know which axis of the SkyFrame it is, and
+*        so 2*PI was added to negative latitudes. This affected the bounds
+*        returned by astGetRegionBounds.
+*     25-DEC-2026 (TIMJ):
+*        Offset2: pass the new position to astNorm in the order of the axes
+*        of the SkyFrame. If latitude was the first axis, the longitude was
+*        normalised as if it were a latitude, which gave the wrong position
+*        and direction.
+*     25-DEC-2026 (TIMJ):
+*        Angle: if latitude is the first axis, only change the sign of the
+*        angle. It was subtracted from PI/2, as if it were measured from one
+*        axis rather than between two lines.
 *class--
 */
 
@@ -426,7 +487,7 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 
 /* Define the first and last acceptable System values. */
 #define FIRST_SYSTEM AST__FK4
-#define LAST_SYSTEM AST__AZEL
+#define LAST_SYSTEM AST__SKYHPR
 
 /* Speed of light (AU per day) (from SLA_AOPPA) */
 #define C 173.14463331
@@ -439,6 +500,12 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 #define ORIGIN_STRING "Origin"
 #define IGNORED_STRING "Ignored"
 
+/* The attributes that give the position of the solar observer described by
+   a SkyFrame, as returned by SunObsSource. */
+#define NO_OBS 0                 /* None are set */
+#define EARTH_OBS 1              /* ObsLon, ObsLat and ObsAlt */
+#define SUN_OBS 2                /* SunObsLon, SunObsLat and SunObsDist */
+
 /* Define other numerical constants for use in this module. */
 #define GETATTRIB_BUFF_LEN 200
 #define GETFORMAT_BUFF_LEN 50
@@ -450,6 +517,11 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
    references to the equinox specified by the Equinox attribute. */
 #define EQREF(system) \
 ((system==AST__FK4||system==AST__FK4_NO_E||system==AST__FK5||system==AST__ECLIPTIC)?1:0)
+
+/* A macro which returns a flag indicating if the supplied system is
+   helioprojective, and so depends on the position of the observer given by
+   astSunObserver. */
+#define HELIO(system) ((system==AST__SKYHPC||system==AST__SKYHPR)?1:0)
 
 /* Check for floating point equality (within the given tolerance), taking
    bad values into account. */
@@ -830,13 +902,16 @@ int astTest##attr##_( AstSkyFrame *this, int axis, int *status ) { \
 #include "slamap.h"              /* SLALIB sky coordinate Mappings */
 #include "timemap.h"             /* Time conversions */
 #include "skyaxis.h"             /* Sky axes */
+#include "bodypos.h"             /* Positions of solar observers */
 #include "frame.h"               /* Parent Frame class */
 #include "region.h"              /* Regions within Frames */
 #include "matrixmap.h"           /* Matrix multiplication */
 #include "sphmap.h"              /* Cartesian<->Spherical transformations */
 #include "skyframe.h"            /* Interface definition for this class */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "pal.h"                 /* SLALIB library interface */
 #include "wcsmap.h"              /* Factors of PI */
+#include "erfam.h"               /* The astronomical unit */
 #include "timeframe.h"           /* Time system transformations */
 
 /* Error code definitions. */
@@ -1067,6 +1142,7 @@ static double GetTop( AstFrame *, int, int * );
 static double Offset2( AstFrame *, const double[2], double, double, double[2], int * );
 static double GetDiurab( AstSkyFrame *, int * );
 static double GetLAST( AstSkyFrame *, int * );
+static int DifferentCodes( AstSkyFrame *, AstSkyFrame *, int * );
 static int GetActiveUnit( AstFrame *, int * );
 static int GetAsTime( AstSkyFrame *, int, int * );
 static int GetDirection( AstFrame *, int, int * );
@@ -1092,6 +1168,7 @@ static int TestProjection( AstSkyFrame *, int * );
 static int TestSlaUnit( AstSkyFrame *, AstSkyFrame *, AstSlaMap *, int * );
 static int Unformat( AstFrame *, int, const char *, double *, int * );
 static AstPointSet *NormalPoints( AstFrame *, AstPointSet *, int, AstPointSet *, int * );
+static void AxNorm( AstFrame *, int, int, int, double *, int * );
 static void ClearAsTime( AstSkyFrame *, int, int * );
 static void ClearAttrib( AstObject *, const char *, int * );
 static void ClearDtai( AstFrame *, int * );
@@ -1153,6 +1230,37 @@ static double GetSkyTol( AstSkyFrame *, int * );
 static int TestSkyTol( AstSkyFrame *, int * );
 static void SetSkyTol( AstSkyFrame *, double, int * );
 static void ClearSkyTol( AstSkyFrame *, int * );
+
+static double GetSunObsDist( AstSkyFrame *, int * );
+static int TestSunObsDist( AstSkyFrame *, int * );
+static void SetSunObsDist( AstSkyFrame *, double, int * );
+static void ClearSunObsDist( AstSkyFrame *, int * );
+
+static double GetSunObsLat( AstSkyFrame *, int * );
+static int TestSunObsLat( AstSkyFrame *, int * );
+static void SetSunObsLat( AstSkyFrame *, double, int * );
+static void ClearSunObsLat( AstSkyFrame *, int * );
+
+static double GetSunObsLon( AstSkyFrame *, int * );
+static int TestSunObsLon( AstSkyFrame *, int * );
+static void SetSunObsLon( AstSkyFrame *, double, int * );
+static void ClearSunObsLon( AstSkyFrame *, int * );
+
+static double GetSunRadius( AstSkyFrame *, int * );
+static int TestSunRadius( AstSkyFrame *, int * );
+static void SetSunRadius( AstSkyFrame *, double, int * );
+static void ClearSunRadius( AstSkyFrame *, int * );
+
+static void AddHelio( AstSlaMap *, AstSkyFrame *, AstSystemType, double, int, int * );
+static double CheckSunValue( AstSkyFrame *, const char *, double, int, double,
+                             double, int * );
+static AstSystemType MatchSystem( AstSkyFrame *, AstFrame *, AstSkyFrame *, int * );
+static void OverlaySun( AstSkyFrame *, AstSkyFrame *, int * );
+static int SunObsSource( AstSkyFrame *, int * );
+static int ValidSunLat( double );
+static int ValidSunLength( double );
+static int ValidSunLon( double );
+static void LoadSunError( AstChannel *, const char *, double, int * );
 
 /* Member functions. */
 /* ================= */
@@ -1263,10 +1371,11 @@ static double Angle( AstFrame *this_frame, const double a[],
 /* Find the difference. */
                result = angc - anga;
 
-/* This value is the angle from north, but we want the angle from axis 2.
-   If the axes have been swapped so that axis 2 is actually the longitude
-   axis, then we need to correct this result. */
-               if( perm[ 0 ] != 0 ) result = piby2 - result;
+/* This value is positive if the rotation is from north to east, but we want
+   it to be positive if the rotation is from axis 2 to axis 1. If the axes
+   have been swapped so that axis 2 is actually the longitude axis, these
+   are opposite senses. */
+               if( perm[ 0 ] != 0 ) result = -result;
 
 /* Fold the result into the range +/- PI. */
                result = palDrange( result );
@@ -1277,6 +1386,200 @@ static double Angle( AstFrame *this_frame, const double a[],
 
 /* Return the result. */
    return result;
+}
+
+static void AxNorm( AstFrame *this_frame, int axis, int oper, int nval,
+                    double *values, int *status ) {
+/*
+*  Name:
+*     AxNorm
+
+*  Purpose:
+*     Normalise an array of axis values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void AxNorm( AstFrame *this, int axis, int oper, int nval,
+*                  double *values, int *status )
+
+*  Class Membership:
+*     SkyFrame member function (over-rides the astAxNorm method inherited
+*     from the Frame class).
+
+*  Description:
+*     This function modifies a supplied array of axis values so that
+*     they are normalised in the manner indicated by parameter "oper".
+*
+*     If "oper" is 0, longitude values are returned in the range used by
+*     astNorm, which is [-PI,PI] if the NegLon attribute is non-zero and
+*     [0,2*PI] otherwise. If "oper" is 1, longitude values are returned in
+*     either the range [0,2*PI] or [-PI,PI]. The choice is made so that the
+*     resulting list has the smallest range.
+*
+*     Latitude values are always returned in the range [-PI,PI].
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     axis
+*        The index of the axis to which the supplied values refer. The
+*        first axis has index 1.
+*     oper
+*        Indicates the type of normalisation to be applied. If zero is
+*        supplied, the normalisation will be the same as that performed by
+*        function astNorm. If 1 is supplied, the normalisation will be
+*        chosen automatically so that the resulting list has the smallest
+*        range.
+*     nval
+*        The number of points in the values array.
+*     values
+*        On entry, the axis values to be normalised. Modified on exit to
+*        hold the normalised values.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     - A latitude that is beyond a pole is left there. The astNorm method
+*     reflects such a latitude through the pole, but it also adds PI to the
+*     longitude, which is not possible here because the values on the other
+*     axis are not known.
+*     - Bad axis values, and axis values outside the range -1E6 to +1E6
+*     radians, are returned unchanged.
+*/
+
+/* Local Variables: */
+   AstAxis *ax;                  /* Pointer to Axis object */
+   AstSkyFrame *this;            /* Pointer to the SkyFrame structure */
+   double pos[ 2 ];              /* Position with only one good axis value */
+   int i;                        /* Index of next axis value */
+   int is_latitude;              /* Is IsLatitude set for a longitude axis? */
+   int latitude;                 /* Do the values refer to the latitude axis? */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain a pointer to the SkyFrame structure. */
+   this = (AstSkyFrame *) this_frame;
+
+/* Validate and permute the axis index. The second axis of an unpermuted
+   SkyFrame is always the latitude axis. */
+   latitude = ( astValidateAxis( this, axis - 1, 1, "astAxNorm" ) == 1 );
+
+/* Validate the "oper" value. */
+   if ( ( oper < 0 || oper > 1 ) && astOK ) {
+      astError( AST__OPRIN, "astAxNorm(%s): Invalid operation %d.", status,
+                astGetClass( this ), oper );
+   }
+
+/* The SkyAxis class chooses the best range for a list of longitudes. It
+   does something else if the IsLatitude attribute of the SkyAxis has been
+   set to a non-zero value, so over-ride any such value temporarily. No error
+   can be reported before it is restored. */
+   if ( astOK && oper == 1 && !latitude ) {
+      ax = astGetAxis( this, axis - 1 );
+      is_latitude = astIsASkyAxis( ax ) && astGetAxisIsLatitude( ax );
+      if ( is_latitude ) astSetAxisIsLatitude( ax, 0 );
+      astAxisNormValues( ax, oper, nval, values );
+      if ( is_latitude ) astSetAxisIsLatitude( ax, 1 );
+      ax = astAnnul( ax );
+
+/* Otherwise, each value is normalised on its own. Skip values that are bad
+   (AST__BAD is also outside this range) or unusually large. */
+   } else if ( astOK ) {
+      for ( i = 0; i < nval; i++ ) {
+         if ( fabs( values[ i ] ) < 1.0E6 ) {
+            if ( latitude ) {
+               values[ i ] = palDrange( values[ i ] );
+
+/* Use astNorm for a longitude, with no latitude. */
+            } else {
+               pos[ axis - 1 ] = values[ i ];
+               pos[ 2 - axis ] = AST__BAD;
+               astNorm( this, pos );
+               values[ i ] = pos[ axis - 1 ];
+            }
+         }
+      }
+   }
+}
+
+static void AddHelio( AstSlaMap *slamap, AstSkyFrame *frm,
+                      AstSystemType system, double mjd, int tofk5,
+                      int *status ) {
+/*
+*  Name:
+*     AddHelio
+
+*  Purpose:
+*     Add a conversion to or from helioprojective coordinates to an SlaMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void AddHelio( AstSlaMap *slamap, AstSkyFrame *frm,
+*                    AstSystemType system, double mjd, int tofk5,
+*                    int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function adds the steps to an SlaMap that convert between a
+*     helioprojective system and FK5 J2000 coordinates, for the observer
+*     described by a SkyFrame. The conversion goes through ICRS.
+
+*  Parameters:
+*     slamap
+*        Pointer to the SlaMap.
+*     frm
+*        Pointer to the SkyFrame that describes the observer.
+*     system
+*        The helioprojective system: AST__SKYHPC or AST__SKYHPR. This need
+*        not be the System value of "frm".
+*     mjd
+*        The Epoch of "frm", as a TDB Modified Julian Date.
+*     tofk5
+*        If non-zero, convert from the helioprojective system to FK5 J2000.
+*        Otherwise, convert from FK5 J2000 to the helioprojective system.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   double args[ 4 ];             /* Date and position of the observer */
+   double epoch_J;               /* Julian epoch as decimal years */
+   double obs[ 3 ];              /* Sun to observer, on ICRS axes (m) */
+   double rmat[ 3 ][ 3 ];        /* Equatorial to ecliptic matrix */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* The SlaMap conversions take the position of the observer on ecliptic axes
+   and rotate directions between those axes and equatorial axes using the
+   matrix for J2000. The same matrix is used here to rotate a vector which is
+   on ICRS axes, so the equatorial directions are on ICRS axes too. */
+   astSunObserver( frm, obs );
+   if( astOK ) {
+      palEcmat( palEpj2d( 2000.0 ), rmat );
+      args[ 0 ] = mjd;
+      palDmxv( rmat, obs, args + 1 );
+      epoch_J = palEpj( mjd );
+
+      if( tofk5 ) {
+         astSlaAdd( slamap, ( system == AST__SKYHPC ) ? "HPCEQ" : "HPREQ", 4,
+                    args );
+         astSlaAdd( slamap, "HFK5Z", 1, &epoch_J );
+      } else {
+         astSlaAdd( slamap, "FK5HZ", 1, &epoch_J );
+         astSlaAdd( slamap, ( system == AST__SKYHPC ) ? "EQHPC" : "EQHPR", 4,
+                    args );
+      }
+   }
 }
 
 static double CalcLAST( AstSkyFrame *this, double epoch, double obslon,
@@ -1470,6 +1773,66 @@ static void ClearAsTime( AstSkyFrame *this, int axis, int *status ) {
    ax = astAnnul( ax );
 }
 
+static double CheckSunValue( AstSkyFrame *this, const char *attrib,
+                             double value, int valid, double shown,
+                             double old, int *status ) {
+/*
+*  Name:
+*     CheckSunValue
+
+*  Purpose:
+*     Check a new value for an attribute that describes the Sun or an
+*     observer of it.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     double CheckSunValue( AstSkyFrame *this, const char *attrib,
+*                           double value, int valid, double shown,
+*                           double old, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function returns the value to be stored for an attribute, and
+*     reports an error if the supplied value is not allowed.
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     attrib
+*        The attribute name, for use in the error message.
+*     value
+*        The new value, in the units in which it is stored.
+*     valid
+*        Non-zero if the new value is allowed.
+*     shown
+*        The new value, in the units of the attribute.
+*     old
+*        The stored value of the attribute.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     "value" if it is allowed, and "old" otherwise.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return old;
+
+   if( !valid ) {
+      astError( AST__ATTIN, "astSet(%s): Invalid value (%.*g) given for the "
+                "%s attribute.", status, astGetClass( this ), AST__DBL_DIG,
+                shown, attrib );
+      return old;
+   }
+
+   return value;
+}
+
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -1557,6 +1920,26 @@ static void ClearAttrib( AstObject *this_object, const char *attrib, int *status
 /* ------- */
    } else if ( !strcmp( attrib, "skytol" ) ) {
       astClearSkyTol( this );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      astClearSunObsDist( this );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      astClearSunObsLat( this );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      astClearSunObsLon( this );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      astClearSunRadius( this );
 
 /* SkyRef(axis). */
 /* ------------- */
@@ -1986,6 +2369,95 @@ static void ClearSystem( AstFrame *this_frame, int *status ) {
 /* Free resources. */
       sfrm = astAnnul( sfrm );
    }
+}
+
+static int DifferentCodes( AstSkyFrame *a, AstSkyFrame *b, int *status ) {
+/*
+*  Name:
+*     DifferentCodes
+
+*  Purpose:
+*     Do two SkyFrames use different FITS codes for their longitude axes?
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int DifferentCodes( AstSkyFrame *a, AstSkyFrame *b, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     The Symbol of a longitude axis holds a FITS code if it has the form
+*     "xxLN" or "xLON", as it does when a FITS header with a celestial
+*     coordinate system unknown to AST is read. This function compares the
+*     letters which precede "LN" or "LON" in two such codes. The Symbol
+*     "UNLN" is not taken to be a code, since AST writes it to a FITS header
+*     for a SkyFrame whose system it does not know.
+
+*  Parameters:
+*     a
+*        Pointer to the first SkyFrame.
+*     b
+*        Pointer to the second SkyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the longitude axis Symbols of both SkyFrames are set and hold
+*     FITS codes with different letters. Zero otherwise.
+
+*  Notes:
+*     -  A value of zero will be returned if this function is invoked with the
+*     global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstSkyFrame *frame[ 2 ];      /* The supplied SkyFrames */
+   const char *symbol;           /* Longitude axis Symbol */
+   int axis;                     /* Index of longitude axis */
+   int i;                        /* SkyFrame index */
+   size_t len;                   /* Length of the Symbol */
+   size_t nletter[ 2 ];          /* Number of letters before "LN" or "LON" */
+   char letters[ 2 ][ 3 ];       /* The letters before "LN" or "LON" */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+   frame[ 0 ] = a;
+   frame[ 1 ] = b;
+   for( i = 0; i < 2; i++ ) {
+      axis = astGetLonAxis( frame[ i ] );
+      if( !astTestSymbol( frame[ i ], axis ) ) return 0;
+
+      symbol = astGetSymbol( frame[ i ], axis );
+      if( !astOK ) return 0;
+
+      len = strlen( symbol );
+      if( len != 4 ) return 0;
+
+/* "UNLN/UNLT" is what the FitsChan class writes for an unknown system with no
+   code, so it means that the system is not known. Were it a code, writing
+   such a SkyFrame to FITS would change which Frames it can be aligned with. */
+      if( !strcmp( symbol, "UNLN" ) ) return 0;
+
+      if( !strcmp( symbol + 2, "LN" ) ) {
+         nletter[ i ] = 2;
+      } else if( !strcmp( symbol + 1, "LON" ) ) {
+         nletter[ i ] = 1;
+      } else {
+         return 0;
+      }
+
+/* Copy the letters, since the Symbol string may be held in a buffer which
+   the next call to astGetSymbol re-uses. */
+      memcpy( letters[ i ], symbol, nletter[ i ] );
+   }
+
+   return astOK && ( nletter[ 0 ] != nletter[ 1 ] ||
+                     memcmp( letters[ 0 ], letters[ 1 ], nletter[ 0 ] ) );
 }
 
 static double Distance( AstFrame *this_frame,
@@ -2829,6 +3301,42 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
          result = getattrib_buff;
       }
 
+/* SunObsDist */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      dval = astGetSunObsDist( this );
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunObsLat */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      dval = astGetSunObsLat( this )*AST__DR2D;
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunObsLon */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      dval = astGetSunObsLon( this )*AST__DR2D;
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* SunRadius */
+/* --------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      dval = astGetSunRadius( this );
+      if ( astOK ) {
+         (void) sprintf( getattrib_buff, "%.*g", AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
 /* Projection. */
 /* ----------- */
    } else if ( !strcmp( attrib, "projection" ) ) {
@@ -2986,11 +3494,12 @@ static int GetDirection( AstFrame *this_frame, int axis, int *status ) {
    if ( astTestDirection( this, axis ) ) {
       result = (*parent_getdirection)( this_frame, axis, status );
 
-/* Otherwise, we will generate a default Direction value. Currently all
-   systems supported by SkyFrame are left handed, so all longitude axes
-   are reversed and all latitude axes are not reversed. */
+/* Otherwise, we will generate a default Direction value. Latitude axes are
+   not reversed. Longitude axes are reversed, except in helioprojective-
+   Cartesian coordinates, where longitude increases to the west and so is
+   not reversed on an image with north at the top. */
    } else if( axis_p == 0 ) {
-      result = 0;
+      result = ( astGetSystem( this ) == AST__SKYHPC );
    } else {
       result = 1;
    }
@@ -3617,8 +4126,9 @@ static const char *GetFormat( AstFrame *this_frame, int axis, int *status ) {
    here. This affects only those coordinate systems whose axes do not behave
    like standard RA/DEC axes (e.g. typically ecliptic, galactic and
    supergalactic coordinates). For these, we format values as decimal degrees
-   (or decimal hours if the AsTime attribute is set). Obtain the AsTime
-   value. */
+   (or decimal hours if the AsTime attribute is set), except that decimal
+   arc-seconds are used in place of degrees for helioprojective-Cartesian
+   coordinates. Obtain the AsTime value. */
       } else {
          as_time = astGetAsTime( this, axis );
 
@@ -3639,6 +4149,15 @@ static const char *GetFormat( AstFrame *this_frame, int axis, int *status ) {
                   result = "h";
                } else {
                   (void) sprintf( getformat_buff, "h.%d", digits - 2 );
+                  result = getformat_buff;
+               }
+
+/* Use decimal arc-seconds for helioprojective-Cartesian coordinates. */
+            } else if ( astGetSystem( this ) == AST__SKYHPC ) {
+               if ( digits <= 5 ) {
+                  result = "s";
+               } else {
+                  (void) sprintf( getformat_buff, "s.%d", digits - 5 );
                   result = getformat_buff;
                }
 
@@ -3765,6 +4284,16 @@ static const char *GetLabel( AstFrame *this, int axis, int *status ) {
          } else if ( system == AST__SUPERGALACTIC ) {
 	    result = ( axis_p == 0 ) ? "Supergalactic longitude" :
                                        "Supergalactic latitude";
+
+/* Helioprojective-Cartesian coordinates. */
+         } else if ( system == AST__SKYHPC ) {
+	    result = ( axis_p == 0 ) ? "Helioprojective longitude" :
+                                       "Helioprojective latitude";
+
+/* Helioprojective-Radial coordinates. */
+         } else if ( system == AST__SKYHPR ) {
+	    result = ( axis_p == 0 ) ? "Helioprojective-Radial longitude" :
+                                       "Helioprojective-Radial latitude";
 
 /* Unknown spherical coordinates. */
          } else if ( system == AST__UNKNOWN ) {
@@ -4357,6 +4886,14 @@ static const char *GetSymbol( AstFrame *this, int axis, int *status ) {
          } else if ( system == AST__SUPERGALACTIC ) {
 	    result = ( axis_p == 0 ) ? "SGL" : "SGB";
 
+/* Helioprojective-Cartesian coordinates. */
+         } else if ( system == AST__SKYHPC ) {
+	    result = ( axis_p == 0 ) ? "Tx" : "Ty";
+
+/* Helioprojective-Radial coordinates. */
+         } else if ( system == AST__SKYHPR ) {
+	    result = ( axis_p == 0 ) ? "Psi" : "Delta";
+
 /* Unknown spherical coordinates. */
          } else if ( system == AST__UNKNOWN ) {
 	    result = ( axis_p == 0 ) ? "Lon" : "Lat";
@@ -4804,6 +5341,20 @@ static const char *GetTitle( AstFrame *this_frame, int *status ) {
                            "De Vaucouleurs supergalactic %s", word );
 	    break;
 
+/* Helioprojective coordinates. */
+/* ---------------------------- */
+/* Display only the Epoch value. */
+         case AST__SKYHPC:
+         case AST__SKYHPR:
+            pos = sprintf( gettitle_buff, "Helioprojective-%s %s",
+                           ( system == AST__SKYHPC ) ? "Cartesian" : "Radial",
+                           word );
+            if( astTestEpoch( this ) || astGetUseDefs( this ) ) {
+               pos += sprintf( gettitle_buff + pos, "; epoch J%s",
+                               astFmtDecimalYr( palEpj( epoch ), 9 ) );
+            }
+            break;
+
 /* Unknown coordinates. */
 /* -------------------------- */
 	 case AST__UNKNOWN:
@@ -5051,6 +5602,26 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
    vtab->GetSkyTol = GetSkyTol;
    vtab->ClearSkyTol = ClearSkyTol;
 
+   vtab->TestSunObsDist = TestSunObsDist;
+   vtab->SetSunObsDist = SetSunObsDist;
+   vtab->GetSunObsDist = GetSunObsDist;
+   vtab->ClearSunObsDist = ClearSunObsDist;
+
+   vtab->TestSunObsLat = TestSunObsLat;
+   vtab->SetSunObsLat = SetSunObsLat;
+   vtab->GetSunObsLat = GetSunObsLat;
+   vtab->ClearSunObsLat = ClearSunObsLat;
+
+   vtab->TestSunObsLon = TestSunObsLon;
+   vtab->SetSunObsLon = SetSunObsLon;
+   vtab->GetSunObsLon = GetSunObsLon;
+   vtab->ClearSunObsLon = ClearSunObsLon;
+
+   vtab->TestSunRadius = TestSunRadius;
+   vtab->SetSunRadius = SetSunRadius;
+   vtab->GetSunRadius = GetSunRadius;
+   vtab->ClearSunRadius = ClearSunRadius;
+
    vtab->TestSkyRef = TestSkyRef;
    vtab->SetSkyRef = SetSkyRef;
    vtab->GetSkyRef = GetSkyRef;
@@ -5166,6 +5737,7 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
 /* Store replacement pointers for methods which will be over-ridden by new
    member functions implemented here. */
    frame->Angle = Angle;
+   frame->AxNorm = AxNorm;
    frame->Distance = Distance;
    frame->FrameGrid = FrameGrid;
    frame->Intersect = Intersect;
@@ -6152,10 +6724,14 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
    double lat;                   /* Observers latitude */
    double result_epoch;          /* Result frame Epoch */
    double result_equinox;        /* Result frame Epoch */
+   double result_obs[ 3 ];       /* Position of result solar observer */
    double target_epoch;          /* Target frame Epoch */
    double target_equinox;        /* Target frame Epoch */
+   double target_obs[ 3 ];       /* Position of target solar observer */
    int isunit;                   /* Is the SlaMap effectively a unit mapping? */
    int match;                    /* Mapping can be generated? */
+   int same_obs;                 /* Can the solar observers be ignored? */
+   int same_site;                /* Can the sites on the Earth be ignored? */
    int step1;                    /* Convert target to FK5 J2000? */
    int step2;                    /* Convert FK5 J2000 to align sys? */
    int step3;                    /* Convert align sys to FK5 J2000? */
@@ -6234,20 +6810,46 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
       step4 = 0;
    }
 
-/* If the two epochs are the same, or if the alignment system is FK5 J2000,
-   steps 2 and 3 are not needed. */
+/* If any of the systems is helioprojective, the Mapping depends on the
+   observers of the two SkyFrames as well as on their Epochs. So see if the
+   observers are at the same position. */
+   same_obs = 1;
+   if( HELIO(target_system) || HELIO(result_system) || HELIO(align_sys) ) {
+      astSunObserver( target, target_obs );
+      astSunObserver( result, result_obs );
+      same_obs = ( target_obs[ 0 ] == result_obs[ 0 ] &&
+                   target_obs[ 1 ] == result_obs[ 1 ] &&
+                   target_obs[ 2 ] == result_obs[ 2 ] );
+   }
+
+/* AZEL positions depend on the site of each SkyFrame as well as on its
+   Epoch. See if the sites are the same. A SkyFrame that has no site is
+   assumed to be at the site of the other. Dut1 is not compared because it is
+   a function of time, and so cannot really differ if the Epochs are equal. */
+   same_site = 1;
+   if( ( target_system == AST__AZEL || align_sys == AST__AZEL ) &&
+       astTestObsLon( target ) && astTestObsLat( target ) &&
+       astTestObsLon( result ) && astTestObsLat( result ) ) {
+      same_site = ( astGetObsLon( result ) == astGetObsLon( target ) &&
+                    astGetObsLat( result ) == astGetObsLat( target ) &&
+                    astGetObsAlt( result ) == astGetObsAlt( target ) );
+   }
+
+/* If the two epochs (and any observers and sites) are the same, or if the
+   alignment system is FK5 J2000, steps 2 and 3 are not needed. */
    if( step2 && step3 ) {
-      if( align_sys == AST__FK5 || result_epoch == target_epoch ) {
+      if( align_sys == AST__FK5 ||
+          ( result_epoch == target_epoch && same_obs && same_site ) ) {
       step2 = 0;
       step3 = 0;
       }
    }
 
 /* None are needed if the target and result SkyFrames have the same
-   System, Epoch and Equinox. */
+   System, Epoch and Equinox (and any observers and sites are the same). */
    if(  result_system == target_system &&
         result_epoch == target_epoch &&
-        result_equinox == target_equinox ) {
+        result_equinox == target_equinox && same_obs && same_site ) {
       step1 = 0;
       step2 = 0;
       step3 = 0;
@@ -6408,6 +7010,12 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
          TRANSFORM_1( "H2R", last )
          TRANSFORM_2( "AMP", epoch, 2000.0 )
 
+/* From helioprojective coordinates. */
+/* --------------------------------- */
+      } else if ( HELIO(system) ) {
+         VerifyMSMAttrs( target, result, 1, "Epoch SunObsLon", "astMatch", status );
+         AddHelio( slamap, target, system, epoch, 1, status );
+
 /* From unknown coordinates. */
 /* ------------------------- */
 /* No conversion is possible. */
@@ -6516,6 +7124,12 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
          TRANSFORM_2( "MAP", 2000.0, epoch )
          TRANSFORM_1( "R2H", last )
          TRANSFORM_2( "E2H", lat, diurab )
+
+/* Align in helioprojective coordinates. */
+/* ------------------------------------- */
+      } else if ( HELIO(align_sys) ) {
+         VerifyMSMAttrs( target, result, 1, "Epoch SunObsLon", "astMatch", status );
+         AddHelio( slamap, target, align_sys, epoch, 0, status );
 
 /* Align in unknown coordinates. */
 /* ------------------------------- */
@@ -6650,6 +7264,12 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
          TRANSFORM_1( "H2R", last )
          TRANSFORM_2( "AMP", epoch, 2000.0 )
 
+/* From helioprojective coordinates. */
+/* --------------------------------- */
+      } else if ( HELIO(align_sys) ) {
+         VerifyMSMAttrs( target, result, 3, "Epoch SunObsLon", "astMatch", status );
+         AddHelio( slamap, result, align_sys, epoch, 1, status );
+
 /* From unknown coordinates. */
 /* ------------------------------- */
 /* No conversion is possible. */
@@ -6758,6 +7378,12 @@ static int MakeSkyMapping( AstSkyFrame *target, AstSkyFrame *result,
          TRANSFORM_2( "MAP", 2000.0, epoch )
          TRANSFORM_1( "R2H", last )
          TRANSFORM_2( "E2H", lat, diurab )
+
+/* To helioprojective coordinates. */
+/* ------------------------------- */
+      } else if ( HELIO(system) ) {
+         VerifyMSMAttrs( target, result, 3, "Epoch SunObsLon", "astMatch", status );
+         AddHelio( slamap, result, system, epoch, 0, status );
 
 /* To unknown coordinates. */
 /* ----------------------------- */
@@ -6927,13 +7553,17 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 *     This implementation addresses the matching of a SkyFrame class object to
 *     any other class of Frame. A SkyFrame will match any class of SkyFrame
 *     (i.e. possibly from a derived class) but will not match a less
-*     specialised class of Frame.
+*     specialised class of Frame. It will only match a BodyFrame, which
+*     describes something else, if the target has no other SkyFrame.
 */
 
 /* Local Variables: */
    AstFrame *frame0;          /* Pointer to Frame underlying axis 0 */
    AstFrame *frame1;          /* Pointer to Frame underlying axis 1 */
    AstSkyFrame *template;     /* Pointer to template SkyFrame structure */
+   char *domain;              /* Copy of the template Domain */
+   int hasbody;               /* Does the target have axes on a body? */
+   int hassky;                /* Does the target have axes on the sky? */
    int iaxis;                 /* Axis index */
    int iaxis0;                /* Axis index underlying axis 0 */
    int iaxis1;                /* Axis index underlying axis 1 */
@@ -6967,29 +7597,67 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 /* Obtain the number of axes in the target Frame. */
    target_naxes = astGetNaxes( target );
 
+/* See if the target has any axes that belong to a BodyFrame, or to any
+   other sort of SkyFrame. */
+   hasbody = 0;
+   hassky = 0;
+   for( iaxis = 0; iaxis < target_naxes && astOK; iaxis++ ) {
+      astPrimaryFrame( target, iaxis, &frame0, &iaxis0 );
+      if( astIsABodyFrame( frame0 ) ) {
+         hasbody = 1;
+      } else if( astIsASkyFrame( frame0 ) ) {
+         hassky = 1;
+      }
+      frame0 = astAnnul( frame0 );
+   }
+
 /* The first criterion for a match is that the template matches as a
    Frame class object. This ensures that the number of axes (2) and
    domain, etc. of the target Frame are suitable. Invoke the parent
    "astMatch" method to verify this. */
-   match = (*parent_match)( template_frame, target, matchsub,
-                            template_axes, target_axes, map, result, status );
+   if( !hasbody ) {
+      match = (*parent_match)( template_frame, target, matchsub,
+                               template_axes, target_axes, map, result, status );
 
 /* If a match was found, annul the returned objects, which are not
    needed, but keep the memory allocated for the axis association
    arrays, which we will re-use. */
-   if ( astOK && match ) {
-      *map = astAnnul( *map );
-      *result = astAnnul( *result );
+      if ( astOK && match ) {
+         *map = astAnnul( *map );
+         *result = astAnnul( *result );
+      }
+
+/* The parent method also finds the Mapping for the first axes of the target.
+   These may belong to a BodyFrame when others are wanted, and finding such a
+   Mapping can cause an error. So if there is a BodyFrame, just make the same
+   tests here. */
+   } else {
+      match = ( astGetMinAxes( template ) <= target_naxes &&
+                astGetMaxAxes( template ) >= target_naxes );
+      if( match && astTestDomain( template ) ) {
+         domain = astStore( NULL, astGetDomain( template ),
+                            strlen( astGetDomain( template ) ) + 1 );
+         match = astOK && !strcmp( domain, astGetDomain( target ) );
+         domain = astFree( domain );
+      }
+      if( match ) {
+         *template_axes = astMalloc( 2*sizeof( int ) );
+         *target_axes = astMalloc( 2*sizeof( int ) );
+      }
    }
 
 /* If OK so far, obtain pointers to the primary Frames which underlie
-   all target axes. Stop when a SkyFrame axis is found. */
+   all target axes. Stop when a SkyFrame axis is found. Ignore the axes of a
+   BodyFrame if there are any others, or if positions on the body cannot be
+   converted to directions on the sky. */
    if ( match && astOK ) {
 
       match = 0;
       for( iaxis = 0; iaxis < target_naxes; iaxis++ ) {
          astPrimaryFrame( target, iaxis, &frame0, &iaxis0 );
-         if( astIsASkyFrame( frame0 ) ) {
+         if( astIsASkyFrame( frame0 ) &&
+             ( !astIsABodyFrame( frame0 ) ||
+               ( !hassky && astBodyHasSky( frame0 ) ) ) ) {
             target_axis0 = iaxis;
             match = 1;
             break;
@@ -7096,6 +7764,123 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 
 /* Return the result. */
    return match;
+}
+
+static AstSystemType MatchSystem( AstSkyFrame *target, AstFrame *template,
+                                  AstSkyFrame *result, int *status ) {
+/*
+*  Name:
+*     MatchSystem
+
+*  Purpose:
+*     Get the system in which to align a target SkyFrame with a template.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     AstSystemType MatchSystem( AstSkyFrame *target, AstFrame *template,
+*                                AstSkyFrame *result, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function returns the system in which to align a target SkyFrame
+*     with the result of matching it to a template. This is the value of the
+*     AlignSystem attribute of the template, unless a helioprojective system
+*     is involved.
+*
+*     If no value has been set for AlignSystem, two helioprojective SkyFrames
+*     are aligned in helioprojective-Cartesian coordinates. These follow the
+*     Sun, whose own position in the default system depends on the date and on
+*     the observer.
+*
+*     The system must also be the same throughout any conversion that involves
+*     a helioprojective system, so care is needed when the SkyFrames are being
+*     matched by astConvert. That makes two matches. The first matches one of
+*     the SkyFrames it was given to a copy of the other. The second matches
+*     the other to the result of the first. Either match may involve two
+*     helioprojective SkyFrames, even though only one of those given to
+*     astConvert is helioprojective. Also, the result of the first match
+*     inherits any AlignSystem value of its target that the template does not
+*     replace. So the system is chosen in the first match, using the SkyFrames
+*     that were given to astConvert, and is stored in the AlignSystem
+*     attribute of the result, which is the template for the second match.
+
+*  Parameters:
+*     target
+*        Pointer to the target SkyFrame.
+*     template
+*        Pointer to the template Frame.
+*     result
+*        Pointer to the result SkyFrame. This should be a copy of the target
+*        on to which the attributes of the template have been overlaid. A
+*        value is set for its AlignSystem attribute if this is the first
+*        match made by astConvert, and the System or AlignSystem of either
+*        Frame is helioprojective.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The system in which to align the SkyFrames.
+
+*  Notes:
+*     -  A value of AST__BADSYSTEM will be returned if this function is invoked
+*     with the global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   AstFrame *decider;            /* Frame that specifies AlignSystem */
+   AstSystemType align_sys;      /* Returned system */
+   AstSystemType system1;        /* System of the target */
+   AstSystemType system2;        /* System to which it is being matched */
+   int first;                    /* First match made by astConvert? */
+   int flags;                    /* Flags describing use of the template */
+
+/* Check the global error status. */
+   if ( !astOK ) return AST__BADSYSTEM;
+
+/* Unless a helioprojective system is involved, all that is needed is the
+   AlignSystem value of the template. The AlignSystem of the target is also
+   checked, since the target may be the "to" Frame supplied to astConvert, and
+   the result inherits it if the template has no value set. */
+   align_sys = astGetAlignSystem( template );
+   system1 = astGetSystem( target );
+   system2 = astGetSystem( result );
+   if( HELIO(system1) || HELIO(system2) || HELIO(align_sys) ||
+       HELIO(astGetAlignSystem( target )) ) {
+
+/* If this is the first match made by astConvert, use the System of the
+   template even if it is a default value, which is not transferred to the
+   result. Also, AlignSystem is specified by the Frame that was supplied as
+   the "to" Frame, which may be the target. */
+      decider = template;
+      flags = astGetFrameFlags( template );
+      first = ( ( flags & ( AST__TOFLAG | AST__FROMFLAG ) ) != 0 ) &&
+              astIsASkyFrame( template );
+      if( first ) {
+         system2 = astGetSystem( template );
+         if( flags & AST__FROMFLAG ) decider = (AstFrame *) target;
+      }
+
+      if( !astTestAlignSystem( decider ) && HELIO(system1) &&
+          HELIO(system2) ) {
+         align_sys = AST__SKYHPC;
+      } else {
+         align_sys = astGetAlignSystem( decider );
+      }
+
+/* Ensure the second match made by astConvert uses the same system. */
+      if( first ) astSetAlignSystem( result, align_sys );
+   }
+
+/* If an error occurred, clear the returned value. */
+   if ( !astOK ) align_sys = AST__BADSYSTEM;
+
+/* Return the result. */
+   return align_sys;
 }
 
 static void MatchAxesX( AstFrame *frm2_frame, AstFrame *frm1, int *axes,
@@ -8194,8 +8979,15 @@ static double Offset2( AstFrame *this_frame, const double point1[2],
 /* Use Shapp to use R0 and R3 to calculate the new position. */
          Shapp( offset, r0, r3,  p1[ 0 ], p2, status );
 
-/* Normalize the result. */
-         astNorm( this, p2 );
+/* Normalise the result. The astNorm method needs the axis values in the
+   order used by the SkyFrame, so undo the effect of the SkyFrame axis
+   permutation array first, and then get the normalised values back in
+   (longitude,latitude) order. */
+         point2[ 0 ] = p2[ perm[ 0 ] ];
+         point2[ 1 ] = p2[ perm[ 1 ] ];
+         astNorm( this, point2 );
+         p2[ perm[ 0 ] ] = point2[ 0 ];
+         p2[ perm[ 1 ] ] = point2[ 1 ];
 
 /* Create the vector Q1 representing the point in the meridian of the
    required point which has latitude 90 degrees greater than the
@@ -8234,17 +9026,55 @@ static double Offset2( AstFrame *this_frame, const double point1[2],
 
 /* Ensure that the end angle is in the range 0 to 2*pi. */
          result = palDranrm( result );
-
-/* Permute the result coordinates to undo the effect of the SkyFrame
-   axis permutation array. */
-         point2[ 0 ] = p2[ perm[ 0 ] ];
-         point2[ 1 ] = p2[ perm[ 1 ] ];
       }
    }
 
 /* Return the result. */
    return result;
 
+}
+
+static void LoadSunError( AstChannel *channel, const char *attrib,
+                          double value, int *status ) {
+/*
+*  Name:
+*     LoadSunError
+
+*  Purpose:
+*     Report a loaded attribute value that is not allowed.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void LoadSunError( AstChannel *channel, const char *attrib,
+*                        double value, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function reports that a value read by astLoadSkyFrame for an
+*     attribute that describes the Sun or an observer of it is not allowed.
+
+*  Parameters:
+*     channel
+*        Pointer to the Channel from which the value was read.
+*     attrib
+*        The attribute name.
+*     value
+*        The value read, in the units in which it is dumped.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   astError( AST__BADIN, "astRead(%s): Corrupt SkyFrame contains an invalid "
+             "%s attribute value (%.*g).", status, astGetClass( channel ),
+             attrib, AST__DBL_DIG, value );
 }
 
 static void Overlay( AstFrame *template, const int *template_axes,
@@ -8283,6 +9113,10 @@ static void Overlay( AstFrame *template, const int *template_axes,
 *     longer be appropriate (e.g. the Title, or attributes describing
 *     its axes). In this case, these will be cleared before overlaying
 *     any new values.
+*
+*     Likewise, if the template is helioprojective and has an observer on the
+*     Earth, any position that the result Frame has for an observer elsewhere
+*     is cleared.
 
 *  Parameters:
 *     template
@@ -8323,18 +9157,22 @@ static void Overlay( AstFrame *template, const int *template_axes,
    AstSystemType old_system;     /* Code identifying old sky coordinates */
    int axis;                     /* Loop counter for result SkyFrame axes */
    int skyref_changed;           /* Has the SkyRef attribute changed? */
+   int reset_alignsystem;        /* Was the template AlignSystem cleared? */
    int reset_system;             /* Was the template System value cleared? */
    int skyframe;                 /* Result Frame is a SkyFrame? */
+   int sun_first;                /* Transfer observer before System? */
    int tax0;                     /* Template axis for result axis 0 */
    int tax1;                     /* Template axis for result axis 1 */
 
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* Indicate that we do not need to reset the System attribute of the
-   template. */
+/* Indicate that we do not need to reset the System or AlignSystem attribute
+   of the template. */
    reset_system = 0;
+   reset_alignsystem = 0;
    new_system = AST__UNKNOWN;
+   old_system = AST__UNKNOWN;
 
 /* If the result Frame is a SkyFrame, we must test to see if overlaying its
    System attribute will change the type of sky coordinate system it
@@ -8361,9 +9199,10 @@ static void Overlay( AstFrame *template, const int *template_axes,
 /* Test if the old and new sky coordinate systems are similar enough to make
    use of the same axis attribute values (e.g. if they are both equatorial
    systems, then they can both use the same axis labels, etc.,so long as
-   the SKyRefIs value has not changed). */
+   the SKyRefIs value has not changed). A helioprojective system is not
+   similar to any other system. */
          if ( IsEquatorial( new_system, status ) != IsEquatorial( old_system, status ) ||
-              skyref_changed ) {
+              HELIO(new_system) || HELIO(old_system) || skyref_changed ) {
 
 /* If necessary, clear inappropriate values for all those axis attributes
    whose access functions are over-ridden by this class (these access functions
@@ -8387,26 +9226,44 @@ static void Overlay( AstFrame *template, const int *template_axes,
       if( astTestSystem( template ) ) {
          new_system = astGetSystem( template );
          astClearSystem( template );
-         new_alignsystem = astGetAlignSystem( template );
-         astClearAlignSystem( template );
          reset_system = 1;
+
+         if( astTestAlignSystem( template ) ) {
+            new_alignsystem = astGetAlignSystem( template );
+            astClearAlignSystem( template );
+            reset_alignsystem = 1;
+         }
       }
    }
+
+/* The parent astOverlay method changes the System of the result. If the result
+   has values for SkyRef or SkyRefP, they are then converted to the new System
+   using the observer that the result has at that moment. If the new System is
+   helioprojective, this must be the observer in the template, or the
+   reference position would move on the sky when the observer is changed
+   later. If only the old System is helioprojective, it must be the original
+   observer of the result, since that defines the values being converted. So
+   transfer the observer now, unless the second of these applies. */
+   sun_first = skyframe && ( HELIO(new_system) || !HELIO(old_system) );
+   if( sun_first ) OverlaySun( (AstSkyFrame *) template,
+                               (AstSkyFrame *) result, status );
 
 /* Invoke the parent class astOverlay method to transfer attributes inherited
    from the parent class. */
    (*parent_overlay)( template, template_axes, result, status );
 
 /* Reset the System and AlignSystem values if necessary */
-   if( reset_system ) {
-      astSetSystem( template, new_system );
-      astSetAlignSystem( template, new_alignsystem );
-   }
+   if( reset_system ) astSetSystem( template, new_system );
+   if( reset_alignsystem ) astSetAlignSystem( template, new_alignsystem );
 
 /* Check if the result Frame is a SkyFrame or from a class derived from
    SkyFrame. If not, we cannot transfer SkyFrame attributes to it as it is
    insufficiently specialised. In this case simply omit these attributes. */
    if ( skyframe && astOK ) {
+
+/* Transfer the observer now if this has not already been done. */
+      if( !sun_first ) OverlaySun( (AstSkyFrame *) template,
+                                   (AstSkyFrame *) result, status );
 
 /* Define a macro that tests whether an attribute is set in the template and,
    if so, transfers its value to the result. */
@@ -8439,6 +9296,7 @@ static void Overlay( AstFrame *template, const int *template_axes,
       OVERLAY(Projection);
       OVERLAY(NegLon);
       OVERLAY(SkyTol);
+
       OVERLAY(AlignOffset);
       OVERLAY(SkyRefIs);
       OVERLAY2(SkyRef);
@@ -8448,6 +9306,73 @@ static void Overlay( AstFrame *template, const int *template_axes,
 /* Undefine macros local to this function. */
 #undef OVERLAY
 #undef OVERLAY2
+}
+
+static void OverlaySun( AstSkyFrame *template, AstSkyFrame *result,
+                        int *status ) {
+/*
+*  Name:
+*     OverlaySun
+
+*  Purpose:
+*     Overlay the attributes of a template that describe an observer of the
+*     Sun on to another SkyFrame.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void OverlaySun( AstSkyFrame *template, AstSkyFrame *result,
+*                      int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function transfers SunObsDist, SunObsLat, SunObsLon and SunRadius
+*     from a template to another SkyFrame, if they are set in the template.
+*
+*     If the template is helioprojective, and has an observer on the Earth,
+*     that observer replaces any other. The ObsLon, ObsLat and ObsAlt
+*     attributes that describe it are transferred by the astOverlay method of
+*     the parent class, but would be ignored if the result still had a value
+*     for SunObsDist, SunObsLat or SunObsLon. So these three are cleared.
+
+*  Parameters:
+*     template
+*        Pointer to the template SkyFrame.
+*     result
+*        Pointer to the SkyFrame which is to receive the new attribute values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   if( HELIO(astGetSystem( template )) &&
+       SunObsSource( template, status ) == EARTH_OBS ) {
+      astClearSunObsDist( result );
+      astClearSunObsLat( result );
+      astClearSunObsLon( result );
+   }
+
+/* Define a macro that tests whether an attribute is set in the template and,
+   if so, transfers its value to the result. */
+#define OVERLAY(attr) \
+   if ( astTest##attr( template ) ) { \
+      astSet##attr( result, astGet##attr( template ) ); \
+   }
+
+/* Use the macro to transfer each attribute in turn. */
+   OVERLAY(SunObsDist);
+   OVERLAY(SunObsLat);
+   OVERLAY(SunObsLon);
+   OVERLAY(SunRadius);
+
+/* Undefine macros local to this function. */
+#undef OVERLAY
 }
 
 static void Resolve( AstFrame *this_frame, const double point1[],
@@ -9130,6 +10055,39 @@ static void SetAttrib( AstObject *this_object, const char *setting, int *status 
              ( 1 == astSscanf( setting, "skytol= %lg %n", &dval, &nc ) )
                && ( nc >= len ) ) {
       astSetSkyTol( this, dval );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobsdist= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunObsDist( this, dval );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobslat= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunObsLat( this, dval*AST__DD2R );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunobslon= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+
+/* Check the value in degrees, since AST__BAD looks like any other angle once
+   it has been scaled to radians. */
+      dval = CheckSunValue( this, "SunObsLon", dval, ValidSunLon( dval ), dval,
+                            AST__BAD, status );
+      if( astOK ) astSetSunObsLon( this, dval*AST__DD2R );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( nc = 0,
+             ( 1 == astSscanf( setting, "sunradius= %lg %n", &dval, &nc ) )
+               && ( nc >= len ) ) {
+      astSetSunRadius( this, dval );
 
 /* Projection. */
 /* ----------- */
@@ -10275,13 +11233,11 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
       astPermAxes( *result, target_axes );
 
 /* If required, overlay the template attributes on to the result SkyFrame.
-   Also get the system in which to align the two SkyFrames. This is the
-   value of the AlignSystem attribute from the template (if there is a
-   template). */
+   Also get the system in which to align the two SkyFrames. */
       if ( template ) {
          astOverlay( template, template_axes, *result );
-         align_sys = astGetAlignSystem( template );
-
+         align_sys = MatchSystem( target, template, (AstSkyFrame *) *result,
+                                  status );
       } else {
          align_sys = astGetAlignSystem( target );
       }
@@ -10312,10 +11268,18 @@ static int SubFrame( AstFrame *target_frame, AstFrame *template,
 /* Otherwise, generate a Mapping that takes account of changes in the sky
    coordinate system (equinox, epoch, etc.) between the target SkyFrame and
    the result SkyFrame. If this Mapping can be generated, set "match" to
-   indicate that coordinate conversion is possible. */
+   indicate that coordinate conversion is possible. Two unknown systems
+   which the axis Symbols show to be different have no such Mapping. The
+   exception is when a FrameSet's integrity is being restored, since that
+   compares a Frame with its own earlier state and must always succeed. */
       if( ! *map ) {
-         match = ( MakeSkyMapping( target, (AstSkyFrame *) *result,
-                                   align_sys, map, status ) != 0 );
+         if( ( astGetFrameFlags( target_frame ) & AST__INTFLAG ) ||
+             astGetSystem( target ) != AST__UNKNOWN ||
+             astGetSystem( (AstSkyFrame *) *result ) != AST__UNKNOWN ||
+             !DifferentCodes( target, (AstSkyFrame *) *result, status ) ) {
+            match = ( MakeSkyMapping( target, (AstSkyFrame *) *result,
+                                      align_sys, map, status ) != 0 );
+         }
       }
 
 /* If required, re-instate the original zero value of UseDefs. */
@@ -10557,6 +11521,12 @@ static AstSystemType SystemCode( AstFrame *this, const char *system, int *status
    } else if ( astChrMatch( "SUPERGALACTIC", system ) ) {
       result = AST__SUPERGALACTIC;
 
+   } else if ( astChrMatch( "HPC", system ) ) {
+      result = AST__SKYHPC;
+
+   } else if ( astChrMatch( "HPR", system ) ) {
+      result = AST__SKYHPR;
+
    } else if ( astChrMatch( "UNKNOWN", system ) ) {
       result = AST__UNKNOWN;
    }
@@ -10664,6 +11634,14 @@ static const char *SystemString( AstFrame *this, AstSystemType system, int *stat
 
    case AST__SUPERGALACTIC:
       result = "SUPERGALACTIC";
+      break;
+
+   case AST__SKYHPC:
+      result = "HPC";
+      break;
+
+   case AST__SKYHPR:
+      result = "HPR";
       break;
 
    case AST__UNKNOWN:
@@ -10775,6 +11753,139 @@ static int TestAsTime( AstSkyFrame *this, int axis, int *status ) {
    return result;
 }
 
+static int SunObsSource( AstSkyFrame *this, int *status ) {
+/*
+*  Name:
+*     SunObsSource
+
+*  Purpose:
+*     Find which attributes give the position of a solar observer.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int SunObsSource( AstSkyFrame *this, int *status )
+
+*  Class Membership:
+*     SkyFrame member function.
+
+*  Description:
+*     This function returns a value that says which attributes are to be used
+*     to find the position of the observer described by a SkyFrame, when it
+*     represents coordinates that depend on where the Sun is seen from. See
+*     astSunObserver.
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     SUN_OBS if any of SunObsLon, SunObsLat and SunObsDist is set.
+*     Otherwise, EARTH_OBS if both ObsLon and ObsLat are set. Otherwise,
+*     NO_OBS.
+
+*  Notes:
+*     -  A value of NO_OBS will be returned if this function is invoked with
+*     the global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   int result;                   /* Result value to return */
+
+/* Check the global error status. */
+   if ( !astOK ) return NO_OBS;
+
+   if( astTestSunObsLon( this ) || astTestSunObsLat( this ) ||
+       astTestSunObsDist( this ) ) {
+      result = SUN_OBS;
+
+   } else if( astTestObsLon( this ) && astTestObsLat( this ) ) {
+      result = EARTH_OBS;
+
+   } else {
+      result = NO_OBS;
+   }
+
+/* If an error occurred, clear the result value. */
+   if ( !astOK ) result = NO_OBS;
+
+/* Return the result. */
+   return result;
+}
+
+void astSunObserver_( AstSkyFrame *this, double vec[ 3 ], int *status ) {
+/*
+*+
+*  Name:
+*     astSunObserver
+
+*  Purpose:
+*     Get the vector from the Sun to the observer described by a SkyFrame.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     void astSunObserver( AstSkyFrame *this, double vec[ 3 ] )
+
+*  Class Membership:
+*     SkyFrame method.
+
+*  Description:
+*     This function returns the vector from the centre of the Sun to the
+*     observer at the Epoch of the SkyFrame, on ICRS axes. The position of
+*     the observer comes from the first of these that applies:
+*
+*     - the SunObsLon, SunObsLat and SunObsDist attributes, if any of them
+*     is set;
+*     - the ObsLon, ObsLat and ObsAlt attributes, if both ObsLon and ObsLat
+*     are set;
+*     - otherwise, the centre of the Earth.
+
+*  Parameters:
+*     this
+*        Pointer to the SkyFrame.
+*     vec
+*        Array in which to return the vector, in metres.
+
+*  Notes:
+*     -  AST__BAD will be returned for all elements of the vector if this
+*     function is invoked with the global error status set.
+*-
+*/
+
+/* Local Variables: */
+   double mjd;                   /* Epoch as a TDB MJD */
+   int i;                        /* Loop count */
+   int source;                   /* The attributes that give the position */
+
+/* Initialise. */
+   for ( i = 0; i < 3; i++ ) vec[ i ] = AST__BAD;
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+   mjd = astGetEpoch( this );
+   source = SunObsSource( this, status );
+
+   if( source == SUN_OBS ) {
+      astSunToObs( mjd, astGetSunObsLon( this ), astGetSunObsLat( this ),
+                   astGetSunObsDist( this ), vec );
+
+   } else if( source == EARTH_OBS ) {
+      astSunToGround( mjd, astGetObsLon( this ), astGetObsLat( this ),
+                      astGetObsAlt( this ), vec );
+
+   } else {
+      astSunToEarth( mjd, vec );
+   }
+}
+
 static int TestAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -10860,6 +11971,26 @@ static int TestAttrib( AstObject *this_object, const char *attrib, int *status )
 /* ------- */
    } else if ( !strcmp( attrib, "skytol" ) ) {
       result = astTestSkyTol( this );
+
+/* SunObsDist. */
+/* ----------- */
+   } else if ( !strcmp( attrib, "sunobsdist" ) ) {
+      result = astTestSunObsDist( this );
+
+/* SunObsLat. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslat" ) ) {
+      result = astTestSunObsLat( this );
+
+/* SunObsLon. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunobslon" ) ) {
+      result = astTestSunObsLon( this );
+
+/* SunRadius. */
+/* ---------- */
+   } else if ( !strcmp( attrib, "sunradius" ) ) {
+      result = astTestSunRadius( this );
 
 /* Projection. */
 /* ----------- */
@@ -11349,6 +12480,16 @@ static void VerifyMSMAttrs( AstSkyFrame *target, AstSkyFrame *result,
                      set2 = astTestObsAlt( result );
                      desc = "altitude of observer";
 
+/* The position of a solar observer can be given by either of two groups of
+   attributes. This tests if there is a value for either, as required by
+   astSunObserver. */
+                  } else if( !strncmp( "SunObsLon", a, len ) ) {
+                     set1 = ( SunObsSource( target, status ) != NO_OBS );
+                     set2 = ( SunObsSource( result, status ) != NO_OBS );
+                     desc = "position of observer, given by SunObsLon, "
+                            "SunObsLat and SunObsDist, or by ObsLon and "
+                            "ObsLat";
+
                   } else {
                      astError( AST__INTER, "VerifyMSMAttrs(SkyFrame): "
                                "Unknown attribute name \"%.*s\" supplied (AST "
@@ -11712,22 +12853,31 @@ f     are normalized for display by AST_NORM.
 *     non-zero, then normalized longitude values will be in the range -pi
 *     to pi.
 *
-*     The default value depends on the current value of the SkyRefIs
-*     attribute, If SkyRefIs has a value of "Origin", then the default for
-*     NegLon is one, otherwise the default is zero.
+*     The default value depends on the current values of the SkyRefIs and
+*     System attributes. If SkyRefIs has a value of "Origin", the default is
+*     one. If SkyRefIs has a value of "Pole", the default is zero. Otherwise,
+*     the default is one if System has a value of "HPC", and zero if it does
+*     not.
 
 *  Applicability:
 *     SkyFrame
 *        All SkyFrames have this attribute.
+*     BodyFrame
+*        The default for a BodyFrame is one if System has a value of
+*        "STONYHURST", and zero if it does not.
 *att--
 */
 /* Clear the NegLon value by setting it to -INT_MAX. */
 astMAKE_CLEAR(SkyFrame,NegLon,neglon,-INT_MAX)
 
-/* Supply a default of 0 for absolute coords and 1 for offset coords if
-   no NegLon value has been set. */
+/* If no NegLon value has been set, supply a default of 1 for longitudes that
+   lie either side of zero, and 0 for anything else. The former are offsets
+   from a reference point, and helioprojective-Cartesian longitudes other
+   than those measured around a reference point that is a pole. */
 astMAKE_GET(SkyFrame,NegLon,int,0,( ( this->neglon != -INT_MAX ) ?
-this->neglon : (( astGetSkyRefIs( this ) == AST__ORIGIN_REF )? 1 : 0)))
+this->neglon : (( astGetSkyRefIs( this ) == AST__ORIGIN_REF ||
+                  ( astGetSkyRefIs( this ) != AST__POLE_REF &&
+                    astGetSystem( this ) == AST__SKYHPC ) )? 1 : 0)))
 
 /* Set a NegLon value of 1 if any non-zero value is supplied. */
 astMAKE_SET(SkyFrame,NegLon,int,neglon,( value != 0 ))
@@ -11794,6 +12944,195 @@ astMAKE_CLEAR(SkyFrame,SkyTol,skytol,AST__BAD)
 astMAKE_GET(SkyFrame,SkyTol,double,0.001,((this->skytol!=AST__BAD)?this->skytol:0.001))
 astMAKE_SET(SkyFrame,SkyTol,double,skytol,fabs(value))
 astMAKE_TEST(SkyFrame,SkyTol,(this->skytol!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunObsDist
+
+*  Purpose:
+*     The distance from the Sun to the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the distance from the centre of the Sun to the
+*     observer, in metres. It must be greater than zero. The default value is
+*     1.495978707E11, which is one astronomical unit.
+*
+*     Together with the SunObsLon and SunObsLat attributes, it gives the
+*     position of an observer of the Sun who need not be on the Earth, such
+*     as a spacecraft. The position of the observer defines the
+*     helioprojective coordinate systems "HPC" and "HPR" (see the System
+*     attribute), and has no effect on other celestial coordinate systems.
+*
+*     The position of the observer is taken from the first of the following
+*     that applies:
+*
+*     - If any of SunObsLon, SunObsLat or SunObsDist has been set, the
+*     position is given by those three attributes, using the default value of
+*     any that has not been set.
+*     - If both ObsLon and ObsLat have been set, the observer is at the
+*     position on the Earth given by ObsLon, ObsLat and ObsAlt.
+*     - Otherwise, the observer is at the centre of the Earth.
+*
+c     If a SkyFrame is used as a template by astFindFrame, any of these
+f     If a SkyFrame is used as a template by AST_FINDFRAME, any of these
+*     attributes that it does not set are taken from the target Frame, as for
+*     any other attribute. The exception is a template with a System value of
+*     "HPC" or "HPR" that has an observer on the Earth, given by ObsLon and
+*     ObsLat. Any SunObsLon, SunObsLat and SunObsDist values in the target
+*     are then ignored, so that the observer is the one in the template.
+*
+*     Conversion between a helioprojective system and another celestial
+*     coordinate system depends on the direction of the observer from the Sun,
+*     but not on the distance.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*     BodyFrame
+*        Conversion between the "FIXED" and "STONYHURST" systems of a
+*        BodyFrame depends on the distance of the observer, but not on the
+*        direction. The position of the observer is found in the way described
+*        above, and is used in the same way for a "STONYHURST" template as for
+*        a template with a System value of "HPC".
+*
+*        Conversion between a BodyFrame and any other SkyFrame depends on both
+*        the distance and the direction of the observer. If neither Frame gives
+*        a position for the observer, the observer is at the centre of the
+*        Earth. If only one does, its position is used for both. If both do,
+*        that of the SkyFrame gives the point on the Sun that is seen in a
+*        given direction, and that of the BodyFrame is used only as described
+*        above.
+*att--
+*/
+/* The distance from the Sun to the observer (metres). The default is one
+   astronomical unit. */
+astMAKE_CLEAR(SkyFrame,SunObsDist,sunobsdist,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsDist,double,ERFA_DAU,((this->sunobsdist!=AST__BAD)?this->sunobsdist:ERFA_DAU))
+astMAKE_SET(SkyFrame,SunObsDist,double,sunobsdist,CheckSunValue( this, "SunObsDist", value, ValidSunLength( value ), value, this->sunobsdist, status ))
+astMAKE_TEST(SkyFrame,SunObsDist,(this->sunobsdist!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunObsLat
+
+*  Purpose:
+*     The Stonyhurst heliographic latitude of the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the Stonyhurst heliographic latitude of the
+*     observer, in degrees. It must be in the range -90 to 90. The default
+*     value is zero.
+*
+*     Stonyhurst heliographic coordinates are a longitude and latitude on the
+*     Sun. Latitude is measured from the solar equator towards the north pole
+*     of the Sun, and longitude from the meridian that faces the Earth.
+*
+*     The position of the observer is only used for helioprojective coordinate
+*     systems (see the System attribute), and to relate directions on the sky
+*     to positions on the surface of the Sun (see class BodyFrame). See
+*     attribute SunObsDist for the other attributes that describe it, and for
+*     the order in which they are used.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The heliographic latitude of the observer (radians). The default is zero. */
+astMAKE_CLEAR(SkyFrame,SunObsLat,sunobslat,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsLat,double,0.0,((this->sunobslat!=AST__BAD)?this->sunobslat:0.0))
+astMAKE_SET(SkyFrame,SunObsLat,double,sunobslat,CheckSunValue( this, "SunObsLat", value, ValidSunLat( value ), value*AST__DR2D, this->sunobslat, status ))
+astMAKE_TEST(SkyFrame,SunObsLat,(this->sunobslat!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunObsLon
+
+*  Purpose:
+*     The Stonyhurst heliographic longitude of the observer.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the Stonyhurst heliographic longitude of the
+*     observer, in degrees. The default value is zero.
+*
+*     Stonyhurst heliographic coordinates are a longitude and latitude on the
+*     Sun. Latitude is measured from the solar equator towards the north pole
+*     of the Sun, and longitude from the meridian that faces the Earth. So
+*     the Earth is at a longitude of zero. Longitude is positive towards the
+*     west limb of the Sun as seen from the Earth.
+*
+*     The position of the observer is only used for helioprojective coordinate
+*     systems (see the System attribute), and to relate directions on the sky
+*     to positions on the surface of the Sun (see class BodyFrame). See
+*     attribute SunObsDist for the other attributes that describe it, and for
+*     the order in which they are used.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The Stonyhurst longitude of the observer (radians). The default is zero. */
+astMAKE_CLEAR(SkyFrame,SunObsLon,sunobslon,AST__BAD)
+astMAKE_GET(SkyFrame,SunObsLon,double,0.0,((this->sunobslon!=AST__BAD)?this->sunobslon:0.0))
+astMAKE_SET(SkyFrame,SunObsLon,double,sunobslon,CheckSunValue( this, "SunObsLon", value, ValidSunLon( value ), value*AST__DR2D, this->sunobslon, status ))
+astMAKE_TEST(SkyFrame,SunObsLon,(this->sunobslon!=AST__BAD))
+
+/*
+*att++
+*  Name:
+*     SunRadius
+
+*  Purpose:
+*     The radius of the Sun.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute gives the radius of the Sun, in metres. It must be
+*     greater than zero. The default value is 6.957E8, which is the nominal
+*     solar radius defined by IAU 2015 Resolution B3.
+*
+*     It is needed to find the point on the surface of the Sun that is seen in
+*     a given direction (see class BodyFrame). It has no effect on conversions
+*     between celestial coordinate systems, including the helioprojective
+*     systems, since these only describe directions.
+
+*  Applicability:
+*     SkyFrame
+*        All SkyFrames have this attribute.
+*att--
+*/
+/* The radius of the Sun (metres). The default is the nominal value. */
+astMAKE_CLEAR(SkyFrame,SunRadius,sunradius,AST__BAD)
+astMAKE_GET(SkyFrame,SunRadius,double,AST__SUNRAD,((this->sunradius!=AST__BAD)?this->sunradius:AST__SUNRAD))
+astMAKE_SET(SkyFrame,SunRadius,double,sunradius,CheckSunValue( this, "SunRadius", value, ValidSunLength( value ), value, this->sunradius, status ))
+astMAKE_TEST(SkyFrame,SunRadius,(this->sunradius!=AST__BAD))
 
 /*
 *att++
@@ -11884,6 +13223,9 @@ astMAKE_TEST(SkyFrame,Projection,( this->projection != NULL ))
 *  Applicability:
 *     SkyFrame
 *        All SkyFrames have this attribute.
+*     BodyFrame
+*        A BodyFrame does not support offset coordinates, so an error is
+*        reported if any value other than "Ignored" is supplied.
 
 *att--
 */
@@ -12045,6 +13387,75 @@ MAKE_GET(SkyRef,double,0.0,((this->skyref[axis_p]!=AST__BAD)?this->skyref[axis_p
 MAKE_CLEAR(SkyRefP,skyrefp,AST__BAD,2)
 MAKE_SET(SkyRefP,double,skyrefp,value,2)
 MAKE_TEST(SkyRefP,( this->skyrefp[axis_p] != AST__BAD ),2)
+
+static int ValidSunLat( double value ) {
+/*
+*  Name:
+*     ValidSunLat
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsLat attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLat( double value )
+
+*  Description:
+*     Returns non-zero if "value", in radians, is a latitude.
+*/
+
+/* A value that is not a number fails both comparisons. */
+   return value >= -AST__DPIBY2 && value <= AST__DPIBY2;
+}
+
+static int ValidSunLength( double value ) {
+/*
+*  Name:
+*     ValidSunLength
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsDist or SunRadius attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLength( double value )
+
+*  Description:
+*     Returns non-zero if "value", in metres, is finite and greater than
+*     zero.
+*/
+
+   return astISFINITE( value ) && value > 0.0;
+}
+
+static int ValidSunLon( double value ) {
+/*
+*  Name:
+*     ValidSunLon
+
+*  Purpose:
+*     Test if a value is allowed for the SunObsLon attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "skyframe.h"
+*     int ValidSunLon( double value )
+
+*  Description:
+*     Returns non-zero if "value", in degrees or radians, is finite and is
+*     not AST__BAD. Any angle is allowed.
+*/
+
+   return astISFINITE( value ) && value != AST__BAD;
+}
 
 /* Copy constructor. */
 /* ----------------- */
@@ -12312,6 +13723,30 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
       astWriteDouble( channel, key, set, 0, dval, buf );
    }
 
+/* Solar observer and radius. */
+/* -------------------------- */
+/* These are written only if set, so that they do not appear in the dump of a
+   SkyFrame that has nothing to do with the Sun. */
+   if( TestSunObsLon( this, status ) ) {
+      astWriteDouble( channel, "SOLon", 1, 1, GetSunObsLon( this, status ),
+                      "Stonyhurst longitude of observer [rad]" );
+   }
+
+   if( TestSunObsLat( this, status ) ) {
+      astWriteDouble( channel, "SOLat", 1, 1, GetSunObsLat( this, status ),
+                      "Heliographic latitude of observer [rad]" );
+   }
+
+   if( TestSunObsDist( this, status ) ) {
+      astWriteDouble( channel, "SODist", 1, 1, GetSunObsDist( this, status ),
+                      "Distance from Sun to observer [m]" );
+   }
+
+   if( TestSunRadius( this, status ) ) {
+      astWriteDouble( channel, "SunRad", 1, 1, GetSunRadius( this, status ),
+                      "Radius of the Sun [m]" );
+   }
+
 /* AlignOffset. */
 /* ------------ */
    set = TestAlignOffset( this, status );
@@ -12505,6 +13940,10 @@ AstSkyFrame *astInitSkyFrame_( void *mem, size_t size, int init,
       new->projection = NULL;
       new->neglon = -INT_MAX;
       new->skytol = AST__BAD;
+      new->sunobslon = AST__BAD;
+      new->sunobslat = AST__BAD;
+      new->sunobsdist = AST__BAD;
+      new->sunradius = AST__BAD;
       new->alignoffset = -INT_MAX;
       new->skyrefis = AST__BAD_REF;
       new->skyref[ 0 ] = AST__BAD;
@@ -12816,6 +14255,44 @@ AstSkyFrame *astLoadSkyFrame_( void *mem, size_t size,
       new->skytol = astReadDouble( channel, "skytol", AST__BAD );
       if ( TestSkyTol( new, status ) ) SetSkyTol( new, new->skytol, status );
 
+/* Solar observer and radius. */
+/* -------------------------- */
+      new->sunobslon = astReadDouble( channel, "solon", AST__BAD );
+      if ( TestSunObsLon( new, status ) ) {
+         if( ValidSunLon( new->sunobslon ) ) {
+            SetSunObsLon( new, new->sunobslon, status );
+         } else {
+            LoadSunError( channel, "SunObsLon", new->sunobslon, status );
+         }
+      }
+
+      new->sunobslat = astReadDouble( channel, "solat", AST__BAD );
+      if ( TestSunObsLat( new, status ) ) {
+         if( ValidSunLat( new->sunobslat ) ) {
+            SetSunObsLat( new, new->sunobslat, status );
+         } else {
+            LoadSunError( channel, "SunObsLat", new->sunobslat, status );
+         }
+      }
+
+      new->sunobsdist = astReadDouble( channel, "sodist", AST__BAD );
+      if ( TestSunObsDist( new, status ) ) {
+         if( ValidSunLength( new->sunobsdist ) ) {
+            SetSunObsDist( new, new->sunobsdist, status );
+         } else {
+            LoadSunError( channel, "SunObsDist", new->sunobsdist, status );
+         }
+      }
+
+      new->sunradius = astReadDouble( channel, "sunrad", AST__BAD );
+      if ( TestSunRadius( new, status ) ) {
+         if( ValidSunLength( new->sunradius ) ) {
+            SetSunRadius( new, new->sunradius, status );
+         } else {
+            LoadSunError( channel, "SunRadius", new->sunradius, status );
+         }
+      }
+
 /* Other values */
 /* ------------ */
       new->last = AST__BAD;
@@ -12930,7 +14407,8 @@ f     RESULT = AST_SKYFRAME( OPTIONS, STATUS )
 *     celestial coordinate system to be represented is specified by
 *     setting the SkyFrame's System attribute (currently, the default
 *     is ICRS) qualified, as necessary, by a mean Equinox value and/or
-*     an Epoch.
+*     an Epoch. Coordinate systems centred on the Sun, as seen by a particular
+*     observer, are also qualified by the position of the observer.
 *
 *     For each of the supported celestial coordinate systems, a SkyFrame
 *     can apply an optional shift of origin to create a coordinate system

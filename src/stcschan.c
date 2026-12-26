@@ -202,6 +202,9 @@ f     The StcsChan class does not define any new routines beyond those
 *        format string (-Wformat-nonliteral).
 *        FormatValue returns an empty string if an error has already
 *        occurred.
+*     24-DEC-2026 (TIMJ):
+*        Write: do not convert a COORDS Region on the surface of a body to the
+*        sky, or the reverse.
 *class--
 */
 
@@ -261,6 +264,7 @@ f     The StcsChan class does not define any new routines beyond those
 #include "stcschan.h"            /* Interface definition for this class */
 #include "loader.h"              /* Interface to the global loader */
 #include "skyframe.h"            /* Celestial coordinate systems */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "timeframe.h"           /* Time coordinate systems */
 #include "specframe.h"           /* Spectral coordinate systems */
 #include "wcsmap.h"              /* PI-related constants */
@@ -6219,9 +6223,15 @@ static int Write( AstChannel *this_channel, AstObject *object, int *status ) {
       }
 
 /* If both COORDS and AREA were supplied, ensure they are in the same
-   Frame by mapping the COORDS Region into the Frame of the AREA Region. */
+   Frame by mapping the COORDS Region into the Frame of the AREA Region. This
+   cannot be done if one is on the sky and the other is on the surface of a
+   body. */
       if( area && coords ) {
-         fs = astConvert( coords, area, " " );
+         if( astBodyVersusSky( coords, area ) == AST__UNLIKE ) {
+            fs = NULL;
+         } else {
+            fs = astConvert( coords, area, " " );
+         }
          if( fs ) {
             map = astGetMapping( fs, AST__BASE, AST__CURRENT );
             frm = astGetFrame( fs, AST__CURRENT );

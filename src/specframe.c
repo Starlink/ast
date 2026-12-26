@@ -191,6 +191,9 @@ f     - AST_GETREFPOS: Get reference position in any celestial system
 *         RefDec values belong to the calling thread, annulled when the
 *         thread created lazily on first use, rather than a process global
 *         variable locked to the thread the first creates it.
+*     24-DEC-2026 (TIMJ):
+*        GetRefPos, SetRefPos: do nothing if the supplied Frame is a BodyFrame,
+*        whose positions are not directions on the sky.
 *class--
 */
 
@@ -242,6 +245,7 @@ f     - AST_GETREFPOS: Get reference position in any celestial system
 #include "specmap.h"             /* Spectral coordinate Mappings */
 #include "frame.h"               /* Parent Frame class */
 #include "skyframe.h"            /* Celestial coordinate frames */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "specframe.h"           /* Interface definition for this class */
 #include "mapping.h"             /* Coordinate Mappings */
 #include "cmpmap.h"              /* Compound Mappings */
@@ -1748,8 +1752,9 @@ f     invoked with STATUS set to an error value, or if it should fail for
       if( lon ) *lon = astGetRefRA( this );
       if( lat ) *lat = astGetRefDec( this );
 
-/* Otherwise, convert the stored values to the requested system. */
-   } else {
+/* Otherwise, convert the stored values to the requested system. A position on
+   the surface of a body is not a direction on the sky. */
+   } else if( !astIsABodyFrame( frm ) ) {
 
 /* Create an FK5 J2000 SkyFrame which will be used for formatting and
    unformatting sky positions, etc. */
@@ -4028,8 +4033,9 @@ f        The global status.
       astSetRefRA( this, lon );
       astSetRefDec( this, lat );
 
-/* Otherwise, convert the supplied values from the requested system. */
-   } else {
+/* Otherwise, convert the supplied values from the requested system. A
+   position on the surface of a body is not a direction on the sky. */
+   } else if( !astIsABodyFrame( frm ) ) {
 
 /* Create an FK5 J2000 SkyFrame which will be used for formatting and
    unformatting sky positions, etc. */

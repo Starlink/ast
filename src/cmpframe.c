@@ -268,6 +268,13 @@ f     The CmpFrame class does not define any new routines beyond those
 *     10-DEC-2026 (TIMJ):
 *        NormalPoints: initialise the returned PointSet pointer, so that an
 *        error reported before it is set does not annul an invalid pointer.
+*     24-DEC-2026 (TIMJ):
+*        Match: do not match the axes of a BodyFrame with those of any other
+*        sort of SkyFrame if each could be matched with its own kind.
+*     25-DEC-2026 (TIMJ):
+*        Override astAxNorm, so that values are normalised by the component
+*        Frame that contains the axis. The Frame method uses only the Axis,
+*        which does not know if it is the latitude axis of a SkyFrame.
 *class--
 */
 
@@ -638,6 +645,8 @@ static int Test##attribute( AstFrame *this_frame, int axis, int *status ) { \
 #include "cmpmap.h"              /* Compound Mappings */
 #include "axis.h"                /* Coordinate axes */
 #include "frame.h"               /* Parent Frame class */
+#include "skyframe.h"            /* Celestial coordinate frames */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "cmpframe.h"            /* Interface definition for this class */
 #include "globals.h"             /* Thread-safe global data access */
 
@@ -792,7 +801,7 @@ static double Angle( AstFrame *, const double[], const double[], const double[],
 static double Distance( AstFrame *, const double[], const double[], int * );
 static double Centre( AstFrame *, int, double, double, int * );
 static double Gap( AstFrame *, int, double, int *, int * );
-static int ComponentMatch( AstCmpFrame *, AstFrame *, int, int, int **, int **, AstMapping **, AstFrame **, int * );
+static int ComponentMatch( AstCmpFrame *, AstFrame *, int, int, int, int **, int **, AstMapping **, AstFrame **, int * );
 static int Fields( AstFrame *, int, const char *, const char *, int, char **, int *, double *, int * );
 static int GenAxisSelection( int, int, int [], int * );
 static int GetActiveUnit( AstFrame *, int * );
@@ -806,7 +815,7 @@ static int GoodPerm( int, const int [], int, const int [], int * );
 static int Equal( AstObject *, AstObject *, int * );
 static int IsUnitFrame( AstFrame *, int * );
 static int Match( AstFrame *, AstFrame *, int, int **, int **, AstMapping **, AstFrame **, int * );
-static int PartMatch( AstCmpFrame *, AstFrame *, int, int, const int [], int, const int [], int **, int **, AstMapping **, AstFrame **, int * );
+static int PartMatch( AstCmpFrame *, AstFrame *, int, int, int, const int [], int, const int [], int **, int **, AstMapping **, AstFrame **, int * );
 static int QsortCmpAxes( const void *, const void * );
 static int SubFrame( AstFrame *, AstFrame *, int, const int *, const int *, AstMapping **, AstFrame **, int * );
 static int TestDirection( AstFrame *, int, int * );
@@ -817,6 +826,7 @@ static int TestUnit( AstFrame *, int, int * );
 static int Unformat( AstFrame *, int, const char *, double *, int * );
 static AstPointSet *NormalPoints( AstFrame *, AstPointSet *, int, AstPointSet *, int * );
 static void AddExtraAxes( int, int [], int, int, int, int * );
+static void AxNorm( AstFrame *, int, int, int, double *, int * );
 static void ClearDirection( AstFrame *, int, int * );
 static void ClearFormat( AstFrame *, int, int * );
 static void ClearLabel( AstFrame *, int, int * );
@@ -1313,6 +1323,90 @@ static double Angle( AstFrame *this_frame, const double a[],
 
 /* Return the result. */
    return result;
+}
+
+static void AxNorm( AstFrame *this_frame, int axis, int oper, int nval,
+                    double *values, int *status ) {
+/*
+*  Name:
+*     AxNorm
+
+*  Purpose:
+*     Normalise an array of axis values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "cmpframe.h"
+*     void AxNorm( AstFrame *this, int axis, int oper, int nval,
+*                  double *values, int *status )
+
+*  Class Membership:
+*     CmpFrame member function (over-rides the astAxNorm method inherited
+*     from the Frame class).
+
+*  Description:
+*     This function modifies a supplied array of axis values so that
+*     they are normalised in the manner indicated by parameter "oper".
+*
+*     The values are normalised by the component Frame that contains the
+*     axis.
+
+*  Parameters:
+*     this
+*        Pointer to the CmpFrame.
+*     axis
+*        The index of the axis to which the supplied values refer. The
+*        first axis has index 1.
+*     oper
+*        Indicates the type of normalisation to be applied. If zero is
+*        supplied, the normalisation will be the same as that performed by
+*        function astNorm. If 1 is supplied, the normalisation will be
+*        chosen automatically so that the resulting list has the smallest
+*        range.
+*     nval
+*        The number of points in the values array.
+*     values
+*        On entry, the axis values to be normalised. Modified on exit to
+*        hold the normalised values.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstCmpFrame *this;            /* Pointer to CmpFrame structure */
+   int naxes1;                   /* Number of axes in frame1 */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Obtain a pointer to the CmpFrame structure. */
+   this = (AstCmpFrame *) this_frame;
+
+/* Validate and permute the axis index supplied. This gives a zero-based
+   index. */
+   axis = astValidateAxis( this, axis - 1, 1, "astAxNorm" );
+
+/* Validate the "oper" value here, so that any error message contains the
+   class of the CmpFrame rather than that of the component Frame. */
+   if ( ( oper < 0 || oper > 1 ) && astOK ) {
+      astError( AST__OPRIN, "astAxNorm(%s): Invalid operation %d.", status,
+                astGetClass( this ), oper );
+   }
+
+/* Determine the number of axes in the first component Frame. */
+   naxes1 = astGetNaxes( this->frame1 );
+   if ( astOK ) {
+
+/* Decide which component Frame contains the axis and invoke its astAxNorm
+   method, which uses one-based axis indices. */
+      if ( axis < naxes1 ) {
+         astAxNorm( this->frame1, axis + 1, oper, nval, values );
+      } else {
+         astAxNorm( this->frame2, axis - naxes1 + 1, oper, nval, values );
+      }
+   }
 }
 
 static AstObject *Cast( AstObject *this_object, AstObject *obj, int *status ) {
@@ -2059,8 +2153,9 @@ static void ClearObsLon( AstFrame *this_frame, int *status ) {
 }
 
 static int ComponentMatch( AstCmpFrame *template, AstFrame *target, int matchsub,
-                           int icomp, int **template_axes, int **target_axes,
-                           AstMapping **map, AstFrame **result, int *status ) {
+                           int like, int icomp, int **template_axes,
+                           int **target_axes, AstMapping **map,
+                           AstFrame **result, int *status ) {
 /*
 *  Name:
 *     ComponentMatch
@@ -2075,8 +2170,9 @@ static int ComponentMatch( AstCmpFrame *template, AstFrame *target, int matchsub
 *  Synopsis:
 *     #include "cmpframe.h"
 *     int ComponentMatch( AstCmpFrame *template, AstFrame *target, int matchsub,
-*                         int icomp, int **template_axes, int **target_axes,
-*                         AstMapping **map, AstFrame **result, int *status )
+*                         int like, int icomp, int **template_axes,
+*                         int **target_axes, AstMapping **map,
+*                         AstFrame **result, int *status )
 
 *  Class Membership:
 *     CmpFrame member function
@@ -2103,6 +2199,9 @@ static int ComponentMatch( AstCmpFrame *template, AstFrame *target, int matchsub
 *        target is of a more specialised class than the template). In
 *        this latter case, the target is cast down to the class of the
 *        template.
+*     like
+*        If non-zero, then a match that would convert between directions on
+*        the sky and positions on the surface of a body is rejected.
 *     icomp
 *        The index of the component Frame to use within the template
 *        CmpFrame; 0 or 1.
@@ -2205,6 +2304,11 @@ static int ComponentMatch( AstCmpFrame *template, AstFrame *target, int matchsub
 
 /* Get a pointer to the requested component Frame of the template CmpFrame. */
    ctemplate = icomp ? template->frame2 :template->frame1;
+
+/* If required, reject a match between a body and the sky. */
+   if( like && astBodyVersusSky( ctemplate, target ) == AST__UNLIKE ) {
+      return match;
+   }
 
 /* Temporarily set the component Frame PreserveAxes value to that of the
    template CmpFrame. PreserveAxes determines whether astMatch returns a
@@ -4944,6 +5048,7 @@ void astInitCmpFrameVtab_(  AstCmpFrameVtab *vtab, const char *name, int *status
    object->Cast = Cast;
    mapping->Decompose = Decompose;
    frame->Abbrev = Abbrev;
+   frame->AxNorm = AxNorm;
    frame->ClearDirection = ClearDirection;
    frame->ClearFormat = ClearFormat;
    frame->ClearLabel = ClearLabel;
@@ -5380,6 +5485,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
    int axis;                     /* Index for axis arrays */
    int last_target;              /* Last target axis association */
    int last_template;            /* Last template axis associateion */
+   int like;                     /* Only match a body with a body? */
    int match;                    /* Match obtained (returned result)? */
    int maxax1;                   /* MaxAxes attribute for component 1 */
    int maxax2;                   /* MaxAxes attribute for component 2 */
@@ -5496,6 +5602,13 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
       if( naxes_min > naxes_max ) match = 0;
    }
 
+/* A direction on the sky can be converted to a position on a body. But if all
+   the axes of these two kinds that can be matched can be matched with their
+   own kind, do not match any of them with the other kind. If that is not
+   possible for all of them, they are matched in the usual order, with no
+   attempt to match as many as possible with their own kind. */
+   like = ( astBodyVersusSky( template, target ) == AST__LIKE );
+
 /* If a match is still possible, allocate workspace. */
    if( match ) {
       axes1 = astMalloc( sizeof( int ) * (size_t) naxes );
@@ -5537,7 +5650,7 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 
 /* Attempt to match the target axes partitioned in this way to the two
    template components. */
-               match = PartMatch( template, target, matchsub,
+               match = PartMatch( template, target, matchsub, like,
                                   naxes1, axes1, naxes2, axes2,
                                   template_axes, target_axes, map, result, status );
 
@@ -5613,13 +5726,13 @@ static int Match( AstFrame *template_frame, AstFrame *target, int matchsub,
 /* If the target did not match the supplied template CmpFrame, see if it
    will match either of the component Frames. First try matching it against
    the first component Frame. */
-   if( !match ) match = ComponentMatch( template, target, matchsub, 0,
+   if( !match ) match = ComponentMatch( template, target, matchsub, like, 0,
                                         template_axes, target_axes, map, result,
                                         status );
 
 /* If we still dont have a mcth, try matching it against the second
    component Frame. */
-   if( !match ) match = ComponentMatch( template, target, matchsub, 1,
+   if( !match ) match = ComponentMatch( template, target, matchsub, like, 1,
                                         template_axes, target_axes, map,
                                         result, status );
 
@@ -6824,7 +6937,7 @@ static void PartitionSelection( int nselect, const int select[],
 }
 
 static int PartMatch( AstCmpFrame *template, AstFrame *target,
-                      int matchsub, int naxes1, const int axes1[],
+                      int matchsub, int like, int naxes1, const int axes1[],
                       int naxes2, const int axes2[],
                       int **template_axes, int **target_axes,
                       AstMapping **map, AstFrame **result, int *status ) {
@@ -6841,7 +6954,7 @@ static int PartMatch( AstCmpFrame *template, AstFrame *target,
 *  Synopsis:
 *     #include "cmpframe.h"
 *     int PartMatch( AstCmpFrame *template, AstFrame *target,
-*                    int matchsub, int naxes1, const int axes1[],
+*                    int matchsub, int like, int naxes1, const int axes1[],
 *                    int naxes2, const int axes2[],
 *                    int **template_axes, int **target_axes,
 *                    AstMapping **map, AstFrame **result, int *status )
@@ -6884,6 +6997,9 @@ static int PartMatch( AstCmpFrame *template, AstFrame *target,
 *        target is of a more specialised class than the template). In
 *        this latter case, the target is cast down to the class of the
 *        template.
+*     like
+*        If non-zero, then a match that would convert between directions on
+*        the sky and positions on the surface of a body is rejected.
 *     naxes1
 *        The number of target axes to be matched against the first
 *        component Frame of the template CmpFrame.
@@ -7048,6 +7164,14 @@ static int PartMatch( AstCmpFrame *template, AstFrame *target,
    junk_map = NULL;
    (void) astSubFrame( target, NULL, naxes2, axes2, NULL, &junk_map, &frame2 );
    if( junk_map ) junk_map = astAnnul( junk_map );
+
+/* If required, reject a match between a body and the sky. */
+   if( like && ( astBodyVersusSky( template->frame1, frame1 ) == AST__UNLIKE ||
+                 astBodyVersusSky( template->frame2, frame2 ) == AST__UNLIKE ) ) {
+      frame1 = astAnnul( frame1 );
+      frame2 = astAnnul( frame2 );
+      return match;
+   }
 
 /* Match the sub-Frames with the template component Frames. */
 /* -------------------------------------------------------- */

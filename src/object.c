@@ -278,6 +278,9 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        The thread that locked an Object may exit without unlocking it, so
 *        use the calling thread's global data, rather than that of the
 *        thread that locked the Object, in astUnlock and astDelete.
+*     24-DEC-2026 (TIMJ):
+*        UseDefs: list the attributes needed by a BodyFrame, and say how to
+*        set a missing value in the current Frame of a FrameSet.
 *class--
 */
 
@@ -5464,7 +5467,13 @@ f     AST_TEST
 *        as described below for individual classes.
 *     FrameSet
 *        The default value of UseDefs for a FrameSet is redefined to be
-*        the UseDefs value of its current Frame.
+*        the UseDefs value of its current Frame. If this is zero, and no
+*        value has been set for an attribute that is needed to align the
+*        current Frame, then changing any attribute of that Frame through a
+*        FrameSet that contains other Frames gives an error, so set the
+*        missing value using a pointer to the Frame itself, as returned by
+c        astGetFrame.
+f        AST_GETFRAME.
 *     CmpFrame
 *        The default value of UseDefs for a CmpFrame is redefined to be
 *        the UseDefs value of its first component Frame.
@@ -5479,6 +5488,16 @@ f     AST_TEST
 *        If UseDefs is zero, an error is reported when aligning SkyFrames
 *        if any of the following attributes are required but have not been
 *        assigned a value explicitly: Epoch, Equinox.
+*     BodyFrame
+*        If UseDefs is zero, an error is reported when aligning BodyFrames if
+*        the Epoch or the distance from the Sun to the observer is required
+*        but has not been assigned a value explicitly. The distance is given
+*        by SunObsDist or, if none of SunObsLon, SunObsLat and SunObsDist has
+*        been assigned a value, by ObsLon and ObsLat. Aligning a BodyFrame with
+*        any other SkyFrame always requires the Epoch and the whole position of
+*        the observer, given by SunObsLon, SunObsLat and SunObsDist or by
+*        ObsLon and ObsLat. An error is then reported if UseDefs is zero in
+*        either of the two Frames and a value has been assigned in neither.
 *     SpecFrame
 *        If UseDefs is zero, an error is reported when aligning SpecFrames
 *        if any of the following attributes are required but have not been
