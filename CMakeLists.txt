@@ -352,6 +352,24 @@ check_c_source_compiles("
     }
 " HAVE_VMATH_AVX2)
 
+# The same for AVX-512, with the target that vmath.c uses.
+check_c_source_compiles("
+    #if !defined( __x86_64__ )
+    #error not x86-64
+    #endif
+    __attribute__((target(\"avx2,fma,avx512f,avx512dq,avx512vl\")))
+    static double f( double a ) {
+        return __builtin_fma( a, a, a );
+    }
+    int main( int argc, char **argv ) {
+        (void) argv;
+        if( __builtin_cpu_supports( \"avx512f\" ) &&
+            __builtin_cpu_supports( \"avx512dq\" ) &&
+            __builtin_cpu_supports( \"avx512vl\" ) ) return f( argc ) < 0.0;
+        return 0;
+    }
+" HAVE_VMATH_AVX512)
+
 # Test for the non-ANSI sscanf behaviour
 check_c_source_compiles("
     #include <stdio.h>
@@ -1107,9 +1125,11 @@ endif()
 # as written, without fusing or rearranging it, and to be free to vectorise
 # it.  Each option is used if the compiler accepts it.  -fno-fast-math comes
 # first because it resets the others in Clang.  AST_VMATH_FLAGS is also used
-# by the test program that compiles vmath.c for itself.
+# by the test program that compiles vmath.c for itself.  The last is for
+# x86-64 processors with AVX-512, for some of which compilers otherwise use
+# vectors of 256 bits.
 set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
-    -ffp-contract=off -ftree-vectorize)
+    -ffp-contract=off -ftree-vectorize -mprefer-vector-width=512)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     # GCC's -O2 otherwise vectorises only the simplest loops, and its jump
     # threading turns the selections in the kernels back into branches.

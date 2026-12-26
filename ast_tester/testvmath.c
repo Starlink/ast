@@ -502,6 +502,9 @@ static void test_single_value( void ) {
 
 /* Whether the block functions use fused arithmetic on this processor. */
 static int fused_blocks( void ) {
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) return 1;
+#endif
 #if VMATH_USE_AVX2
    return VMATH_HAS_FMA || HaveAvx2();
 #else
@@ -660,21 +663,42 @@ static void test_block_poles( void ) {
 
 #if !VMATH_LIBM_ONLY
 
+/* A build of the block functions for some x86-64 processors. */
+typedef struct Build {
+   const char *name;
+   int (*have)( void );
+   void (*fwd)( int, double, double, const double *, const double *,
+                const double *, double *, double * );
+   void (*inv)( int, double, const double *, const double *, double *,
+                double *, double * );
+} Build;
+
+/* All of them that this program holds, ending with a null name. */
+static const Build builds[] = {
+#if VMATH_USE_AVX2
+   { "AVX2", HaveAvx2, CartToSphAvx2, SphToCartAvx2 },
+#endif
+#if VMATH_USE_AVX512
+   { "AVX-512", HaveAvx512, CartToSphAvx512, SphToCartAvx512 },
+#endif
+   { NULL, NULL, NULL, NULL }
+};
+
 /* The block functions give results with and without fused arithmetic that
-   differ by no more than a few ULP, and the build for AVX2 and FMA gives the
-   same bits as fused arithmetic on any other processor. */
+   differ by no more than a few ULP, and the builds for particular x86-64
+   processors give the same bits as fused arithmetic on any other. */
 static void test_builds( void ) {
    static double p[ 3 ][ NB ], a[ 3 ][ NB ], b[ 3 ][ NB ];
    static const double limit[ 5 ] = { 1.0, 1.0, 3.0, 3.0, 1.0 };
    static const char *name[ 5 ] = { "longitude", "latitude", "x", "y", "z" };
-   int ndiff = 0;
-#if VMATH_USE_AVX2
    static double c[ 3 ][ NB ];
-   int avx2 = HaveAvx2();
-   printf( avx2 ? " The AVX2 build was tested\n" :
-           " This processor has no AVX2 and FMA, so that build was not "
-           "tested\n" );
-#endif
+   int ndiff = 0;
+
+   for( const Build *build = builds; build->name; build++ ) {
+      printf( build->have() ? " The %s build was tested\n" :
+              " The %s build was not tested, as this processor cannot run "
+              "it\n", build->name );
+   }
 
    seed = 3;
    for( int k = 0; k < 4000; k++ ) {
@@ -709,23 +733,21 @@ static void test_builds( void ) {
                }
             }
          }
-#if VMATH_USE_AVX2
-         if( avx2 ) {
+         for( const Build *build = builds; build->name; build++ ) {
+            if( !build->have() ) continue;
             if( fwd ) {
-               CartToSphAvx2( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], c[ 0 ],
-                              c[ 1 ] );
+               build->fwd( NB, BAD, 1.5, p[ 0 ], p[ 1 ], p[ 2 ], c[ 0 ],
+                           c[ 1 ] );
             } else {
-               SphToCartAvx2( NB, BAD, p[ 0 ], p[ 1 ], c[ 0 ], c[ 1 ],
-                              c[ 2 ] );
+               build->inv( NB, BAD, p[ 0 ], p[ 1 ], c[ 0 ], c[ 1 ], c[ 2 ] );
             }
             for( int j = 0; j < nout; j++ ) {
                for( int i = 0; i < NB; i++ ) {
-                  expect( "test_builds (AVX2)", name[ fwd ? j : 2 + j ], k, i,
+                  expect( build->name, name[ fwd ? j : 2 + j ], k, i,
                           c[ j ][ i ], b[ j ][ i ] );
                }
             }
          }
-#endif
       }
    }
 

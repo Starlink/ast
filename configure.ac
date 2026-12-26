@@ -325,8 +325,9 @@ AC_CHECK_SIZEOF(long long)
 # The kernels in src/vmath.c need the compiler to follow their arithmetic
 # exactly as written, without fusing or rearranging it, and to be free to
 # vectorise it. Use each of these options that the compiler accepts.
-# -fno-fast-math comes first because it resets the others in Clang. The last
-# two are for GCC, whose -O2 otherwise vectorises only the simplest loops, and
+# -fno-fast-math comes first because it resets the others in Clang.
+# -mprefer-vector-width=512 is for x86-64 processors with AVX-512, for some of
+# which compilers otherwise use vectors of 256 bits. The last two are for GCC, whose -O2 otherwise vectorises only the simplest loops, and
 # whose jump threading turns the selections in the kernels back into branches.
 # Makefile.am puts these after the options in the user's CFLAGS, so that they
 # override them.
@@ -334,6 +335,7 @@ VMATH_CFLAGS=
 ast_vmath_save_CFLAGS="$CFLAGS"
 for ast_flag in -fno-fast-math -fno-math-errno -fno-trapping-math \
                 -ffp-contract=off -ftree-vectorize \
+                -mprefer-vector-width=512 \
                 -fvect-cost-model=dynamic -fno-thread-jumps; do
   AC_MSG_CHECKING([whether $CC accepts $ast_flag])
   CFLAGS="-Werror $ast_flag"
@@ -362,6 +364,26 @@ static __attribute__((target("avx2,fma"))) double f( double a ) {
    AC_DEFINE([HAVE_VMATH_AVX2], [1],
              [Define if functions can be compiled for AVX2 and FMA, and
               chosen at run time])],
+  [AC_MSG_RESULT([no])])
+
+# The same for AVX-512, with the target that vmath.c uses.
+AC_MSG_CHECKING([whether $CC can choose AVX-512 at run time])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#if !defined( __x86_64__ )
+#error not x86-64
+#endif
+__attribute__((target("avx2,fma,avx512f,avx512dq,avx512vl")))
+static double f( double a ) {
+  return __builtin_fma( a, a, a );
+}]], [[
+  if( __builtin_cpu_supports( "avx512f" ) &&
+      __builtin_cpu_supports( "avx512dq" ) &&
+      __builtin_cpu_supports( "avx512vl" ) )
+    return f( 2.0 ) < 0.0;]])],
+  [AC_MSG_RESULT([yes])
+   AC_DEFINE([HAVE_VMATH_AVX512], [1],
+             [Define if functions can be compiled for AVX-512, and chosen at
+              run time])],
   [AC_MSG_RESULT([no])])
 
 # Decide how to get the name of the curently executing function.
