@@ -1912,6 +1912,30 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        could not be read.
 *        - SpectralAxes: write SSYSSRC and ZSOURCE for a spectrum in the rest
 *        frame of the source if SourceVRF is set but SourceVel is not.
+*     25-DEC-2026 (TIMJ):
+*        SIPMapping: always include the term that a SIP polynomial is a
+*        correction to. It was only included if the header had coefficients
+*        with powers that reached it, so an axis was constant, or nearly so,
+*        if for instance A_2_0 was the only coefficient, or if there were
+*        coefficients for only one of the two axes.
+*     25-DEC-2026 (TIMJ):
+*        AnalysePoly: do not analyse a PolyMap that has no inverse at the
+*        origin, or one with linear terms so large that nothing is left of
+*        the others when they are divided by them. The PolyMap attributes
+*        were set in a Mapping of another class, which usually caused a
+*        crash.
+*     25-DEC-2026 (TIMJ):
+*        WcsFromStore: if either axis has SIP coefficients, write both
+*        A_ORDER and B_ORDER, with values of at least 2, and the same for
+*        AP_ORDER and BP_ORDER. Other software rejected a header with only
+*        one of them or with a value of 1, or ignored the distortion. Also,
+*        do not let an alternate axis description reduce the values that the
+*        primary one needs.
+*     25-DEC-2026 (TIMJ):
+*        CrossOK: choose positions that are unlikely to be on the edges inside
+*        a map of the whole sky. Many HPX maps were not written, because
+*        rounding errors moved positions from the edge of one polar facet to
+*        the edge of the next.
 *class--
 */
 
@@ -5252,6 +5276,13 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    yo = 0.0;
    astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
 
+/* The PolyMap cannot be analysed if its inverse is undefined at the origin
+   of the output system. */
+   if( shift[ 0 ] == AST__BAD || shift[ 1 ] == AST__BAD ) {
+      if( inverted ) astSetInvert( polymap, 1 );
+      return ret;
+   }
+
 /* The ShiftMap returned as "map1" needs to shift the above input
    position to (0,0). Since we know that the forward transformation of the
    supplied PolyMap transforms the input position to (0,0). This means we
@@ -5507,18 +5538,26 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
          *map2 = astSimplify( tmap );
          tmap = astAnnul( tmap );
 
-/* Copy other attribute values from the supplied PolyMap to the returned
-   PolyMap (if set). */
-         if( astTestIterInverse( polymap ) ){
-            astSetIterInverse( *map2, astGetIterInverse( polymap ) );
-         }
+/* If the linear terms are so large that the scaled coefficients of all the
+   higher order terms are zero, the simplified Mapping is linear and is not
+   a PolyMap. The supplied PolyMap cannot then be analysed. */
+         if( !astIsAPolyMap( *map2 ) ) {
+            if( *map2 ) *map2 = astAnnul( *map2 );
 
-         if( astTestNiterInverse( polymap ) ){
-            astSetNiterInverse( *map2, astGetNiterInverse( polymap ) );
-         }
+/* Otherwise, copy other attribute values from the supplied PolyMap to the
+   returned PolyMap (if set). */
+         } else {
+            if( astTestIterInverse( polymap ) ){
+               astSetIterInverse( *map2, astGetIterInverse( polymap ) );
+            }
 
-         if( astTestTolInverse( polymap ) ){
-            astSetTolInverse( *map2, astGetTolInverse( polymap ) );
+            if( astTestNiterInverse( polymap ) ){
+               astSetNiterInverse( *map2, astGetNiterInverse( polymap ) );
+            }
+
+            if( astTestTolInverse( polymap ) ){
+               astSetTolInverse( *map2, astGetTolInverse( polymap ) );
+            }
          }
 
 /* Free resources. */
@@ -9497,9 +9536,12 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
 *
 *     This function checks every pair of grid axes. The output values are
 *     found on a grid of positions in the plane containing the two axes. Each
-*     is compared with the value found by adding together the changes caused
-*     by moving along each axis separately. The Mapping is linear if these
-*     agree, and FitLine finds that it is linear along each axis.
+*     output value is compared with the value found by adding together the
+*     changes caused by moving along each axis separately. The Mapping is
+*     linear if these agree, and FitLine finds that it is linear along each
+*     axis. The positions are chosen so that they are unlikely to be on an
+*     edge of a map of the whole sky, where a rounding error could cause a
+*     large change in the output values.
 *
 *     The changes along each axis are found from single lines of positions,
 *     so a rounding error in one of these values affects a whole row or
@@ -9536,6 +9578,8 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
 #define NPO2 5                  /* No. of positions either side of "g0" */
 #define NP (2*NPO2+1)           /* No. of positions on each axis */
 #define NPLINE 101              /* No. of positions FitLine uses on each axis */
+#define STEP1 10.007            /* Gap on axis "i1" in units of FitLine's gap */
+#define STEP2 10.002            /* Gap on axis "i2" in units of FitLine's gap */
 
 /* Local Variables: */
    AstPointSet *pset1;          /* Grid positions */
@@ -9580,14 +9624,33 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
       for( i2 = i1 + 1; i2 < nin && ret && astOK; i2++ ) {
          if( dim[ i2 ] == 1.0 ) continue;
 
-/* Use every tenth position used by FitLine on each axis. These cover the length
-   of the axis, or 100 pixels if it is not known, but do not quite reach the
-   ends. The edges of a map of the whole sky are often at a native longitude of
-   exactly -180 and +180 degrees, and a rounding error would move a position
-   there to the opposite edge. The position with indices "k1" and "k2" is stored
-   at index "k1*NP + k2", so "g0" is in the middle. */
-         gap1 = 10.0*( ( dim[ i1 ] != AST__BAD ) ? dim[ i1 ]/NPLINE : 1.0 );
-         gap2 = 10.0*( ( dim[ i2 ] != AST__BAD ) ? dim[ i2 ]/NPLINE : 1.0 );
+/* Use a position for about every tenth one used by FitLine on each axis. These
+   cover the length of the axis, or 100 pixels if it is not known. None should
+   be on an edge of the sky, since the same celestial position is then also on
+   another edge, and a rounding error could move it there. The edges of a map of
+   the whole sky are often at a native longitude of exactly -180 and +180
+   degrees, so the positions do not quite reach the ends of the axis. A map can
+   also have edges inside it, at an angle to the axes, such as those of the
+   polar facets in the HPX projection. These often pass through the centres of
+   many pixels, or along a diagonal of the array. So each gap is very slightly
+   more than ten times FitLine's, by a different amount on each axis, and is not
+   a whole number of pixels. A position is then unlikely to be on such an edge,
+   although it can be for an unusual fraction in the reference pixel.
+
+   The amounts added to 10.0 in STEP1 and STEP2 ("a1" and "a2") cannot be chosen
+   freely. Consider the position that is "n1" gaps from "g0" on axis "i1" and
+   "n2" gaps on axis "i2", where neither exceeds NPO2, and an edge with a slope
+   "s" of 1, 2 or 1/2. Unless "n1" and "n2" are both zero, "n1*a1 + s*n2*a2" and
+   "n1*a1 - s*n2*a2" must not be a multiple of a half, or zero. For instance,
+   0.004 and 0.002 are not suitable, since "n1=1" and "n2=2" give zero if "s" is
+   1. The amounts must also be small, so that the outermost positions stay on the
+   map. Undefined positions are ignored, so with 0.07 and 0.02 a map that is
+   distorted near its edge can be accepted.
+
+   The position with indices "k1" and "k2" is stored at index "k1*NP + k2", so
+   "g0" is in the middle. */
+         gap1 = STEP1*( ( dim[ i1 ] != AST__BAD ) ? dim[ i1 ]/NPLINE : 1.0 );
+         gap2 = STEP2*( ( dim[ i2 ] != AST__BAD ) ? dim[ i2 ]/NPLINE : 1.0 );
          for( k = 0; k < NP*NP; k++ ) {
             for( i = 0; i < nin; i++ ) ptr1[ i ][ k ] = g0[ i ];
             ptr1[ i1 ][ k ] += gap1*( k/NP - NPO2 );
@@ -9659,6 +9722,8 @@ static int CrossOK( AstMapping *map, const double *g0, const double *dim,
    return astOK ? ret : 0;
 
 /* Undefine local constants. */
+#undef STEP2
+#undef STEP1
 #undef NPLINE
 #undef NP
 #undef NPO2
@@ -31363,9 +31428,14 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    output. */
       item = ( iout == 0 ) ? &(store->asip) : &(store->bsip);
 
-/* Get the largest powers used of u and v. */
+/* Get the largest powers used of u and v. The loops below must always reach
+   the term that corresponds to the current output axis ("u" for U and "v"
+   for V), even if no coefficient has such a power, since that term is
+   included in the returned Mapping whatever the header contains. */
       pmax = GetMaxI( item, s, status );
       qmax = GetMaxJM( item, s, status );
+      pmax = astMAX( pmax, 1 - iout );
+      qmax = astMAX( qmax, iout );
 
 /* Loop round all combination of powers. */
       for( p = 0; p <= pmax; p++ ){
@@ -31440,9 +31510,12 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    output. */
       item = ( iin == 0 ) ? &(store->apsip) : &(store->bpsip);
 
-/* Get the largest powers used of U and V. */
+/* Get the largest powers used of U and V. As above, the loops below must
+   always reach the term that corresponds to the current input axis. */
       pmax = GetMaxI( item, s, status );
       qmax = GetMaxJM( item, s, status );
+      pmax = astMAX( pmax, 1 - iin );
+      qmax = astMAX( qmax, iin );
 
 /* Loop round all combination of powers. */
       for( p = 0; p <= pmax; p++ ){
@@ -39503,9 +39576,10 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
    int maxm;           /* Upper limit on m */
    int naxis;          /* Value of NAXIS keyword */
    int nc;             /* Length of STYPE string */
+   int nterm[ 2 ];     /* No. of SIP coefficients for each axis */
    int nwcs;           /* No. of WCS axes */
    int ok;             /* Frame created succesfully? */
-   int order;          /* Max SIP polynomial order */
+   int order[ 4 ];     /* Values for A_ORDER, B_ORDER, AP_ORDER and BP_ORDER */
    int p;              /* Power of u or U */
    int pmax;           /* Max power of u or U */
    int primok;         /* Primary axis descriptions written succesfully? */
@@ -39532,6 +39606,12 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
 
 /* Find the last WCS related card. */
    FindWcs( this, 1, 1, 0, method, class, status );
+
+/* The smallest order that the SIP convention allows for a polynomial is 2.
+   The keywords that hold the orders do not include the co-ordinate version
+   character, so each value must allow for the polynomials of all the axis
+   descriptions that have been written. */
+   for( i = 0; i < 4; i++ ) order[ i ] = 2;
 
 /* Loop round all co-ordinate versions */
    sup = GetMaxS( &(store->crval), status );
@@ -39948,7 +40028,7 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
          qmax = GetMaxJM( item, s, status );
 
 /* Loop round all combination of powers. */
-         order = 0;
+         nterm[ i ] = 0;
          for( p = 0; p <= pmax; p++ ){
             for( q = 0; q <= qmax; q++ ){
 
@@ -39958,12 +40038,23 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
                if( val != AST__BAD ) {
                   SetValue( this, FormatKey( parprefix, p, q, s, status ), &val,
                             AST__FLOAT, "SIP forward distortion coeff", status );
-                  if( p + q > order ) order = p + q;
+                  if( p + q > order[ i ] ) order[ i ] = p + q;
+                  nterm[ i ]++;
                }
             }
          }
-         if( order > 0 ) SetValue( this, order_kwd, &order, AST__INT,
-                                   "SIP max order", status );
+         if( nterm[ i ] ) SetValue( this, order_kwd, order + i, AST__INT,
+                                    "SIP max order", status );
+      }
+
+/* Other software may need both orders, so if only one axis has coefficients,
+   store the order for the other axis too. It needs no coefficients, as those
+   that are not in the header are zero. */
+      if( nterm[ 0 ] && !nterm[ 1 ] ) {
+         SetValue( this, "B_ORDER", order + 1, AST__INT, "SIP max order",
+                   status );
+      } else if( nterm[ 1 ] && !nterm[ 0 ] ) {
+         SetValue( this, "A_ORDER", order, AST__INT, "SIP max order", status );
       }
 
 /* Inverse SIP distortion keywords. Loop over the two spatial axes. */
@@ -39986,7 +40077,7 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
          qmax = GetMaxJM( item, s, status );
 
 /* Loop round all combination of powers. */
-         order = 0;
+         nterm[ i ] = 0;
          for( p = 0; p <= pmax; p++ ){
             for( q = 0; q <= qmax; q++ ){
 
@@ -39996,12 +40087,22 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
                if( val != AST__BAD ) {
                   SetValue( this, FormatKey( parprefix, p, q, s, status ), &val,
                             AST__FLOAT, "SIP inverse distortion coeff", status );
-                  if( p + q > order ) order = p + q;
+                  if( p + q > order[ i + 2 ] ) order[ i + 2 ] = p + q;
+                  nterm[ i ]++;
                }
             }
          }
-         if( order > 0 ) SetValue( this, order_kwd, &order, AST__INT,
-                                   "SIP inverse max order", status );
+         if( nterm[ i ] ) SetValue( this, order_kwd, order + i + 2, AST__INT,
+                                    "SIP inverse max order", status );
+      }
+
+/* Again, store both orders if only one axis has coefficients. */
+      if( nterm[ 0 ] && !nterm[ 1 ] ) {
+         SetValue( this, "BP_ORDER", order + 3, AST__INT,
+                   "SIP inverse max order", status );
+      } else if( nterm[ 1 ] && !nterm[ 0 ] ) {
+         SetValue( this, "AP_ORDER", order + 2, AST__INT,
+                   "SIP inverse max order", status );
       }
 
 /* See if a Frame was sucessfully written to the FitsChan. */

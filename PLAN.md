@@ -11,7 +11,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 1. Add the existing C tests to the CMake build
 2. Convert Fortran tests to C to eliminate the Fortran/Starlink dependency
 
-## Current status: 145 default tests + 21 conditional (PLplot) + 1 optional huge stress test
+## Current status: 148 default tests + 21 conditional (PLplot) + 1 optional huge stress test
 
 | Phase | Status |
 |-------|--------|
@@ -33,7 +33,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 | Phase 2 Batch 15: Plot3D logging tests (no PLplot) | **Complete** (32 tests via the logging grf and grf3d plugins) |
 | Phase 3: CI integration | **Complete** (tests run via ctest) |
 
-### Test inventory (145 default + 21 conditional PLplot + 1 optional)
+### Test inventory (148 default + 21 conditional PLplot + 1 optional)
 
 **Original test (1):**
 - ast_test — minimal installation check
@@ -264,9 +264,18 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
   It covers a compound Mapping with an Ident, axes that could only be written as look-up tables where a world axis depends on two pixel axes or the Mapping has no inverse, and polynomial distortion beside axes that share a pixel axis.
+  It covers polynomial distortion that has no linear terms, so that the reference pixel cannot be found, or has linear terms so large that the others are lost.
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
+- testfitssip — a FITS header with a SIP distortion must give the right positions, whichever A and B coefficients it has.
+  The expected positions are worked out in the test from the definition of the SIP polynomials, which are corrections that are added to the pixel offsets, and from the equations of the TAN projection.
+  It covers every combination of the quadratic terms that depend on one axis (A_2_0, A_0_2, B_2_0 and B_0_2), in a primary and in an alternate axis description, and again after the header has been written by astWrite and read back.
+  It covers cross terms, terms that are linear in the other axis, and headers that have coefficients for only one of the two axes.
+  It covers every combination of AP_2_0, AP_0_2, BP_2_0 and BP_0_2, used as they are supplied, with and without coefficients for the forward direction, which must be undefined if there are none.
+  It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead fits the forward transformation.
+  It checks that a header written by astWrite has both A_ORDER and B_ORDER if either axis has coefficients, and the same for AP_ORDER and BP_ORDER.
+  The values must be at least 2, must allow for the coefficients of every axis description, and must replace those of an old header.
 - testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
   Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
   It covers images, slits and spectra that are slices through a cube, with axes that are aligned with the pixel axes or tilted, that are constant, or that have a single pixel, two real slit spectrometers, and the fixtures `ifu.head`, `degen1.ast` and `degen-wcsaxes.head`.
@@ -277,6 +286,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It covers look-up tables for a spectral axis, a simple axis and a pair of celestial axes, for every order of the pixel and world axes.
   It covers FrameSets that must not be written: Mappings that are linear along each pixel axis but not as a whole, and arrays with a pixel axis that has no effect.
   It covers maps of the whole sky in which the coordinate system has been changed, where a position at one edge is also at another.
+  It covers HPX maps of the whole sky, with and without their size, in which the edges of the polar facets pass through many of the pixel positions.
   It covers small and large images in every projection, with the reference point at several declinations, which must not be given LONPOLE and LATPOLE keywords that they do not need.
   It covers images with the reference point at or very close to a celestial pole, in projections that are not symmetrical about it, where only LONPOLE can describe the orientation.
   It covers images in which projection parameters shift the fiducial point.

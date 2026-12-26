@@ -23,6 +23,9 @@ The shift is equal to the constant term of the inverse polynomial.
 Sky positions given by the new header differ from the original ones by up to 0.0107 of a pixel over the 256 by 256 pixels of the image.
 `sip-3d.head` and `sip-3d-swap.head` behave in the same way.
 
+The shift is as large as the constant term of the forward polynomial, if it has one.
+A header with `CRPIX1 = 50`, `A_0_0 = 5` and `A_2_0 = 0.0001` is written with `CRPIX1 = 44.997503` and still has `A_0_0 = 5`, so every position moves by about 5 pixels.
+
 ## Cause
 
 `SIPIntWorld` transforms the origin of intermediate world coordinates to pixel coordinates with the inverse of the whole Mapping, which includes the inverse polynomial.
