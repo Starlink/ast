@@ -457,6 +457,14 @@ ast_add_test(testfitswrite)
 ast_add_test(testcast)
 ast_add_test(testplotclip)
 ast_add_test(testplotcopy)
+# testvmath compiles src/vmath.c for itself, to reach its private kernels, and
+# uses nothing else from AST. It must not be linked with AST's libraries: a
+# linker that searches a static libast in order would take nothing from it, and
+# then not find the functions that the error and graphics libraries call.
+ast_add_test(testvmath)
+set_target_properties(testvmath PROPERTIES LINK_LIBRARIES m)
+target_compile_options(testvmath PRIVATE ${AST_VMATH_FLAGS})
+ast_add_test(testsphmapblock)
 ast_add_test(testpolymapblock)
 ast_add_test(testmatrixmapblock)
 ast_add_test(testchebymapblock)

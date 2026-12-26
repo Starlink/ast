@@ -334,6 +334,24 @@ check_c_source_compiles("
     int main() { const char* name = __FUNCTION__; return 0; }
 " HAVE___FUNCTION__)
 
+# Can a function be compiled for AVX2 and FMA, and the processor asked whether
+# it has them? If so, vmath.c holds a second build of its loops for x86-64
+# processors that do.
+check_c_source_compiles("
+    #if !defined( __x86_64__ )
+    #error not x86-64
+    #endif
+    static __attribute__((target(\"avx2,fma\"))) double f( double a ) {
+        return __builtin_fma( a, a, a );
+    }
+    int main( int argc, char **argv ) {
+        (void) argv;
+        if( __builtin_cpu_supports( \"avx2\" ) &&
+            __builtin_cpu_supports( \"fma\" ) ) return f( argc ) < 0.0;
+        return 0;
+    }
+" HAVE_VMATH_AVX2)
+
 # Test for the non-ANSI sscanf behaviour
 check_c_source_compiles("
     #include <stdio.h>
@@ -992,6 +1010,7 @@ set(AST_SOURCES
     src/unit.c
     src/unitmap.c
     src/unitnormmap.c
+    src/vmath.c
     src/wcsmap.c
     src/winmap.c
     src/xml.c
@@ -1083,6 +1102,30 @@ if(AST_BUILD_FORTRAN)
             PROPERTIES COMPILE_OPTIONS "-Wno-missing-prototypes")
     endif()
 endif()
+
+# The kernels in vmath.c need the compiler to follow their arithmetic exactly
+# as written, without fusing or rearranging it, and to be free to vectorise
+# it.  Each option is used if the compiler accepts it.  -fno-fast-math comes
+# first because it resets the others in Clang.  AST_VMATH_FLAGS is also used
+# by the test program that compiles vmath.c for itself.
+set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
+    -ffp-contract=off -ftree-vectorize)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # GCC's -O2 otherwise vectorises only the simplest loops, and its jump
+    # threading turns the selections in the kernels back into branches.
+    list(APPEND _ast_vmath_candidates -fvect-cost-model=dynamic
+         -fno-thread-jumps)
+endif()
+set(AST_VMATH_FLAGS)
+foreach(_flag IN LISTS _ast_vmath_candidates)
+    string(MAKE_C_IDENTIFIER "AST_HAVE${_flag}" _have)
+    check_c_compiler_flag(${_flag} ${_have})
+    if(${_have})
+        list(APPEND AST_VMATH_FLAGS ${_flag})
+    endif()
+endforeach()
+set_source_files_properties(src/vmath.c PROPERTIES
+    COMPILE_OPTIONS "${AST_VMATH_FLAGS}")
 
 add_library(ast SHARED ${AST_SOURCES})
 add_library(ast-static STATIC ${AST_SOURCES})

@@ -1,0 +1,178 @@
+--- a/crates/starlink-ast/src/vmath/mod.rs
++++ b/crates/starlink-ast/src/vmath/mod.rs
+@@ -16,6 +16,13 @@
+ //! the exact result than a kernel: macOS's on x86-64 is 2.65 ULP from the
+ //! sine at -6.452961993231616e5.
+ 
++/// a * b + c: rounded once, by a fused multiply-add, when `FMA` is set, and
++/// twice otherwise.
++#[inline(always)]
++pub(super) fn ma<const FMA: bool>(a: f64, b: f64, c: f64) -> f64 {
++    if FMA { a.mul_add(b, c) } else { a * b + c }
++}
++
+ mod atan2;
+ mod sincos;
+ 
+--- a/crates/starlink-ast/src/vmath/atan2.rs
++++ b/crates/starlink-ast/src/vmath/atan2.rs
+@@ -17,6 +17,7 @@
+ // checked against it digit for digit.
+ #![allow(clippy::excessive_precision, clippy::approx_constant)]
+ 
++use super::ma;
+ use std::f64::consts::PI;
+ 
+ /// atan of the interval boundaries' reference points, high and low parts.
+@@ -100,7 +101,7 @@
+ /// interval chosen by selects rather than branches, and the last addition
+ /// left to the caller so that it rounds once.
+ #[inline(always)]
+-fn atan_nonneg(a: f64, da: f64) -> (f64, f64) {
++fn atan_nonneg<const FMA: bool>(a: f64, da: f64) -> (f64, f64) {
+     let (c0, c1, c2, c3) = (a < 0.4375, a < 0.6875, a < 1.1875, a < 2.4375);
+     let (num, den) = if c0 {
+         (a, 1.0)
+@@ -109,7 +110,7 @@
+     } else if c2 {
+         (a - 1.0, a + 1.0)
+     } else if c3 {
+-        (a - 1.5, 1.0 + 1.5 * a)
++        (a - 1.5, ma::<FMA>(1.5, a, 1.0))
+     } else {
+         (-1.0, a)
+     };
+@@ -136,19 +137,20 @@
+     };
+     let z = x * x;
+     let w = z * z;
+-    let s1 = z * (AT[0] + w * (AT[2] + w * (AT[4] + w * (AT[6] + w * (AT[8] + w * AT[10])))));
+-    let s2 = w * (AT[1] + w * (AT[3] + w * (AT[5] + w * (AT[7] + w * AT[9]))));
+-    let p = x * (s1 + s2);
++    let horner = |c: &[f64]| c.iter().rev().copied().reduce(|r, c| ma::<FMA>(w, r, c));
++    let s1 = z * horner(&[AT[0], AT[2], AT[4], AT[6], AT[8], AT[10]]).unwrap();
++    let s2 = w * horner(&[AT[1], AT[3], AT[5], AT[7], AT[9]]).unwrap();
++    let p = s1 + s2;
+     // atan(a + da) - atan(a) is da / (1 + a^2) to far more than da's own
+     // precision; it is zero where da or the ratio is not finite.
+-    let d = da / (1.0 + a * a);
++    let d = da / ma::<FMA>(a, a, 1.0);
+     let d = if d.is_finite() { d } else { 0.0 };
+     if c0 {
+-        (x, d - p)
++        (x, ma::<FMA>(-x, p, d))
+     } else {
+         // fdlibm's hi - ((p - lo) - x) rounds twice; hi + x is kept exact.
+         let (h, e) = two_sum(hi, x);
+-        (h, e + ((lo + d) - p))
++        (h, e + ma::<FMA>(-x, p, lo + d))
+     }
+ }
+ 
+@@ -172,7 +174,7 @@
+     let q = y / x;
+     let eq = quotient_residual::<FMA>(y, q, x) / x;
+     let eq = if eq.is_finite() { eq } else { 0.0 };
+-    let (h, t) = atan_nonneg(q.abs(), if q < 0.0 { -eq } else { eq });
++    let (h, t) = atan_nonneg::<FMA>(q.abs(), if q < 0.0 { -eq } else { eq });
+     let r = if x > 0.0 {
+         h + t
+     } else {
+--- a/crates/starlink-ast/src/vmath/sincos.rs
++++ b/crates/starlink-ast/src/vmath/sincos.rs
+@@ -19,6 +19,8 @@
+ // checked against it digit for digit.
+ #![allow(clippy::excessive_precision, clippy::approx_constant)]
+ 
++use super::ma;
++
+ /// 1.5 * 2^52: adding and subtracting it rounds to the nearest integer.
+ const TOINT: f64 = 1.5 / f64::EPSILON;
+ const INVPIO2: f64 = 6.36619772367581382433e-01;
+@@ -27,6 +29,9 @@
+ const PIO2_2: f64 = 6.07710050630396597660e-11;
+ const PIO2_3: f64 = 2.02226624871116645580e-21;
+ const PIO2_3T: f64 = 8.47842766036889956997e-32;
++/// What remains of pi/2 after `PIO2_1`, in two parts of 53 bits.
++const PIO2_2F: f64 = 6.077100506506192e-11;
++const PIO2_3F: f64 = 3.5215598651832e-27;
+ 
+ const S1: f64 = -1.66666666666666324348e-01;
+ const S2: f64 = 8.33333333332248946124e-03;
+@@ -57,29 +62,38 @@
+ 
+ /// sin(x + y) for |x + y| <= pi/4, y the low part of the reduced argument.
+ #[inline(always)]
+-fn k_sin(x: f64, y: f64) -> f64 {
++fn k_sin<const FMA: bool>(x: f64, y: f64) -> f64 {
+     let z = x * x;
+     let w = z * z;
+-    let r = S2 + z * (S3 + z * S4) + z * w * (S5 + z * S6);
++    let ra = ma::<FMA>(z, S4, S3);
++    let rb = ma::<FMA>(z, S6, S5);
++    let r = if FMA {
++        z.mul_add(w.mul_add(rb, ra), S2)
++    } else {
++        S2 + z * ra + z * w * rb
++    };
+     let v = z * x;
+-    x - ((z * (0.5 * y - v * r) - y) - v * S1)
++    let t = ma::<FMA>(z, ma::<FMA>(-v, r, 0.5 * y), -y);
++    x - ma::<FMA>(-v, S1, t)
+ }
+ 
+ /// cos(x + y) for |x + y| <= pi/4.
+ #[inline(always)]
+-fn k_cos(x: f64, y: f64) -> f64 {
++fn k_cos<const FMA: bool>(x: f64, y: f64) -> f64 {
+     let z = x * x;
+     let w = z * z;
+-    let r = z * (C1 + z * (C2 + z * C3)) + w * w * (C4 + z * (C5 + z * C6));
++    let ra = ma::<FMA>(z, ma::<FMA>(z, C3, C2), C1);
++    let rb = ma::<FMA>(z, ma::<FMA>(z, C6, C5), C4);
++    let r = ma::<FMA>(z, ra, w * w * rb);
+     let hz = 0.5 * z;
+     let w = 1.0 - hz;
+-    w + (((1.0 - w) - hz) + (z * r - x * y))
++    w + (((1.0 - w) - hz) + ma::<FMA>(z, r, -(x * y)))
+ }
+ 
+ /// (sin x, cos x) for non-zero |x| <= 1e6 (see [`sin_cos_covers`]); any
+ /// other input gives an unspecified value.
+ #[inline(always)]
+-pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
++pub(crate) fn sin_cos<const FMA: bool>(x: f64) -> (f64, f64) {
+     // The nearest multiple of pi/2, and x reduced by it in three parts.
+     // fdlibm takes the second and third rounds only when the first cancels
+     // heavily, and its third round relies on the second subtraction then
+@@ -87,14 +101,24 @@
+     // rounding error is carried by an exact two-sum instead, which holds
+     // whether or not the subtraction cancels. Each product of the quadrant
+     // number and a 33-bit part of pi/2 is exact, and so is x minus the first.
+-    let fnum = x * INVPIO2 + TOINT - TOINT;
+-    let r1 = x - fnum * PIO2_1;
+-    let (r2, e2) = two_sum(r1, -(fnum * PIO2_2));
+-    let (r3, e3) = two_sum(r2, -(fnum * PIO2_3));
+-    let c = (e2 + e3) - fnum * PIO2_3T;
++    //
++    // With a fused multiply-add the second part need not be short, as the
++    // rounding error of its product can be found, so two parts are enough.
++    let fnum = ma::<FMA>(x, INVPIO2, TOINT) - TOINT;
++    let r1 = ma::<FMA>(-fnum, PIO2_1, x);
++    let (r3, c) = if FMA {
++        let w = fnum * PIO2_2F;
++        let ew = fnum.mul_add(PIO2_2F, -w);
++        let (r2, e2) = two_sum(r1, -w);
++        (r2, (-fnum).mul_add(PIO2_3F, e2 - ew))
++    } else {
++        let (r2, e2) = two_sum(r1, -(fnum * PIO2_2));
++        let (r3, e3) = two_sum(r2, -(fnum * PIO2_3));
++        (r3, (e2 + e3) - fnum * PIO2_3T)
++    };
+     let y0 = r3 + c;
+     let y1 = (r3 - y0) + c;
+-    let (s, c) = (k_sin(y0, y1), k_cos(y0, y1));
++    let (s, c) = (k_sin::<FMA>(y0, y1), k_cos::<FMA>(y0, y1));
+     // The quadrant, fnum mod 4, as a float so the selects vectorize.
+     let q = fnum - 4.0 * (fnum * 0.25).floor();
+     let sin = if q == 0.0 {

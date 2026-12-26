@@ -322,6 +322,48 @@ AC_CHECK_SIZEOF(long)
 AC_CHECK_SIZEOF(long long)
 
 
+# The kernels in src/vmath.c need the compiler to follow their arithmetic
+# exactly as written, without fusing or rearranging it, and to be free to
+# vectorise it. Use each of these options that the compiler accepts.
+# -fno-fast-math comes first because it resets the others in Clang. The last
+# two are for GCC, whose -O2 otherwise vectorises only the simplest loops, and
+# whose jump threading turns the selections in the kernels back into branches.
+# Makefile.am puts these after the options in the user's CFLAGS, so that they
+# override them.
+VMATH_CFLAGS=
+ast_vmath_save_CFLAGS="$CFLAGS"
+for ast_flag in -fno-fast-math -fno-math-errno -fno-trapping-math \
+                -ffp-contract=off -ftree-vectorize \
+                -fvect-cost-model=dynamic -fno-thread-jumps; do
+  AC_MSG_CHECKING([whether $CC accepts $ast_flag])
+  CFLAGS="-Werror $ast_flag"
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+    [AC_MSG_RESULT([yes])
+     VMATH_CFLAGS="$VMATH_CFLAGS $ast_flag"],
+    [AC_MSG_RESULT([no])])
+done
+CFLAGS="$ast_vmath_save_CFLAGS"
+AC_SUBST([VMATH_CFLAGS])
+
+# Can a function be compiled for AVX2 and FMA, and the processor asked whether
+# it has them? If so, vmath.c holds a second build of its loops for x86-64
+# processors that do.
+AC_MSG_CHECKING([whether $CC can choose AVX2 and FMA at run time])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#if !defined( __x86_64__ )
+#error not x86-64
+#endif
+static __attribute__((target("avx2,fma"))) double f( double a ) {
+  return __builtin_fma( a, a, a );
+}]], [[
+  if( __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" ) )
+    return f( 2.0 ) < 0.0;]])],
+  [AC_MSG_RESULT([yes])
+   AC_DEFINE([HAVE_VMATH_AVX2], [1],
+             [Define if functions can be compiled for AVX2 and FMA, and
+              chosen at run time])],
+  [AC_MSG_RESULT([no])])
+
 # Decide how to get the name of the curently executing function.
 # -------------------------------------------------------------
 AC_DEFUN([CIT_FUNCTIONSTRING], [

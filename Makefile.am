@@ -747,21 +747,38 @@ libast_la_SOURCES = \
     $(WCSLIB_FILES)
 libast_la_LDFLAGS = -version-info @version_info@
 
+#  The trigonometric kernels, which need compiler options of their own (see
+#  configure.ac).  Automake cannot give options to one source file of a
+#  library, so they are a convenience library that is folded into libast.
+libast_vmath_la_SOURCES = src/vmath.c src/vmath.h
+if !NOPIC
+libast_vmath_la_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS) -prefer-pic
+else
+libast_vmath_la_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
+endif
+
+#  Automake puts the user's CFLAGS after the options above. Add the options
+#  again after them, as an option such as -funsafe-math-optimizations would
+#  otherwise win, and the kernels would give wrong results. "override" does it
+#  for a CFLAGS given to make as well. The target is a pattern because Automake
+#  would take a line that names the object for a rule that replaces its own.
+src/libast_vmath_la-%.lo: override CFLAGS += $(VMATH_CFLAGS)
+
 # Ensure libast links against libraries containing functions used within
 # libast. If AST is configured --with-external-pal, then the internal
 # libast_pal library will be empty, and we link to an external PAL
 # library instead. Do the same for cminpack
 if EXTERNAL_PAL
 if EXTERNAL_CMINPACK
-libast_la_LIBADD =  -lpal -lcminpack $(LIBM)
+libast_la_LIBADD =  libast_vmath.la -lpal -lcminpack $(LIBM)
 else
-libast_la_LIBADD = -lpal libast_cminpack.la $(LIBM)
+libast_la_LIBADD = libast_vmath.la -lpal libast_cminpack.la $(LIBM)
 endif
 else
 if EXTERNAL_CMINPACK
-libast_la_LIBADD =  libast_pal.la -lcminpack $(LIBM)
+libast_la_LIBADD =  libast_vmath.la libast_pal.la -lcminpack $(LIBM)
 else
-libast_la_LIBADD = libast_pal.la libast_cminpack.la $(LIBM)
+libast_la_LIBADD = libast_vmath.la libast_pal.la libast_cminpack.la $(LIBM)
 endif
 endif
 
@@ -1112,7 +1129,7 @@ endif
 
 # Installation check
 
-noinst_LTLIBRARIES =
+noinst_LTLIBRARIES = libast_vmath.la
 
 test: install
 	cd ast_tester && STARLINK=@STARLINK@ PGPLOT_DIR=@STARLINK@/bin FFLAGS="@STAR_FFLAGS_TEST@" ./ast_tester -nd
