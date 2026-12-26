@@ -311,6 +311,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        the processor has one. TransformLoopScalar leaves out a factor that
 *        is a zero power, as TransformLoopBlocked does.
 *        Transform uses blocks for eight or more points, not sixteen.
+*     26-DEC-2026 (TIMJ):
+*        GetJacobian returns a single PolyMap that gives the outputs of the
+*        forward transformation and all their derivatives, and IterInverse
+*        uses it to evaluate them together in each iteration. A derivative
+*        of a term with a bad coefficient is bad.
 *class--
 */
 
@@ -428,7 +433,7 @@ static AstMapping *LinearGuess( AstPolyMap *, int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
 static void TransformLoopBlocked( AstPolyMap *, int, int, int, int, double **, double **, int * );
 static void TransformLoopScalar( AstPolyMap *, int, int, int, int, int, double **, double **, double **, int * );
-static AstPolyMap **GetJacobian( AstPolyMap *, int * );
+static AstPolyMap *GetJacobian( AstPolyMap *, int * );
 static AstPolyMap *MergeShift( AstPolyMap *, AstShiftMap *, int, int, int * );
 static AstPolyMap *PolyTran( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
 static double **SamplePoly1D( AstPolyMap *, int, double **, double, double, int, int *, double[2], int * );
@@ -1960,26 +1965,12 @@ static void FreeJacobian( AstPolyMap *this, int *status ) {
 *     set.
 */
 
-/* Local Variables: */
-   int nc;
-   int ic;
-
 /* Check supplied pointer */
    if( !this ) return;
 
 /* Free the resources used to store the Jacobian of the forward
    transformation. */
-   if( this->jacobian ) {
-
-/* The cache always describes the original forward transformation. Its
-   dimension is available even during error cleanup or after inversion. */
-      nc = ((AstMapping *) this)->nin;
-
-      for( ic = 0; ic < nc; ic++ ) {
-         (this->jacobian)[ ic ] = astAnnul( (this->jacobian)[ ic ] );
-      }
-      this->jacobian = astFree( this->jacobian );
-   }
+   if( this->jacobian ) this->jacobian = astAnnul( this->jacobian );
 }
 
 static const char *GetAttrib( AstObject *this_object, const char *attrib, int *status ) {
@@ -2093,39 +2084,42 @@ static const char *GetAttrib( AstObject *this_object, const char *attrib, int *s
 
 }
 
-static AstPolyMap **GetJacobian( AstPolyMap *this, int *status ){
+static AstPolyMap *GetJacobian( AstPolyMap *this, int *status ){
 /*
 *  Name:
 *     GetJacobian
 
 *  Purpose:
-*     Get the Jacobian of the original forward transformation of a
-*     PolyMap.
+*     Get the original forward transformation of a PolyMap together with
+*     its Jacobian.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "polymap.h"
-*     AstPolyMap **GetJacobian( AstPolyMap *this, int *status )
+*     AstPolyMap *GetJacobian( AstPolyMap *this, int *status )
 
 *  Class Membership:
 *     PolyMap member function (implements the astGetJacobian protected
 *     method).
 
 *  Description:
-*     This function returns a set of PolyMaps defining the Jacobian
-*     matrix of the original forward transformation. The Invert
-*     attribute is ignored.
+*     This function returns a PolyMap that evaluates the original forward
+*     transformation and all its derivatives together, so that the powers
+*     of the inputs need be found only once. The Invert attribute is
+*     ignored.
 *
-*     The Jacobian has "nout" rows and "nin" columns, where "nin" and
-*     "nout" are the original numbers of inputs and outputs. Row "i",
-*     column "j" holds the rate of change of output "i" with respect to
-*     input "j". Each returned PolyMap has "nin" inputs and "nout"
-*     outputs and evaluates one column at a supplied input position.
+*     If the original numbers of inputs and outputs are "nin" and "nout",
+*     the returned PolyMap has "nin" inputs and "nout*( 1 + nin )" outputs.
+*     Counting from zero, output "i" is output "i" of the original forward
+*     transformation, and output "nout + i*nin + j" is the rate of change
+*     of output "i" with respect to input "j". So the outputs after the
+*     first "nout" are the rows of the Jacobian matrix, one after another.
 *
-*     The derivative PolyMaps are constructed on the first call and
-*     cached in the supplied object for subsequent calls.
+*     The returned PolyMap is constructed on the first call and cached in
+*     the supplied object for subsequent calls. It has no inverse
+*     transformation.
 
 *  Parameters:
 *     this
@@ -2135,29 +2129,26 @@ static AstPolyMap **GetJacobian( AstPolyMap *this, int *status ){
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     Pointer to an array of "nin" PolyMap pointers, one per original
-*     input axis. The array and the PolyMaps belong to "this" and must
-*     not be modified, freed or annulled by the caller.
+*     Pointer to the PolyMap. It belongs to "this" and must not be modified
+*     or annulled by the caller.
 
 *  Notes:
 *     - The returned pointer remains valid only while the cached
 *     Jacobian is retained by "this". Coefficient replacement can
 *     invalidate it.
 *     - A NULL pointer is returned if the inherited status is already
-*     set. If an error occurs during construction, the returned array
-*     may be incomplete and must not be used.
+*     set, or if an error occurs.
 */
 
 /* Local Variables: */
    double *coeffs;
    double *pc;
+   double c;
    int icof;
    int icol;
    int iin;
    int irow;
    int ncof;
-   int ncof_row;
-   int ncof_total;
    int nin;
    int nout;
    int power;
@@ -2170,102 +2161,76 @@ static AstPolyMap **GetJacobian( AstPolyMap *this, int *status ){
 
 /* Get the number of inputs and outputs of the original forward
    transformation. */
-      if( astGetInvert( this ) ){
-         nout = astGetNin( this );
-         nin = astGetNout( this );
-      } else {
-         nin = astGetNin( this );
-         nout = astGetNout( this );
-      }
+      nin = ( (AstMapping *) this )->nin;
+      nout = ( (AstMapping *) this )->nout;
 
-/* Allocate memory to hold pointers to the PolyMaps used to describe the
-   Jacobian matrix. */
-      this->jacobian = astCalloc( nin, sizeof(AstPolyMap *) );
-
-/* Find the total number of coefficients used to describe the supplied
-   PolyMap (forward transformation) and allocate work space to hold the
-   coefficients for a single new PolyMap forward transformation. */
+/* Find the total number of coefficients needed: those of the supplied
+   PolyMap, and one for each input that each of them uses. */
       ncof = 0;
-      for( irow = 0; irow <  nout; irow++ ) {
-         ncof += this->ncoeff_f[ irow ];
+      for( irow = 0; irow < nout; irow++ ) {
+         for( icof = 0; icof < this->ncoeff_f[ irow ]; icof++ ) {
+            ncof++;
+            for( icol = 0; icol < nin; icol++ ) {
+               if( this->power_f[ irow ][ icof ][ icol ] > 0 ) ncof++;
+            }
+         }
       }
-      coeffs = astMalloc( ncof*( 2 + nin )*sizeof( double ) );
+      coeffs = astCalloc( (size_t) astMAX( ncof, 1 )*(size_t) ( 2 + nin ),
+                          sizeof( double ) );
 
 /* Check pointers can be used safely. */
       if( astOK ) {
 
-/* The Jacobian matrix has "nout" rows and "nin" columns. The "nout" values
-   in a single column of the Jacobian matrix corresponds to the "nout" outputs
-   from a single PolyMap. The whole matrix is described by "nin" PolyMaps.
-   Loop over each column of the Matrix, creating the corresponding PolyMap
-   for each. */
-         for( icol = 0; icol <  nin; icol++ ) {
+/* Store the terms of the supplied PolyMap, each being the coefficient, the
+   one-based index of the output and the power of each input. */
+         pc = coeffs;
+         for( irow = 0; irow < nout; irow++ ) {
+            for( icof = 0; icof < this->ncoeff_f[ irow ]; icof++ ) {
+               *(pc++) = this->coeff_f[ irow ][ icof ];
+               *(pc++) = irow + 1;
+               for( iin = 0; iin < nin; iin++ ) {
+                  *(pc++) = this->power_f[ irow ][ icof ][ iin ];
+               }
+            }
+         }
 
-/* Initialise the total number of coefficients used to describe the
-   element of the PolyMap. */
-            ncof_total = 0;
-
-/* Loop over each row of the Jacobian matrix (i.e. each PolyMap output). */
-            pc = coeffs;
-            for( irow = 0; irow <  nout; irow++ ) {
-
-/* Loop over each coefficient used in the polynomial that generates the
-   current PolyMap output. */
-               ncof_row = this->ncoeff_f[ irow ];
-               for( icof = 0; icof <  ncof_row; icof++ ) {
-
-/* Get the power of input "icol" associated with the current coefficient. */
-                  power = (int)round( this->power_f[ irow ][ icof ][ icol ] );
-
-/* We can skip the coefficient if the power is zero. */
+/* Then store those of the derivative of each output with respect to each
+   input. A term that does not use the input has none. An output left with
+   no terms is zero, which is what its derivative is. */
+         for( irow = 0; irow < nout; irow++ ) {
+            for( icol = 0; icol < nin; icol++ ) {
+               for( icof = 0; icof < this->ncoeff_f[ irow ]; icof++ ) {
+                  power = this->power_f[ irow ][ icof ][ icol ];
                   if( power > 0 ) {
-                     ncof_total++;
+                     c = this->coeff_f[ irow ][ icof ];
+                     *(pc++) = ( c == AST__BAD ) ? AST__BAD : c*power;
+                     *(pc++) = nout + irow*nin + icol + 1;
 
-/* Store the coefficient value, modified so that it describes a
-   polynomial that has been differentiated with respect to input "icol". */
-                     *(pc++) = this->coeff_f[ irow ][ icof ]*power;
-
-/* Store the output PolyMap to which the coeff relates. */
-                     *(pc++) = irow + 1;
-
-/* Store the powers of the inputs associated with the coeff. These are
-   the same as the original powers, except that the power of "icol"
-   (the input with respect to which the output has been differentiated)
-   is reduced by one. */
-                     for( iin = 0; iin <  nin; iin++ ) {
-                        if( iin != icol ) {
-                           *(pc++) = this->power_f[ irow ][ icof ][ iin ];
-                        } else {
-                           *(pc++) = this->power_f[ irow ][ icof ][ iin ] - 1;
-                        }
+/* The powers are the original ones, except that the power of the input with
+   respect to which the output is differentiated is reduced by one. */
+                     for( iin = 0; iin < nin; iin++ ) {
+                        *(pc++) = this->power_f[ irow ][ icof ][ iin ] -
+                                  ( iin == icol );
                      }
                   }
                }
             }
-
-/* A column with no terms is a zero derivative, not an undefined
-   transformation. Describe it by a single zero coefficient for the first
-   output, so that the PolyMap has a forward transformation. */
-            if( ncof_total == 0 ) {
-               pc = coeffs;
-               *(pc++) = 0.0;
-               *(pc++) = 1;
-               for( iin = 0; iin <  nin; iin++ ) *(pc++) = 0;
-               ncof_total = 1;
-            }
-
-/* Create the PolyMap and store a pointer to it in the jacobian array in
-   the supplied PolyMap. */
-            (this->jacobian)[ icol ] = astPolyMap( nin, nout, ncof_total, coeffs,
-                                                   0, NULL, " ", status );
          }
+
+/* A PolyMap read from a dump may have no terms at all. Its outputs are zero,
+   which one zero term describes. */
+         if( ncof == 0 ) {
+            coeffs[ 1 ] = 1;
+            ncof = 1;
+         }
+
+/* Create the PolyMap. */
+         this->jacobian = astPolyMap( nin, nout*( 1 + nin ), ncof, coeffs, 0,
+                                      NULL, "IterInverse=0", status );
       }
 
 /* Free resources */
       coeffs = astFree( coeffs );
-
-/* Do not retain a partly built Jacobian. A later call would find a
-   non-NULL array and hand back the missing elements as NULL Mappings. */
       if( !astOK ) FreeJacobian( this, status );
    }
 
@@ -2312,8 +2277,6 @@ static size_t GetObjSize( AstObject *this_object, int *status ) {
 
 /* Local Variables: */
    AstPolyMap *this;
-   int ic;
-   int nc;
    size_t result;
 
 /* Initialise. */
@@ -2330,13 +2293,7 @@ static size_t GetObjSize( AstObject *this_object, int *status ) {
    which are stored in dynamically allocated memory. */
    result = (*parent_getobjsize)( this_object, status );
 
-   if( this->jacobian ) {
-      nc = ((AstMapping *) this)->nin;
-      for( ic = 0; ic < nc; ic++ ) {
-         result +=  astGetObjSize( (this->jacobian)[ ic ] );
-      }
-      result += sizeof( AstPolyMap * )*nc;
-   }
+   if( this->jacobian ) result += astGetObjSize( this->jacobian );
    if( this->lintrunc ) result += astGetObjSize( this->lintrunc );
 
 /* If an error occurred, clear the result value. */
@@ -2685,12 +2642,10 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 /* Local Variables: */
    AstMapping *lintrunc;
    AstPointSet *work;
-   AstPointSet **ps_jac;
-   AstPolyMap **jacob;
+   AstPolyMap *jacob;
    double *vec;
    double *pb;
    double **ptr_work;
-   double ***ptr_jac;
    double *mat;
    double **ptr_out;
    double **ptr_in;
@@ -2700,7 +2655,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    double xlensq;
    double xx;
    int *flags;
-   int fwd;
    int icol;
    int icoord;
    int ipoint;
@@ -2737,19 +2691,16 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    respect to input coord J, of the supplied PolyMap's forward transformation.
    The numerical values of the matrix vary depending on where it is
    evaluated within the input space of the PolyMap. For this reason, the
-   "jacob" variable holds a vector of "ncoord" PolyMaps. The outputs of
-   each of these PolyMaps corresponds to a single column in the Jacobian
+   "jacob" variable holds a PolyMap, whose outputs are those of the supplied
+   PolyMap's forward transformation and then the rows of the Jacobian
    matrix. */
    jacob = astGetJacobian( this );
 
 /* Get the number of points to be transformed. */
    npoint = astGetNpoint( out );
 
-/* Get another PointSet to hold intermediate results. */
-   work = astPointSet( npoint, ncoord, " ", status );
-
-/* See if the PolyMap has been inverted.*/
-   fwd = !astGetInvert( this );
+/* Get another PointSet to hold the outputs of "jacob". */
+   work = astPointSet( npoint, ncoord*( 1 + ncoord ), " ", status );
 
 /* Get pointers to the data arrays for all PointSets. Note, here "in" and
    "out" refer to inputs and outputs of the PolyMap (i.e. the forward
@@ -2758,17 +2709,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    ptr_in = astGetPoints( result );  /* Returned input positions */
    ptr_out = astGetPoints( out );    /* Supplied output positions */
    ptr_work = astGetPoints( work );  /* Work space */
-
-/* Allocate an array of PointSets to hold the elements of the Jacobian
-   matrix. */
-   ptr_jac = astMalloc( sizeof( double ** )*ncoord );
-   ps_jac = astCalloc( ncoord, sizeof( AstPointSet * ) );
-   if( astOK ) {
-      for( icoord = 0; icoord < ncoord; icoord++ ) {
-         ps_jac[ icoord ] = astPointSet( npoint, ncoord, " ", status );
-         ptr_jac[ icoord ] = astGetPoints( ps_jac[ icoord ] );
-      }
-   }
 
 /* Allocate an array to hold flags indicating if each position has
    converged. Initialise it to hold zero at every element. */
@@ -2810,9 +2750,9 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 
 /* Use the original forward transformation of the supplied PolyMap to
    transform the current guesses at the required input positions into
-   the corresponding output positions. Store the results in the "work"
-   PointSet. */
-         (void) astTransform( this, result, fwd, work );
+   the corresponding output positions, and find the elements of the Jacobian
+   matrix there. Store the results in the "work" PointSet. */
+         (void) astTransform( jacob, result, 1, work );
 
 /* Modify the work PointSet so that it holds the offsets from the output
    positions produced by the current input position guesses, and the
@@ -2827,12 +2767,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
                   *pb = AST__BAD;
                }
             }
-         }
-
-/* Evaluate the elements of the Jacobian matrix at the current input
-   position guesses. */
-         for( icoord = 0; icoord < ncoord; icoord++ ) {
-            (void) astTransform( jacob[ icoord ], result, 1, ps_jac[ icoord ] );
          }
 
 /* For each position, we now invert the matrix equation
@@ -2853,7 +2787,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
                pa = mat;
                for( irow = 0; irow < ncoord; irow++ ) {
                   for( icol = 0; icol < ncoord; icol++ ) {
-                     *pa = ptr_jac[ icol ][ irow ][ ipoint ];
+                     *pa = ptr_work[ ncoord + irow*ncoord + icol ][ ipoint ];
                      if( *(pa++) == AST__BAD ) ok = 0;
                   }
 
@@ -2905,16 +2839,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    mat = astFree( mat );
    flags = astFree( flags );
    work = astAnnul( work );
-
-   if( ps_jac ) {
-      for( icoord = 0; icoord < ncoord; icoord++ ) {
-         ps_jac[ icoord ] = astAnnul( ps_jac[ icoord ] );
-      }
-      ps_jac = astFree( ps_jac );
-   }
-
-   ptr_jac = astFree( ptr_jac );
-
 }
 
 static AstMapping *LinearGuess( AstPolyMap *this, int *status ){
@@ -3596,9 +3520,7 @@ static int ManageLock( AstObject *this_object, int mode, int extra,
 
 /* Local Variables: */
    AstPolyMap *this;
-   int ic;
    int result;
-   int nc;
 
 /* Initialise */
    result = 0;
@@ -3615,13 +3537,8 @@ static int ManageLock( AstObject *this_object, int mode, int extra,
 
 /* Invoke the astManageLock method on any Objects contained within
    the supplied Object. */
-   if( this->jacobian ) {
-      nc = ((AstMapping *) this)->nin;
-      for( ic = 0; ic < nc && !result; ic++ ) {
-         if( this->jacobian[ic] ) {
-            result = astManageLock( this->jacobian[ic], mode, extra, fail );
-         }
-      }
+   if( this->jacobian && !result ) {
+      result = astManageLock( this->jacobian, mode, extra, fail );
    }
    if( this->lintrunc && !result ) {
       result = astManageLock( this->lintrunc, mode, extra, fail );
@@ -8513,7 +8430,7 @@ AstPolyMap *astLoadPolyMap_( void *mem, size_t size,
    have been over-ridden by a derived class. However, it should still have the
    same interface. */
 
-AstPolyMap **astGetJacobian_( AstPolyMap *this, int *status ){
+AstPolyMap *astGetJacobian_( AstPolyMap *this, int *status ){
    if( !astOK ) return NULL;
    return (**astMEMBER(this,PolyMap,GetJacobian))( this, status );
 }

@@ -32,6 +32,9 @@
 *       - the inverse coefficients, through the Invert attribute;
 *       - the iterative inverse, which applies the forward transformation to
 *         every point at once;
+*       - the iterative inverse after the PolyMap has been used, copied, read
+*         back, inverted twice and unlocked, and with points that are bad or
+*         have no solution;
 *       - a ChebyMap, whose powers are Chebyshev polynomials formed for a
 *         block by its own method (testchebymapblock covers it fully);
 *       - exactly eight and seven points, either side of the threshold;
@@ -507,6 +510,115 @@ static void test_inverses( void ) {
    pm = astAnnul( pm );
 }
 
+/* The iterative inverse gives the same bits after the PolyMap has been used,
+   copied, dumped and read back, inverted twice, and unlocked and locked. */
+static void test_inverse_after_use( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double r1[ MAXPOINT ], r2[ MAXPOINT ];
+   static const char *what[ 5 ] = { "again", "copy", "read back",
+                                    "inverted twice", "unlocked and locked" };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   double *ref[ 2 ] = { r1, r2 };
+   int np = 600;
+   char msg[ 200 ];
+   AstPolyMap *map = astPolyMap( 2, 2, 6, QUAD, 0, NULL, " " );
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   astTranP( map, np, 2, in, 0, 2, ref );
+   for( int i = 0; i < 5; i++ ) {
+      AstPolyMap *other = astClone( map );
+      if( i == 1 ) {
+         other = astAnnul( other );
+         other = astCopy( map );
+      } else if( i == 2 ) {
+         char *dump = astToString( map );
+         other = astAnnul( other );
+         other = astFromString( dump );
+         dump = astFree( dump );
+      } else if( i == 3 ) {
+         astInvert( other );
+         astTranP( other, np, 2, in, 1, 2, out );
+         if( !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+            fail( "inverse after use: Invert changes the inverse" );
+         }
+         astInvert( other );
+      } else if( i == 4 ) {
+         astUnlock( other, 1 );
+         astLock( other, 1 );
+      }
+      astTranP( other, np, 2, in, 0, 2, out );
+      if( !astOK || !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+         snprintf( msg, sizeof msg, "inverse after use: %s: different "
+                   "results", what[ i ] );
+         fail( msg );
+      }
+      other = astAnnul( other );
+   }
+   map = astAnnul( map );
+}
+
+/* Points that are bad, or have no solution, do not affect the others. */
+static void test_inverse_failures( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstPolyMap *map = astPolyMap( 2, 2, 6, QUAD, 0, NULL, " " );
+
+   for( int i = 0; i < np; i++ ) x[ i ] = y[ i ] = AST__BAD;
+   check_agree( "all bad", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] != AST__BAD || o2[ i ] != AST__BAD ) {
+         fail( "all bad: a result is good" );
+         break;
+      }
+   }
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   for( int i = 0; i < np; i += 10 ) x[ i ] = -1.0e6;
+   check_agree( "no solution", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+
+/* A PolyMap returns the last iterate where the iteration does not converge,
+   so nothing says that those points have failed, but the others are good. */
+   for( int i = 0; i < np; i++ ) {
+      if( i % 10 && ( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) ) {
+         fail( "no solution: a point that has one is bad" );
+         break;
+      }
+   }
+   map = astAnnul( map );
+}
+
+/* A PolyMap or ChebyMap read from a dump may have a forward transformation
+   with no terms, which is zero everywhere. No point has an inverse, other
+   than one that the initial guess already solves. */
+static void test_no_terms( void ) {
+   static const char *dump[ 2 ] = {
+      " Begin PolyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 0\n"
+      " IterInv = 1\n End PolyMap\n",
+      " Begin ChebyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 0\n"
+      " IterInv = 1\n IsA PolyMap\n FSCL1 = 1\n FOFF1 = 0\n"
+      " End ChebyMap\n"
+   };
+   for( int i = 0; i < 2; i++ ) {
+      double x[ 2 ] = { 0.25, 0.5 }, y[ 2 ] = { 1.0, 1.0 };
+      AstMapping *map = astFromString( dump[ i ] );
+      if( map ) astTran1( map, 2, x, 1, y );
+      if( !astOK || y[ 0 ] != 0.0 || y[ 1 ] != 0.0 ) {
+         fail( "no terms: the forward transformation is not zero" );
+      }
+      if( map ) astTran1( map, 2, x, 0, y );
+      if( !astOK || y[ 0 ] != AST__BAD || y[ 1 ] != AST__BAD ) {
+         fail( "no terms: the inverse is not bad" );
+      }
+      if( !astOK ) astClearStatus;
+      if( map ) map = astAnnul( map );
+   }
+}
+
 /* A ChebyMap forms its Chebyshev powers for a block through its own
    method; the two paths must still agree. */
 static void test_chebymap( void ) {
@@ -579,6 +691,9 @@ int main( void ) {
    test_shapes();
    test_bad_coefficient();
    test_inverses();
+   test_inverse_after_use();
+   test_inverse_failures();
+   test_no_terms();
    test_chebymap();
    test_threshold();
    test_in_place();

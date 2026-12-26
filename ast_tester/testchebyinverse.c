@@ -47,20 +47,28 @@ static double tprime( int n, double z ) {
 static void derivatives( int *status ) {
    double lbnd = -3.0, ubnd = 13.0;
    double x[] = { -3.0, -1.0, 5.0, 9.0, 13.0 };
-   double got[5];
+   double got[10], own[5];
    int n, i;
 
    for( n = 0; n <= 12 && astOK; n++ ) {
       double coeffs[] = { 2.5, 1, n };
       AstChebyMap *cm = astChebyMap( 1, 1, 1, coeffs, 0, NULL,
                                      &lbnd, &ubnd, NULL, NULL, "", status );
-      AstPolyMap **jac = astGetJacobian( cm );
+      AstPolyMap *jac = astGetJacobian( cm );
+      const double *in[1];
+      double *out[2];
       if( !astOK ) break;
-      check( astGetTranForward( jac[0] ), "Zero derivative must be defined" );
-      check( !astGetIterInverse( jac[0] ), "Derivative inverse must be disabled" );
-      astTran1( jac[0], 5, x, 1, got );
+      in[0] = x;
+      out[0] = got;
+      out[1] = got + 5;
+      check( astGetTranForward( jac ), "Zero derivative must be defined" );
+      check( !astGetIterInverse( jac ), "Derivative inverse must be disabled" );
+      check( astGetNout( jac ) == 2, "One output and one derivative" );
+      astTran1( cm, 5, x, 1, own );
+      astTranP( jac, 5, 1, in, 1, 2, out );
       for( i = 0; i < 5; i++ ) {
-         near( got[i], 2.5/8*tprime( n, (x[i]-5)/8 ), "Scaled derivative" );
+         check( got[i] == own[i], "Same values as the ChebyMap's own" );
+         near( got[5+i], 2.5/8*tprime( n, (x[i]-5)/8 ), "Scaled derivative" );
       }
       astInvert( cm );
       check( astGetJacobian( cm ) == jac, "Jacobian describes original forward" );
@@ -74,18 +82,20 @@ static void derivatives( int *status ) {
       double coeffs[] = { 4, 1, 3, 2, 0, -1, 1, 3, 2, 0,
                          2, 2, 0, 0, 4,  7, 3, 0, 0, 0,
                          5, 1, 1, 0, 0, -5, 1, 1, 0, 0 };
-      double at[] = { 6, 2, 10.5 }, value[3];
+      double at[] = { 6, 2, 10.5 }, value[12], own[3];
       double z = .2, w = .25, t = -.5;
       AstChebyMap *cm = astChebyMap( 3, 3, 6, coeffs, 0, NULL,
                                      lo, hi, NULL, NULL, "", status );
-      AstPolyMap **jac = astGetJacobian( cm );
+      AstPolyMap *jac = astGetJacobian( cm );
+      astTranN( cm, 1, 3, 1, at, 1, 3, 1, own );
+      astTranN( jac, 1, 3, 1, at, 1, 12, 1, value );
       for( i = 0; i < 3 && astOK; i++ ) {
-         astTranN( jac[i], 1, 3, 1, at, 1, 3, 1, value );
-         near( value[0], i == 0 ? 3*.2*tprime(3,z)*(2*w*w-1) :
+         check( value[i] == own[i], "Same values as the ChebyMap's own" );
+         near( value[3+i], i == 0 ? 3*.2*tprime(3,z)*(2*w*w-1) :
                         i == 1 ? 3*.25*(4*z*z*z-3*z)*tprime(2,w) : 0,
                "Mixed derivative" );
-         near( value[1], i == 2 ? 2*tprime(4,t) : 0, "Independent axis" );
-         near( value[2], 0, "Constant output" );
+         near( value[6+i], i == 2 ? 2*tprime(4,t) : 0, "Independent axis" );
+         near( value[9+i], 0, "Constant output" );
       }
       cm = astAnnul( cm );
    }

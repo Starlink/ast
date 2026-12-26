@@ -37,6 +37,9 @@
 *         attribute;
 *       - the iterative inverse, which applies the forward transformation
 *         to every point at once;
+*       - the iterative inverse after the ChebyMap has been used, copied, read
+*         back, inverted twice and unlocked, and with points that are bad or
+*         have no solution;
 *       - exactly eight and seven points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
@@ -656,6 +659,86 @@ static void test_iterative_inverse( void ) {
    cm = astAnnul( cm );
 }
 
+/* The iterative inverse gives the same bits after the ChebyMap has been used,
+   copied, dumped and read back, inverted twice, and unlocked and locked. */
+static void test_inverse_after_use( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double r1[ MAXPOINT ], r2[ MAXPOINT ];
+   static const char *what[ 5 ] = { "again", "copy", "read back",
+                                    "inverted twice", "unlocked and locked" };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   double *ref[ 2 ] = { r1, r2 };
+   int np = 600;
+   char msg[ 200 ];
+   AstChebyMap *map = make_cheby3();
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   astTranP( map, np, 2, in, 0, 2, ref );
+   for( int i = 0; i < 5; i++ ) {
+      AstChebyMap *other = astClone( map );
+      if( i == 1 ) {
+         other = astAnnul( other );
+         other = astCopy( map );
+      } else if( i == 2 ) {
+         char *dump = astToString( map );
+         other = astAnnul( other );
+         other = astFromString( dump );
+         dump = astFree( dump );
+      } else if( i == 3 ) {
+         astInvert( other );
+         astTranP( other, np, 2, in, 1, 2, out );
+         if( !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+            fail( "inverse after use: Invert changes the inverse" );
+         }
+         astInvert( other );
+      } else if( i == 4 ) {
+         astUnlock( other, 1 );
+         astLock( other, 1 );
+      }
+      astTranP( other, np, 2, in, 0, 2, out );
+      if( !astOK || !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+         snprintf( msg, sizeof msg, "inverse after use: %s: different "
+                   "results", what[ i ] );
+         fail( msg );
+      }
+      other = astAnnul( other );
+   }
+   map = astAnnul( map );
+}
+
+/* Points that are bad, or have no solution, do not affect the others. */
+static void test_inverse_failures( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstChebyMap *map = make_cheby3();
+
+   for( int i = 0; i < np; i++ ) x[ i ] = y[ i ] = AST__BAD;
+   check_agree( "all bad", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] != AST__BAD || o2[ i ] != AST__BAD ) {
+         fail( "all bad: a result is good" );
+         break;
+      }
+   }
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   for( int i = 0; i < np; i += 10 ) x[ i ] = 1.0e6;
+   check_agree( "no solution", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+   for( int i = 0; i < np; i++ ) {
+      if( ( o1[ i ] == AST__BAD ) != ( i % 10 == 0 ) ||
+          ( o2[ i ] == AST__BAD ) != ( i % 10 == 0 ) ) {
+         fail( "no solution: bad values are not where they should be" );
+         break;
+      }
+   }
+   map = astAnnul( map );
+}
+
 /* Either side of the threshold between the two loops. */
 static void test_threshold( void ) {
    static double x[ 8 ], y[ 8 ], o1[ 8 ], o2[ 8 ];
@@ -711,6 +794,8 @@ int main( void ) {
    test_legacy();
    test_inverse_coefficients();
    test_iterative_inverse();
+   test_inverse_after_use();
+   test_inverse_failures();
    test_threshold();
    test_in_place();
 
