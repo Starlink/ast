@@ -1,6 +1,6 @@
 # Design: faster PolyMap and ChebyMap for large numbers of points
 
-Status: draft for the owner's approval.
+Status: for the owner's approval.
 
 ## Intent
 
@@ -13,8 +13,9 @@ This work takes the useful ones, and adds builds for AVX2 and AVX-512 chosen at 
 
 - PolyMap and ChebyMap are faster in both directions for large arrays (1000 points and more), on ARM and on x86-64, with GCC and Clang, in both build systems, with no build option.
 - The result for a point does not depend on how many points are transformed with it.
-- All processors with a fused multiply-add give the same bits, whatever the compiler, provided the result is finite.
-- Those are also the bits that the Rust port will give, once it uses fused arithmetic in the same places.
+- When a polynomial or Chebyshev series is evaluated, all processors with a fused multiply-add give the same bits, whatever the compiler, provided the result is finite.
+  Those are also the bits that the Rust port will give, once it uses fused arithmetic in the same places.
+- Iterative inverses agree between platforms, and with the port, to well within `TolInverse`, as now, but not bit for bit.
 
 ## Non-goals
 
@@ -22,6 +23,9 @@ This work takes the useful ones, and adds builds for AVX2 and AVX-512 chosen at 
 - NaN in place of a second evaluation for bad inputs (the Rust proposal's item 4).
 - Another order of evaluation, such as Horner's. It would change results by more, and would need the Rust port to follow.
 - MatrixMap, WcsMap or any other class.
+- The same bits on every platform from an iterative inverse.
+  Its initial guess, the solution of its equations and its test for convergence are in code whose rounding is up to the compiler, some of it (`astMtrSolveVec`, and the MatrixMap of the initial guess) shared with other classes.
+  For the same reason `NudgeIntoDomain` and `AxisBounds` in `chebymap.c`, which find a ChebyMap's box, stay as they are.
 - Changes to the Rust repository. A matching patch is delivered here for the owner to apply.
 
 ## How it works now
@@ -80,7 +84,10 @@ The recurrence is `fma( 2*x, T(n), -T(n-1) )`, and the scaling is `fma( x, scale
 - A sum in which large terms cancel can change by many ULP of the result. The change is limited by the size of the terms, not of the result, and so is comparable with the rounding error that the result already has. Tests of old against new results must allow for that: a few times DBL_EPSILON times the sum of the magnitudes of the terms.
 
 Fused arithmetic is adopted if it makes `poly2_fwd`, `poly5_fwd` or `cheby3_fwd` at least 5 per cent faster at 65536 points on the Mac or an AMD host, and none of them more than 2 per cent slower on any.
-Otherwise the same code is kept with `use_fma` zero everywhere, which also gives the same bits on every platform.
+The comparison is between the new code with `use_fma` one and zero, and nothing else different; it is not with master, whose ChebyMap is already fused on ARM.
+The decision is provisional after the Mac is timed in stage 1, and final when the owner has timed AMD hosts after stage 2.
+The news about results and the Rust patch wait for that.
+If fused arithmetic is not adopted, the same code is kept with `use_fma` zero everywhere, which also gives the same bits on every platform.
 
 ### One pass for each term
 
@@ -91,21 +98,23 @@ The output array is not one of the inputs (such calls already use the per-point 
 ### Iterative inverses
 
 The cached array of derivative Mappings becomes one PolyMap, or ChebyMap, with n + n*n outputs: the n outputs of the polynomial, and then for each of them its derivative with respect to each input.
-`astGetJacobian` is protected and is used only by these two classes, so it may be changed to return it.
+`astGetJacobian` is protected, and in the library only these two classes use it, so it is changed to return this one Mapping.
+`ast_tester/testchebyinverse.c` also calls it, and is changed in the same commit.
+Every property it checks is kept: the values of the derivatives, a derivative that is zero and not undefined, the lack of an inverse, and that a second call returns the same pointer.
 Both iterative inverses, and ChebyMap's `LinearGuess`, use it.
 
 - PolyMap's `IterInverse` makes one `astTransform` call in each iteration.
 - ChebyMap's `IterSteps` evaluates it at each trial position, and keeps the derivatives of an accepted trial for the next iteration. The whole batch is evaluated only at the start, and after a position has been nudged.
 
-This changes no result by itself.
+The terms, and the order in which they are added, are those of the separate Mappings, so this changes no result.
 
 ### The rest of an inverse
 
 After that, profile `poly2_inv` and `cheby3_inv` at 65536 and 1048576 points.
-Two changes are candidates, and neither changes a result:
+Two changes are candidates:
 
-- iterating over batches of a few thousand points, so that the arrays stay in cache and a batch stops when its own points have converged;
-- solving for one or two axes in the loop itself, without a call to `astMtrSolveVec`.
+- iterating over batches of a few thousand points, so that the arrays stay in cache and a batch stops when its own points have converged, which changes no result;
+- solving for one or two axes in the loop itself, without a call to `astMtrSolveVec`, which may change the last digits, as the compiler may round it differently there.
 
 Keep each only if it makes one of those benchmarks at least 5 per cent faster and none of the four more than 2 per cent slower.
 
@@ -118,10 +127,10 @@ The existing configuration checks are used.
 
 Each is a separate commit or group of commits, and can be timed by itself.
 
-1. The new file, one pass for each term, and fused arithmetic where every processor being compiled for has it.
-2. The combined polynomial and derivatives.
-3. The rest of the inverse, as the profile directs.
-4. The builds for AVX2 and AVX-512.
+1. The new file, one pass for each term, and fused arithmetic where every processor being compiled for has it. Time it on the Mac.
+2. The builds for AVX2 and AVX-512. The owner times stages 1 and 2 on AMD hosts, with fused arithmetic on and off.
+3. The combined polynomial and derivatives.
+4. The rest of the inverse, as the profile directs. The owner times the finished branch on AMD hosts.
 
 ## Testing
 
@@ -129,6 +138,7 @@ Each is a separate commit or group of commits, and can be timed by itself.
 - It covers one to four or more factors, terms with no factors, zero powers in every position, block sizes 1, 2, 3, 7, 15, 16, 17, 255 and 256, and infinities and overflow, where a NaN need only match a NaN.
 - `testpolymapblock` and `testchebymapblock` still require one large call to give the bits of many small ones. Cases are added for terms whose last axis has a zero power.
 - Forward results are compared with those of master to the limit given under Rounding. Inverse results are compared to the tolerance of the inverse.
+- One large inverse must still give the bits of many small ones, on one platform and build.
 - Bad inputs and coefficients raise no floating-point exception that they do not raise now.
 - The full matrix of builds used for SphMap is run, including `make check`, the tarball, sanitizers, and builds whose own flags include `-ffast-math`.
 
