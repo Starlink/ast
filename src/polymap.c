@@ -320,6 +320,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        loop, without calling astMtrSolveVec.
 *     27-DEC-2026 (TIMJ):
 *        TransformLoopBlocked aligns the rows of powers in memory.
+*     27-DEC-2026 (TIMJ):
+*        Transform evaluates an iterative inverse, of a PolyMap or of a
+*        sub-class, in batches of points. The results are unchanged.
+*        astIterInverse has a new argument for work space, so that the
+*        batches share it.
 *class--
 */
 
@@ -380,6 +385,13 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
    size of the longest vectors and of a line of the cache of most processors,
    so that no vector of a row is split between two lines. */
 #define POLYMAP_ALIGN 64
+
+/* The iterative inverse is evaluated over this many points at a time (see
+   InverseBatches), so that the arrays it uses in each iteration stay in
+   the last level of cache.
+   It is not a power of two, since arrays of such a length can start at
+   addresses that compete for the same lines of a cache. */
+#define POLYMAP_INVERSE_POINTS 12000
 
 /* Module Variables. */
 /* ================= */
@@ -443,6 +455,7 @@ static AstMapping *LinearGuess( AstPolyMap *, int * );
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
 static void TransformLoopBlocked( AstPolyMap *, int, int, int, int, double **, double **, int * );
 static void TransformLoopScalar( AstPolyMap *, int, int, int, int, int, double **, double **, double **, int * );
+static void InverseBatches( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
 static AstPolyMap *GetJacobian( AstPolyMap *, int * );
 static AstPolyMap *MergeShift( AstPolyMap *, AstShiftMap *, int, int, int * );
 static AstPolyMap *PolyTran( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
@@ -470,7 +483,7 @@ static void FitPoly1DInit( AstPolyMap *, int, double **, AstMinPackData *, doubl
 static void FitPoly2DInit( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
 static void FreeArrays( AstPolyMap *, int, int * );
 static void FreeJacobian( AstPolyMap *, int * );
-static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 static void LMFunc1D(  const double *, double *, int, int, void * );
 static void LMFunc2D(  const double *, double *, int, int, void * );
 static void LMJacob1D( const double *, double *, int, int, void * );
@@ -2595,7 +2608,7 @@ void astInitPolyMapVtab_(  AstPolyMapVtab *vtab, const char *name, int *status )
 }
 
 static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result,
-                         int *status ){
+                         double **space, int *status ){
 /*
 *  Name:
 *     IterInverse
@@ -2610,7 +2623,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 *  Synopsis:
 *     #include "polymap.h"
 *     void IterInverse( AstPolyMap *this, AstPointSet *out,
-*                       AstPointSet *result, int *status )
+*                       AstPointSet *result, double **space, int *status )
 
 *  Class Membership:
 *     PolyMap method (implements the astIterInverse protected method).
@@ -2641,6 +2654,11 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 *        PointSet in which to store the transformed positions. It must
 *        hold the same number of positions as "out", with one coordinate
 *        per original input axis.
+*     space
+*        Address of a pointer to work space, to be passed on to astGrow and
+*        used again by the next call. The pointer should be NULL before the
+*        first call, and the caller should free it with astFree after the
+*        last. The contents mean nothing between calls.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -2655,6 +2673,7 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    AstPolyMap *jacob;
    double *vec;
    double *pb;
+   double *pw;
    double **ptr_work;
    double *mat;
    double **ptr_out;
@@ -2674,7 +2693,11 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    int nconv;
    int ncoord;
    int npoint;
+   int nvalue;
    int ok;
+
+/* Initialise the pointers into the work space. */
+   flags = NULL;
 
 /* Check inherited status */
    if( !astOK ) return;
@@ -2709,8 +2732,25 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 /* Get the number of points to be transformed. */
    npoint = astGetNpoint( out );
 
-/* Get another PointSet to hold the outputs of "jacob". */
-   work = astPointSet( npoint, ncoord*( 1 + ncoord ), " ", status );
+/* Get work space for the outputs of "jacob", and for a flag for each position
+   that says if it has converged. */
+   nvalue = ncoord*( 1 + ncoord );
+   *space = astGrow( *space, npoint, sizeof( double )*( nvalue + 1 ) );
+
+/* Make a PointSet for the outputs of "jacob" that uses the work space. */
+   work = astPointSet( npoint, nvalue, " ", status );
+   ptr_work = astMalloc( sizeof( *ptr_work )*nvalue );
+   if( astOK ) {
+      pw = *space;
+      for( icoord = 0; icoord < nvalue; icoord++, pw += npoint ) {
+         ptr_work[ icoord ] = pw;
+      }
+      astSetPoints( work, ptr_work );
+
+/* No position has converged yet. */
+      flags = (int *) pw;
+      memset( flags, 0, sizeof( int )*npoint );
+   }
 
 /* Get pointers to the data arrays for all PointSets. Note, here "in" and
    "out" refer to inputs and outputs of the PolyMap (i.e. the forward
@@ -2718,11 +2758,6 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
    inverse transformation. */
    ptr_in = astGetPoints( result );  /* Returned input positions */
    ptr_out = astGetPoints( out );    /* Supplied output positions */
-   ptr_work = astGetPoints( work );  /* Work space */
-
-/* Allocate an array to hold flags indicating if each position has
-   converged. Initialise it to hold zero at every element. */
-   flags = astCalloc( npoint, sizeof( int ) );
 
 /* Allocate memory to hold the Jacobian matrix at a single point. */
    mat = astMalloc( sizeof( double )*ncoord*ncoord );
@@ -2896,8 +2931,108 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 /* Free resources. */
    vec = astFree( vec );
    mat = astFree( mat );
-   flags = astFree( flags );
+   ptr_work = astFree( ptr_work );
    work = astAnnul( work );
+}
+
+static void InverseBatches( AstPolyMap *this, AstPointSet *out,
+                            AstPointSet *result, int *status ){
+/*
+*  Name:
+*     InverseBatches
+
+*  Purpose:
+*     Evaluate the original inverse transformation of a PolyMap
+*     iteratively, for successive batches of points.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "polymap.h"
+*     void InverseBatches( AstPolyMap *this, AstPointSet *out,
+*                          AstPointSet *result, int *status )
+
+*  Class Membership:
+*     PolyMap member function.
+
+*  Description:
+*     This function calls astIterInverse for successive batches of
+*     POLYMAP_INVERSE_POINTS points, which all use the same work space. Each iteration of a batch then works
+*     on arrays that stay in cache, and the iteration of a batch stops when
+*     its own points have converged. The position found for a point does not
+*     depend on the other points in its batch, so the results are those of
+*     a single call.
+
+*  Parameters:
+*     this
+*        Pointer to the PolyMap.
+*     out
+*        PointSet holding the positions to be transformed.
+*     result
+*        PointSet in which to store the transformed positions.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstPointSet *batch_out;
+   AstPointSet *batch_result;
+   double **pout;
+   double **presult;
+   double **ptr_out;
+   double **ptr_result;
+   double *space;
+   int icoord;
+   int n;
+   int ncoord_out;
+   int ncoord_result;
+   int npoint;
+   int start;
+
+/* Check inherited status */
+   if( !astOK ) return;
+
+/* There is nothing to divide if all the points fit in one batch. */
+   space = NULL;
+   npoint = astGetNpoint( out );
+   if( npoint <= POLYMAP_INVERSE_POINTS ) {
+      astIterInverse( this, out, result, &space );
+      space = astFree( space );
+      return;
+   }
+
+   ptr_out = astGetPoints( out );
+   ptr_result = astGetPoints( result );
+   ncoord_out = astGetNcoord( out );
+   ncoord_result = astGetNcoord( result );
+   pout = astMalloc( sizeof( *pout )*(size_t) ncoord_out );
+   presult = astMalloc( sizeof( *presult )*(size_t) ncoord_result );
+
+   for( start = 0; start < npoint && astOK; start += n ) {
+      n = astMIN( POLYMAP_INVERSE_POINTS, npoint - start );
+
+/* Make PointSets that share this batch's part of the supplied arrays. */
+      for( icoord = 0; icoord < ncoord_out; icoord++ ) {
+         pout[ icoord ] = ptr_out[ icoord ] + start;
+      }
+      for( icoord = 0; icoord < ncoord_result; icoord++ ) {
+         presult[ icoord ] = ptr_result[ icoord ] + start;
+      }
+      batch_out = astPointSet( n, ncoord_out, " ", status );
+      batch_result = astPointSet( n, ncoord_result, " ", status );
+      astSetPoints( batch_out, pout );
+      astSetPoints( batch_result, presult );
+
+      astIterInverse( this, batch_out, batch_result, &space );
+
+      batch_out = astAnnul( batch_out );
+      batch_result = astAnnul( batch_result );
+   }
+
+   pout = astFree( pout );
+   presult = astFree( presult );
+   space = astFree( space );
 }
 
 static AstMapping *LinearGuess( AstPolyMap *this, int *status ){
@@ -6949,7 +7084,7 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    attribute is non-zero, use an iterative inverse algorithm rather than any
    inverse transformation defined within the PolyMap. */
    if( !forward && astGetIterInverse(map) ) {
-      astIterInverse( map, in, result );
+      InverseBatches( map, in, result, status );
 
 /* Otherwise, determine the numbers of points and coordinates per point from
    the input and output PointSets and obtain pointers for accessing the input
@@ -8505,9 +8640,9 @@ AstMapping *astLinearGuess_( AstPolyMap *this, int *status ){
 }
 
 void astIterInverse_( AstPolyMap *this, AstPointSet *out, AstPointSet *result,
-                      int *status ){
+                      double **space, int *status ){
    if( !astOK ) return;
-   (**astMEMBER(this,PolyMap,IterInverse))( this, out, result, status );
+   (**astMEMBER(this,PolyMap,IterInverse))( this, out, result, space, status );
 }
 
 void astPolyPowers_( AstPolyMap *this, double **work, int ncoord,

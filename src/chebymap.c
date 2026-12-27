@@ -265,6 +265,9 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *     26-DEC-2026 (TIMJ):
 *        IterInverse solves the equations of one or two axes in its own
 *        loop, without calling astMtrSolveVec.
+*     27-DEC-2026 (TIMJ):
+*        IterInverse and IterSteps take their work space from the caller of
+*        astIterInverse, which can use it again.
 *class--
 */
 
@@ -323,7 +326,7 @@ static int (* parent_polypowersblock)( AstPolyMap *, double **, int, int, const 
 static AstPolyMap *(*parent_polytran)( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
 static AstPolyMap *(*parent_getjacobian)( AstPolyMap *, int * );
 static AstMapping *(*parent_linearguess)( AstPolyMap *, int * );
-static void (*parent_iterinverse)( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+static void (*parent_iterinverse)( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 static int (*parent_getniterinverse)( AstPolyMap *, int * );
 
 /* A Jacobian row whose entries, scaled by the box half-widths, sum to no
@@ -336,6 +339,11 @@ static int (*parent_getniterinverse)( AstPolyMap *, int * );
    far outside the box. The same criterion serves the affine seed and the
    Newton iteration. */
 #define SINGULAR_SLOPE 1.0e-10
+
+/* The number of elements of work space that IterSteps needs for each position:
+   an input position, the values of the forward transformation and its
+   derivatives there, and an index. */
+#define ITERSTEPS_SPACE(ncoord) ( (ncoord) + (ncoord)*( 1 + (ncoord) ) + 1 )
 
 /* A derivative term retains the original orders except on one axis. */
 typedef struct ChebyDerivTerm {
@@ -391,11 +399,11 @@ static AstMapping *LinearGuess( AstPolyMap *, int * );
 static int GetIterDomain( AstChebyMap *, double *, double *, int * );
 static int AxisBounds( double, double, double *, double * );
 static double OutputScale( AstPolyMap *, int, int );
-static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 static void IterSteps( AstPolyMap *, int, int, double **, double **,
                        double **, const double *, const double *,
                        const double *, const double *, const double *,
-                       const double *, int *, int *, int *, int * );
+                       const double *, int *, int *, int *, double *, int * );
 static void MarkUnsolved( double **, int, int, int *, int * );
 static double NudgeIntoDomain( double, double, double, double );
 static int GetNiterInverse( AstPolyMap *, int * );
@@ -1586,7 +1594,8 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
                        const double *lbnd, const double *ubnd,
                        const double *width, const double *scales,
                        const double *steps, const double *norms,
-                       int *stepping, int *flags, int *nconv, int *status ) {
+                       int *stepping, int *flags, int *nconv, double *space,
+                       int *status ) {
 /*
 *  Name:
 *     IterSteps
@@ -1603,7 +1612,8 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *                     const double *lbnd, const double *ubnd,
 *                     const double *width, const double *scales,
 *                     const double *steps, const double *norms,
-*                     int *stepping, int *flags, int *nconv, int *status )
+*                     int *stepping, int *flags, int *nconv,
+*                     double *space, int *status )
 
 *  Description:
 *     This function applies one bounded Newton update to each position
@@ -1633,8 +1643,8 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *     positions that have finished drop out of the following trials.
 *
 *     The two working PointSets used to hold a trial and its forward
-*     value are created once, sized for the largest trial this call will
-*     make, and reused at every backtrack level.
+*     value are created once, using the supplied work space, and reused at
+*     every backtrack level.
 
 *  Parameters:
 *     jacob
@@ -1692,6 +1702,9 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *     nconv
 *        Pointer to the count of resolved positions, incremented for
 *        each position set bad.
+*     space
+*        Work space with ITERSTEPS_SPACE( ncoord ) elements for each
+*        position in the batch.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -1729,30 +1742,33 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 /* Check inherited status */
    if( !astOK ) return;
 
-/* Count the positions needing an update, and allocate an array to hold
-   the batch index of each position still searching. */
+/* Count the positions needing an update. */
    nsearch = 0;
    for( ipoint = 0; ipoint < npoint; ipoint++ ) {
       if( stepping[ ipoint ] ) nsearch++;
    }
    if( nsearch == 0 ) return;
 
-   index = astMalloc( sizeof( *index )*nsearch );
-   if( !astOK ) return;
-
    nvalue = ncoord*( 1 + ncoord );
 
 /* Create the two trial PointSets once, sized for the largest batch any
-   backtrack level will need, and reuse them throughout. */
+   backtrack level will need, and reuse them throughout. Their values are in
+   the work space, which ends with the batch index of each position still
+   searching. */
+   x = astMalloc( sizeof( *x )*( ncoord + nvalue ) );
    trial = astPointSet( nsearch, ncoord, "", status );
    trial_out = astPointSet( nsearch, nvalue, "", status );
-   x = astGetPoints( trial );
    if( !astOK ) {
       trial = astAnnul( trial );
       trial_out = astAnnul( trial_out );
-      index = astFree( index );
+      x = astFree( x );
       return;
    }
+   for( i = 0; i < ncoord + nvalue; i++, space += nsearch ) x[ i ] = space;
+   y = x + ncoord;
+   index = (int *) space;
+   astSetPoints( trial, x );
+   astSetPoints( trial_out, y );
 
 /* Try the full correction first, then successive halvings. */
    alpha = 1.0;
@@ -1795,7 +1811,6 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
             astSetNpoint( trial_out, ntrial );
          }
          (void) astTransform( jacob, trial, 1, trial_out );
-         y = astGetPoints( trial_out );
       }
 
 /* Accept the first trial that reduces the scaled residual. */
@@ -1844,11 +1859,11 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
       }
    }
 
-   index = astFree( index );
+   x = astFree( x );
 }
 
 static void IterInverse( AstPolyMap *map, AstPointSet *out,
-                         AstPointSet *result, int *status ){
+                         AstPointSet *result, double **space, int *status ){
 /*
 *  Name:
 *     IterInverse
@@ -1863,7 +1878,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *  Synopsis:
 *     #include "polymap.h"
 *     void IterInverse( AstPolyMap *map, AstPointSet *out,
-*                       AstPointSet *result, int *status )
+*                       AstPointSet *result, double **space, int *status )
 
 *  Class Membership:
 *     ChebyMap member function (over-rides the astIterInverse protected
@@ -1928,6 +1943,11 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *        PointSet holding the original output positions to invert.
 *     result
 *        PointSet to receive the original input positions.
+*     space
+*        Address of a pointer to work space, to be passed on to astGrow and
+*        used again by the next call. The pointer should be NULL before the
+*        first call, and the caller should free it with astFree after the
+*        last. The contents mean nothing between calls.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -1954,6 +1974,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    double *outscale;
    double *pa;
    double *pb;
+   double *pw;
    double *scale;
    double *scales;
    double *steps;
@@ -1977,9 +1998,19 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    int nconv;
    int ncoord;
    int npoint;
+   int nvalue;
    int sing;
    int stale;
    int valid;
+
+/* Initialise the pointers into the work space. */
+   flags = NULL;
+   norms = NULL;
+   nudged = NULL;
+   pw = NULL;
+   scales = NULL;
+   stepping = NULL;
+   steps = NULL;
 
 /* Check inherited status */
    if( !astOK ) return;
@@ -2004,7 +2035,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    if( !astOK || !this->scale_f ) {
       lbnd = astFree( lbnd );
       ubnd = astFree( ubnd );
-      (*parent_iterinverse)( map, out, result, status );
+      (*parent_iterinverse)( map, out, result, space, status );
       return;
    }
 
@@ -2048,37 +2079,54 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
       }
    }
 
-/* Get another PointSet to hold the outputs of "jacob". */
-   work = astPointSet( npoint, ncoord*( 1 + ncoord ), " ", status );
+/* Get work space for the outputs of "jacob", the deferred Newton update of
+   each position, three flags for each, and what IterSteps needs. */
+   nvalue = ncoord*( 1 + ncoord );
+   *space = astGrow( *space, npoint,
+                     sizeof( double )*( nvalue + 2*ncoord + 4 +
+                                        ITERSTEPS_SPACE( ncoord ) ) );
+
+/* Make a PointSet for the outputs of "jacob" that uses the work space, and
+   divide up the rest. */
+   work = astPointSet( npoint, nvalue, " ", status );
+   ptr_work = astMalloc( sizeof( *ptr_work )*nvalue );
+   if( astOK ) {
+      pw = *space;
+      for( icoord = 0; icoord < nvalue; icoord++, pw += npoint ) {
+         ptr_work[ icoord ] = pw;
+      }
+      astSetPoints( work, ptr_work );
+      scales = pw;
+      pw += (size_t) npoint*ncoord;
+      steps = pw;
+      pw += (size_t) npoint*ncoord;
+      norms = pw;
+      pw += npoint;
+
+/* The flags say if each position has been resolved, has already been nudged
+   off a singular seed, and needs a step. None has yet. */
+      flags = (int *) pw;
+      pw += npoint;
+      nudged = (int *) pw;
+      pw += npoint;
+      stepping = (int *) pw;
+      pw += npoint;
+      memset( flags, 0, sizeof( int )*npoint );
+      memset( nudged, 0, sizeof( int )*npoint );
+      memset( stepping, 0, sizeof( int )*npoint );
+   }
 
 /* Get pointers to the data arrays for all PointSets. Note, here "in" and
    "out" refer to inputs and outputs of the forward transformation. These
    are respectively *outputs* and *inputs* of the inverse transformation. */
    ptr_in = astGetPoints( result );  /* Returned input positions */
    ptr_out = astGetPoints( out );    /* Supplied output positions */
-   ptr_work = astGetPoints( work );  /* Work space */
-
-/* Allocate an array to hold flags indicating if each position has
-   been resolved. Initialise it to hold zero at every element. */
-   flags = astCalloc( npoint, sizeof( int ) );
-
-/* Allocate an array to record whether each position has already been
-   nudged off a singular seed. Initialise it to hold zero at every
-   element. */
-   nudged = astCalloc( npoint, sizeof( int ) );
 
 /* Allocate memory to hold the Jacobian matrix at a single point. */
    mat = astMalloc( sizeof( double )*ncoord*ncoord );
 
 /* Allocate memory to hold the offset vector. */
    vec = astMalloc( sizeof( double )*ncoord );
-
-/* Allocate memory to hold the deferred Newton update for each position of
-   the batch. */
-   scales = astMalloc( sizeof( double )*npoint*ncoord );
-   steps = astMalloc( sizeof( double )*npoint*ncoord );
-   norms = astMalloc( sizeof( double )*npoint );
-   stepping = astCalloc( npoint, sizeof( int ) );
 
 /* Check pointers can be used safely. */
    if( astOK ) {
@@ -2393,19 +2441,14 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 /* Apply the deferred Newton updates for the whole batch. */
          IterSteps( jacob, npoint, ncoord, ptr_in, ptr_out, ptr_work, lbnd,
                     ubnd, width, scales, steps, norms, stepping, flags,
-                    &nconv, status );
+                    &nconv, pw, status );
       }
    }
 
 /* Free resources. */
-   scales = astFree( scales );
-   steps = astFree( steps );
-   norms = astFree( norms );
-   stepping = astFree( stepping );
    vec = astFree( vec );
    mat = astFree( mat );
-   flags = astFree( flags );
-   nudged = astFree( nudged );
+   ptr_work = astFree( ptr_work );
    work = astAnnul( work );
    lbnd = astFree( lbnd );
    ubnd = astFree( ubnd );

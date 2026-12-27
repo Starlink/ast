@@ -35,6 +35,8 @@
 *       - the iterative inverse after the PolyMap has been used, copied, read
 *         back, inverted twice and unlocked, and with points that are bad or
 *         have no solution;
+*       - the iterative inverse of enough points for several batches, with
+*         such points either side of the edges of a batch;
 *       - the position returned by the iterative inverse with one, two and
 *         three axes, with outputs of ordinary size and very small ones;
 *       - a PolyMap and a ChebyMap that have no terms, as read from a dump;
@@ -58,7 +60,7 @@
 #include <string.h>
 #include "ast.h"
 
-#define MAXPOINT 1100
+#define MAXPOINT 24100
 #define MAXAXES 5
 
 /* Degree-2 two-dimensional PolyMap, 10 terms: the SIP-like distortion of a
@@ -650,6 +652,46 @@ static void test_inverse_failures( void ) {
    map = astAnnul( map );
 }
 
+/* An iterative inverse is done in batches of 12000 points. The points either
+   side of the edges of a batch, the last few of an incomplete batch, and
+   those that share a batch with a point that is bad or has no solution, must
+   all get the results that they get in small calls. */
+static void test_inverse_batches( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const int sizes[ 5 ] = { 11999, 12000, 12001, 24000, 24011 };
+   const double lbnd[ 2 ] = { -600.0, -600.0 };
+   const double ubnd[ 2 ] = { 600.0, 600.0 };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   for( int k = 0; k < 2; k++ ) {
+      const char *what = k ? "ChebyMap batches" : "PolyMap batches";
+      double hi = k ? 0.9 : 500.0;
+      AstMapping *map = k ?
+         (AstMapping *) astChebyMap( 2, 2, 6, QUAD, 0, NULL, lbnd, ubnd, NULL,
+                                     NULL, "IterInverse=1" ) :
+         (AstMapping *) astPolyMap( 2, 2, 6, QUAD, 0, NULL, " " );
+      fill( x, MAXPOINT, -hi, hi );
+      fill( y, MAXPOINT, -hi, hi );
+      x[ 11998 ] = AST__BAD;
+      y[ 12001 ] = -1.0e6;
+      y[ 23999 ] = AST__BAD;
+      x[ 24009 ] = 1.0e6;
+      for( int i = 0; i < 5; i++ ) {
+         check_agree( what, map, sizes[ i ], 2, in, 0, 2, out, 7 );
+      }
+      for( int i = 0; i < 24011; i++ ) {
+         int bad = ( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD );
+         if( i == 12001 || i == 24009 ) continue;
+         if( bad != ( i == 11998 || i == 23999 ) ) {
+            fail( "inverse batches: bad values are not where the bad inputs "
+                  "are" );
+            break;
+         }
+      }
+      map = astAnnul( map );
+   }
+}
+
 /* A PolyMap or ChebyMap read from a dump may have a forward transformation
    with no terms, which is zero everywhere. No point has an inverse, other
    than one that the initial guess already solves. */
@@ -752,6 +794,7 @@ int main( void ) {
    test_round_trip();
    test_inverse_after_use();
    test_inverse_failures();
+   test_inverse_batches();
    test_no_terms();
    test_chebymap();
    test_threshold();
