@@ -318,6 +318,8 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *     26-DEC-2026 (TIMJ):
 *        IterInverse solves the equations of one or two axes in its own
 *        loop, without calling astMtrSolveVec.
+*     27-DEC-2026 (TIMJ):
+*        TransformLoopBlocked aligns the rows of powers in memory.
 *class--
 */
 
@@ -362,6 +364,7 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 #include <string.h>
 #include <limits.h>
 #include <float.h>
+#include <stdint.h>
 
 /* The blocked transformation (see TransformLoopBlocked) evaluates the
    polynomials over this many points at a time. The rows of powers for a
@@ -372,6 +375,11 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 /* Below this many points the per-point loop is faster than the blocked
    loop, whose buffers cost more to set up than its arithmetic saves. */
 #define POLYMAP_BLOCK_MIN 8
+
+/* The rows of powers start at a multiple of this many bytes, which is the
+   size of the longest vectors and of a line of the cache of most processors,
+   so that no vector of a row is split between two lines. */
+#define POLYMAP_ALIGN 64
 
 /* Module Variables. */
 /* ================= */
@@ -6695,7 +6703,8 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
    double **coeff;               /* Pointer to coefficient value arrays */
    double **rows;                /* Zero-power row of each input */
    double **work;                /* Per-point workspace for flagged points */
-   double *buf;                  /* Rows of powers for a block */
+   double *buf;                  /* Memory for the rows of powers */
+   double *first;                /* Aligned start of the first row */
    double *pout;                 /* Output values for the current block */
    double *wp;                   /* Zero-power row of the current input */
    int ***power;                 /* Pointer to coefficient power arrays */
@@ -6744,22 +6753,26 @@ static void TransformLoopBlocked( AstPolyMap *this, int forward, int npoint,
       }
    }
 
-/* Allocate the rows of powers as one block of memory, with a pointer to the zero-power row of each input and a flag for each
-   point of a block. The per-point workspace is only needed if a point must
-   be evaluated again, so it is allocated when the first such point is
-   found. */
+/* Allocate the rows of powers as one block of memory, with a pointer to the
+   zero-power row of each input and a flag for each point of a block. There
+   is room to start the first row at a multiple of POLYMAP_ALIGN bytes. The
+   per-point workspace is only needed if a point must be evaluated again, so
+   it is allocated when the first such point is found. */
    blen = astMIN( POLYMAP_BLOCK_POINTS, npoint );
-   buf = astMalloc( sizeof( double )*(size_t) nrows*(size_t) blen );
+   buf = astMalloc( sizeof( double )*(size_t) nrows*(size_t) blen +
+                    POLYMAP_ALIGN );
    rows = astMalloc( sizeof( double * )*(size_t) ncoord_in );
    redo = astMalloc( sizeof( int )*(size_t) blen );
    work = NULL;
 
    if( astOK ) {
+      first = buf + ( ( POLYMAP_ALIGN - (uintptr_t) buf % POLYMAP_ALIGN ) %
+                      POLYMAP_ALIGN )/sizeof( double );
 
 /* The zero-power row of every input is 1.0 at every point, and is the same
    for every block. Fill the rows once. */
       for( in_coord = 0; in_coord < ncoord_in; in_coord++ ) {
-         rows[ in_coord ] = buf + (size_t) row0[ in_coord ]*(size_t) blen;
+         rows[ in_coord ] = first + (size_t) row0[ in_coord ]*(size_t) blen;
          wp = rows[ in_coord ];
          for( point = 0; point < blen; point++ ) wp[ point ] = 1.0;
       }
