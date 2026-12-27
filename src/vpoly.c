@@ -13,27 +13,15 @@
 *     is a function for one point to match each of them, which gives the same
 *     bits.
 *
-*     A fused multiply-add is used, if the processor has one, for the last
-*     factor of a term and its addition to the sum, for the recurrence of the
-*     Chebyshev polynomials, and for the scaling of their argument:
-*
-*        t = c*f1*...*f(k-1)              rounded after each product
-*        sum = fma( t, fk, sum )
-*        T(n+1) = fma( 2*x, T(n), -T(n-1) )
-*        x = fma( x, scale, offset )
+*     Every product and every sum is rounded. No fused multiply-add is used,
+*     so all processors give the same results, if they are finite, whatever
+*     the compiler.
 *
 *     On x86-64 the functions for a block are compiled three times, for any
-*     processor, for those with AVX2 and FMA and for those with AVX-512 as
-*     well, and the choice is made when they are used.
-*
-*     Every processor that has a fused multiply-add gives the same results,
-*     if they are finite, whatever its type and whatever the compiler. The
-*     others round each product and each sum.
+*     processor, for those with AVX2 and for those with AVX-512 as well, and
+*     the choice is made when they are used.
 
 *  Notes:
-*     - A factor that is a zero power is left out of its term. It must not be
-*     multiplied by as 1.0: if it were the last factor, the one before it
-*     would no longer be the one that is fused.
 *     - The arithmetic must be done exactly as it is written, as in vmath.c,
 *     and the build systems give this file the same compiler options.
 *     - This file uses no other part of AST, not even the inherited status,
@@ -78,18 +66,6 @@
 
 #include <stddef.h>
 
-/* Module Macros. */
-/* ============== */
-
-/* Whether to use a fused multiply-add where the processor has one. This is
-   for timing the difference. */
-#if !defined( VPOLY_FMA )
-#define VPOLY_FMA 1
-#endif
-
-/* Whether the functions compiled for any processor use one. */
-#define BASE_FMA ( VMATH_HAS_FMA && VPOLY_FMA )
-
 /* Functions. */
 /* ========== */
 /* The pointers to rows are "restrict" since no row overlaps another, or the
@@ -130,7 +106,7 @@ static VMATH_INLINE void PowersKernel( int n, int mxpow, int stride,
 static VMATH_INLINE void ChebyRow( int n, const double *restrict x,
                                    const double *restrict prev2,
                                    const double *restrict prev,
-                                   double *restrict next, int use_fma ) {
+                                   double *restrict next ) {
 /*
 *  Name:
 *     ChebyRow
@@ -141,12 +117,12 @@ static VMATH_INLINE void ChebyRow( int n, const double *restrict x,
 */
    int i;
    for( i = 0; i < n; i++ ) {
-      next[ i ] = MA( 2.0*x[ i ], prev[ i ], -prev2[ i ] );
+      next[ i ] = 2.0*x[ i ]*prev[ i ] - prev2[ i ];
    }
 }
 
 static VMATH_INLINE void ChebyKernel( int n, int mxpow, int stride,
-                                      double *rows, int use_fma ) {
+                                      double *rows ) {
 /*
 *  Name:
 *     ChebyKernel
@@ -159,13 +135,13 @@ static VMATH_INLINE void ChebyKernel( int n, int mxpow, int stride,
    double *prev = rows + stride;
    int ip;
    for( ip = 2; ip <= mxpow; ip++ ) {
-      ChebyRow( n, x, prev - stride, prev, prev + stride, use_fma );
+      ChebyRow( n, x, prev - stride, prev, prev + stride );
       prev += stride;
    }
 }
 
 static VMATH_INLINE void ScaleKernel( int n, double scale, double offset,
-                                      double *x, int use_fma ) {
+                                      double *x ) {
 /*
 *  Name:
 *     ScaleKernel
@@ -174,7 +150,7 @@ static VMATH_INLINE void ScaleKernel( int n, double scale, double offset,
 *     Scale and shift an input. See astVpolyScale.
 */
    int i;
-   for( i = 0; i < n; i++ ) x[ i ] = MA( x[ i ], scale, offset );
+   for( i = 0; i < n; i++ ) x[ i ] = x[ i ]*scale + offset;
 }
 
 static VMATH_INLINE void Add0( int n, double c, double *restrict out ) {
@@ -190,7 +166,7 @@ static VMATH_INLINE void Add0( int n, double c, double *restrict out ) {
 }
 
 static VMATH_INLINE void Add1( int n, double c, const double *restrict f1,
-                               double *restrict out, int use_fma ) {
+                               double *restrict out ) {
 /*
 *  Name:
 *     Add1
@@ -199,12 +175,12 @@ static VMATH_INLINE void Add1( int n, double c, const double *restrict f1,
 *     Add a term with one factor to a sum at each point.
 */
    int i;
-   for( i = 0; i < n; i++ ) out[ i ] = MA( c, f1[ i ], out[ i ] );
+   for( i = 0; i < n; i++ ) out[ i ] += c*f1[ i ];
 }
 
 static VMATH_INLINE void Add2( int n, double c, const double *restrict f1,
                                const double *restrict f2,
-                               double *restrict out, int use_fma ) {
+                               double *restrict out ) {
 /*
 *  Name:
 *     Add2
@@ -213,15 +189,13 @@ static VMATH_INLINE void Add2( int n, double c, const double *restrict f1,
 *     Add a term with two factors to a sum at each point.
 */
    int i;
-   for( i = 0; i < n; i++ ) {
-      out[ i ] = MA( c*f1[ i ], f2[ i ], out[ i ] );
-   }
+   for( i = 0; i < n; i++ ) out[ i ] += c*f1[ i ]*f2[ i ];
 }
 
 static VMATH_INLINE void Add3( int n, double c, const double *restrict f1,
                                const double *restrict f2,
                                const double *restrict f3,
-                               double *restrict out, int use_fma ) {
+                               double *restrict out ) {
 /*
 *  Name:
 *     Add3
@@ -230,9 +204,7 @@ static VMATH_INLINE void Add3( int n, double c, const double *restrict f1,
 *     Add a term with three factors to a sum at each point.
 */
    int i;
-   for( i = 0; i < n; i++ ) {
-      out[ i ] = MA( c*f1[ i ]*f2[ i ], f3[ i ], out[ i ] );
-   }
+   for( i = 0; i < n; i++ ) out[ i ] += c*f1[ i ]*f2[ i ]*f3[ i ];
 }
 
 static VMATH_INLINE void AddPair( int n, double c, int nf,
@@ -240,7 +212,7 @@ static VMATH_INLINE void AddPair( int n, double c, int nf,
                                   const double *restrict f2, double d,
                                   int ng, const double *restrict g1,
                                   const double *restrict g2,
-                                  double *restrict out, int use_fma ) {
+                                  double *restrict out ) {
 /*
 *  Name:
 *     AddPair
@@ -256,10 +228,8 @@ static VMATH_INLINE void AddPair( int n, double c, int nf,
 */
    int i;
    for( i = 0; i < n; i++ ) {
-      double sum = ( nf == 1 ) ? MA( c, f1[ i ], out[ i ] ) :
-                                 MA( c*f1[ i ], f2[ i ], out[ i ] );
-      out[ i ] = ( ng == 1 ) ? MA( d, g1[ i ], sum ) :
-                               MA( d*g1[ i ], g2[ i ], sum );
+      double sum = out[ i ] + ( nf == 1 ? c*f1[ i ] : c*f1[ i ]*f2[ i ] );
+      out[ i ] = sum + ( ng == 1 ? d*g1[ i ] : d*g1[ i ]*g2[ i ] );
    }
 }
 
@@ -293,7 +263,7 @@ static VMATH_INLINE void Multiply( int n, const double *restrict f,
 
 static VMATH_INLINE void AddProduct( int n, const double *restrict work,
                                      const double *restrict f,
-                                     double *restrict out, int use_fma ) {
+                                     double *restrict out ) {
 /*
 *  Name:
 *     AddProduct
@@ -302,7 +272,7 @@ static VMATH_INLINE void AddProduct( int n, const double *restrict work,
 *     Add a product, times its last factor, to a sum at each point.
 */
    int i;
-   for( i = 0; i < n; i++ ) out[ i ] = MA( work[ i ], f[ i ], out[ i ] );
+   for( i = 0; i < n; i++ ) out[ i ] += work[ i ]*f[ i ];
 }
 
 static VMATH_INLINE int Factors( int ncoord, const int *pw,
@@ -331,7 +301,7 @@ static VMATH_INLINE int Factors( int ncoord, const int *pw,
 static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
                                     const double *coeff, int *const *power,
                                     double *const *rows, int stride,
-                                    double *out, int use_fma ) {
+                                    double *out ) {
 /*
 *  Name:
 *     SumKernel
@@ -366,27 +336,23 @@ static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
       if( ng == 1 || ng == 2 ) {
          double d = coeff[ ++k ];
          if( nf == 1 && ng == 1 ) {
-            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out,
-                     use_fma );
+            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out );
          } else if( nf == 1 ) {
-            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out,
-                     use_fma );
+            AddPair( n, c, 1, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out );
          } else if( ng == 1 ) {
-            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out,
-                     use_fma );
+            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 1, g[ 0 ], g[ 1 ], out );
          } else {
-            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out,
-                     use_fma );
+            AddPair( n, c, 2, f[ 0 ], f[ 1 ], d, 2, g[ 0 ], g[ 1 ], out );
          }
 
       } else if( nf == 0 ) {
          Add0( n, c, out );
       } else if( nf == 1 ) {
-         Add1( n, c, f[ 0 ], out, use_fma );
+         Add1( n, c, f[ 0 ], out );
       } else if( nf == 2 ) {
-         Add2( n, c, f[ 0 ], f[ 1 ], out, use_fma );
+         Add2( n, c, f[ 0 ], f[ 1 ], out );
       } else if( nf == 3 ) {
-         Add3( n, c, f[ 0 ], f[ 1 ], f[ 2 ], out, use_fma );
+         Add3( n, c, f[ 0 ], f[ 1 ], f[ 2 ], out );
 
 /* The last factor found is kept back, as the one that turns out to be the
    last of all goes with the addition. */
@@ -399,77 +365,12 @@ static VMATH_INLINE void SumKernel( int n, int ncoord, int nterm,
                pending = rows[ i ] + (long) pw[ i ]*stride;
             }
          }
-         AddProduct( n, work, pending, out, use_fma );
+         AddProduct( n, work, pending, out );
       }
    }
 }
 
-static VMATH_INLINE void Cheby1Kernel( int mxpow, double *powers,
-                                       int use_fma ) {
-/*
-*  Name:
-*     Cheby1Kernel
-
-*  Purpose:
-*     Do as ChebyKernel does for one point.
-*/
-   double x2 = 2.0*powers[ 1 ];
-   int ip;
-   for( ip = 2; ip <= mxpow; ip++ ) {
-      powers[ ip ] = MA( x2, powers[ ip - 1 ], -powers[ ip - 2 ] );
-   }
-}
-
-static VMATH_INLINE double Scale1Kernel( double x, double scale,
-                                         double offset, int use_fma ) {
-/*
-*  Name:
-*     Scale1Kernel
-
-*  Purpose:
-*     Do as ScaleKernel does for one point.
-*/
-   return MA( x, scale, offset );
-}
-
-static VMATH_INLINE double Sum1Kernel( int ncoord, int nterm,
-                                       const double *coeff,
-                                       int *const *power,
-                                       double *const *powers, int use_fma ) {
-/*
-*  Name:
-*     Sum1Kernel
-
-*  Purpose:
-*     Do as SumKernel does for one point.
-*/
-   double sum = 0.0;
-   int i;
-   int k;
-   for( k = 0; k < nterm; k++ ) {
-      const int *pw = power[ k ];
-      double t = coeff[ k ];
-
-/* Each factor is multiplied in when the next is found, so that the last is
-   left to go with the addition. Starting from a factor of 1.0, which
-   changes nothing, serves for a term with no factors as well. The choice
-   is made by selection, since the pattern of zero powers is hard for a
-   processor to predict. */
-      double pending = 1.0;
-      for( i = 0; i < ncoord; i++ ) {
-         double next = powers[ i ][ pw[ i ] ];
-         double times = pw[ i ] > 0 ? pending : 1.0;
-         pending = pw[ i ] > 0 ? next : pending;
-         t *= times;
-      }
-      sum = MA( t, pending, sum );
-   }
-   return sum;
-}
-
-/* The builds for particular x86-64 processors. With one point AVX-512 has
-   nothing to offer, so there the build for AVX2 is used on every processor
-   that has it. The powers of one point are the same in any build. */
+/* The builds for particular x86-64 processors. */
 #if VMATH_USE_AVX2
 static VMATH_AVX2
 void PowersAvx2( int n, int mxpow, int stride, double *rows ) {
@@ -478,35 +379,19 @@ void PowersAvx2( int n, int mxpow, int stride, double *rows ) {
 
 static VMATH_AVX2
 void ChebyAvx2( int n, int mxpow, int stride, double *rows ) {
-   ChebyKernel( n, mxpow, stride, rows, VPOLY_FMA );
+   ChebyKernel( n, mxpow, stride, rows );
 }
 
 static VMATH_AVX2
 void ScaleAvx2( int n, double scale, double offset, double *x ) {
-   ScaleKernel( n, scale, offset, x, VPOLY_FMA );
+   ScaleKernel( n, scale, offset, x );
 }
 
 static VMATH_AVX2
 void SumAvx2( int n, int ncoord, int nterm, const double *coeff,
               int *const *power, double *const *rows, int stride,
               double *out ) {
-   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, VPOLY_FMA );
-}
-
-static VMATH_AVX2
-void Cheby1Avx2( int mxpow, double *powers ) {
-   Cheby1Kernel( mxpow, powers, VPOLY_FMA );
-}
-
-static VMATH_AVX2
-double Scale1Avx2( double x, double scale, double offset ) {
-   return Scale1Kernel( x, scale, offset, VPOLY_FMA );
-}
-
-static VMATH_AVX2
-double Sum1Avx2( int ncoord, int nterm, const double *coeff,
-                 int *const *power, double *const *powers ) {
-   return Sum1Kernel( ncoord, nterm, coeff, power, powers, VPOLY_FMA );
+   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out );
 }
 #endif
 
@@ -518,19 +403,19 @@ void PowersAvx512( int n, int mxpow, int stride, double *rows ) {
 
 static VMATH_AVX512
 void ChebyAvx512( int n, int mxpow, int stride, double *rows ) {
-   ChebyKernel( n, mxpow, stride, rows, VPOLY_FMA );
+   ChebyKernel( n, mxpow, stride, rows );
 }
 
 static VMATH_AVX512
 void ScaleAvx512( int n, double scale, double offset, double *x ) {
-   ScaleKernel( n, scale, offset, x, VPOLY_FMA );
+   ScaleKernel( n, scale, offset, x );
 }
 
 static VMATH_AVX512
 void SumAvx512( int n, int ncoord, int nterm, const double *coeff,
                 int *const *power, double *const *rows, int stride,
                 double *out ) {
-   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, VPOLY_FMA );
+   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out );
 }
 #endif
 
@@ -596,7 +481,7 @@ void astVpolyCheby( int n, int mxpow, int stride, double *rows ) {
       return;
    }
 #endif
-   ChebyKernel( n, mxpow, stride, rows, BASE_FMA );
+   ChebyKernel( n, mxpow, stride, rows );
 }
 
 void astVpolyScale( int n, double scale, double offset, double *x ) {
@@ -619,7 +504,7 @@ void astVpolyScale( int n, double scale, double offset, double *x ) {
       return;
    }
 #endif
-   ScaleKernel( n, scale, offset, x, BASE_FMA );
+   ScaleKernel( n, scale, offset, x );
 }
 
 void astVpolySum( int n, int ncoord, int nterm, const double *coeff,
@@ -665,7 +550,7 @@ void astVpolySum( int n, int ncoord, int nterm, const double *coeff,
       return;
    }
 #endif
-   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out, BASE_FMA );
+   SumKernel( n, ncoord, nterm, coeff, power, rows, stride, out );
 }
 
 void astVpolyPowers1( int mxpow, double *powers ) {
@@ -690,13 +575,11 @@ void astVpolyCheby1( int mxpow, double *powers ) {
 *     Do as astVpolyCheby does for one point: "powers[ p ]" is the value of
 *     degree "p".
 */
-#if VMATH_USE_AVX2
-   if( HaveAvx2() ) {
-      Cheby1Avx2( mxpow, powers );
-      return;
+   double x2 = 2.0*powers[ 1 ];
+   int ip;
+   for( ip = 2; ip <= mxpow; ip++ ) {
+      powers[ ip ] = x2*powers[ ip - 1 ] - powers[ ip - 2 ];
    }
-#endif
-   Cheby1Kernel( mxpow, powers, BASE_FMA );
 }
 
 double astVpolyScale1( double x, double scale, double offset ) {
@@ -707,10 +590,7 @@ double astVpolyScale1( double x, double scale, double offset ) {
 *  Purpose:
 *     Return x*scale + offset, as astVpolyScale gives it.
 */
-#if VMATH_USE_AVX2
-   if( HaveAvx2() ) return Scale1Avx2( x, scale, offset );
-#endif
-   return Scale1Kernel( x, scale, offset, BASE_FMA );
+   return x*scale + offset;
 }
 
 double astVpolySum1( int ncoord, int nterm, const double *coeff,
@@ -723,8 +603,16 @@ double astVpolySum1( int ncoord, int nterm, const double *coeff,
 *     Return the sum that astVpolySum gives, for one point: "powers[ i ]"
 *     points to the powers of input "i" at the point.
 */
-#if VMATH_USE_AVX2
-   if( HaveAvx2() ) return Sum1Avx2( ncoord, nterm, coeff, power, powers );
-#endif
-   return Sum1Kernel( ncoord, nterm, coeff, power, powers, BASE_FMA );
+   double sum = 0.0;
+   int i;
+   int k;
+
+/* A zero power is 1.0, and changes nothing. */
+   for( k = 0; k < nterm; k++ ) {
+      const int *pw = power[ k ];
+      double t = coeff[ k ];
+      for( i = 0; i < ncoord; i++ ) t *= powers[ i ][ pw[ i ] ];
+      sum += t;
+   }
+   return sum;
 }

@@ -12,8 +12,8 @@
 *     These functions are for use within the AST library only. They form
 *     powers and Chebyshev values of the inputs of a polynomial, and add up
 *     its terms, for a block of points or for one. Both give the same bits.
-*     They know nothing of bad values. See vpoly.c for how the results
-*     depend on the processor.
+*     They know nothing of bad values. The results do not depend on
+*     the processor or the compiler.
 
 *  Copyright:
 *     Copyright (C) 2026 Association of Universities for Research in

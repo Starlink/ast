@@ -307,9 +307,8 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        are unchanged, and large areas of bad positions take less time.
 *     26-DEC-2026 (TIMJ):
 *        Do the arithmetic of polynomials in vpoly.c, which adds each term
-*        to a block of points in one pass, and uses a fused multiply-add if
-*        the processor has one. TransformLoopScalar leaves out a factor that
-*        is a zero power, as TransformLoopBlocked does.
+*        to a block of points in one pass, and rounds every product and sum
+*        on every processor.
 *        Transform uses blocks for eight or more points, not sixteen.
 *     26-DEC-2026 (TIMJ):
 *        GetJacobian returns a single PolyMap that gives the outputs of the
