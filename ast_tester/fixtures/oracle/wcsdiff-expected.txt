@@ -169,6 +169,8 @@ wcsconv/inputs/hpx-chipass.head | AGREE | 1.19e-10 | 0 | 4.55e-13 | 0 |
 wcsconv/inputs/hpx-wholesky.head | AGREE | 2.34e-10 | 0 | 1.82e-12 | 0 |
 wcsconv/inputs/hpx.head | AGREE | 2.28e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/iraf-longpole.head | AGREE | 2.78e-10 | 0 | 9.21e-11 | 0 |
+wcsconv/inputs/mars-astropy.head | AGREE | 1.27e-10 | 0 | 1.42e-14 | 0 |
+wcsconv/inputs/mars-gdal.head | AGREE | 9.09e-11 | 0 | 1.42e-14 | 0 |
 wcsconv/inputs/mercator.head | AGREE | 5.12e-11 | 0 | 1.91e-12 | 0 |
 wcsconv/inputs/multi-wcs-dup.head | AGREE | 9.98e-11 | 0 | 6.13e-12 | 0 |
 wcsconv/inputs/multi-wcs-spec.head | AGREE | 6.25e-11 | 0 | 8.97e-11 | 0 |
@@ -209,6 +211,14 @@ wcsconv/inputs/skyref-alt.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST report
 wcsconv/inputs/skyref.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared
 wcsconv/inputs/skyspec3d-class.head | AGREE | 1.1e-10 | 0 | 4.01e-12 | 0 |
 wcsconv/inputs/skyspec3d.head | AGREE | 1.1e-10 | 0 | 4.01e-12 | 0 |
+wcsconv/inputs/solar-aditya-suit.head | AGREE | 2.34e-10 | 0 | 1.36e-12 | 0 |
+wcsconv/inputs/solar-dkist-visp.head | AGREE | 5.11e-11 | 1.8e-16 | 1.14e-09 | 0 |
+wcsconv/inputs/solar-kcor.head | AGREE | 1.33e-10 | 0 | 1.82e-12 | 0 |
+wcsconv/inputs/solar-punch.head | AGREE | 2.23e-10 | 0 | 1.14e-12 | 0 |
+wcsconv/inputs/solar-sdo-hmi-cea.head | AGREE | 2.17e-10 | 0 | 1.22e-12 | 0 |
+wcsconv/inputs/solar-sdo-hmi.head | AGREE | 2.34e-10 | 0 | 1.19e-12 | 0 |
+wcsconv/inputs/solar-solo-eui.head | AGREE | 2.34e-10 | 0 | 2.61e-12 | 0 |
+wcsconv/inputs/solar-stereo-hi1.head | AGREE | 1.11e-10 | 0 | 9.95e-14 | 0 |
 wcsconv/inputs/ssysobs.head | AGREE | 6.25e-11 | 0 | 8.97e-11 | 0 |
 wcsconv/inputs/tan-cdmatrix.head | AGREE | 9.16e-11 | 0 | 4.06e-12 | 0 |
 wcsconv/inputs/tan-polytan.head | DIFF | 3.24e+05 | 0 | 3.28e+10 | 13 | PVi_m on a TAN: AST's PolyTan convention (TPN distortion polynomial); wcslib reads PV1_1/PV1_2 as (phi_0, theta_0)

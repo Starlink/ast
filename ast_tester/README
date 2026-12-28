@@ -12,7 +12,9 @@ and transform-oracle section headers are relative to that directory:
   makes that case a round-trip assertion; and `wcsconv/inputs/lsst.fits-wcs`
   is a frozen copy of the `lsst_fits-wcs` output, kept as an input so that
   regenerating the reference does not change what testgrid and testplotter
-  draw.
+  draw.  The `solar-*.head` files are the headers of real images of the Sun,
+  and `mars-*.head` are maps of Mars as other software writes them.  Comments
+  in `wcsconv/cases.txt` say where each came from and what it is for.
 * `simplify/` contains the scenario and focused `.map`/`.simp` pairs, with
   registered cases in `simplify/cases.txt`.
 * `oracle/` contains the three transform oracles, per-fixture overrides, and
@@ -152,7 +154,7 @@ fixture, regenerate or splice its oracle sections, run `--write-expected`,
 and write the note for any new row that is not `AGREE`.
 
 The same script checks the headers that AST writes.  `testfitsaxes` writes
-about a thousand FrameSets as FITS-WCS headers.  Given a directory, it saves
+nearly two thousand FrameSets as FITS-WCS headers.  Given a directory, it saves
 each header there, with any look-up tables in a `.tab` file beside it, and the
 world coordinates that they should give in `headers.oracle`:
 

@@ -22,6 +22,9 @@
 *         cases, the values of keywords in the header are also checked.
 *       - Images from two real slit spectrometers, and the example files that
 *         describe an array with fewer pixel axes than world axes.
+*       - Images of the Sun from several telescopes, and maps of Mars written
+*         by other software, in every coordinate system that each header
+*         describes.
 *       - Axes on which the change in value from one pixel to the next is not
 *         much larger than the rounding error in the value.
 *       - Spectral axes that are linear in the quantity described or in
@@ -651,6 +654,49 @@ static void testexamples( void ) {
       } else {
          astClearStatus;
          fail( test, "the file cannot be read" );
+      }
+      astEnd;
+   }
+}
+
+/* The headers of real images of the Sun, and of maps of Mars as written by GDAL
+   and astropy. Every description in a header is checked, with the others as the
+   alternate ones: some of these images also give the RA and Dec. */
+static void testsolar( void ) {
+   static const char *const files[] = {
+      "solar-aditya-suit", "solar-dkist-visp", "solar-kcor", "solar-punch",
+      "solar-sdo-hmi", "solar-sdo-hmi-cea", "solar-solo-eui",
+      "solar-stereo-hi1", "mars-astropy", "mars-gdal" };
+   const char *srcdir = getenv( "srcdir" ) ? getenv( "srcdir" ) : ".";
+
+   for( int i = 0; i < (int)( sizeof( files )/sizeof( *files ) ); i++ ) {
+      char keyword[ 20 ], test[ 60 ];
+      int dim[ MXAX ] = { 0 };
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, "SourceFile=%s/fixtures/"
+                                     "wcsconv/inputs/%s.head", srcdir,
+                                     files[ i ] );
+      for( int j = 0; j < MXAX; j++ ) {
+         snprintf( keyword, sizeof( keyword ), "NAXIS%d", j + 1 );
+         astClear( fc, "Card" );
+         if( !astGetFitsI( fc, keyword, dim + j ) ) break;
+      }
+      astClear( fc, "Card" );
+      AstFrameSet *fs = (AstFrameSet *) astRead( fc );
+      if( fs ) {
+         int base = astGetI( fs, "Base" );
+         int current = astGetI( fs, "Current" );
+         int nframe = astGetI( fs, "Nframe" );
+         for( int j = 1; j <= nframe; j++ ) {
+            if( j == base ) continue;
+            snprintf( test, sizeof( test ), "%s%s", files[ i ],
+                      j == current ? "" : "-alternate" );
+            astSetI( fs, "Current", j );
+            checkwrite( test, fs, dim, 0, TOL, PIXTOL );
+         }
+      } else {
+         astClearStatus;
+         fail( files[ i ], "the file cannot be read" );
       }
       astEnd;
    }
@@ -1897,6 +1943,7 @@ int main( int argc, char **argv ) {
    testslices();
    testslits();
    testexamples();
+   testsolar();
    testkeywords();
    testsmall();
    testspectra();

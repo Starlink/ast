@@ -286,6 +286,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
   Each case is a FrameSet that is written to a header, which must give the original coordinates when it is read back.
   It covers images, slits and spectra that are slices through a cube, with axes that are aligned with the pixel axes or tilted, that are constant, or that have a single pixel, two real slit spectrometers, and the fixtures `ifu.head`, `degen1.ast` and `degen-wcsaxes.head`.
+  It covers the headers of eight real images of the Sun and two maps of Mars (`solar-*.head` and `mars-*.head`), in every coordinate system that each one describes.
   For some of these it also checks the values of the keywords.
   It covers axes on which the change in value from one pixel to the next is close to the rounding error in the value.
   It covers spectral axes in every system, linear in frequency, in wavelength in air or in vacuum, in velocity or in a logarithm, at radio, visible and X-ray frequencies.
@@ -632,6 +633,7 @@ work (SIMD kernels, refactors) can be checked for unintended changes.  See
   `simplify/*.map` and `*.simp` native dumps), `headers.oracle` (the
   `*.head` FITS headers) and `framesets.oracle` (the `*.ast` FrameSet dumps).
   Headers and FrameSet dumps are sampled over their pixel grid.
+  The headers include real images of the Sun and maps of Mars, whose origins are given in `wcsconv/cases.txt`; the oracle holds the coordinates of the primary description, and `wcsdiff` compares them with wcslib.
   Simplify dumps take inputs of either sign with magnitudes spread logarithmically from 1e-3 to 1e3, unless `oracle/transform_oracle_domains.txt` gives the fixture the range it is defined over (numbers, or `lon`/`lat` for angles); a `.simp` is sampled where its `.map` is.
 - `check_transform_oracle` (the ctest gate) reads an oracle file as its sole
   manifest, reloads each named fixture, re-transforms the recorded inputs and
@@ -755,7 +757,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   are fixed.  The README lists what the reader still does not do as the
   document says, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1109 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1119 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

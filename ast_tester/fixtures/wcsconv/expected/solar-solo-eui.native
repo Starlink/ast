@@ -1,0 +1,355 @@
+                                                                                
+COMMENT AST ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ AST
+COMMENT AST                  WCS information in AST format                   AST
+COMMENT AST                See http://www.starlink.ac.uk/ast/                AST
+COMMENT AST            Beginning of AST data for FrameSet object             AST
+COMMENT AST ................................................................ AST
+BEGAST_A= 'FrameSet'           / Set of inter-related coordinate systems        
+NFRAME_A=                    2 / Number of Frames in FrameSet                   
+BASE_A  =                    1 / Index of base Frame                            
+CURRNT_A=                    2 / Index of current Frame                         
+LNK2_A  =                    1 / Node 2 is derived from node 1                  
+FRM1_A  = '        '           / Frame number 1                                 
+BEGAST_B= 'Frame   '           / Coordinate system description                  
+TITLE_A = 'Pixel Coordinates'  / Title of coordinate system                     
+NAXES_A =                    2 / Number of coordinate axes                      
+DOMAIN_A= 'GRID    '           / Coordinate system domain                       
+AX1_A   = '        '           / Axis number 1                                  
+BEGAST_C= 'Axis    '           / Coordinate axis                                
+LABEL_A = 'Pixel axis 1'       / Axis Label                                     
+ENDAST_A= 'Axis    '           / End of object definition                       
+AX2_A   = '        '           / Axis number 2                                  
+BEGAST_D= 'Axis    '           / Coordinate axis                                
+LABEL_B = 'Pixel axis 2'       / Axis Label                                     
+ENDAST_B= 'Axis    '           / End of object definition                       
+ENDAST_C= 'Frame   '           / End of object definition                       
+FRM2_A  = '        '           / Frame number 2                                 
+BEGAST_E= 'SkyFrame'           / Description of celestial coordinate system     
+IDENT_A = '" "     '           / Permanent Object identification string         
+ISA_A   = 'Object  '           / AST Object                                     
+NAXES_B =                    2 / Number of coordinate axes                      
+EPOCH_A =   2020.8052634670689 / Julian epoch of observation                    
+SYSTEM_A= 'HPC     '           / Coordinate system type                         
+AX1_B   = '        '           / Axis number 1                                  
+BEGAST_F= 'SkyAxis '           / Celestial coordinate axis                      
+ENDAST_D= 'SkyAxis '           / End of object definition                       
+AX2_B   = '        '           / Axis number 2                                  
+BEGAST_G= 'SkyAxis '           / Celestial coordinate axis                      
+ENDAST_E= 'SkyAxis '           / End of object definition                       
+ISA_B   = 'Frame   '           / Coordinate system description                  
+PROJ_A  = 'gnomonic'           / Description of sky projection                  
+SREFIS_A= 'Ignored '           / Not rotated (ref. pos. is ignored)             
+SREF1_A = 0.00053447191694061438 / Ref. pos. Tx 110.24                          
+SREF2_A = 0.00054227805528908341 / Ref. pos. Ty 111.85                          
+SOLON_A =   2.1861554559400211 / Stonyhurst longitude of observer [rad]         
+SOLAT_A = -0.11654086875726925 / Heliographic latitude of observer [rad]        
+SODIST_A=   147330643266.35269 / Distance from Sun to observer [m]              
+SUNRAD_A=          695700000.0 / Radius of the Sun [m]                          
+ENDAST_F= 'SkyFrame'           / End of object definition                       
+MAP2_A  = '        '           / Mapping between nodes 1 and 2                  
+BEGAST_H= 'CmpMap  '           / Compound Mapping                               
+NIN_A   =                    2 / Number of input coordinates                    
+ISSIMP_A=                    1 / Mapping has been simplified                    
+ISA_C   = 'Mapping '           / Mapping between coordinate systems             
+MAPA_A  = '        '           / First component Mapping                        
+BEGAST_I= 'ShiftMap'           / Shift each coordinate axis                     
+NIN_B   =                    2 / Number of input coordinates                    
+ISSIMP_B=                    1 / Mapping has been simplified                    
+ISA_D   = 'Mapping '           / Mapping between coordinate systems             
+SFT1_A  =               -384.5 / Shift for axis 1                               
+SFT2_A  =               -384.5 / Shift for axis 2                               
+ENDAST_G= 'ShiftMap'           / End of object definition                       
+MAPB_A  = '        '           / Second component Mapping                       
+BEGAST_J= 'CmpMap  '           / Compound Mapping                               
+NIN_C   =                    2 / Number of input coordinates                    
+ISA_E   = 'Mapping '           / Mapping between coordinate systems             
+MAPA_B  = '        '           / First component Mapping                        
+BEGAST_K= 'MatrixMap'          / Matrix transformation                          
+NIN_D   =                    2 / Number of input coordinates                    
+ISA_F   = 'Mapping '           / Mapping between coordinate systems             
+M0_A    = 8.6004840137391905E-5 / Forward matrix value                          
+M1_A    = -1.1549896316979688E-6 / Forward matrix value                         
+M2_A    = 1.1525037670171386E-6 / Forward matrix value                          
+M3_A    = 8.6190346164006734E-5 / Forward matrix value                          
+IM0_A   =   11625.165031624354 / Inverse matrix value                           
+IM1_A   =   155.78247072769082 / Inverse matrix value                           
+IM2_A   =  -155.44718274652936 / Inverse matrix value                           
+IM3_A   =   11600.144385232532 / Inverse matrix value                           
+FORM_A  = 'Full    '           / Matrix storage form                            
+ENDAST_H= 'MatrixMap'          / End of object definition                       
+MAPB_B  = '        '           / Second component Mapping                       
+BEGAST_L= 'CmpMap  '           / Compound Mapping                               
+NIN_E   =                    2 / Number of input coordinates                    
+ISA_G   = 'Mapping '           / Mapping between coordinate systems             
+INVA_A  =                    1 / First Mapping used in inverse direction        
+MAPA_C  = '        '           / First component Mapping                        
+BEGAST_M= 'WcsMap  '           / FITS-WCS sky projection                        
+NIN_F   =                    2 / Number of input coordinates                    
+INVERT_A=                    1 / Mapping inverted                               
+ISA_H   = 'Mapping '           / Mapping between coordinate systems             
+TYPE_A  = 'TAN     '           / Gnomonic projection                            
+PV1_3_A =                180.0 / Projection parameter 3 for axis 1              
+ENDAST_I= 'WcsMap  '           / End of object definition                       
+MAPB_C  = '        '           / Second component Mapping                       
+BEGAST_N= 'CmpMap  '           / Compound Mapping                               
+NIN_G   =                    2 / Number of input coordinates                    
+ISA_I   = 'Mapping '           / Mapping between coordinate systems             
+INVA_B  =                    1 / First Mapping used in inverse direction        
+MAPA_D  = '        '           / First component Mapping                        
+BEGAST_O= 'SphMap  '           / Cartesian to Spherical mapping                 
+NIN_H   =                    3 / Number of input coordinates                    
+NOUT_A  =                    2 / Number of output coordinates                   
+INVERT_B=                    1 / Mapping inverted                               
+ISA_J   = 'Mapping '           / Mapping between coordinate systems             
+UNTRD_A =                    1 / All input vectors have unit length             
+PLRLG_A =                  0.0 / Polar longitude (rad.s)                        
+ENDAST_J= 'SphMap  '           / End of object definition                       
+MAPB_D  = '        '           / Second component Mapping                       
+BEGAST_P= 'CmpMap  '           / Compound Mapping                               
+NIN_I   =                    3 / Number of input coordinates                    
+NOUT_B  =                    2 / Number of output coordinates                   
+ISA_K   = 'Mapping '           / Mapping between coordinate systems             
+MAPA_E  = '        '           / First component Mapping                        
+BEGAST_Q= 'MatrixMap'          / Matrix transformation                          
+NIN_J   =                    3 / Number of input coordinates                    
+ISA_L   = 'Mapping '           / Mapping between coordinate systems             
+M0_B    = 0.00054227795125794489 / Forward matrix value                         
+M1_B    = -5.3447189149432033E-4 / Forward matrix value                         
+M2_B    =  0.99999971013716837 / Forward matrix value                           
+M3_B    = 2.8983236372128751E-7 / Forward matrix value                          
+M4_A    =  0.99999985716988837 / Forward matrix value                           
+M5_A    = 0.00053447181290945309 / Forward matrix value                         
+M6_A    = -0.99999985296725891 / Forward matrix value                           
+M7_A    =                  0.0 / Forward matrix value                           
+M8_A    = 0.00054227802871157618 / Forward matrix value                         
+IM0_B   = 0.00054227795125794489 / Inverse matrix value                         
+IM1_B   = 2.8983236372128751E-7 / Inverse matrix value                          
+IM2_B   = -0.99999985296725891 / Inverse matrix value                           
+IM3_B   = -5.3447189149432033E-4 / Inverse matrix value                         
+IM4_A   =  0.99999985716988837 / Inverse matrix value                           
+IM5_A   =                  0.0 / Inverse matrix value                           
+IM6_A   =  0.99999971013716837 / Inverse matrix value                           
+IM7_A   = 0.00053447181290945309 / Inverse matrix value                         
+IM8_A   = 0.00054227802871157618 / Inverse matrix value                         
+FORM_B  = 'Full    '           / Matrix storage form                            
+ENDAST_K= 'MatrixMap'          / End of object definition                       
+MAPB_E  = '        '           / Second component Mapping                       
+BEGAST_R= 'SphMap  '           / Cartesian to Spherical mapping                 
+NIN_K   =                    3 / Number of input coordinates                    
+NOUT_C  =                    2 / Number of output coordinates                   
+ISA_M   = 'Mapping '           / Mapping between coordinate systems             
+UNTRD_B =                    1 / All input vectors have unit length             
+PLRLG_B = 0.00053447191694061438 / Polar longitude (rad.s)                      
+ENDAST_L= 'SphMap  '           / End of object definition                       
+ENDAST_M= 'CmpMap  '           / End of object definition                       
+ENDAST_N= 'CmpMap  '           / End of object definition                       
+ENDAST_O= 'CmpMap  '           / End of object definition                       
+ENDAST_P= 'CmpMap  '           / End of object definition                       
+ENDAST_Q= 'CmpMap  '           / End of object definition                       
+ENDAST_R= 'FrameSet'           / End of object definition                       
+COMMENT AST ................................................................ AST
+COMMENT AST               End of AST data for FrameSet object                AST
+COMMENT AST ---------------------------------------------------------------- AST
+SIMPLE  =                    T / file conforms to basic FITS standards          
+BITPIX  =                   16 / number of bits per data pixel, rounded up      
+NAXIS   =                    2 / number of axes in data cube                    
+NAXIS1  =                  768 / length of data axis 1                          
+NAXIS2  =                  768 / length of data axis 2                          
+EXTEND  =                    F / F = no extensions T = extension(s)             
+BSCALE  =                    1 / ratio of physical to array value at 0 offset   
+BZERO   =                32768 / physical value for the array value 0           
+LONGSTRN= 'OGIP 1.0'           / The OGIP long string convention may be used    
+COMMENT --------- General Description: -----------------------------------------
+FILENAME= 'solo_L1_eui-fsi304-image_20201021T145510206_V03.fits' / FITS filename
+DATE    = '2021-06-25T14:45:58.407' / [UTC] FITS file creation date             
+FILE_RAW= 'BatchRequest.PktTmRaw.SOL.0.2020.295.15.15.01.857.eJeU@2020.295.15.&'
+CONTINUE  '15.03.463.1.xml&'                                                    
+CONTINUE  '        '           / raw filename                                   
+PARENT  = 'solo_L0_eui-fsi###-image_0656607273e84f_V00.fits' / source file curre
+APID    =                  924 / APID number of associated TM                   
+DATE-BEG= '2020-10-21T14:55:10.206' / [UTC] start time of observation           
+DATE-AVG= '2020-10-21T14:55:13.206' / [UTC] average time of observation         
+TIMESYS = 'UTC     '           / system used for time keywords                  
+OBT_BEG =   656607273.90745544 / start acquisition time in OBT                  
+LEVEL   = 'L1      '           / data processing level                          
+ORIGIN  = 'Royal Observatory of Belgium' / file generation location             
+CREATOR = '/home/eui/pipeline/level0_to_level1_release.py --inputL0 &'          
+CONTINUE  '/home/eui/pipeline/new_release/xab.txt --outputReleaseList &'        
+CONTINUE  '/home/eui/pipeline/new_release/output_xab.txt --configFile &'        
+CONTINUE  '/home/eui/config/config.ini -od &'                                   
+CONTINUE  '/data/solo-eui/internal/releases/20210623_release_3.0/&'             
+CONTINUE  '        '           / fits creation software                         
+VERS_SW = '877     '           / version of SW that provided FITS file          
+VERSION = '03      '           / incremental version number                     
+IMGTYPE = 'solar image'        / type of image; solar, calib., engineering      
+JOBID   = '20210625T140739.584Z_01f' / unique pipeline job ID                   
+COMPLETE= 'C       '           / C or I for complete/incomplete                 
+COMMENT --------- Instrument and Observation Configuration: --------------------
+OBSRVTRY= 'Solar Orbiter'      / satellite name                                 
+TELESCOP= 'SOLO/EUI/FSI'       / telescope/Sensor name                          
+INSTRUME= 'EUI     '           / instrument name                                
+DETECTOR= 'FSI     '           / instrument subunit or sensor                   
+DOORINT = 'open    '           / internal door position                         
+DOOREXT = 'open    '           / external HS Door 2 FSI @-76.08 s               
+XPOSURE =                  6.0 / [s] total effective exposure time              
+FILTER  = 'Magnesium_304_n4'   / physical filter during acquisition             
+FILTPOS =                    0 / (0-199) filter wheel position determ. from tm5 
+WAVELNTH=                  304 / [Angstrom] characteristic wavelength observatio
+WAVEMIN =                  250 / [Angstrom] min wavelength resp. > 0.05 of max  
+WAVEMAX =                  350 / [Angstrom] max wavelength resp. > 0.05 of max  
+WAVEUNIT= 'Angstrom'                                                            
+SOOPNAME= 'not defined'        / name of the SOOP Campaign that the data belong 
+SOOPTYPE= '000     '           / campaign ID(s) that the data belong to         
+OBS_MODE= 'GENERIC_CALIB'      / observation mode                               
+OBS_TYPE= '2ZpG    '           / encoded version of OBS_MODE                    
+OBS_ID  = 'SEUI_021A_000_000_2ZpG_11K' / unique ID of the individual observation
+TARGET  = 'not defined'        / type of target from planning                   
+COMMENT --------- Description of Data Content: ---------------------------------
+BTYPE   = 'Intensity'          / type of data                                   
+BUNIT   = 'DN      '           / units of physical value, after BSCALE, BZERO   
+UCD     = 'phot.count;em.UV.10-50nm' / Unified Content Descriptor               
+BLANK   =                32767 / value undefined pixels before BSCALE,BZERO     
+COMMENT --------- Image Relative to Detector and Electronics: ------------------
+PXBEG1  =                    1 / first read-out pixel in dimension 1            
+PXEND1  =                 3072 / last read-out pixel in dimension 1             
+PXBEG2  =                    1 / first read-out pixel in dimension 2            
+PXEND2  =                 3072 / last read-out pixel in dimension 2             
+NBIN1   =                    4 / on-board binning factor in dim 1               
+NBIN2   =                    4 / on-board binning factor in dim 1               
+NBIN    =                   16 / total binning factor                           
+COMMENT --------- World Coordinate System Attitude: ----------------------------
+CROTA   =  0.76774341357167575 / [deg] rotation angle                           
+ATT_SKD = 'v107_20210623_001+flown' / attitude SKD version, +flown/+predicted   
+COMMENT --------- Front End Electronics: ---------------------------------------
+DETGAINL=                0.875 / commanded low gain value                       
+DETGAINH=                  3.0 / commanded high-gain value                      
+GAINCOMB= 'combined'           / commanded low/high gain combination            
+READOUTM=                    4 / commanded FEE readout mode                     
+DOWNLOAM=                    0 / commanded FEE download mode                    
+GAINTHRE=                15600 / commanded threshold value for H/L gain         
+LEDSTATE= 'all off '           / LED control for current telescope              
+COMMENT --------- Temperature: -------------------------------------------------
+TEMPINT =     211.159425070688 / [K] internal APS detector temperature          
+TEMP1DET=   211.34792648444861 / [K] last measured APS det. T before date-avg   
+TEMP2DET=     211.159425070688 / [K] earliest measured APS det. T after date-avg
+TTEMP1  = '2020-10-21T14:55:00.902583' / [UTC] time TEMP1DET measurement        
+TTEMP2  = '2020-10-21T14:56:00.901291' / [UTC] time TEMP2DET measurement        
+COMMENT --------- Telemetry Header: --------------------------------------------
+ALU     =                21131 / CEB ALU register                               
+ALU2    =                    1 / CEB ALU2 register                              
+DETREG20=                   85 / REG20_VDAC_CLIPP                               
+DETREG21=                   87 / REG21_VDAC_OFFSETP                             
+DETREG22=                   63 / REG22_VDAC_CMREF                               
+DETREG23=                   39 / REG23_VDAC_OFFSETN                             
+DETREG24=                   41 / REG24_VDAC_CLIPN                               
+DETREG25=                   35 / REG25_VDAC_CMREF_LV                            
+DETREG26=                  137 / REG26_IDAC_CDSSTAGE2_3                         
+DETREG27=                  136 / REG27_IDAC_CDSSTAGE1_COMPA                     
+DETREG28=                  136 / REG28_IDAC_INVBUFFER_REFBU                     
+DETREG29=                  136 / REG29_IDAC_COLBUFFER_COLBU                     
+DETREG2A=                    8 / REG2A_IDAC_COLPC_COLGAINST                     
+DETREG2B=                  136 / REG2B_IDAC_OUTPUTDRIVER_CO                     
+DETREG2C=                    0 / REG2C_VDAC_BLACKSUN_EVEN                       
+DETREG2D=                  136 / REG2D_IDAC_ABS_REBUFF_TEMP                     
+DETREG2E=                  255 / REG2E_COLGAIN_EVEN_FF_MID                      
+DETREG2F=                  240 / REG2F_COLGAIN_EVEN_FF_LOW                      
+DETREG30=                    0 / REG30_COLGAIN_EVEN_FB_MID                      
+DETREG31=                   15 / REG31_COLGAIN_EVEN_FB_LOW                      
+DETREG32=                    0 / REG32_COLGAIN_EVEN_FB_HIGH                     
+DETREG33=                  127 / REG33_COLGAIN_ODD_FF_MID                       
+DETREG34=                    0 / REG34_COLGAIN_ODD_FF_LOW                       
+DETREG35=                    0 / REG35_COLGAIN_ODD_FB_MID                       
+DETREG36=                  255 / REG36_COLGAIN_ODD_FB_LOW                       
+DETREG37=                    0 / REG37_COLGAIN_VDAC_SIGCLAM                     
+DETREG38=                   61 / REG38_CDS_EN_SAMPLE_CLOCK_                     
+DETREG39=                    0 / REG39_MBS_PIXCOL_ADDR_LOW                      
+DETREG3A=                    0 / REG3A_MBS_PIXCOL_ADDR_HIGH                     
+DETREG3B=                    0 / REG3B_MBS_MUXBUS_SR_EOSX_S                     
+DETREG3C=                    0 / REG3C_VDAC_SIGC_LAMP_BLACK                     
+DETREG3D=                    0 / REG3D_XWIN_ADDRESS                             
+DETREG3E=                   65 / REG3E_VDAC_BUSCLAMPHIGH                        
+DETREG3F=                   65 / REG3F_VDAC_BUSCLAMPLOW                         
+DOORPOS =                   34 / Door position (raw) = open                     
+FILCPOS =                    1 / filter wheel commanded position                
+COMMENT --------- CEB Pixel Preprocessing: -------------------------------------
+GAOFSTAT= 'none    '           / status of the CEB gain and offset correction   
+BADPXREM= 'off     '           / commanded bad pixel removal on or off          
+BADPXDEF=                 4000 / commanded bad pixel default @-8.30 s           
+CRREM   = 'off     '           / cosmic ray removal on or off                   
+CRREMLIM=                 1024 / [1 G. sigma DN] cosmic ray limit @-8.30 s      
+GAINHG  =                    0 / global gain corr. high gain @PT-0.0 d          
+GAINLG  =                    0 / global gain corr. how gain  @PT-0.0 d          
+OFFSETHG=                    0 / [DN] global offset corr. high gain @PT-0.0 d   
+OFFSETLG=                    0 / [DN] global offset corr. low gain @PT-0.0 d    
+COMMENT --------- Data Routing: ------------------------------------------------
+PRIORITY=                    0 / priority # of image/histogram when downloaded  
+SCITABID=                   28 / exposure identifier in sec. science table      
+SCITABNR=                    2 / sequential number of SCITABID                  
+COMMENT --------- Onboard Processing: ------------------------------------------
+RECSTATE= 'on      '           / recoding on or off                             
+RECNRBIT=                    8 / bit depth recoding output (sqrt)               
+RECLOW  =                    0 / rec. threshold low (clipped 0)                 
+RECHIGH =                32767 / rec. threshold high(clipped 2^RECNRBIT-1)      
+COMBITPP=                    3 / WICOM compression bpp ( COMBITPP*0.04=bpp)     
+COMSPLMD= 'provided by user'   / WICOM compression splitb3 mode                 
+COMSPLVL=                    5 / WICOM compression splitb3 value                
+COMWEIMD= 'off     '           / WICOM compression weighting mode               
+COMWEIVL= '128,128,128,128,128,128,128,128,128,128' / WICOM sub-band coefficient
+COMSIZE =                 8944 / number of bytes onboard compressed image       
+COMSTRIP= 'off     '           / compression type: off=whole image; on=strip    
+COMPRESS= 'Lossy-extreme'      / data compression quality (None/Lossless/Lossy) 
+COMP_RAT=   1978.3899821109119 / compression ratio: uncompressed/compressed size
+COMMENT --------- Derived Image Properties: ------------------------------------
+EUXCEN  =   378.20238016483682 / [pixel] axis 1 location of solar center in L1  
+EUYCEN  =   378.29275761745907 / [pixel] axis 2 location of solar center in L1  
+DATAMIN =                    0 / minimum valid physical value                   
+DATAMAX =                 3486 / maximum valid physical value                   
+DATAMEAN=   70.922124226888016 / [DN] average pixel value across the image      
+COMMENT --------- Solar Ephemeris: ---------------------------------------------
+RSUN_ARC=   973.99261829121417 / [arcsec] apparent photospheric solar radius    
+RSUN_OBS=   973.99261829121417 / [arcsec] apparent photospheric solar radius    
+RSUN_REF=            695700000 / [m] assumed physical solar radius              
+SOLAR_B0=  -6.6772999205795633 / [deg] s/c tilt of solar North pole             
+SOLAR_P0=   -19.82012802686048 / [deg] s/c celestial North to solar North angle 
+SOLAR_EP=    1.490205110810511 / [deg] s/c ecliptic North to solar North angle  
+CAR_ROT =   2236.2609927778458 / carrington rotation number                     
+HGLT_OBS=  -6.6772999205795633 / [deg] s/c Heliographic latitude (B0 angle)     
+HGLN_OBS=    125.2574809848614 / [deg] s/c Heliographic longitude               
+CRLT_OBS=  -6.6772999205795633 / [deg] s/c Carrington latitude (B0 angle)       
+CRLN_OBS=   266.04259997534422 / [deg] s/c Carrington longitude (L0 angle)      
+DSUN_OBS=   147330643266.35269 / [m] s/c distance from Sun                      
+DSUN_AU =  0.98484452069378736 / [AU] s/c distance from Sun                     
+HEEX_OBS=  -85695782465.790421 / [m] s/c Heliocentric Earth Ecliptic X          
+HEEY_OBS=    119839007050.6942 / [m] s/c Heliocentric Earth Ecliptic Y          
+HEEZ_OBS=    1078750182.796005 / [m] s/c Heliocentric Earth Ecliptic Z          
+HCIX_OBS=   30146800120.735691 / [m] s/c Heliocentric Inertial X                
+HCIY_OBS=   143192216415.61029 / [m] s/c Heliocentric Inertial Y                
+HCIZ_OBS=  -17131200942.803471 / [m] s/c Heliocentric Inertial Z                
+HCIX_VOB=  -24672.555200036011 / [m/s] s/c Heliocentric Inertial X Velocity     
+HCIY_VOB=   3682.9535360613172 / [m/s] s/c Heliocentric Inertial Y Velocity     
+HCIZ_VOB=   290.61701566781198 / [m/s] s/c Heliocentric Inertial Z Velocity     
+HAEX_OBS=  -132369235325.63319 / [m] s/c Heliocentric Aries Ecliptic X          
+HAEY_OBS=   64680258288.346069 / [m] s/c Heliocentric Aries Ecliptic Y          
+HAEZ_OBS=   1080820215.0485029 / [m] s/c Heliocentric Aries Ecliptic Z          
+HEQX_OBS=  -84469990436.749069 / [m] s/c Heliocentric Earth Equatorial X        
+HEQY_OBS=    119489167354.8279 / [m] s/c Heliocentric Earth Equatorial Y        
+HEQZ_OBS=  -17131200942.803471 / [m] s/c Heliocentric Earth Equatorial Z        
+GSEX_OBS=   234594200895.71149 / [m] s/c Geocentric Solar Ecliptic X            
+GSEY_OBS=   -119839007050.6942 / [m] s/c Geocentric Solar Ecliptic Y            
+GSEZ_OBS=   1078750182.7960019 / [m] s/c Geocentric Solar Ecliptic Z            
+OBS_VR  =   24947.560333870151 / [m/s] Radial velocity of S/C relative to Sun   
+EAR_TDEL=   5.2295350390980957 / [s] Time(Sun to Earth) - Time(Sun to S/C)      
+SUN_TIME=   491.44212716102658 / [s] Time(Sun to S/C)                           
+DATE_EAR= '2020-10-21T14:55:18.436' / [UTC] start time of observation Earth     
+DATE_SUN= '2020-10-21T14:47:01.764' / [UTC] start time of observation Sun       
+COMMENT --------- Parameters Closing Metadata: ---------------------------------
+INFO_URL= 'http://sidc.be/EUI/data' / Link to additional information            
+CHECKSUM= 'NZLZPZLZNZLZNZLZ'   / HDU checksum updated 2021-06-25T14:45:58       
+DATASUM = '4177122843'         / data unit checksum updated 2021-06-25T14:45:58 
+HISTORY created by /home/eui/pipeline/telemetry_parser.py --databaseExternal --w
+HISTORY orkingDirectory /tmp/telemetry_parser --configFile /home/eui/config/conf
+HISTORY ig.ini --outputDirectory /data/solo-eui/internal/L0/ --atROB            
+HISTORY created by /home/eui/pipeline/level0_to_level1_release.py --inputL0 /hom
+HISTORY e/eui/pipeline/new_release/xab.txt --outputReleaseList /home/eui/pipelin
+HISTORY e/new_release/output_xab.txt --configFile /home/eui/config/config.ini -o
+HISTORY d /data/solo-eui/internal/releases/20210623_release_3.0/                

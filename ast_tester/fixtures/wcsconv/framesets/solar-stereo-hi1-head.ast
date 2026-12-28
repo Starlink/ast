@@ -1,0 +1,299 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Helioprojective-Cartesian coordinates; epoch J2011.6906; zenithal perspective projection" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SKY" 	# Coordinate system domain
+#   Epoch = 2011.6906016993216 	# Julian epoch of observation
+#   Lbl1 = "Helioprojective longitude" 	# Label for axis 1
+#   Lbl2 = "Helioprojective latitude" 	# Label for axis 2
+#   System = "HPC" 	# Coordinate system type
+#   Uni1 = "arcseconds" 	# Units for axis 1
+#   Uni2 = "arcseconds" 	# Units for axis 2
+#   Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#   Top2 = 1.5707963267948966 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    Nframe = 3 	# Number of Frames in FrameSet
+    Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Lnk3 = 1 	# Node 3 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+          Title = "Pixel Coordinates" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Pixel axis 1" 	# Label for axis 1
+#         Lbl2 = "Pixel axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 1" 	# Axis Label
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 2" 	# Axis Label
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SkyFrame 	# Description of celestial coordinate system
+          Ident = " " 	# Permanent Object identification string
+       IsA Object 	# AST Object
+#         Title = "Helioprojective-Cartesian coordinates; epoch J2011.6906; zenithal perspective projection" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+#         Domain = "SKY" 	# Coordinate system domain
+          Epoch = 2011.6906016993216 	# Julian epoch of observation
+#         Lbl1 = "Helioprojective longitude" 	# Label for axis 1
+#         Lbl2 = "Helioprojective latitude" 	# Label for axis 2
+          System = "HPC" 	# Coordinate system type
+#         Uni1 = "arcseconds" 	# Units for axis 1
+#         Uni2 = "arcseconds" 	# Units for axis 2
+#         Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#         Top2 = 1.5707963267948966 	# Highest legal axis value
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+          Proj = "zenithal perspective" 	# Description of sky projection
+#         SkyTol = 0.001 	# Smallest significant separation [arc-sec]
+          SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
+          SRef1 = -0.93329630807955621 	# Ref. pos. Tx -192506.18
+          SRef2 = 0.098096650139940372 	# Ref. pos. Ty 20233.89
+          SOLon = 1.7971562251367752 	# Stonyhurst longitude of observer [rad]
+          SOLat = -0.033670055163827858 	# Heliographic latitude of observer [rad]
+          SODist = 144533249018 	# Distance from Sun to observer [m]
+       End SkyFrame
+    Frm3 = 	# Frame number 3
+       Begin SkyFrame 	# Description of celestial coordinate system
+          Ident = "A" 	# Permanent Object identification string
+       IsA Object 	# AST Object
+#         Title = "ICRS coordinates; zenithal perspective projection" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+#         Domain = "SKY" 	# Coordinate system domain
+          Epoch = 2011.6906016993216 	# Julian epoch of observation
+#         Lbl1 = "Right ascension" 	# Label for axis 1
+#         Lbl2 = "Declination" 	# Label for axis 2
+          System = "ICRS" 	# Coordinate system type
+#         Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#         Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#         Dir1 = 0 	# Plot axis 1 in reverse direction
+#         Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#         Top2 = 1.5707963267948966 	# Highest legal axis value
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+          Proj = "zenithal perspective" 	# Description of sky projection
+#         SkyTol = 0.001 	# Smallest significant separation [arc-sec]
+          SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
+          SRef1 = -0.58716518118962868 	# Ref. pos. RA -2:14:34.1
+          SRef2 = -0.23511903437362427 	# Ref. pos. Dec -13:28:17
+          SOLon = 1.7971562251367752 	# Stonyhurst longitude of observer [rad]
+          SOLat = -0.033670055163827858 	# Heliographic latitude of observer [rad]
+          SODist = 144533249018 	# Distance from Sun to observer [m]
+       End SkyFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin ShiftMap 	# Shift each coordinate axis
+                Nin = 2 	# Number of input coordinates
+                IsSimp = 1 	# Mapping has been simplified
+             IsA Mapping 	# Mapping between coordinate systems
+                Sft1 = -128.5 	# Shift for axis 1
+                Sft2 = -128.5 	# Shift for axis 2
+             End ShiftMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = 0.0050198661534457348 	# Forward matrix value
+                      M1 = 0.00036619467777789883 	# Forward matrix value
+                      M2 = -0.00036619467777789883 	# Forward matrix value
+                      M3 = 0.0050198661534457348 	# Forward matrix value
+                      IM0 = 198.15400824959198 	# Inverse matrix value
+                      IM1 = -14.455154974909002 	# Inverse matrix value
+                      IM2 = 14.455154974909002 	# Inverse matrix value
+                      IM3 = 198.15400824959195 	# Inverse matrix value
+                      Form = "Full" 	# Matrix storage form
+                   End MatrixMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      InvA = 1 	# First Mapping used in inverse direction
+                      MapA = 	# First component Mapping
+                         Begin WcsMap 	# FITS-WCS sky projection
+                            Nin = 2 	# Number of input coordinates
+                            Invert = 1 	# Mapping inverted
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Type = "AZP" 	# Zenithal perspective projection
+                            PV1_3 = 180 	# Projection parameter 3 for axis 1
+                            PV2_1 = 0.81999999284699998 	# Projection parameter 1 for axis 2
+                         End WcsMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 2 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            InvA = 1 	# First Mapping used in inverse direction
+                            MapA = 	# First component Mapping
+                               Begin SphMap 	# Cartesian to Spherical mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  UntRd = 1 	# All input vectors have unit length
+                                  PlrLg = 0 	# Polar longitude (rad.s)
+                               End SphMap
+                            MapB = 	# Second component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# First component Mapping
+                                     Begin MatrixMap 	# Matrix transformation
+                                        Nin = 3 	# Number of input coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        M0 = 0.058292387735651957 	# Forward matrix value
+                                        M1 = 0.80358622724541218 	# Forward matrix value
+                                        M2 = 0.592326913885872 	# Forward matrix value
+                                        M3 = -0.078702749663101562 	# Forward matrix value
+                                        M4 = 0.59518835286107941 	# Forward matrix value
+                                        M5 = -0.79972289064024071 	# Forward matrix value
+                                        M6 = -0.99519238076240479 	# Forward matrix value
+                                        M7 = 0 	# Forward matrix value
+                                        M8 = 0.097939395916333979 	# Forward matrix value
+                                        IM0 = 0.058292387735651957 	# Inverse matrix value
+                                        IM1 = -0.078702749663101562 	# Inverse matrix value
+                                        IM2 = -0.99519238076240479 	# Inverse matrix value
+                                        IM3 = 0.80358622724541218 	# Inverse matrix value
+                                        IM4 = 0.59518835286107941 	# Inverse matrix value
+                                        IM5 = 0 	# Inverse matrix value
+                                        IM6 = 0.592326913885872 	# Inverse matrix value
+                                        IM7 = -0.79972289064024071 	# Inverse matrix value
+                                        IM8 = 0.097939395916333979 	# Inverse matrix value
+                                        Form = "Full" 	# Matrix storage form
+                                     End MatrixMap
+                                  MapB = 	# Second component Mapping
+                                     Begin SphMap 	# Cartesian to Spherical mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        UntRd = 1 	# All input vectors have unit length
+                                        PlrLg = -0.93329630807955621 	# Polar longitude (rad.s)
+                                     End SphMap
+                               End CmpMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+    Map3 = 	# Mapping between nodes 1 and 3
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin ShiftMap 	# Shift each coordinate axis
+                Nin = 2 	# Number of input coordinates
+                IsSimp = 1 	# Mapping has been simplified
+             IsA Mapping 	# Mapping between coordinate systems
+                Sft1 = -128.49999999999997 	# Shift for axis 1
+                Sft2 = -128.5 	# Shift for axis 2
+             End ShiftMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = -0.0047516136411099473 	# Forward matrix value
+                      M1 = -0.0016599164274655974 	# Forward matrix value
+                      M2 = -0.0016599164274655974 	# Forward matrix value
+                      M3 = 0.0047516136411099473 	# Forward matrix value
+                      IM0 = -187.56501863953633 	# Inverse matrix value
+                      IM1 = -65.523478795496032 	# Inverse matrix value
+                      IM2 = -65.523478795496032 	# Inverse matrix value
+                      IM3 = 187.56501863953633 	# Inverse matrix value
+                      Form = "Full" 	# Matrix storage form
+                   End MatrixMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      InvA = 1 	# First Mapping used in inverse direction
+                      MapA = 	# First component Mapping
+                         Begin WcsMap 	# FITS-WCS sky projection
+                            Nin = 2 	# Number of input coordinates
+                            Invert = 1 	# Mapping inverted
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Type = "AZP" 	# Zenithal perspective projection
+                            PV2_1 = 0.81999999284699998 	# Projection parameter 1 for axis 2
+                         End WcsMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 2 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            InvA = 1 	# First Mapping used in inverse direction
+                            MapA = 	# First component Mapping
+                               Begin SphMap 	# Cartesian to Spherical mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  UntRd = 1 	# All input vectors have unit length
+                                  PlrLg = 0 	# Polar longitude (rad.s)
+                               End SphMap
+                            MapB = 	# Second component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# First component Mapping
+                                     Begin MatrixMap 	# Matrix transformation
+                                        Nin = 3 	# Number of input coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        M0 = -0.19394153922589746 	# Forward matrix value
+                                        M1 = 0.554003224288247 	# Forward matrix value
+                                        M2 = 0.80960923095090509 	# Forward matrix value
+                                        M3 = 0.12905989668604434 	# Forward matrix value
+                                        M4 = 0.83251452088130351 	# Forward matrix value
+                                        M5 = -0.53876072201781866 	# Forward matrix value
+                                        M6 = -0.9724866181239088 	# Forward matrix value
+                                        M7 = 0 	# Forward matrix value
+                                        M8 = -0.23295874649800716 	# Forward matrix value
+                                        IM0 = -0.19394153922589746 	# Inverse matrix value
+                                        IM1 = 0.12905989668604434 	# Inverse matrix value
+                                        IM2 = -0.9724866181239088 	# Inverse matrix value
+                                        IM3 = 0.554003224288247 	# Inverse matrix value
+                                        IM4 = 0.83251452088130351 	# Inverse matrix value
+                                        IM5 = 0 	# Inverse matrix value
+                                        IM6 = 0.80960923095090509 	# Inverse matrix value
+                                        IM7 = -0.53876072201781866 	# Inverse matrix value
+                                        IM8 = -0.23295874649800716 	# Inverse matrix value
+                                        Form = "Full" 	# Matrix storage form
+                                     End MatrixMap
+                                  MapB = 	# Second component Mapping
+                                     Begin SphMap 	# Cartesian to Spherical mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        UntRd = 1 	# All input vectors have unit length
+                                        PlrLg = -0.58716518118962868 	# Polar longitude (rad.s)
+                                     End SphMap
+                               End CmpMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+ End FrameSet
