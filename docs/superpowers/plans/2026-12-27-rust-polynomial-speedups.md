@@ -96,9 +96,18 @@ These are the gains there at 65,536 points:
 In an earlier version of the C code, the build for the processor's own vectors was faster than the SSE2 build by 1.37 to 1.56 times on an EPYC 7702P, which has only AVX2, and by 1.51 to 1.90 times on the EPYC 9555.
 The port should gain about as much, but that is an expectation and not a measurement.
 
-The batch size is the least certain choice.
-In C on the EPYC 9555, batches of 4,000 made the ChebyMap inverse 23 per cent faster at 262,144 points but 9 per cent slower at 65,536.
-Batches of 30,000 leave smaller calls alone, but they have been timed only on the M4 Max.
+**Batches are the least certain part, and should not be applied until they have been timed on x86-64 Linux.**
+In C, batches of 4,000 were timed on two AMD processors, against no batches, for the inverse of the ChebyMap:
+
+| Processor | 65,536 points | 262,144 points |
+| --- | ---: | ---: |
+| EPYC 9555 | 0.91 | 1.23 |
+| EPYC 7702P | 0.52 | 0.70 |
+
+The cause of the losses is not known yet.
+One possibility is that glibc returns the work arrays of each batch to the kernel and has to fetch them again, which could affect the port as well.
+Batches of 30,000 have been timed only on the M4 Max.
+To leave batches out, make `inverse_batches` return the single range `0..npoint`.
 
 ## Checks
 
