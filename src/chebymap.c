@@ -267,7 +267,8 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        loop, without calling astMtrSolveVec.
 *     27-DEC-2026 (TIMJ):
 *        IterInverse and IterSteps take their work space from the caller of
-*        astIterInverse, which can use it again.
+*        astIterInverse, which can use it again, and leave a gap after each
+*        array in it.
 *class--
 */
 
@@ -344,6 +345,12 @@ static int (*parent_getniterinverse)( AstPolyMap *, int * );
    an input position, the values of the forward transformation and its
    derivatives there, and an index. */
 #define ITERSTEPS_SPACE(ncoord) ( (ncoord) + (ncoord)*( 1 + (ncoord) ) + 1 )
+
+/* The number of unused elements after each array in the work space of an
+   iterative inverse. Without them, arrays for a number of points that is a
+   power of two would start at addresses that compete for the same lines of
+   a cache. */
+#define SPACE_GAP 24
 
 /* A derivative term retains the original orders except on one axis. */
 typedef struct ChebyDerivTerm {
@@ -1703,8 +1710,8 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *        Pointer to the count of resolved positions, incremented for
 *        each position set bad.
 *     space
-*        Work space with ITERSTEPS_SPACE( ncoord ) elements for each
-*        position in the batch.
+*        Work space for ITERSTEPS_SPACE( ncoord ) arrays, each with
+*        SPACE_GAP more elements than there are positions in the batch.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -1764,7 +1771,9 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
       x = astFree( x );
       return;
    }
-   for( i = 0; i < ncoord + nvalue; i++, space += nsearch ) x[ i ] = space;
+   for( i = 0; i < ncoord + nvalue; i++, space += nsearch + SPACE_GAP ) {
+      x[ i ] = space;
+   }
    y = x + ncoord;
    index = (int *) space;
    astSetPoints( trial, x );
@@ -2001,6 +2010,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    int nvalue;
    int sing;
    int stale;
+   int stride;
    int valid;
 
 /* Initialise the pointers into the work space. */
@@ -2082,7 +2092,8 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 /* Get work space for the outputs of "jacob", the deferred Newton update of
    each position, three flags for each, and what IterSteps needs. */
    nvalue = ncoord*( 1 + ncoord );
-   *space = astGrow( *space, npoint,
+   stride = npoint + SPACE_GAP;
+   *space = astGrow( *space, stride,
                      sizeof( double )*( nvalue + 2*ncoord + 4 +
                                         ITERSTEPS_SPACE( ncoord ) ) );
 
@@ -2092,25 +2103,25 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    ptr_work = astMalloc( sizeof( *ptr_work )*nvalue );
    if( astOK ) {
       pw = *space;
-      for( icoord = 0; icoord < nvalue; icoord++, pw += npoint ) {
+      for( icoord = 0; icoord < nvalue; icoord++, pw += stride ) {
          ptr_work[ icoord ] = pw;
       }
       astSetPoints( work, ptr_work );
       scales = pw;
-      pw += (size_t) npoint*ncoord;
+      pw += (size_t) stride*ncoord;
       steps = pw;
-      pw += (size_t) npoint*ncoord;
+      pw += (size_t) stride*ncoord;
       norms = pw;
-      pw += npoint;
+      pw += stride;
 
 /* The flags say if each position has been resolved, has already been nudged
    off a singular seed, and needs a step. None has yet. */
       flags = (int *) pw;
-      pw += npoint;
+      pw += stride;
       nudged = (int *) pw;
-      pw += npoint;
+      pw += stride;
       stepping = (int *) pw;
-      pw += npoint;
+      pw += stride;
       memset( flags, 0, sizeof( int )*npoint );
       memset( nudged, 0, sizeof( int )*npoint );
       memset( stepping, 0, sizeof( int )*npoint );
