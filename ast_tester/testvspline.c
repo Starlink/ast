@@ -9,7 +9,7 @@
 *     Values and derivatives are compared with those that come from the
 *     definition of a B-spline, for all pairs of orders from one to six.
 *     Blocks of many sizes are used, and each point must have the same bits
-*     in all of them.
+*     in all of them, and in every build that the processor can run.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -270,14 +270,45 @@ static void eval_blocks( const char *test, Eval eval, const Spline *sp,
    }
 }
 
-/* Check one spline against the reference, and blocks of every size against
-   blocks of one. */
+/* The builds of the library's own function, and whether this processor can
+   run them. */
+static int always( void ) { return 1; }
+typedef struct Build {
+   const char *name;
+   int (*have)( void );
+   Eval eval;
+} Build;
+static const Build builds[] = {
+   { "any processor", always, EvalBase },
+#if VMATH_USE_AVX2
+   { "AVX2", HaveAvx2, EvalAvx2 },
+#endif
+#if VMATH_USE_AVX512
+   { "AVX-512", HaveAvx512, EvalAvx512 },
+#endif
+   { "public function", always, astVsplineEval }
+};
+#define NBUILD ( (int)( sizeof( builds )/sizeof( builds[ 0 ] ) ) )
+
+/* The build that the others are compared with. If the arithmetic is fused it
+   must be one with the instruction, so a build without it is left out. */
+static int first_build( void ) {
+   int i = 0;
+#if VSPLINE_FMA && !VMATH_HAS_FMA
+   for( i = 1; i < NBUILD - 1 && !builds[ i ].have(); i++ );
+#endif
+   return i;
+}
+
+/* Check one spline against the reference, and every build and size of block
+   against blocks of one. */
 static void check_spline( const char *test, const Spline *sp ) {
    static double x[ MXPOINT ], y[ MXPOINT ];
    static double one[ 6 ][ MXPOINT ], many[ 6 ][ MXPOINT ];
    const AstVspline *s = &sp->s;
-   char what[ 80 ];
-   int deriv, i, j, k, order;
+   char what[ 100 ];
+   int first = first_build();
+   int deriv, i, ib, j, k, order;
 
    for( order = 0; order < 2; order++ ) {
 
@@ -294,7 +325,7 @@ static void check_spline( const char *test, const Spline *sp ) {
          }
       }
 
-      eval_blocks( test, astVsplineEval, sp, x, y, 1, 1, one );
+      eval_blocks( test, builds[ first ].eval, sp, x, y, 1, 1, one );
       for( i = 0; i < MXPOINT; i++ ) {
          double want[ 6 ], limit[ 6 ];
          ref_eval( s, x[ i ], y[ i ], want, limit );
@@ -307,17 +338,21 @@ static void check_spline( const char *test, const Spline *sp ) {
          }
       }
 
-      for( k = 0; k < NSIZE; k++ ) {
-         for( deriv = 0; deriv < 2; deriv++ ) {
-            eval_blocks( test, astVsplineEval, sp, x, y, sizes[ k ], deriv,
-                         many );
-            for( j = 0; j < ( deriv ? 6 : 2 ); j++ ) {
-               for( i = 0; i < MXPOINT; i++ ) {
-                  if( !same( many[ j ][ i ], one[ j ][ i ] ) ) {
-                     snprintf( what, sizeof( what ), "orders %d and %d, "
-                               "blocks of %d, deriv=%d, %s", s->kx, s->ky,
-                               sizes[ k ], deriv, names[ j ] );
-                     fail( test, what, i, many[ j ][ i ], one[ j ][ i ] );
+      for( ib = first; ib < NBUILD; ib++ ) {
+         if( !builds[ ib ].have() ) continue;
+         for( k = 0; k < NSIZE; k++ ) {
+            for( deriv = 0; deriv < 2; deriv++ ) {
+               eval_blocks( test, builds[ ib ].eval, sp, x, y, sizes[ k ],
+                            deriv, many );
+               for( j = 0; j < ( deriv ? 6 : 2 ); j++ ) {
+                  for( i = 0; i < MXPOINT; i++ ) {
+                     if( !same( many[ j ][ i ], one[ j ][ i ] ) ) {
+                        snprintf( what, sizeof( what ), "%s, orders %d and "
+                                  "%d, blocks of %d, deriv=%d, %s",
+                                  builds[ ib ].name, s->kx, s->ky, sizes[ k ],
+                                  deriv, names[ j ] );
+                        fail( test, what, i, many[ j ][ i ], one[ j ][ i ] );
+                     }
                   }
                }
             }
@@ -325,7 +360,7 @@ static void check_spline( const char *test, const Spline *sp ) {
       }
 
 /* The code for any order must give the bits of that for cubics. */
-      if( s->kx == 4 && s->ky == 4 ) {
+      if( s->kx == 4 && s->ky == 4 && first == 0 ) {
          for( deriv = 0; deriv < 2; deriv++ ) {
             eval_blocks( test, EvalAny, sp, x, y, BLOCK, deriv, many );
             for( j = 0; j < ( deriv ? 6 : 2 ); j++ ) {
@@ -410,7 +445,13 @@ static void test_step( void ) {
 
 int main( void ) {
    static Spline sp;
-   int kx, ky;
+   int i, kx, ky;
+
+   for( i = 0; i < NBUILD; i++ ) {
+      printf( " testvspline: %s%s\n", builds[ i ].name,
+              i < first_build() ? ": does not fuse, so not compared" :
+              builds[ i ].have() ? "" : ": not on this processor" );
+   }
 
    for( kx = 1; kx <= MAXK; kx++ ) {
       for( ky = 1; ky <= MAXK; ky++ ) {

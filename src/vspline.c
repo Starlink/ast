@@ -363,8 +363,9 @@ static void EvalAny( const AstVspline *spline, int n, const double *x,
    EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
 }
 
-static void EvalCubic( const AstVspline *spline, int n, const double *x,
-                       const double *y, int deriv, double *const *out ) {
+static VMATH_INLINE void EvalCubic( const AstVspline *spline, int n,
+                                    const double *x, const double *y,
+                                    int deriv, double *const *out ) {
 /*
 *  Name:
 *     EvalCubic
@@ -378,6 +379,47 @@ static void EvalCubic( const AstVspline *spline, int n, const double *x,
       EvalKernel( spline, 4, 4, n, x, y, 0, out );
    }
 }
+
+static void EvalBase( const AstVspline *spline, int n, const double *x,
+                      const double *y, int deriv, double *const *out ) {
+/*
+*  Name:
+*     EvalBase
+
+*  Purpose:
+*     Do as astVsplineEval does, on any processor.
+*/
+   if( spline->kx == 4 && spline->ky == 4 ) {
+      EvalCubic( spline, n, x, y, deriv, out );
+   } else {
+      EvalAny( spline, n, x, y, deriv, out );
+   }
+}
+
+/* The builds for particular x86-64 processors. */
+#if VMATH_USE_AVX2
+static VMATH_AVX2
+void EvalAvx2( const AstVspline *spline, int n, const double *x,
+               const double *y, int deriv, double *const *out ) {
+   if( spline->kx == 4 && spline->ky == 4 ) {
+      EvalCubic( spline, n, x, y, deriv, out );
+   } else {
+      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
+   }
+}
+#endif
+
+#if VMATH_USE_AVX512
+static VMATH_AVX512
+void EvalAvx512( const AstVspline *spline, int n, const double *x,
+                 const double *y, int deriv, double *const *out ) {
+   if( spline->kx == 4 && spline->ky == 4 ) {
+      EvalCubic( spline, n, x, y, deriv, out );
+   } else {
+      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
+   }
+}
+#endif
 
 void astVsplineEval( const AstVspline *spline, int n, const double *x,
                      const double *y, int deriv, double *const *out ) {
@@ -414,11 +456,19 @@ void astVsplineEval( const AstVspline *spline, int n, const double *x,
 *     at a repeated knot come from. Those at the upper limit of an axis are
 *     the limits from below.
 */
-   if( spline->kx == 4 && spline->ky == 4 ) {
-      EvalCubic( spline, n, x, y, deriv, out );
-   } else {
-      EvalAny( spline, n, x, y, deriv, out );
+#if VMATH_USE_AVX512
+   if( HaveAvx512() ) {
+      EvalAvx512( spline, n, x, y, deriv, out );
+      return;
    }
+#endif
+#if VMATH_USE_AVX2
+   if( HaveAvx2() ) {
+      EvalAvx2( spline, n, x, y, deriv, out );
+      return;
+   }
+#endif
+   EvalBase( spline, n, x, y, deriv, out );
 }
 
 void astVsplineGuess( int n, const double *want, const double *got,

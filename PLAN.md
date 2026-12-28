@@ -341,7 +341,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testvpoly — the arithmetic of polynomials and Chebyshev series in src/vpoly.c.
   It compares every build that the processor can run bit for bit with plain evaluations that round where vpoly.c should.
 - testvspline — the arithmetic of splines in src/vspline.c.
-  It compares values and derivatives with the definition of a B-spline for all pairs of orders from one to six, with uneven and repeated knots, and requires the same bits from blocks of every size.
+  It compares values and derivatives with the definition of a B-spline for all pairs of orders from one to six, with uneven and repeated knots, and requires the same bits from blocks of every size and every build that the processor can run.
 - testvmath — the vectorisable arctangent, sine and cosine in src/vmath.c.
   It compares them bit for bit with the Rust port's (fixtures/vmath/kernels.txt) and to 1 ULP with double-double references, and checks the limits of the arguments they accept.
 - testsphmapblock — a SphMap must give the same results however many points it transforms at once.
