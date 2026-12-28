@@ -275,7 +275,7 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        skip the search when the Object already uses one of the calling
 *        thread's vtabs.
 *     22-DEC-2026 (EMB):
-*        - Fix potential deadlock when more than two threads are contending
+*        - Fix potential deadlock when two or more threads are contending
 *        for the lock on an object.
 *        - Fix segfault when a thread tries to unlock an Object owned by
 *        another thread: this is a programming error on the part of the user
@@ -284,6 +284,10 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        The thread that locked an Object may exit without unlocking it, so
 *        use the calling thread's global data, rather than that of the
 *        thread that locked the Object, in astUnlock and astDelete.
+*     28-DEC-2026 (TIMJ):
+*        In astManageLock, release the primary mutex if the secondary mutex
+*        cannot be locked after waiting for the primary one. The Object
+*        could never be locked again otherwise.
 *class--
 */
 
@@ -3254,6 +3258,11 @@ static int ManageLock( AstObject *this, int mode, int extra,
                result = AST__LOCKSTAT_LOCKFAIL; /* LCOV_EXCL_LINE */
             } else if( LOCK_SMUTEX(this) ) { /* LCOV_EXCL_BR_LINE */
                result = AST__LOCKSTAT_LOCKFAIL; /* LCOV_EXCL_LINE */
+
+/* This thread cannot record itself as the owner of the Object without the
+   secondary mutex, so astUnlock would never release the primary mutex.
+   Release it here so that the Object can still be locked. */
+               (void) UNLOCK_PMUTEX(this); /* LCOV_EXCL_LINE */
             } else {
                have_smutex = 1;
             }

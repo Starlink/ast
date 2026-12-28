@@ -7,16 +7,18 @@
  * owns it.  A thread that waits for another thread's lock blocks on the
  * primary mutex, then takes the secondary one to record itself as owner.
  * If any thread could block on the primary mutex while holding the
- * secondary one, a waiter taking over the lock and a third thread
+ * secondary one, a waiter taking over the lock and another thread
  * arriving at that moment could each end up waiting for the mutex the
- * other holds.
+ * other holds.  Two threads are enough: the second can be the one that has
+ * just released the lock, trying to lock the Object again.
  *
  * Each thread uses its own pointer (handle, really) to the shared Object,
  * cloned from the original, since a pointer belongs to the thread that last
  * locked it and cannot be used by another thread until it is unlocked.
  *
- * Also tests that astUnlock, given a pointer that belongs to another
- * thread, reports an error without disturbing that thread's pointer.
+ * Also tests that a thread that uses its own pointer to unlock an Object
+ * that is locked by another thread gets an error from astUnlock, and that
+ * the other thread's lock is not disturbed.
  *
  * A deadlock hangs rather than fails, so a watchdog alarm aborts the test
  * if it runs for too long.
@@ -28,16 +30,18 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
-/* Three threads are the minimum that can deadlock; more make it likely
+/* Two threads are the minimum that can deadlock; more make it likely
    sooner. */
 #define NTHREAD 4
 #define NITER 20000
 
 /* Seconds to allow each case before assuming it has deadlocked.  The
-   cases take a fraction of a second even in a sanitizer build. */
-#define TIMEOUT 10
+   cases take about a second even in a sanitizer build, so this leaves
+   plenty of time for a slow or heavily loaded machine. */
+#define TIMEOUT 60
 
 /* What a worker does with the shared Object. */
 enum { WAIT, NOWAIT, UNLOCK_ONLY };
@@ -51,12 +55,18 @@ typedef struct Worker {
                  obtain the object lock without waiting */
 } Worker;
 
-static const char *current_case = "";
+/* The message written if the current case times out. */
+static char timeout_message[ 100 ] = "";
 
+/* Handler for the watchdog alarm. It may interrupt any function, so it only
+   calls functions that are safe to use in a signal handler, which excludes
+   those in stdio. */
 static void watchdog( int sig ) {
+   ssize_t nwritten;
    (void) sig;
-   fprintf( stderr, "FAIL: %s timed out, probable deadlock in astLock\n",
-            current_case );
+   nwritten = write( STDERR_FILENO, timeout_message,
+                     strlen( timeout_message ) );
+   (void) nwritten;
    abort();
 }
 
@@ -136,7 +146,8 @@ static void *unlock_worker( void *arg ) {
 /* Run NTHREAD workers on "object", each with its own pointer to it. The
    first "nwait" of them lock it, waiting for it when another thread has
    it locked, and the next "nunlock" only try to unlock it. The rest lock
-   it without waiting. Annuls the supplied pointer. */
+   it without waiting. Annuls the supplied pointer. Any error is cleared
+   before returning, so that it does not affect the next case. */
 static int run_workers( const char *name, AstObject *object, int nwait,
                         int nunlock ) {
    static const char *role_names[] = { "waiting", "not waiting",
@@ -146,7 +157,8 @@ static int run_workers( const char *name, AstObject *object, int nwait,
    int i;
    int ok = 1;
 
-   current_case = name;
+   snprintf( timeout_message, sizeof( timeout_message ),
+             "FAIL: %s timed out, probable deadlock in astLock\n", name );
    alarm( TIMEOUT );
 
    for( i = 0; i < NTHREAD; i++ ) {
@@ -201,7 +213,12 @@ static int run_workers( const char *name, AstObject *object, int nwait,
       astLock( workers[ i ].shared, 0 );
       workers[ i ].shared = astAnnul( workers[ i ].shared );
    }
-   return ok && astOK;
+
+   if( !astOK ) {
+      ok = 0;
+      astClearStatus;
+   }
+   return ok;
 }
 
 /* Threads that all wait for the Object. */
