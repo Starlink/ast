@@ -117,6 +117,7 @@ C_TESTS = \
     testchebymapblock \
     testpolymapinv \
     testsplinemapedge \
+    testsplinemapblock \
     testdssmap \
     testmoccds \
     testmocboundary \
@@ -241,6 +242,8 @@ testpolymapinv_SOURCES = testpolymapinv.c
 testpolymapinv_LDADD   = $(CTEST_LDADD)
 testsplinemapedge_SOURCES = testsplinemapedge.c
 testsplinemapedge_LDADD = $(CTEST_LDADD)
+testsplinemapblock_SOURCES = testsplinemapblock.c
+testsplinemapblock_LDADD = $(CTEST_LDADD)
 testdssmap_SOURCES     = testdssmap.c
 testdssmap_LDADD       = $(CTEST_LDADD)
 testmoccds_SOURCES     = testmoccds.c
