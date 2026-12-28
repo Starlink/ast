@@ -1,0 +1,1 @@
+astClone can now be used on an Object that is locked by another thread. This lets a thread get its own pointer to the Object, which it can then pass to astLock to wait until the Object is available. Previously the thread that had locked the Object had to make a pointer for each of the other threads in advance.
