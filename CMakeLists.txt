@@ -1030,6 +1030,7 @@ set(AST_SOURCES
     src/unitnormmap.c
     src/vmath.c
     src/vpoly.c
+    src/vspline.c
     src/wcsmap.c
     src/winmap.c
     src/xml.c
@@ -1122,8 +1123,8 @@ if(AST_BUILD_FORTRAN)
     endif()
 endif()
 
-# The kernels in vmath.c and vpoly.c need the compiler to follow their
-# arithmetic exactly as written, without fusing or rearranging it, and to be
+# The kernels in vmath.c, vpoly.c and vspline.c need the compiler to follow
+# their arithmetic exactly as written, without fusing or rearranging it, and to be
 # free to vectorise it.  Each option is used if the compiler accepts it.
 # -fno-fast-math comes first because it resets the others in Clang.
 # AST_VMATH_FLAGS is also used by the test programs that compile those files
@@ -1145,7 +1146,7 @@ foreach(_flag IN LISTS _ast_vmath_candidates)
         list(APPEND AST_VMATH_FLAGS ${_flag})
     endif()
 endforeach()
-set_source_files_properties(src/vmath.c src/vpoly.c PROPERTIES
+set_source_files_properties(src/vmath.c src/vpoly.c src/vspline.c PROPERTIES
     COMPILE_OPTIONS "${AST_VMATH_FLAGS}")
 
 add_library(ast SHARED ${AST_SOURCES})
