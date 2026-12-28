@@ -1,0 +1,1 @@
+SplineMap now gives the right results, in both directions, when the output arrays are the input arrays, or overlap them. The forward transformation used to give wrong values, and the inverse bad ones, and no error was reported.

@@ -1246,7 +1246,7 @@ static void InverseBlock( AstSplineMap *this, int outunit, int maxiter,
    }
    if( nleft == 0 ) return;
 
-/* Form the initial guess at each position. It is assumed that the the
+/* Form the initial guess at each position. It is assumed that the
    B-splines transform (x,y) into (u,v) as follows:
 
       u = x + Pu(x,y)
