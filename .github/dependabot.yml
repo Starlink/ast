@@ -1,0 +1,15 @@
+#  Dependabot looks for new versions of the actions that the workflows use.
+#  They are all updated in one pull request, because each pull request takes a
+#  long time to test and has to be up to date with master to be merged.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    #  A release that has been tampered with is usually found within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
