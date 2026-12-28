@@ -340,6 +340,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - gen_proj_heads — writes the headers of the projection sweep under fixtures/plot/proj and prints the matching rows of geometry.txt; the headers are committed and this program exists so that they can be regenerated.
 - testvpoly — the arithmetic of polynomials and Chebyshev series in src/vpoly.c.
   It compares every build that the processor can run bit for bit with plain evaluations that round where vpoly.c should.
+- testvspline — the arithmetic of splines in src/vspline.c.
+  It compares values and derivatives with the definition of a B-spline for all pairs of orders from one to six, with uneven and repeated knots, and requires the same bits from blocks of every size and every build that the processor can run, except that one without a fused multiply-add is checked by itself.
 - testvmath — the vectorisable arctangent, sine and cosine in src/vmath.c.
   It compares them bit for bit with the Rust port's (fixtures/vmath/kernels.txt) and to 1 ULP with double-double references, and checks the limits of the arguments they accept.
 - testsphmapblock — a SphMap must give the same results however many points it transforms at once.
@@ -351,6 +353,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It makes the same comparison for a full matrix, with bad inputs, zero, bad and negative elements, an infinite input, unequal numbers of inputs and outputs, the inverse, and a transformation in place.
 - testchebymapblock — a ChebyMap must give the same results however many points it transforms at once, including points outside its box, which take the per-point loop.
   The blocked loop forms the Chebyshev polynomials of each input for a whole block; the test requires bit-for-bit agreement for a degree-3 ChebyMap with bad inputs, points outside and on the edge of the box, a NaN input, an output that uses no power of an out-of-box input, three-, two- and one-dimensional shapes, a legacy dump without scales and offsets, the inverse coefficients, the iterative inverse, seven and eight points, and a transformation in place.
+- testsplinemapblock — a SplineMap must give the same results however many points it transforms at once.
+  It transforms the same points in one call, in calls of seven and one, in place, and with arrays that overlap in part, for a cubic spline and other orders, for bad, NaN, infinite and outside positions in among good ones, and for knots that extend beyond the area covered.
 - testpolymapinv — a PolyMap must only offer an iterative inverse when it has a forward transformation to iterate.
   It checks the IterInverse default and TranInverse for PolyMaps with no coefficients, with inverse coefficients only and with forward coefficients only, that asking for an iterative inverse without a forward transformation is an error through the attribute and the constructor options while a dump recording one still loads with the value unset, and that the iterative inverse of a forward-only PolyMap still inverts it.
   A dump recording a negative NiterInverse or a TolInverse that is not positive and finite also loads, with both treated as unset.

@@ -111,12 +111,14 @@ C_TESTS = \
     testplotcopy \
     testvmath \
     testvpoly \
+    testvspline \
     testsphmapblock \
     testpolymapblock \
     testmatrixmapblock \
     testchebymapblock \
     testpolymapinv \
     testsplinemapedge \
+    testsplinemapblock \
     testdssmap \
     testmoccds \
     testmocboundary \
@@ -216,7 +218,7 @@ testplotclip_SOURCES   = testplotclip.c
 testplotclip_LDADD     = $(CTEST_LDADD)
 testplotcopy_SOURCES   = testplotcopy.c
 testplotcopy_LDADD     = $(CTEST_LDADD)
-# testvmath and testvpoly compile src/vmath.c and src/vpoly.c for themselves,
+# These three compile src/vmath.c, src/vpoly.c and src/vspline.c for themselves,
 # to reach their private kernels, and so need the options the library's copies
 # have.
 testvmath_SOURCES = testvmath.c
@@ -229,6 +231,10 @@ testvpoly_SOURCES = testvpoly.c
 testvpoly_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 testvpoly-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
 testvpoly_LDADD = $(LIBM)
+testvspline_SOURCES = testvspline.c
+testvspline_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
+testvspline-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
+testvspline_LDADD = $(LIBM)
 testsphmapblock_SOURCES = testsphmapblock.c
 testsphmapblock_LDADD   = $(CTEST_LDADD)
 testpolymapblock_SOURCES = testpolymapblock.c
@@ -241,6 +247,8 @@ testpolymapinv_SOURCES = testpolymapinv.c
 testpolymapinv_LDADD   = $(CTEST_LDADD)
 testsplinemapedge_SOURCES = testsplinemapedge.c
 testsplinemapedge_LDADD = $(CTEST_LDADD)
+testsplinemapblock_SOURCES = testsplinemapblock.c
+testsplinemapblock_LDADD = $(CTEST_LDADD)
 testdssmap_SOURCES     = testdssmap.c
 testdssmap_LDADD       = $(CTEST_LDADD)
 testmoccds_SOURCES     = testmoccds.c

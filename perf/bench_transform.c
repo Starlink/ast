@@ -16,6 +16,11 @@
  *   poly5_fwd:    degree-5 2-D PolyMap, every term up to total degree 5
  *   cheby3_fwd:   degree-3 2-D ChebyMap
  *   cheby3_inv:   the iterative inverse of cheby3_fwd
+ *   spline4_fwd:  cubic SplineMap of 30 by 30 coefficients, for the pixels of
+ *                 an image in order, 4096 to a row
+ *   spline4_inv:  the iterative inverse of spline4_fwd
+ *   spline4r_fwd: spline4_fwd for the random positions that the others use
+ *   spline4r_inv: the iterative inverse of spline4r_fwd
  *   matdiag2_fwd: 2x2 diagonal MatrixMap (scale)
  *   matfull2_fwd: 2x2 full MatrixMap (rotation)
  *   matfull3_fwd: 3x3 full MatrixMap (rotation)
@@ -543,6 +548,77 @@ static int bench_chebymap( FILE *fout,
     return rc;
 }
 
+/*
+ * Benchmark a cubic SplineMap, forward and iterative inverse, as
+ * bench_chebymap does. The spline covers (-IMAGE_HALF:IMAGE_HALF) with
+ * SPLINE_N coefficients on each axis, and displaces a position by a few
+ * pixels. "fwd_label" and "inv_label" name the two benchmarks.
+ */
+#define SPLINE_N 30
+#define SPLINE_K 4
+static int bench_splinemap( FILE *fout, const char *fwd_label,
+                            const char *inv_label,
+                            const double *in0, const double *in1,
+                            double *out0, double *out1,
+                            double *win0, double *win1,
+                            int nreps, double *rep_times ) {
+    static double cu[SPLINE_N*SPLINE_N];
+    static double cv[SPLINE_N*SPLINE_N];
+    double t[SPLINE_N + SPLINE_K];
+    double g[SPLINE_N];
+
+    /* Evenly spaced knots, with those at each end coincident, and the
+       coefficients on one axis that reproduce the position. */
+    for( int i = 0; i < SPLINE_N + SPLINE_K; i++ ) {
+        int j = i - SPLINE_K + 1;
+        if( j < 0 ) j = 0;
+        if( j > SPLINE_N - SPLINE_K + 1 ) j = SPLINE_N - SPLINE_K + 1;
+        t[i] = IMAGE_HALF*( 2.0*j/( SPLINE_N - SPLINE_K + 1 ) - 1.0 );
+    }
+    for( int i = 0; i < SPLINE_N; i++ )
+        g[i] = ( t[i + 1] + t[i + 2] + t[i + 3] )/3.0;
+
+    for( int i = 0; i < SPLINE_N; i++ ) {
+        for( int j = 0; j < SPLINE_N; j++ ) {
+            double a = g[i]/IMAGE_HALF;
+            double b = g[j]/IMAGE_HALF;
+            cu[j + SPLINE_N*i] = g[i] + 5.0*sin( 2.0*a + 1.5*b );
+            cv[j + SPLINE_N*i] = g[j] + 5.0*cos( 1.2*a - 2.2*b );
+        }
+    }
+
+    AstSplineMap *splinemap = astSplineMap( SPLINE_K, SPLINE_K, SPLINE_N,
+                                            SPLINE_N, t, t, cu, cv, " " );
+    if( !astOK ) {
+        fprintf( stderr, "error: failed to create SplineMap\n" );
+        return 1;
+    }
+
+    const double *ptr_in[2] = { in0, in1 };
+    double *ptr_out[2] = { out0, out1 };
+
+    int rc = run_sweep( fout, (AstMapping *)splinemap, fwd_label, 1,
+                        2, ptr_in, 2, ptr_out, nreps, rep_times );
+
+    if( !rc && selected( inv_label ) ) {
+        double *ptr_w[2] = { win0, win1 };
+        const double *ptr_win[2] = { win0, win1 };
+        astTranP( (AstMapping *)splinemap, (int)N_SWEEP[g_nsweep - 1], 2,
+                  ptr_in, 1, 2, ptr_w );
+        if( !astOK ) {
+            fprintf( stderr, "error: failed to prepare inputs for '%s'\n",
+                     inv_label );
+            rc = 1;
+        } else {
+            rc = run_sweep( fout, (AstMapping *)splinemap, inv_label, 0,
+                            2, ptr_win, 2, ptr_out, nreps, rep_times );
+        }
+    }
+
+    astAnnul( splinemap );
+    return rc;
+}
+
 static int bench_matrixmap( FILE *fout,
                             const double *in0, const double *in1,
                             const double *in2,
@@ -846,11 +922,26 @@ int main( int argc, char *argv[] ) {
     if( rc )
         goto done;
 
+    rc = bench_splinemap( fout, "spline4r_fwd", "spline4r_inv", x, y,
+                          out0, out1, lon, lat, nreps, rep_times );
+    if( rc )
+        goto done;
+
     rc = bench_matrixmap( fout, x, y, z, out0, out1, out2, nreps, rep_times );
     if( rc )
         goto done;
 
     rc = bench_pipeline( fout, x, y, out0, out1, nreps, rep_times );
+    if( rc )
+        goto done;
+
+    /* The pixels of an image in order. */
+    for( size_t i = 0; i < max_n; i++ ) {
+        x[i] = (double)(i % 4096) + 0.5 - IMAGE_HALF;
+        y[i] = (double)((i / 4096) % 4096) + 0.5 - IMAGE_HALF;
+    }
+    rc = bench_splinemap( fout, "spline4_fwd", "spline4_inv", x, y,
+                          out0, out1, lon, lat, nreps, rep_times );
 
 done:
     free( rep_times );
