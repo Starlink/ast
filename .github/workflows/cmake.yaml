@@ -200,8 +200,47 @@ jobs:
           verbose: true
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  #  The macOS builds, with the steps of the job above.  They are a job of
-  #  their own because the condition on a job cannot look at its matrix.
+  #  The tests that use several threads, built with the thread sanitizer, which
+  #  reports any data race and so makes the test fail.  It cannot be combined
+  #  with the address sanitizer used above.  Only these tests are built and
+  #  run, since the sanitizer has nothing to look for in the others.  Whether
+  #  a race is seen can depend on timing, so each test is run several times.
+  thread-sanitizer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libyaml-dev
+
+      #  The sanitizer needs its memory to be at fixed addresses, which some
+      #  versions cannot get if the kernel randomises too many address bits.
+      - name: Limit address space randomisation
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Configure
+        env:
+          CC: clang
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DAST_ENABLE_THREAD_SANITIZER=ON
+          -DAST_C_STANDARD=11
+
+      - name: Build
+        run: cmake --build build --parallel --target ast_thread_tests
+
+      #  A deadlock would hang the job, since ctest sets no time limit of its
+      #  own.  The slowest of these tests takes a few seconds.
+      - name: Test
+        run: >
+          ctest --test-dir build -L threads --no-tests=error --timeout 300
+          --repeat until-fail:5 --output-on-failure
+
+  #  The macOS builds, with the steps of the first job above.  They are a job
+  #  of their own because the condition on a job cannot look at its matrix.
   #
   #  Each change has them once: in the run for the push to its branch or, if
   #  that is in a fork, in the run for the pull request.  They are left out on

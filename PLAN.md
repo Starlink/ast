@@ -386,10 +386,10 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   Linux only.
 - testclassinit (conditional on pthreads) — several threads can use the same
   classes for the first time at once, and get the same results as a single
-  thread. Most faults of this kind are only seen by building with
-  ThreadSanitizer (`-DCMAKE_C_FLAGS=-fsanitize=thread`, and the same in
-  `CMAKE_EXE_LINKER_FLAGS` and `CMAKE_SHARED_LINKER_FLAGS`), under which the
-  test must give no reports.
+  thread. Most faults of this kind are only seen in a build configured with
+  `AST_ENABLE_THREAD_SANITIZER`. A CI job runs all the tests that have the
+  ctest label `threads` in such a build; a new test that uses threads should
+  be added to `AST_THREAD_TESTS` in `ast_tester/CMakeLists.txt`.
 - testthreadunload (conditional on pthreads and dladdr) — a thread that has used
   AST can exit after the module that brought AST into the process has been
   unloaded with dlclose.

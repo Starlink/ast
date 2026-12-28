@@ -1306,6 +1306,11 @@ if(AST_ENABLE_SANITIZERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(HAVE_PTHREADS)
+    # Tests that use several threads. They are given the label "threads", and
+    # the target "ast_thread_tests" builds them all, so that they can be built
+    # and run on their own with AST_ENABLE_THREAD_SANITIZER.
+    set(AST_THREAD_TESTS testthreads testclassinit testthreadexit
+        testlockcontention)
     ast_add_test(testthreads EXTRA_LIBS Threads::Threads)
     ast_add_test(testclassinit EXTRA_LIBS Threads::Threads)
     ast_add_test(testthreadexit EXTRA_LIBS Threads::Threads)
@@ -1329,6 +1334,7 @@ if(HAVE_PTHREADS)
         target_link_libraries(testthreadunload PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
         ast_apply_dev_options(testthreadunload)
         add_dependencies(testthreadunload testthreadunload_module)
+        list(APPEND AST_THREAD_TESTS testthreadunload)
         add_test(NAME testthreadunload
                  COMMAND testthreadunload $<TARGET_FILE:testthreadunload_module>)
         if(AST_ENABLE_SANITIZERS)
@@ -1337,6 +1343,23 @@ if(HAVE_PTHREADS)
         endif()
     endif()
     ast_add_test(testlockcontention EXTRA_LIBS Threads::Threads)
+
+    set_property(TEST ${AST_THREAD_TESTS} APPEND PROPERTY LABELS threads)
+    # The sanitizer's search for possible deadlocks allows a thread to hold no
+    # more than 128 mutexes on Linux, and can hang if it holds more. A thread
+    # holds one for each Object that it has locked, so turn the search off. This
+    # does not affect the search for data races.
+    if(AST_ENABLE_THREAD_SANITIZER)
+        set_property(TEST ${AST_THREAD_TESTS} APPEND PROPERTY
+            ENVIRONMENT_MODIFICATION
+            "TSAN_OPTIONS=string_append::detect_deadlocks=0")
+        # This test deletes Objects that are still locked by a thread that has
+        # exited, which destroys their locked mutexes.
+        set_property(TEST testthreadexit APPEND PROPERTY
+            ENVIRONMENT_MODIFICATION
+            "TSAN_OPTIONS=string_append::report_destroy_locked=0")
+    endif()
+    add_custom_target(ast_thread_tests DEPENDS ${AST_THREAD_TESTS})
 endif()
 
 # --- Grid smoke tests (no PLplot dependency) ---
