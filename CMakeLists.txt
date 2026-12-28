@@ -1127,8 +1127,8 @@ endif()
 # free to vectorise it.  Each option is used if the compiler accepts it.
 # -fno-fast-math comes first because it resets the others in Clang.
 # AST_VMATH_FLAGS is also used by the test programs that compile those files
-# for themselves.  The last is for x86-64 processors with AVX-512, for some of which compilers otherwise use
-# vectors of 256 bits.
+# for themselves.  The last is for x86-64 processors with AVX-512, for some of
+# which compilers otherwise use vectors of 256 bits.
 set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
     -ffp-contract=off -ftree-vectorize -mprefer-vector-width=512)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")

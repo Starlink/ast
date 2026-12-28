@@ -1128,8 +1128,8 @@ static AstPolyMap *GetJacobian( AstPolyMap *map, int *status ) {
 *     The returned ChebyMap retains the exact forward normalisation and
 *     has no inverse transformation. A derivative that is zero everywhere
 *     has no terms, and so is evaluated as zero. The ChebyMap is cached for
-*     subsequent calls. If the original forward series is an ordinary polynomial,
-*     the parent PolyMap implementation is used instead.
+*     subsequent calls. If the original forward series is an ordinary
+*     polynomial, the parent PolyMap implementation is used instead.
 
 *  Parameters:
 *     map
@@ -1633,10 +1633,10 @@ static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *
 *     An accepted trial replaces the input position, and its forward
 *     value and derivatives are copied into "work" so the caller does not
-*     need to evaluate them for that position before the next iteration. A position for which no acceptable trial is
-*     found is set bad and marked as converged. Either way its
-*     "stepping" flag is cleared, so the array is left ready for the
-*     next iteration.
+*     need to evaluate them for that position before the next iteration.
+*     A position for which no acceptable trial is found is set bad and
+*     marked as converged. Either way its "stepping" flag is cleared, so
+*     the array is left ready for the next iteration.
 *
 *     All the positions still searching at a given trial size are
 *     evaluated by a single call to the forward transformation. The
@@ -2218,10 +2218,11 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 /* Do not change positions that have already been resolved. */
             if( !flags[ ipoint ] ) {
 
-/* Do the usual cases of one and two axes here, for a position at which everything is
-   finite and the equations are not singular. This does what the code below
-   does, with the formulae and tests of astMtrSolveVec, but without calling
-   it or looping over axes. Any other position goes on to that code. */
+/* Do the usual cases of one and two axes here, for a position at which
+   everything is finite and the equations are not singular. This does what
+   the code below does, with the formulae and tests of astMtrSolveVec, but
+   without calling it or looping over axes. Any other position goes on to
+   that code. */
                if( ncoord == 2 ) {
                   double v0 = ptr_work[ 0 ][ ipoint ];
                   double v1 = ptr_work[ 1 ][ ipoint ];

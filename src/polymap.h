@@ -127,6 +127,9 @@
 *     26-DEC-2026 (TIMJ):
 *        astGetJacobian returns one PolyMap, which gives the outputs of the
 *        forward transformation as well as their derivatives.
+*     27-DEC-2026 (TIMJ):
+*        astIterInverse has a new argument for work space, which successive
+*        calls can share.
 *-
 */
 

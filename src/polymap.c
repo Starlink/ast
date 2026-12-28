@@ -2826,10 +2826,10 @@ static void IterInverse( AstPolyMap *this, AstPointSet *out, AstPointSet *result
 /* Do not change positions that have already converged. */
             if( !flags[ ipoint ] ) {
 
-/* Do the usual cases of one and two axes here. This does what the code below does,
-   with the formulae and tests of astMtrSolveVec, but without calling it or
-   looping over axes. If the equations cannot be solved in this way, for
-   any reason, go on to that code. */
+/* Do the usual cases of one and two axes here. This does what the code
+   below does, with the formulae and tests of astMtrSolveVec, but without
+   calling it or looping over axes. If the equations cannot be solved in
+   this way, for any reason, go on to that code. */
                if( ncoord == 2 ) {
                   const double a = ptr_work[ 2 ][ ipoint ];
                   const double b = ptr_work[ 3 ][ ipoint ];
@@ -2958,11 +2958,11 @@ static void InverseBatches( AstPolyMap *this, AstPointSet *out,
 
 *  Description:
 *     This function calls astIterInverse for successive batches of
-*     POLYMAP_INVERSE_POINTS points, which all use the same work space. Each iteration of a batch then works
-*     on arrays that stay in cache, and the iteration of a batch stops when
-*     its own points have converged. The position found for a point does not
-*     depend on the other points in its batch, so the results are those of
-*     a single call.
+*     POLYMAP_INVERSE_POINTS points, which all use the same work space.
+*     Each iteration of a batch then works on arrays that stay in cache,
+*     and the iteration of a batch stops when its own points have
+*     converged. The position found for a point does not depend on the
+*     other points in its batch, so the results are those of a single call.
 
 *  Parameters:
 *     this
