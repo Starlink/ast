@@ -1029,6 +1029,7 @@ set(AST_SOURCES
     src/unitmap.c
     src/unitnormmap.c
     src/vmath.c
+    src/vpoly.c
     src/wcsmap.c
     src/winmap.c
     src/xml.c
@@ -1121,13 +1122,13 @@ if(AST_BUILD_FORTRAN)
     endif()
 endif()
 
-# The kernels in vmath.c need the compiler to follow their arithmetic exactly
-# as written, without fusing or rearranging it, and to be free to vectorise
-# it.  Each option is used if the compiler accepts it.  -fno-fast-math comes
-# first because it resets the others in Clang.  AST_VMATH_FLAGS is also used
-# by the test program that compiles vmath.c for itself.  The last is for
-# x86-64 processors with AVX-512, for some of which compilers otherwise use
-# vectors of 256 bits.
+# The kernels in vmath.c and vpoly.c need the compiler to follow their
+# arithmetic exactly as written, without fusing or rearranging it, and to be
+# free to vectorise it.  Each option is used if the compiler accepts it.
+# -fno-fast-math comes first because it resets the others in Clang.
+# AST_VMATH_FLAGS is also used by the test programs that compile those files
+# for themselves.  The last is for x86-64 processors with AVX-512, for some of
+# which compilers otherwise use vectors of 256 bits.
 set(_ast_vmath_candidates -fno-fast-math -fno-math-errno -fno-trapping-math
     -ffp-contract=off -ftree-vectorize -mprefer-vector-width=512)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -1144,7 +1145,7 @@ foreach(_flag IN LISTS _ast_vmath_candidates)
         list(APPEND AST_VMATH_FLAGS ${_flag})
     endif()
 endforeach()
-set_source_files_properties(src/vmath.c PROPERTIES
+set_source_files_properties(src/vmath.c src/vpoly.c PROPERTIES
     COMPILE_OPTIONS "${AST_VMATH_FLAGS}")
 
 add_library(ast SHARED ${AST_SOURCES})

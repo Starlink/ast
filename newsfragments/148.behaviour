@@ -1,0 +1,1 @@
+The forward transformations of PolyMap and ChebyMap now give the same results on all processors when AST is built with GCC or Clang. They are those that x86-64 processors gave before; on 64-bit ARM processors, among others, they may differ from those of earlier releases in the last digits. The iterative inverses may differ in the last digits on any processor.

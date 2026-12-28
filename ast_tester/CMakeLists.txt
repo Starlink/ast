@@ -458,13 +458,16 @@ ast_add_test(testfitssip)
 ast_add_test(testcast)
 ast_add_test(testplotclip)
 ast_add_test(testplotcopy)
-# testvmath compiles src/vmath.c for itself, to reach its private kernels, and
-# uses nothing else from AST. It must not be linked with AST's libraries: a
-# linker that searches a static libast in order would take nothing from it, and
-# then not find the functions that the error and graphics libraries call.
-ast_add_test(testvmath)
-set_target_properties(testvmath PROPERTIES LINK_LIBRARIES m)
-target_compile_options(testvmath PRIVATE ${AST_VMATH_FLAGS})
+# testvmath and testvpoly compile src/vmath.c and src/vpoly.c for themselves,
+# to reach their private kernels, and use nothing else from AST. They must not
+# be linked with AST's libraries: a linker that searches a static libast in
+# order would take nothing from it, and then not find the functions that the
+# error and graphics libraries call.
+foreach(_test testvmath testvpoly)
+    ast_add_test(${_test})
+    set_target_properties(${_test} PROPERTIES LINK_LIBRARIES m)
+    target_compile_options(${_test} PRIVATE ${AST_VMATH_FLAGS})
+endforeach()
 ast_add_test(testsphmapblock)
 ast_add_test(testpolymapblock)
 ast_add_test(testmatrixmapblock)

@@ -255,6 +255,20 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        recognise a singular Jacobian matrix if rounding errors gave it a
 *        determinant above 1.0E-20. Whether the iteration was moved off a
 *        stationary point then depended on the units of the outputs.
+*     26-DEC-2026 (TIMJ):
+*        PolyPowers and PolyPowersBlock: do the arithmetic in vpoly.c.
+*     26-DEC-2026 (TIMJ):
+*        GetJacobian returns a single ChebyMap that gives the outputs of the
+*        forward transformation and all their derivatives. LinearGuess and
+*        IterInverse use it to evaluate them together, and IterSteps keeps
+*        the derivatives found at an accepted trial position.
+*     26-DEC-2026 (TIMJ):
+*        IterInverse solves the equations of one or two axes in its own
+*        loop, without calling astMtrSolveVec.
+*     27-DEC-2026 (TIMJ):
+*        IterInverse and IterSteps take their work space from the caller of
+*        astIterInverse, which can use it again, and leave a gap after each
+*        array in it.
 *class--
 */
 
@@ -276,6 +290,7 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 #include "object.h"              /* Base Object class */
 #include "pointset.h"            /* Sets of points/coordinates */
 #include "polymap.h"             /* Polynomial mappings (parent class) */
+#include "vpoly.h"               /* Arithmetic of polynomials */
 #include "cmpmap.h"              /* Compound mappings */
 #include "chebymap.h"            /* Interface definition for this class */
 #include "unitmap.h"             /* Unit mappings */
@@ -310,9 +325,9 @@ static int (* parent_equal)( AstObject *, AstObject *, int * );
 static void (* parent_polypowers)( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
 static int (* parent_polypowersblock)( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
 static AstPolyMap *(*parent_polytran)( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
-static AstPolyMap **(*parent_getjacobian)( AstPolyMap *, int * );
+static AstPolyMap *(*parent_getjacobian)( AstPolyMap *, int * );
 static AstMapping *(*parent_linearguess)( AstPolyMap *, int * );
-static void (*parent_iterinverse)( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+static void (*parent_iterinverse)( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 static int (*parent_getniterinverse)( AstPolyMap *, int * );
 
 /* A Jacobian row whose entries, scaled by the box half-widths, sum to no
@@ -325,6 +340,17 @@ static int (*parent_getniterinverse)( AstPolyMap *, int * );
    far outside the box. The same criterion serves the affine seed and the
    Newton iteration. */
 #define SINGULAR_SLOPE 1.0e-10
+
+/* The number of elements of work space that IterSteps needs for each position:
+   an input position, the values of the forward transformation and its
+   derivatives there, and an index. */
+#define ITERSTEPS_SPACE(ncoord) ( (ncoord) + (ncoord)*( 1 + (ncoord) ) + 1 )
+
+/* The number of unused elements after each array in the work space of an
+   iterative inverse. Without them, arrays for a number of points that is a
+   power of two would start at addresses that compete for the same lines of
+   a cache. */
+#define SPACE_GAP 24
 
 /* A derivative term retains the original orders except on one axis. */
 typedef struct ChebyDerivTerm {
@@ -374,17 +400,17 @@ AstChebyMap *astChebyMapId_( int, int, int, const double[], int, const double[],
 /* ======================================== */
 static AstPolyMap *PolyTran( AstPolyMap *, int, double, double, int, const double *, const double *, int * );
 static int Equal( AstObject *, AstObject *, int * );
-static AstPolyMap **GetJacobian( AstPolyMap *, int * );
+static AstPolyMap *GetJacobian( AstPolyMap *, int * );
 static int CompareDerivTerms( const void *, const void * );
 static AstMapping *LinearGuess( AstPolyMap *, int * );
 static int GetIterDomain( AstChebyMap *, double *, double *, int * );
 static int AxisBounds( double, double, double *, double * );
 static double OutputScale( AstPolyMap *, int, int );
-static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+static void IterInverse( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 static void IterSteps( AstPolyMap *, int, int, double **, double **,
                        double **, const double *, const double *,
                        const double *, const double *, const double *,
-                       const double *, int *, int *, int *, int * );
+                       const double *, int *, int *, int *, double *, int * );
 static void MarkUnsolved( double **, int, int, int *, int * );
 static double NudgeIntoDomain( double, double, double, double );
 static int GetNiterInverse( AstPolyMap *, int * );
@@ -1066,32 +1092,38 @@ static int CompareDerivTerms( const void *a, const void *b ) {
    return 0;
 }
 
-static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
+static AstPolyMap *GetJacobian( AstPolyMap *map, int *status ) {
 /*
 *  Name:
 *     GetJacobian
 
 *  Purpose:
-*     Get the Jacobian of the original forward transformation of a
-*     ChebyMap.
+*     Get the original forward transformation of a ChebyMap together with
+*     its Jacobian.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "polymap.h"
-*     AstPolyMap **GetJacobian( AstPolyMap *map, int *status )
+*     AstPolyMap *GetJacobian( AstPolyMap *map, int *status )
 
 *  Class Membership:
 *     ChebyMap member function (over-rides the astGetJacobian protected
 *     method inherited from the parent PolyMap class).
 
 *  Description:
-*     This function returns one derivative Mapping for each original
-*     input axis. Each Mapping takes all original inputs and returns the
-*     derivatives of all original outputs with respect to that axis,
-*     thereby evaluating one column of the Jacobian. The Invert
-*     attribute is ignored.
+*     This function returns a ChebyMap that evaluates the original forward
+*     transformation and all its derivatives together, so that the powers
+*     of the inputs need be found only once. The Invert attribute is
+*     ignored.
+*
+*     If the original numbers of inputs and outputs are "nin" and "nout",
+*     the returned ChebyMap has "nin" inputs and "nout*( 1 + nin )" outputs.
+*     Counting from zero, output "i" is output "i" of the original forward
+*     transformation, and output "nout + i*nin + j" is the rate of change
+*     of output "i" with respect to input "j". So the outputs after the
+*     first "nout" are the rows of the Jacobian matrix, one after another.
 *
 *     For a Chebyshev forward series, each derivative is represented as
 *     another first-kind ChebyMap. The derivative of T_n contains orders
@@ -1100,11 +1132,11 @@ static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
 *     input normalisation scale. Orders on other axes are unchanged, and
 *     terms with equal output axes and orders are combined.
 *
-*     The derivative Maps retain the exact forward normalisation and
-*     have iterative inversion disabled. A zero column is represented by
-*     a defined zero transformation. The Maps are cached for subsequent
-*     calls. If the original forward series is an ordinary polynomial,
-*     the parent PolyMap implementation is used instead.
+*     The returned ChebyMap retains the exact forward normalisation and
+*     has no inverse transformation. A derivative that is zero everywhere
+*     has no terms, and so is evaluated as zero. The ChebyMap is cached for
+*     subsequent calls. If the original forward series is an ordinary
+*     polynomial, the parent PolyMap implementation is used instead.
 
 *  Parameters:
 *     map
@@ -1114,11 +1146,9 @@ static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     Pointer to an array of PolyMap pointers, with one element per
-*     original input axis, or NULL if the original forward
-*     transformation is undefined or an error occurs. The array and its
-*     Maps belong to "map" and must not be modified, freed or annulled
-*     by the caller.
+*     Pointer to the ChebyMap, or NULL if the original forward
+*     transformation is undefined or an error occurs. It belongs to "map"
+*     and must not be modified or annulled by the caller.
 
 *  Notes:
 *     - The returned pointer remains valid only while "map" retains its
@@ -1133,7 +1163,7 @@ static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
    double *lbnd = NULL;
    double *ubnd = NULL;
    double *pc;
-   size_t count, iterm;
+   size_t count, iterm, ntot;
    int nin, nout, axis, out, ico, degree, n, i, nco;
 
    if( !astOK ) return NULL;
@@ -1143,7 +1173,6 @@ static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
    nin = ((AstMapping *) map)->nin;
    nout = ((AstMapping *) map)->nout;
    if( !map->ncoeff_f ) return NULL;
-   map->jacobian = astCalloc( nin, sizeof( *map->jacobian ) );
    lbnd = astMalloc( nin*sizeof( *lbnd ) );
    ubnd = astMalloc( nin*sizeof( *ubnd ) );
 /* The scale and offset derived from this box are overwritten below with
@@ -1158,86 +1187,105 @@ static AstPolyMap **GetJacobian( AstPolyMap *map, int *status ) {
       }
    }
 
+/* Count the terms: those of the ChebyMap itself, and those of the
+   derivatives with respect to each axis. */
+   ntot = 0;
+   for( out = 0; out < nout; out++ ) {
+      ntot += (size_t) map->ncoeff_f[ out ];
+      for( ico = 0; ico < map->ncoeff_f[ out ]; ico++ ) {
+         for( axis = 0; axis < nin; axis++ ) {
+            n = map->power_f[ out ][ ico ][ axis ];
+            ntot += (size_t) n/2 + n%2;
+         }
+      }
+   }
+   if( ntot > INT_MAX && astOK ) {
+      astError( AST__INTER, "GetJacobian(%s): Too many derivative terms.",
+                status, astGetClass( this ) );
+   }
+   if( astOK ) {
+      terms = astMalloc( astMAX( ntot, 1 )*sizeof( *terms ) );
+      coeffs = astCalloc( astMAX( ntot, 1 ), (nin + 2)*sizeof( *coeffs ) );
+   }
+
+/* Store the terms of the ChebyMap itself. */
+   nco = 0;
+   if( astOK ) {
+      for( out = 0; out < nout; out++ ) {
+         for( ico = 0; ico < map->ncoeff_f[ out ]; ico++ ) {
+            pc = coeffs + (size_t) nco++*(nin + 2);
+            pc[ 0 ] = map->coeff_f[ out ][ ico ];
+            pc[ 1 ] = out + 1;
+            for( i = 0; i < nin; i++ ) {
+               pc[ i + 2 ] = map->power_f[ out ][ ico ][ i ];
+            }
+         }
+      }
+   }
+
+/* Find the terms of the derivatives with respect to each axis. */
    for( axis = 0; axis < nin && astOK; axis++ ) {
-      count = 0;
+      iterm = 0;
       for( out = 0; out < nout; out++ ) {
          for( ico = 0; ico < map->ncoeff_f[ out ]; ico++ ) {
             n = map->power_f[ out ][ ico ][ axis ];
-            count += (size_t) n/2 + n%2;
-         }
-      }
-      if( count > INT_MAX ) {
-         astError( AST__INTER, "GetJacobian(%s): Too many derivative terms.",
-                   status, astGetClass( this ) );
-         break;
-      }
-      terms = astMalloc( astMAX( count, 1 )*sizeof( *terms ) );
-      coeffs = astCalloc( astMAX( count, 1 ),
-                         (nin + 2)*sizeof( *coeffs ) );
-      if( astOK ) {
-         iterm = 0;
-         for( out = 0; out < nout; out++ ) {
-            for( ico = 0; ico < map->ncoeff_f[ out ]; ico++ ) {
-               n = map->power_f[ out ][ ico ][ axis ];
-               for( degree = n - 1; degree >= 0; degree -= 2 ) {
-                  ChebyDerivTerm *term = terms + iterm++;
-                  term->powers = map->power_f[ out ][ ico ];
-                  term->nin = nin;
-                  term->axis = axis;
-                  term->degree = degree;
-                  term->output = out + 1;
-                  term->coeff = map->coeff_f[ out ][ ico ];
-                  if( term->coeff != AST__BAD ) {
-                     term->coeff *= this->scale_f[ axis ]*n*
-                                    (degree ? 2.0 : 1.0);
-                  }
+            for( degree = n - 1; degree >= 0; degree -= 2 ) {
+               ChebyDerivTerm *term = terms + iterm++;
+               term->powers = map->power_f[ out ][ ico ];
+               term->nin = nin;
+               term->axis = axis;
+               term->degree = degree;
+               term->output = out + 1;
+               term->coeff = map->coeff_f[ out ][ ico ];
+               if( term->coeff != AST__BAD ) {
+                  term->coeff *= this->scale_f[ axis ]*n*
+                                 (degree ? 2.0 : 1.0);
                }
             }
          }
+      }
+      count = iterm;
 
-/* Combine equal terms before constructing the derivative Mapping. */
-         qsort( terms, count, sizeof( *terms ), CompareDerivTerms );
-         nco = 0;
-         pc = coeffs;
-         for( iterm = 0; iterm < count; iterm++ ) {
-            ChebyDerivTerm *term = terms + iterm;
-            if( iterm && !CompareDerivTerms( term, term - 1 ) ) {
-               pc[ 0 ] = pc[ 0 ] == AST__BAD || term->coeff == AST__BAD ?
-                         AST__BAD : pc[ 0 ] + term->coeff;
-            } else {
-               pc = coeffs + (size_t) nco++*(nin + 2);
-               pc[ 0 ] = term->coeff;
-               pc[ 1 ] = term->output;
-               for( i = 0; i < nin; i++ ) {
-                  pc[ i + 2 ] = i == axis ? term->degree : term->powers[ i ];
-               }
+/* Combine equal terms before storing them. */
+      qsort( terms, count, sizeof( *terms ), CompareDerivTerms );
+      pc = coeffs;
+      for( iterm = 0; iterm < count; iterm++ ) {
+         ChebyDerivTerm *term = terms + iterm;
+         if( iterm && !CompareDerivTerms( term, term - 1 ) ) {
+            pc[ 0 ] = pc[ 0 ] == AST__BAD || term->coeff == AST__BAD ?
+                      AST__BAD : pc[ 0 ] + term->coeff;
+         } else {
+            pc = coeffs + (size_t) nco++*(nin + 2);
+            pc[ 0 ] = term->coeff;
+            pc[ 1 ] = nout + ( term->output - 1 )*nin + axis + 1;
+            for( i = 0; i < nin; i++ ) {
+               pc[ i + 2 ] = i == axis ? term->degree : term->powers[ i ];
             }
          }
-
-/* No terms means a defined zero column, not an undefined transformation. */
-         if( !nco ) {
-            nco = 1;
-            coeffs[ 1 ] = 1.0;
-         }
-         deriv = astChebyMap( nin, nout, nco, coeffs, 0, NULL,
-                              lbnd, ubnd, NULL, NULL, "IterInverse=0", status );
-         if( astOK ) {
-            memcpy( deriv->scale_f, this->scale_f, nin*sizeof( double ) );
-            memcpy( deriv->offset_f, this->offset_f, nin*sizeof( double ) );
-         }
-         map->jacobian[ axis ] = (AstPolyMap *) deriv;
       }
-      coeffs = astFree( coeffs );
-      terms = astFree( terms );
    }
+
+/* Create the ChebyMap. One read from a dump may have no terms at all. Its
+   outputs are zero, which one zero term describes. */
+   if( astOK ) {
+      if( nco == 0 ) {
+         coeffs[ 1 ] = 1.0;
+         nco = 1;
+      }
+      deriv = astChebyMap( nin, nout*( 1 + nin ), nco, coeffs, 0, NULL, lbnd,
+                           ubnd, NULL, NULL, "IterInverse=0", status );
+      if( astOK ) {
+         memcpy( deriv->scale_f, this->scale_f, nin*sizeof( double ) );
+         memcpy( deriv->offset_f, this->offset_f, nin*sizeof( double ) );
+         map->jacobian = (AstPolyMap *) deriv;
+      } else if( deriv ) {
+         deriv = astAnnul( deriv );
+      }
+   }
+   coeffs = astFree( coeffs );
+   terms = astFree( terms );
    lbnd = astFree( lbnd );
    ubnd = astFree( ubnd );
-   if( !astOK && map->jacobian ) {
-      for( i = 0; i < nin; i++ ) {
-         if( map->jacobian[i] ) map->jacobian[i] = astAnnul( map->jacobian[i] );
-      }
-      map->jacobian = astFree( map->jacobian );
-   }
    return astOK ? map->jacobian : NULL;
 }
 
@@ -1548,12 +1596,13 @@ static void MarkUnsolved( double **inputs, int ncoord, int ipoint,
    (*nconv)++;
 }
 
-static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
+static void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
                        double **inputs, double **outputs, double **work,
                        const double *lbnd, const double *ubnd,
                        const double *width, const double *scales,
                        const double *steps, const double *norms,
-                       int *stepping, int *flags, int *nconv, int *status ) {
+                       int *stepping, int *flags, int *nconv, double *space,
+                       int *status ) {
 /*
 *  Name:
 *     IterSteps
@@ -1565,20 +1614,21 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
 *     Private function.
 
 *  Synopsis:
-*     void IterSteps( AstPolyMap *this, int npoint, int ncoord,
+*     void IterSteps( AstPolyMap *jacob, int npoint, int ncoord,
 *                     double **inputs, double **outputs, double **work,
 *                     const double *lbnd, const double *ubnd,
 *                     const double *width, const double *scales,
 *                     const double *steps, const double *norms,
-*                     int *stepping, int *flags, int *nconv, int *status )
+*                     int *stepping, int *flags, int *nconv,
+*                     double *space, int *status )
 
 *  Description:
 *     This function applies one bounded Newton update to each position
 *     flagged in "stepping", during a batch of inverse transformations.
 *     Each trial position is formed by adding the scaled correction to
 *     the current input position and projecting it onto the finite
-*     forward domain. The original forward transformation is then
-*     evaluated at that position.
+*     forward domain. The original forward transformation and its
+*     derivatives are then evaluated at that position.
 *
 *     The full correction is tried first, followed by successive
 *     halvings, with at most 32 trials. A trial is accepted only if its
@@ -1589,28 +1639,26 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
 *     evidence of convergence.
 *
 *     An accepted trial replaces the input position, and its forward
-*     value is copied into "work" so the caller does not need to
-*     re-evaluate the forward transformation for that position before
-*     the next iteration. A position for which no acceptable trial is
-*     found is set bad and marked as converged. Either way its
-*     "stepping" flag is cleared, so the array is left ready for the
-*     next iteration.
+*     value and derivatives are copied into "work" so the caller does not
+*     need to evaluate them for that position before the next iteration.
+*     A position for which no acceptable trial is found is set bad and
+*     marked as converged. Either way its "stepping" flag is cleared, so
+*     the array is left ready for the next iteration.
 *
 *     All the positions still searching at a given trial size are
 *     evaluated by a single call to the forward transformation. The
 *     positions that have finished drop out of the following trials.
 *
 *     The two working PointSets used to hold a trial and its forward
-*     value are created once, sized for the largest trial this call will
-*     make, and reused at every backtrack level.
+*     value are created once, using the supplied work space, and reused at
+*     every backtrack level.
 
 *  Parameters:
-*     this
-*        Pointer to the ChebyMap, supplied as a PolyMap pointer. Its
-*        original forward transformation
-*        must be defined, with equal numbers of inputs and outputs. The
-*        Invert attribute does not change the transformation being
-*        evaluated.
+*     jacob
+*        Pointer to the Mapping returned by astGetJacobian, which gives
+*        the original forward transformation and then its derivatives.
+*        The original transformation must have equal numbers of inputs
+*        and outputs.
 *     npoint
 *        The number of positions in the batch.
 *     ncoord
@@ -1625,10 +1673,11 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
 *        as outputs[axis][point]. There must be one array per original
 *        output axis. These values are not modified.
 *     work
-*        Array of pointers to the whole batch's original forward values,
-*        indexed as work[axis][point]. There must be one array per
-*        original output axis. The forward value of an accepted trial is
-*        copied here for its position; other positions are not touched.
+*        Array of pointers to the outputs of "jacob" for the whole batch,
+*        indexed as work[output][point]. There must be one array for each
+*        of its "ncoord*( 1 + ncoord )" outputs. Those of an accepted trial
+*        are copied here for its position; other positions are not
+*        touched.
 *     lbnd
 *        Array holding the finite lower domain bound on each original
 *        input axis.
@@ -1660,6 +1709,9 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
 *     nconv
 *        Pointer to the count of resolved positions, incremented for
 *        each position set bad.
+*     space
+*        Work space for ITERSTEPS_SPACE( ncoord ) arrays, each with
+*        SPACE_GAP more elements than there are positions in the batch.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -1685,11 +1737,11 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
    int *index;
    int backtrack;
    int changed;
-   int fwd;
    int i;
    int ipoint;
    int jpoint;
    int nsearch;
+   int nvalue;
    int nstart;
    int ntrial;
    int valid;
@@ -1697,30 +1749,35 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
 /* Check inherited status */
    if( !astOK ) return;
 
-/* Count the positions needing an update, and allocate an array to hold
-   the batch index of each position still searching. */
+/* Count the positions needing an update. */
    nsearch = 0;
    for( ipoint = 0; ipoint < npoint; ipoint++ ) {
       if( stepping[ ipoint ] ) nsearch++;
    }
    if( nsearch == 0 ) return;
 
-   index = astMalloc( sizeof( *index )*nsearch );
-   if( !astOK ) return;
-
-   fwd = !astGetInvert( this );
+   nvalue = ncoord*( 1 + ncoord );
 
 /* Create the two trial PointSets once, sized for the largest batch any
-   backtrack level will need, and reuse them throughout. */
+   backtrack level will need, and reuse them throughout. Their values are in
+   the work space, which ends with the batch index of each position still
+   searching. */
+   x = astMalloc( sizeof( *x )*( ncoord + nvalue ) );
    trial = astPointSet( nsearch, ncoord, "", status );
-   trial_out = astPointSet( nsearch, ncoord, "", status );
-   x = astGetPoints( trial );
+   trial_out = astPointSet( nsearch, nvalue, "", status );
    if( !astOK ) {
       trial = astAnnul( trial );
       trial_out = astAnnul( trial_out );
-      index = astFree( index );
+      x = astFree( x );
       return;
    }
+   for( i = 0; i < ncoord + nvalue; i++, space += nsearch + SPACE_GAP ) {
+      x[ i ] = space;
+   }
+   y = x + ncoord;
+   index = (int *) space;
+   astSetPoints( trial, x );
+   astSetPoints( trial_out, y );
 
 /* Try the full correction first, then successive halvings. */
    alpha = 1.0;
@@ -1762,8 +1819,7 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
             astSetNpoint( trial, ntrial );
             astSetNpoint( trial_out, ntrial );
          }
-         (void) astTransform( this, trial, fwd, trial_out );
-         y = astGetPoints( trial_out );
+         (void) astTransform( jacob, trial, 1, trial_out );
       }
 
 /* Accept the first trial that reduces the scaled residual. */
@@ -1792,7 +1848,7 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
             for( i = 0; i < ncoord; i++ ) {
                inputs[ i ][ ipoint ] = x[ i ][ jpoint ];
             }
-            for( i = 0; i < ncoord; i++ ) {
+            for( i = 0; i < nvalue; i++ ) {
                work[ i ][ ipoint ] = y[ i ][ jpoint ];
             }
             stepping[ ipoint ] = 0;
@@ -1812,11 +1868,11 @@ static void IterSteps( AstPolyMap *this, int npoint, int ncoord,
       }
    }
 
-   index = astFree( index );
+   x = astFree( x );
 }
 
 static void IterInverse( AstPolyMap *map, AstPointSet *out,
-                         AstPointSet *result, int *status ){
+                         AstPointSet *result, double **space, int *status ){
 /*
 *  Name:
 *     IterInverse
@@ -1831,7 +1887,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *  Synopsis:
 *     #include "polymap.h"
 *     void IterInverse( AstPolyMap *map, AstPointSet *out,
-*                       AstPointSet *result, int *status )
+*                       AstPointSet *result, double **space, int *status )
 
 *  Class Membership:
 *     ChebyMap member function (over-rides the astIterInverse protected
@@ -1878,10 +1934,11 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *     coefficient bound (SINGULAR_SLOPE) rather than by the equation
 *     solver alone.
 *
-*     The whole-batch forward transformation used to form the residual is
-*     only re-evaluated on the first iteration and after a position has
-*     been nudged off a singular seed; otherwise the forward values IterSteps
-*     already obtained for the accepted trial are reused.
+*     The forward transformation used to form the residual, and its
+*     derivatives, are only evaluated for the whole batch on the first
+*     iteration and after a position has been nudged off a singular seed;
+*     otherwise the values IterSteps already obtained for the accepted
+*     trial are reused.
 *
 *     If the forward series is an ordinary polynomial, the parent PolyMap
 *     algorithm is used instead. If it is a Chebyshev series whose box
@@ -1895,6 +1952,11 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 *        PointSet holding the original output positions to invert.
 *     result
 *        PointSet to receive the original input positions.
+*     space
+*        Address of a pointer to work space, to be passed on to astGrow and
+*        used again by the next call. The pointer should be NULL before the
+*        first call, and the caller should free it with astFree after the
+*        last. The contents mean nothing between calls.
 *     status
 *        Pointer to the inherited status variable.
 
@@ -1911,9 +1973,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    AstChebyMap *this;
    AstMapping *lintrunc;
    AstPointSet *work;
-   AstPointSet **ps_jac;
-   AstPolyMap **jacob;
-   double ***ptr_jac;
+   AstPolyMap *jacob;
    double **ptr_in;
    double **ptr_out;
    double **ptr_work;
@@ -1923,6 +1983,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    double *outscale;
    double *pa;
    double *pb;
+   double *pw;
    double *scale;
    double *scales;
    double *steps;
@@ -1937,7 +1998,6 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    int *nudged;
    int *stepping;
    int exact;
-   int fwd;
    int icol;
    int icoord;
    int ipoint;
@@ -1947,9 +2007,20 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    int nconv;
    int ncoord;
    int npoint;
+   int nvalue;
    int sing;
    int stale;
+   int stride;
    int valid;
+
+/* Initialise the pointers into the work space. */
+   flags = NULL;
+   norms = NULL;
+   nudged = NULL;
+   pw = NULL;
+   scales = NULL;
+   stepping = NULL;
+   steps = NULL;
 
 /* Check inherited status */
    if( !astOK ) return;
@@ -1974,7 +2045,7 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
    if( !astOK || !this->scale_f ) {
       lbnd = astFree( lbnd );
       ubnd = astFree( ubnd );
-      (*parent_iterinverse)( map, out, result, status );
+      (*parent_iterinverse)( map, out, result, space, status );
       return;
    }
 
@@ -1997,8 +2068,8 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
       return;
    }
 
-/* Get the Jacobian of the forward transformation as a vector of "ncoord"
-   Mappings, each giving one column of the matrix. */
+/* Get a Mapping whose outputs are those of the forward transformation and
+   then the rows of its Jacobian matrix. */
    jacob = astGetJacobian( map );
 
 /* Get the number of points to be transformed. */
@@ -2018,51 +2089,55 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
       }
    }
 
-/* Get another PointSet to hold intermediate results. */
-   work = astPointSet( npoint, ncoord, " ", status );
+/* Get work space for the outputs of "jacob", the deferred Newton update of
+   each position, three flags for each, and what IterSteps needs. */
+   nvalue = ncoord*( 1 + ncoord );
+   stride = npoint + SPACE_GAP;
+   *space = astGrow( *space, stride,
+                     sizeof( double )*( nvalue + 2*ncoord + 4 +
+                                        ITERSTEPS_SPACE( ncoord ) ) );
 
-/* See if the ChebyMap has been inverted.*/
-   fwd = !astGetInvert( map );
+/* Make a PointSet for the outputs of "jacob" that uses the work space, and
+   divide up the rest. */
+   work = astPointSet( npoint, nvalue, " ", status );
+   ptr_work = astMalloc( sizeof( *ptr_work )*nvalue );
+   if( astOK ) {
+      pw = *space;
+      for( icoord = 0; icoord < nvalue; icoord++, pw += stride ) {
+         ptr_work[ icoord ] = pw;
+      }
+      astSetPoints( work, ptr_work );
+      scales = pw;
+      pw += (size_t) stride*ncoord;
+      steps = pw;
+      pw += (size_t) stride*ncoord;
+      norms = pw;
+      pw += stride;
+
+/* The flags say if each position has been resolved, has already been nudged
+   off a singular seed, and needs a step. None has yet. */
+      flags = (int *) pw;
+      pw += stride;
+      nudged = (int *) pw;
+      pw += stride;
+      stepping = (int *) pw;
+      pw += stride;
+      memset( flags, 0, sizeof( int )*npoint );
+      memset( nudged, 0, sizeof( int )*npoint );
+      memset( stepping, 0, sizeof( int )*npoint );
+   }
 
 /* Get pointers to the data arrays for all PointSets. Note, here "in" and
    "out" refer to inputs and outputs of the forward transformation. These
    are respectively *outputs* and *inputs* of the inverse transformation. */
    ptr_in = astGetPoints( result );  /* Returned input positions */
    ptr_out = astGetPoints( out );    /* Supplied output positions */
-   ptr_work = astGetPoints( work );  /* Work space */
-
-/* Allocate an array of PointSets to hold the elements of the Jacobian
-   matrix. */
-   ptr_jac = astMalloc( sizeof( double ** )*ncoord );
-   ps_jac = astCalloc( ncoord, sizeof( AstPointSet * ) );
-   if( astOK ) {
-      for( icoord = 0; icoord < ncoord; icoord++ ) {
-         ps_jac[ icoord ] = astPointSet( npoint, ncoord, " ", status );
-         ptr_jac[ icoord ] = astGetPoints( ps_jac[ icoord ] );
-      }
-   }
-
-/* Allocate an array to hold flags indicating if each position has
-   been resolved. Initialise it to hold zero at every element. */
-   flags = astCalloc( npoint, sizeof( int ) );
-
-/* Allocate an array to record whether each position has already been
-   nudged off a singular seed. Initialise it to hold zero at every
-   element. */
-   nudged = astCalloc( npoint, sizeof( int ) );
 
 /* Allocate memory to hold the Jacobian matrix at a single point. */
    mat = astMalloc( sizeof( double )*ncoord*ncoord );
 
 /* Allocate memory to hold the offset vector. */
    vec = astMalloc( sizeof( double )*ncoord );
-
-/* Allocate memory to hold the deferred Newton update for each position of
-   the batch. */
-   scales = astMalloc( sizeof( double )*npoint*ncoord );
-   steps = astMalloc( sizeof( double )*npoint*ncoord );
-   norms = astMalloc( sizeof( double )*npoint );
-   stepping = astCalloc( npoint, sizeof( int ) );
 
 /* Check pointers can be used safely. */
    if( astOK ) {
@@ -2117,12 +2192,13 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 
 /* Use the original forward transformation to transform the current
    guesses at the required input positions into the corresponding output
-   positions. Store the results in the "work" PointSet. Every position
-   still iterating was either just stepped by IterSteps, which recorded
-   its forward value, or nudged, which did not; only the first iteration
-   and a nudge need a fresh evaluation of the whole batch. */
+   positions, and find the elements of the Jacobian matrix there. Store the
+   results in the "work" PointSet. Every position still iterating was
+   either just stepped by IterSteps, which recorded these values, or
+   nudged, which did not; only the first iteration and a nudge need a fresh
+   evaluation of the whole batch. */
          if( iter == 0 || stale > 0 ) {
-            (void) astTransform( map, result, fwd, work );
+            (void) astTransform( jacob, result, 1, work );
             stale = 0;
          }
 
@@ -2141,12 +2217,6 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
             }
          }
 
-/* Evaluate the elements of the Jacobian matrix at the current input
-   position guesses. */
-         for( icoord = 0; icoord < ncoord; icoord++ ) {
-            (void) astTransform( jacob[ icoord ], result, 1, ps_jac[ icoord ] );
-         }
-
 /* For each position, we now invert the matrix equation
 
     Dy = Jacobian.Dx
@@ -2159,12 +2229,107 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
 /* Do not change positions that have already been resolved. */
             if( !flags[ ipoint ] ) {
 
+/* Do the usual cases of one and two axes here, for a position at which
+   everything is finite and the equations are not singular. This does what
+   the code below does, with the formulae and tests of astMtrSolveVec, but
+   without calling it or looping over axes. Any other position goes on to
+   that code. */
+               if( ncoord == 2 ) {
+                  double v0 = ptr_work[ 0 ][ ipoint ];
+                  double v1 = ptr_work[ 1 ][ ipoint ];
+                  double a = ptr_work[ 2 ][ ipoint ];
+                  double b = ptr_work[ 3 ][ ipoint ];
+                  double c = ptr_work[ 4 ][ ipoint ];
+                  double d = ptr_work[ 5 ][ ipoint ];
+                  if( astISGOOD( v0 ) && astISGOOD( v1 ) && astISGOOD( a ) &&
+                      astISGOOD( b ) && astISGOOD( c ) && astISGOOD( d ) &&
+                      ( v0 != 0.0 || v1 != 0.0 ) ) {
+                     double s0, s1;
+                     a *= width[ 0 ];
+                     b *= width[ 1 ];
+                     c *= width[ 0 ];
+                     d *= width[ 1 ];
+                     s0 = fabs( a ) + fabs( b );
+                     s1 = fabs( c ) + fabs( d );
+                     if( s0 > SINGULAR_SLOPE*outscale[ 0 ] && isfinite( s0 ) &&
+                         s1 > SINGULAR_SLOPE*outscale[ 1 ] && isfinite( s1 ) ) {
+                        double det, p0, p1, sum;
+                        a /= s0;
+                        b /= s0;
+                        v0 /= s0;
+                        c /= s1;
+                        d /= s1;
+                        v1 /= s1;
+                        norm = astMAX( fabs( v0 ), fabs( v1 ) );
+                        p0 = a*d;
+                        p1 = b*c;
+                        sum = fabs( p0 ) + fabs( p1 );
+                        det = p0 - p1;
+                        if( isfinite( norm ) && sum > MTRSOLVE_MINSUM &&
+                            fabs( det ) > MTRSOLVE_DETTOL*sum ) {
+                           const double step0 = ( d*v0 - b*v1 )/det;
+                           const double step1 = ( a*v1 - c*v0 )/det;
+                           stepnorm = astMAX( fabs( step0 ), fabs( step1 ) );
+                           if( stepnorm <= tol && norm <= tol ) {
+                              xx = ptr_in[ 0 ][ ipoint ] + step0*width[ 0 ];
+                              ptr_in[ 0 ][ ipoint ] = astMAX( lbnd[ 0 ],
+                                                      astMIN( ubnd[ 0 ], xx ) );
+                              xx = ptr_in[ 1 ][ ipoint ] + step1*width[ 1 ];
+                              ptr_in[ 1 ][ ipoint ] = astMAX( lbnd[ 1 ],
+                                                      astMIN( ubnd[ 1 ], xx ) );
+                              flags[ ipoint ] = 1;
+                              nconv++;
+                              continue;
+                           } else if( isfinite( stepnorm ) && iter < maxiter ) {
+                              steps[ 2*ipoint ] = step0;
+                              steps[ 2*ipoint + 1 ] = step1;
+                              scales[ 2*ipoint ] = s0;
+                              scales[ 2*ipoint + 1 ] = s1;
+                              norms[ ipoint ] = norm;
+                              stepping[ ipoint ] = 1;
+                              continue;
+                           }
+                        }
+                     }
+                  }
+
+/* With one axis the scaled matrix is plus or minus one, so the step has the
+   size of the scaled residual. */
+               } else if( ncoord == 1 ) {
+                  const double v = ptr_work[ 0 ][ ipoint ];
+                  double a = ptr_work[ 1 ][ ipoint ];
+                  if( astISGOOD( v ) && astISGOOD( a ) && v != 0.0 ) {
+                     double s;
+                     a *= width[ 0 ];
+                     s = fabs( a );
+                     if( s > SINGULAR_SLOPE*outscale[ 0 ] && isfinite( s ) &&
+                         isfinite( v/s ) ) {
+                        const double step = v/a;
+                        norm = fabs( step );
+                        if( norm <= tol ) {
+                           xx = ptr_in[ 0 ][ ipoint ] + step*width[ 0 ];
+                           ptr_in[ 0 ][ ipoint ] = astMAX( lbnd[ 0 ],
+                                                   astMIN( ubnd[ 0 ], xx ) );
+                           flags[ ipoint ] = 1;
+                           nconv++;
+                           continue;
+                        } else if( iter < maxiter ) {
+                           steps[ ipoint ] = step;
+                           scales[ ipoint ] = s;
+                           norms[ ipoint ] = norm;
+                           stepping[ ipoint ] = 1;
+                           continue;
+                        }
+                     }
+                  }
+               }
+
 /* Get the numerical values for the elements of the Jacobian matrix at
    the current point. */
                pa = mat;
                for( irow = 0; irow < ncoord; irow++ ) {
                   for( icol = 0; icol < ncoord; icol++ ) {
-                     *(pa++) = ptr_jac[ icol ][ irow ][ ipoint ];
+                     *(pa++) = ptr_work[ ncoord + irow*ncoord + icol ][ ipoint ];
                   }
 
 /* Store the offset from the current output position to the required
@@ -2286,31 +2451,17 @@ static void IterInverse( AstPolyMap *map, AstPointSet *out,
          }
 
 /* Apply the deferred Newton updates for the whole batch. */
-         IterSteps( map, npoint, ncoord, ptr_in, ptr_out, ptr_work, lbnd,
+         IterSteps( jacob, npoint, ncoord, ptr_in, ptr_out, ptr_work, lbnd,
                     ubnd, width, scales, steps, norms, stepping, flags,
-                    &nconv, status );
+                    &nconv, pw, status );
       }
    }
 
 /* Free resources. */
-   scales = astFree( scales );
-   steps = astFree( steps );
-   norms = astFree( norms );
-   stepping = astFree( stepping );
    vec = astFree( vec );
    mat = astFree( mat );
-   flags = astFree( flags );
-   nudged = astFree( nudged );
+   ptr_work = astFree( ptr_work );
    work = astAnnul( work );
-
-   if( ps_jac ) {
-      for( icoord = 0; icoord < ncoord; icoord++ ) {
-         ps_jac[ icoord ] = astAnnul( ps_jac[ icoord ] );
-      }
-      ps_jac = astFree( ps_jac );
-   }
-
-   ptr_jac = astFree( ptr_jac );
    lbnd = astFree( lbnd );
    ubnd = astFree( ubnd );
    width = astFree( width );
@@ -2379,9 +2530,9 @@ static AstMapping *LinearGuess( AstPolyMap *map, int *status ) {
 *     an error occurs.
 */
    AstChebyMap *this = (AstChebyMap *) map;
-   AstPolyMap **jac;
+   AstPolyMap *jac;
    AstMapping *mm = NULL, *sm = NULL, *tmp = NULL, *result = NULL;
-   double *center, *value, *column, *matrix;
+   double *center, *value, *column, *matrix, *both;
    int *inperm;
    int nin, i, j, attempt, valid, out, ico, axis, order;
    double c, outscale, rownorm;
@@ -2396,15 +2547,14 @@ static AstMapping *LinearGuess( AstPolyMap *map, int *status ) {
    value = astMalloc( nin*sizeof( *value ) );
    column = astMalloc( nin*sizeof( *column ) );
    matrix = astMalloc( (size_t) nin*nin*sizeof( *matrix ) );
+   both = astMalloc( (size_t) nin*(1 + nin)*sizeof( *both ) );
    inperm = astMalloc( nin*sizeof( *inperm ) );
    jac = astGetJacobian( map );
    if( astOK ) {
       for( i = 0; i < nin; i++ ) center[i] = -this->offset_f[i]/this->scale_f[i];
-      astTranN( map, 1, nin, 1, center, !astGetInvert(map), nin, 1, value );
-      for( j = 0; j < nin; j++ ) {
-         astTranN( jac[j], 1, nin, 1, center, 1, nin, 1, column );
-         for( i = 0; i < nin; i++ ) matrix[i*nin+j] = column[i];
-      }
+      astTranN( jac, 1, nin, 1, center, 1, nin*(1 + nin), 1, both );
+      memcpy( value, both, nin*sizeof( *value ) );
+      memcpy( matrix, both + nin, (size_t) nin*nin*sizeof( *matrix ) );
 
       for( attempt = 0; attempt < 2 && astOK; attempt++ ) {
          if( attempt ) {
@@ -2491,6 +2641,7 @@ static AstMapping *LinearGuess( AstPolyMap *map, int *status ) {
    value = astFree( value );
    column = astFree( column );
    matrix = astFree( matrix );
+   both = astFree( both );
    inperm = astFree( inperm );
    return result;
 }
@@ -2786,7 +2937,6 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
    double *scales;
    double *offsets;
    double *pwork;
-   double *t;
    double x;
    int coord;
    int ip;
@@ -2835,7 +2985,7 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
 
 /* Otherwise, apply the required scaling to the input */
          } else {
-            x = x*scales[ coord ] + offsets[ coord ];
+            x = astVpolyScale1( x, scales[ coord ], offsets[ coord ] );
 
 /* At an endpoint the product has magnitude at most 1 + |offset|.
    Rounding the stored coefficients and evaluating the affine expression
@@ -2851,15 +3001,10 @@ static void PolyPowers( AstPolyMap *this_polymap, double **work, int ncoord,
    associated with the transformation. */
             if( fabs( x ) <= 1.0 ) {
 
-/* The Chebyshev function of degree one is equal to x. */
-               t = pwork + 1;
-               *t = x;
-
-/* Form and store the remaining Chebyshev polynomial values at the input axis value.
-   Use the standard recurrence relation: Tn+1(x') = 2.x'.Tn(x') - Tn-1(x'). */
-               for( ip = 2; ip <= mxpow[ coord ]; ip++,t++ ) {
-                  t[ 1 ] = 2.0*x*t[ 0 ] - t[ -1 ];
-               }
+/* The Chebyshev function of degree one is equal to x. Form and store the
+   remaining Chebyshev polynomial values from it. */
+               pwork[ 1 ] = x;
+               astVpolyCheby1( mxpow[ coord ], pwork );
             } else {
                for( ip = 1; ip <= mxpow[ coord ]; ip++ ) pwork[ ip ] = AST__BAD;
             }
@@ -2947,13 +3092,8 @@ static int PolyPowersBlock( AstPolyMap *this_polymap, double **work,
    double *offsets;
    double *scales;
    double *t1;
-   double *tp;
-   double *tprev;
-   double *tprev2;
-   double x;
    int bad;
    int coord;
-   int ip;
    int nredo;
    int point;
 
@@ -2992,26 +3132,19 @@ static int PolyPowersBlock( AstPolyMap *this_polymap, double **work,
       t1 = work[ coord ] + stride;
       for( point = 0; point < npoint; point++ ) {
          bad = ( xvec[ point ] == AST__BAD );
-         x = bad ? 0.0 : xvec[ point ];
-         x = x*scales[ coord ] + offsets[ coord ];
-         bad |= !( fabs( x ) <= 1.0 );
-         t1[ point ] = bad ? 0.0 : x;
+         t1[ point ] = bad ? 0.0 : xvec[ point ];
          redo[ point ] |= bad;
+      }
+      astVpolyScale( npoint, scales[ coord ], offsets[ coord ], t1 );
+      for( point = 0; point < npoint; point++ ) {
+         bad = redo[ point ] | !( fabs( t1[ point ] ) <= 1.0 );
+         t1[ point ] = bad ? 0.0 : t1[ point ];
+         redo[ point ] = bad;
       }
 
 /* Form the remaining Chebyshev polynomial values at every point of the
-   block using the standard recurrence relation, as PolyPowers does for a
-   single point: Tn+1(x') = 2.x'.Tn(x') - Tn-1(x'). */
-      tprev2 = work[ coord ];
-      tprev = t1;
-      for( ip = 2; ip <= mxpow[ coord ]; ip++ ) {
-         tp = tprev + stride;
-         for( point = 0; point < npoint; point++ ) {
-            tp[ point ] = 2.0*t1[ point ]*tprev[ point ] - tprev2[ point ];
-         }
-         tprev2 = tprev;
-         tprev = tp;
-      }
+   block, as PolyPowers does for a single point. */
+      astVpolyCheby( npoint, mxpow[ coord ], stride, work[ coord ] );
    }
 
 /* Count the flagged points, so that the caller can skip a block without

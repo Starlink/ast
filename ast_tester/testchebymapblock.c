@@ -7,13 +7,13 @@
 *     transforms at once.
 
 *  Description:
-*     A ChebyMap evaluates sixteen or more points in blocks, forming the
+*     A ChebyMap evaluates eight or more points in blocks, forming the
 *     Chebyshev polynomials of each input at every point of a block before
 *     accumulating the terms, and fewer points one at a time. A point
 *     outside the box, or with a bad input, is evaluated again one at a
 *     time after its block. The two loops must agree bit for bit, so this
 *     test transforms the same points in one call and in calls of fewer
-*     than sixteen points and compares the results exactly. It covers:
+*     than eight points and compares the results exactly. It covers:
 *
 *       - a degree-3 two-dimensional ChebyMap over several blocks, with a
 *         partial final block, then with bad inputs at the first and last
@@ -22,6 +22,10 @@
 *         which is inside, a NaN input, which is outside, and an output
 *         that uses no power of an input that is outside the box, which
 *         stays good;
+*       - the edges of boxes whose scales and offsets are not exact, and the
+*         inverse there;
+*       - calls that must raise no floating-point exception, whatever the
+*         bad values in them;
 *       - blocks in which every point is outside the box or has a bad input,
 *         whose terms are not added up across the block;
 *       - three inputs and two outputs with the third input unused and
@@ -33,7 +37,10 @@
 *         attribute;
 *       - the iterative inverse, which applies the forward transformation
 *         to every point at once;
-*       - exactly sixteen and fifteen points, either side of the threshold;
+*       - the iterative inverse after the ChebyMap has been used, copied, read
+*         back, inverted twice and unlocked, and with points that are bad or
+*         have no solution;
+*       - exactly eight and seven points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must equal the transformation out of place.
 
@@ -222,18 +229,18 @@ static void test_cheby3( void ) {
 
    fill( x, np, -BOX, BOX );
    fill( y, np, -BOX, BOX );
-   check_agree( "cheby3", (AstMapping *) cm, np, 2, in, 1, 2, out, 13 );
+   check_agree( "cheby3", (AstMapping *) cm, np, 2, in, 1, 2, out, 7 );
 
 /* Bad inputs at the first and last point, either side of a chunk boundary
    and either side of the boundary between blocks of 256 points. */
    x[ 0 ] = AST__BAD;
-   x[ 12 ] = AST__BAD;
-   x[ 13 ] = AST__BAD;
+   x[ 6 ] = AST__BAD;
+   x[ 7 ] = AST__BAD;
    y[ 255 ] = AST__BAD;
    y[ 256 ] = AST__BAD;
    x[ np - 1 ] = AST__BAD;
    check_agree( "cheby3 with bad inputs", (AstMapping *) cm, np, 2, in, 1, 2,
-                out, 13 );
+                out, 7 );
    for( int i = 0; i < np; i++ ) {
       int bad = ( x[ i ] == AST__BAD || y[ i ] == AST__BAD );
       if( ( o1[ i ] == AST__BAD ) != bad || ( o2[ i ] == AST__BAD ) != bad ) {
@@ -263,7 +270,7 @@ static void test_outside_box( void ) {
    y[ 511 ] = BOX;
    x[ 300 ] = NAN;
    check_agree( "outside the box", (AstMapping *) cm, np, 2, in, 1, 2, out,
-                13 );
+                7 );
    if( o1[ 511 ] == AST__BAD || o2[ 511 ] == AST__BAD ) {
       fail( "outside the box: a point exactly on the edge of the box is bad" );
    }
@@ -286,7 +293,7 @@ static void test_outside_box( void ) {
    fill( y, np, -BOX, BOX );
    x[ 5 ] = 9999.0;
    check_agree( "one input outside the box", (AstMapping *) cm, np, 2, in, 1,
-                2, out, 13 );
+                2, out, 7 );
    if( o1[ 5 ] != AST__BAD ) {
       fail( "one input outside the box: the output that uses it is not bad" );
    }
@@ -295,6 +302,115 @@ static void test_outside_box( void ) {
             "is bad" );
    }
    cm = astAnnul( cm );
+}
+
+/* Positions on the edges of boxes whose scales and offsets are not exact,
+   and the doubles just inside them, are good, and so are the inverses of
+   their images. */
+static void test_edges( void ) {
+   static const double box[ 3 ][ 2 ] = {
+      { 0.1, 0.3 }, { -3.0, 13.0 }, { 1.0e6, 1.0e6 + 0.7 }
+   };
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double r1[ MAXPOINT ], r2[ MAXPOINT ];
+   static const double coeff[ 5*4 ] = {
+      1.0,  1, 1, 0,
+      0.05, 1, 2, 0,
+      1.0,  2, 0, 1,
+      0.1,  2, 1, 0,
+      0.02, 2, 0, 3
+   };
+   const double *in[ 2 ] = { x, y };
+   const double *fin[ 2 ] = { o1, o2 };
+   double *out[ 2 ] = { o1, o2 };
+   double *back[ 2 ] = { r1, r2 };
+   int np = 600;
+   char msg[ 200 ];
+
+   for( int bx = 0; bx < 3; bx++ ) {
+      for( int by = 0; by < 3; by++ ) {
+         double lb[ 2 ], ub[ 2 ];
+         lb[ 0 ] = box[ bx ][ 0 ];
+         ub[ 0 ] = box[ bx ][ 1 ];
+         lb[ 1 ] = box[ by ][ 0 ];
+         ub[ 1 ] = box[ by ][ 1 ];
+         AstChebyMap *cm = astChebyMap( 2, 2, 5, coeff, 0, NULL, lb, ub,
+                                        NULL, NULL, " " );
+         for( int i = 0; i < np; i++ ) {
+            int ix = i % 4, iy = ( i/4 ) % 4;
+            x[ i ] = ( ix == 0 ) ? lb[ 0 ] : ( ix == 1 ) ? ub[ 0 ] :
+                     ( ix == 2 ) ? nextafter( lb[ 0 ], ub[ 0 ] ) :
+                                   nextafter( ub[ 0 ], lb[ 0 ] );
+            y[ i ] = ( iy == 0 ) ? lb[ 1 ] : ( iy == 1 ) ? ub[ 1 ] :
+                     ( iy == 2 ) ? nextafter( lb[ 1 ], ub[ 1 ] ) :
+                                   nextafter( ub[ 1 ], lb[ 1 ] );
+         }
+         snprintf( msg, sizeof msg, "edges of boxes %d and %d", bx, by );
+         check_agree( msg, (AstMapping *) cm, np, 2, in, 1, 2, out, 1 );
+         for( int i = 0; i < np; i++ ) {
+            if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) {
+               snprintf( msg, sizeof msg, "edges of boxes %d and %d: point %d "
+                         "is bad", bx, by, i );
+               fail( msg );
+               break;
+            }
+         }
+         check_agree( msg, (AstMapping *) cm, np, 2, fin, 0, 2, back, 1 );
+         for( int i = 0; i < np; i++ ) {
+            if( r1[ i ] == AST__BAD || r2[ i ] == AST__BAD ||
+                fabs( r1[ i ] - x[ i ] ) > 0.5e-6*( ub[ 0 ] - lb[ 0 ] ) ||
+                fabs( r2[ i ] - y[ i ] ) > 0.5e-6*( ub[ 1 ] - lb[ 1 ] ) ) {
+               snprintf( msg, sizeof msg, "edges of boxes %d and %d: the "
+                         "inverse of point %d is wrong", bx, by, i );
+               fail( msg );
+               break;
+            }
+         }
+         cm = astAnnul( cm );
+      }
+   }
+}
+
+/* Bad values, and positions outside the box, are never used in arithmetic
+   that could raise a floating-point exception. */
+static void test_quiet( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const int chunk[ 3 ] = { 1, 7, 600 };
+   double coeff[ 12*4 ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   char msg[ 200 ];
+
+   fill( x, np, -BOX, BOX );
+   fill( y, np, -BOX, BOX );
+   for( int i = 0; i < np; i += 3 ) x[ i ] = AST__BAD;
+   for( int i = 0; i < np; i += 5 ) y[ i ] = AST__BAD;
+   for( int i = 1; i < np; i += 7 ) x[ i ] = 1.0e300;
+   memcpy( coeff, CHEBY3, sizeof coeff );
+   for( int badco = 0; badco < 2; badco++ ) {
+      if( badco ) coeff[ 11*4 ] = AST__BAD;
+      AstChebyMap *cm = astChebyMap( 2, 2, 12, coeff, 0, NULL, LBND, UBND,
+                                     NULL, NULL, " " );
+      for( int i = 0; i < 3; i++ ) {
+         feclearexcept( TRAPS );
+         tran_chunked( (AstMapping *) cm, np, 2, in, 1, 2, out, chunk[ i ] );
+         if( fetestexcept( TRAPS ) ) {
+            snprintf( msg, sizeof msg, "quiet: a call of %d points raised a "
+                      "floating-point exception", chunk[ i ] );
+            fail( msg );
+         }
+      }
+      for( int i = 0; i < np; i++ ) {
+         int good = i % 3 && i % 5 && i % 7 != 1;
+         if( ( o1[ i ] != AST__BAD ) != good ||
+             ( o2[ i ] != AST__BAD ) != ( good && !badco ) ) {
+            fail( "quiet: bad values are not where they should be" );
+            break;
+         }
+      }
+      cm = astAnnul( cm );
+   }
 }
 
 /* Blocks in which every point is outside the box or has a bad input: the
@@ -322,7 +438,7 @@ static void test_flagged_blocks( void ) {
       }
    }
    check_agree( "flagged blocks", (AstMapping *) cm, np, 2, in, 1, 2, out,
-                13 );
+                7 );
    for( int i = 0; i < np; i++ ) {
       int xbad = i < 256 || ( i >= 512 && i % 2 == 0 );
       int ybad = i >= 512 && i % 2 == 1;
@@ -351,7 +467,7 @@ static void test_dependence( void ) {
    for( int i = 0; i < np; i += 3 ) z[ i ] = AST__BAD;
    z[ 7 ] = 100.0;
    z[ 100 ] = NAN;
-   check_agree( "unused input", (AstMapping *) cm, np, 3, in, 1, 2, out, 13 );
+   check_agree( "unused input", (AstMapping *) cm, np, 3, in, 1, 2, out, 7 );
    for( int i = 0; i < np; i++ ) {
       if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ) {
          fail( "unused input: a bad or out-of-box value in an unused input "
@@ -376,7 +492,7 @@ static void test_shapes( void ) {
    x[ 20 ] = AST__BAD;
    y[ 40 ] = 9.0;
    check_agree( "two inputs, one output", (AstMapping *) cm, np, 2, in, 1, 1,
-                out, 13 );
+                out, 7 );
    if( o1[ 20 ] != AST__BAD || o1[ 40 ] != AST__BAD || o1[ 41 ] == AST__BAD ) {
       fail( "two inputs, one output: bad values are not where the bad and "
             "out-of-box inputs are" );
@@ -389,7 +505,7 @@ static void test_shapes( void ) {
    x[ 17 ] = AST__BAD;
    x[ 40 ] = 5.0;
    check_agree( "one input, one output", (AstMapping *) cm, np, 1, in, 1, 1,
-                out, 13 );
+                out, 7 );
    if( o1[ 17 ] != AST__BAD || o1[ 40 ] != AST__BAD || o1[ 18 ] == AST__BAD ) {
       fail( "one input, one output: bad values are not where the bad and "
             "out-of-box inputs are" );
@@ -466,7 +582,7 @@ static void test_legacy( void ) {
    fill( x, np, -1.0, 1.0 );
    fill( y, np, -1.0, 1.0 );
    x[ 30 ] = AST__BAD;
-   check_agree( "legacy", (AstMapping *) legacy, np, 2, in, 1, 2, out, 13 );
+   check_agree( "legacy", (AstMapping *) legacy, np, 2, in, 1, 2, out, 7 );
    if( o1[ 30 ] != AST__BAD || o1[ 31 ] == AST__BAD ) {
       fail( "legacy: bad values are not where the bad input is" );
    }
@@ -502,14 +618,14 @@ static void test_inverse_coefficients( void ) {
    x[ 100 ] = AST__BAD;
    y[ 200 ] = 1500.0;
    check_agree( "inverse coefficients", (AstMapping *) cm, np, 2, in, 0, 2,
-                out, 13 );
+                out, 7 );
    if( o1[ 100 ] != AST__BAD || o1[ 200 ] != AST__BAD || o1[ 201 ] == AST__BAD ) {
       fail( "inverse coefficients: bad values are not where the bad and "
             "out-of-box inputs are" );
    }
    astInvert( cm );
    check_agree( "inverted ChebyMap", (AstMapping *) cm, np, 2, in, 1, 2, out,
-                13 );
+                7 );
    cm = astAnnul( cm );
 }
 
@@ -532,7 +648,7 @@ static void test_iterative_inverse( void ) {
    fill( y, np, -BOX, BOX );
    astTranP( cm, np, 2, in, 1, 2, fout );
    check_agree( "iterative inverse", (AstMapping *) cm, np, 2, fin, 0, 2, out,
-                13 );
+                7 );
    for( int i = 0; i < np; i++ ) {
       if( o1[ i ] == AST__BAD || o2[ i ] == AST__BAD ||
           fabs( o1[ i ] - x[ i ] ) > 1.0e-2 || fabs( o2[ i ] - y[ i ] ) > 1.0e-2 ) {
@@ -543,17 +659,97 @@ static void test_iterative_inverse( void ) {
    cm = astAnnul( cm );
 }
 
+/* The iterative inverse gives the same bits after the ChebyMap has been used,
+   copied, dumped and read back, inverted twice, and unlocked and locked. */
+static void test_inverse_after_use( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double r1[ MAXPOINT ], r2[ MAXPOINT ];
+   static const char *what[ 5 ] = { "again", "copy", "read back",
+                                    "inverted twice", "unlocked and locked" };
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   double *ref[ 2 ] = { r1, r2 };
+   int np = 600;
+   char msg[ 200 ];
+   AstChebyMap *map = make_cheby3();
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   astTranP( map, np, 2, in, 0, 2, ref );
+   for( int i = 0; i < 5; i++ ) {
+      AstChebyMap *other = astClone( map );
+      if( i == 1 ) {
+         other = astAnnul( other );
+         other = astCopy( map );
+      } else if( i == 2 ) {
+         char *dump = astToString( map );
+         other = astAnnul( other );
+         other = astFromString( dump );
+         dump = astFree( dump );
+      } else if( i == 3 ) {
+         astInvert( other );
+         astTranP( other, np, 2, in, 1, 2, out );
+         if( !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+            fail( "inverse after use: Invert changes the inverse" );
+         }
+         astInvert( other );
+      } else if( i == 4 ) {
+         astUnlock( other, 1 );
+         astLock( other, 1 );
+      }
+      astTranP( other, np, 2, in, 0, 2, out );
+      if( !astOK || !same_bits( o1, r1, np ) || !same_bits( o2, r2, np ) ) {
+         snprintf( msg, sizeof msg, "inverse after use: %s: different "
+                   "results", what[ i ] );
+         fail( msg );
+      }
+      other = astAnnul( other );
+   }
+   map = astAnnul( map );
+}
+
+/* Points that are bad, or have no solution, do not affect the others. */
+static void test_inverse_failures( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 600;
+   AstChebyMap *map = make_cheby3();
+
+   for( int i = 0; i < np; i++ ) x[ i ] = y[ i ] = AST__BAD;
+   check_agree( "all bad", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] != AST__BAD || o2[ i ] != AST__BAD ) {
+         fail( "all bad: a result is good" );
+         break;
+      }
+   }
+
+   fill( x, np, -500.0, 500.0 );
+   fill( y, np, -500.0, 500.0 );
+   for( int i = 0; i < np; i += 10 ) x[ i ] = 1.0e6;
+   check_agree( "no solution", (AstMapping *) map, np, 2, in, 0, 2, out, 1 );
+   for( int i = 0; i < np; i++ ) {
+      if( ( o1[ i ] == AST__BAD ) != ( i % 10 == 0 ) ||
+          ( o2[ i ] == AST__BAD ) != ( i % 10 == 0 ) ) {
+         fail( "no solution: bad values are not where they should be" );
+         break;
+      }
+   }
+   map = astAnnul( map );
+}
+
 /* Either side of the threshold between the two loops. */
 static void test_threshold( void ) {
-   static double x[ 16 ], y[ 16 ], o1[ 16 ], o2[ 16 ];
+   static double x[ 8 ], y[ 8 ], o1[ 8 ], o2[ 8 ];
    const double *in[ 2 ] = { x, y };
    double *out[ 2 ] = { o1, o2 };
    AstChebyMap *cm = make_cheby3();
 
-   fill( x, 16, -BOX, BOX );
-   fill( y, 16, -BOX, BOX );
-   check_agree( "sixteen points", (AstMapping *) cm, 16, 2, in, 1, 2, out, 1 );
-   check_agree( "fifteen points", (AstMapping *) cm, 15, 2, in, 1, 2, out, 1 );
+   fill( x, 8, -BOX, BOX );
+   fill( y, 8, -BOX, BOX );
+   check_agree( "eight points", (AstMapping *) cm, 8, 2, in, 1, 2, out, 1 );
+   check_agree( "seven points", (AstMapping *) cm, 7, 2, in, 1, 2, out, 1 );
    cm = astAnnul( cm );
 }
 
@@ -590,12 +786,16 @@ int main( void ) {
 
    test_cheby3();
    test_outside_box();
+   test_edges();
+   test_quiet();
    test_flagged_blocks();
    test_dependence();
    test_shapes();
    test_legacy();
    test_inverse_coefficients();
    test_iterative_inverse();
+   test_inverse_after_use();
+   test_inverse_failures();
    test_threshold();
    test_in_place();
 

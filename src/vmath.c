@@ -84,6 +84,8 @@
 *        Original version.
 *     25-DEC-2026 (TIMJ):
 *        Add a build of the loops for x86-64 processors with AVX-512.
+*     26-DEC-2026 (TIMJ):
+*        Move the macros and functions that choose a build to vmath_build.h.
 */
 
 /* Include files. */
@@ -93,89 +95,13 @@
 #endif
 
 #include "vmath.h"
+#include "vmath_build.h"
 
 #include <float.h>
 #include <math.h>
 
-/* Compilers without an option to stop them fusing a multiplication and an
-   addition may obey this standard pragma. GCC does not know it, but has the
-   option. */
-#if !defined( __GNUC__ ) || defined( __clang__ )
-#pragma STDC FP_CONTRACT OFF
-#endif
-
 /* Module Macros. */
 /* ============== */
-
-/* The kernels rely on each operation being rounded to a double, and on
-   operations not being rearranged. Where the compiler does not promise that,
-   the platform's libm is used for everything. Not every compiler says so when
-   it may rearrange operations, so the build systems also turn that off. */
-#if defined( __FAST_MATH__ ) || defined( __ASSOCIATIVE_MATH__ ) || \
-    !defined( FLT_EVAL_METHOD ) || FLT_EVAL_METHOD != 0
-#define VMATH_LIBM_ONLY 1
-#else
-#define VMATH_LIBM_ONLY 0
-#endif
-
-/* Functions that must be inlined for the loops that use them to be
-   vectorised, and functions that must not be. */
-#if defined( __GNUC__ )
-#define VMATH_INLINE inline __attribute__((always_inline))
-#define VMATH_NOINLINE __attribute__((noinline))
-#else
-#define VMATH_INLINE inline
-#define VMATH_NOINLINE
-#endif
-
-/* Whether every processor this file is being compiled for has a fused
-   multiply-add. */
-#if defined( __FMA__ ) || defined( __aarch64__ ) || \
-    defined( __ARM_FEATURE_FMA ) || defined( __powerpc64__ ) || \
-    defined( __s390x__ ) || ( defined( __riscv_flen ) && __riscv_flen >= 64 )
-#define VMATH_HAS_FMA 1
-#else
-#define VMATH_HAS_FMA 0
-#endif
-
-/* Whether to hold a second build of the loops, for x86-64 processors with AVX2
-   and FMA. There is no need if this file is being compiled for only such
-   processors. */
-#if HAVE_VMATH_AVX2 && defined( __x86_64__ ) && !VMATH_LIBM_ONLY && \
-    !( defined( __AVX2__ ) && defined( __FMA__ ) )
-#define VMATH_USE_AVX2 1
-#else
-#define VMATH_USE_AVX2 0
-#endif
-
-/* Whether to hold another build of the loops, for x86-64 processors with
-   AVX-512. Again there is no need if this file is being compiled for only
-   such processors. The build systems give this file an option that makes the
-   vectors 512 bits wide in either case. */
-#if HAVE_VMATH_AVX512 && defined( __x86_64__ ) && !VMATH_LIBM_ONLY && \
-    !( defined( __AVX512F__ ) && defined( __AVX512DQ__ ) && \
-       defined( __AVX512VL__ ) && defined( __FMA__ ) )
-#define VMATH_USE_AVX512 1
-#else
-#define VMATH_USE_AVX512 0
-#endif
-
-/* The attribute of a function compiled for AVX-512. */
-#define VMATH_AVX512 \
-   __attribute__((target("avx2,fma,avx512f,avx512dq,avx512vl")))
-
-/* A fused multiply-add: a single instruction where the processor has one. */
-#if defined( __GNUC__ )
-#define VMATH_FMA(a,b,c) __builtin_fma( (a), (b), (c) )
-#else
-#define VMATH_FMA(a,b,c) fma( (a), (b), (c) )
-#endif
-
-/* a*b + c, rounded once if the local variable "use_fma" is non-zero and twice
-   otherwise. In a loop to be vectorised "use_fma" should be a constant, and
-   zero for a processor without the instruction, where VMATH_FMA is a call to
-   a function. */
-#define MA(a,b,c) ( use_fma ? VMATH_FMA( (a), (b), (c) ) : (a)*(b) + (c) )
 
 /* Powers of two used to test the ranges of arguments. */
 #define TWO_511    6.703903964971298549787012499102923e+153
@@ -684,13 +610,13 @@ static VMATH_NOINLINE void CartPointBase( double lon, double lat, double *x,
 }
 
 #if VMATH_USE_AVX2
-static VMATH_NOINLINE __attribute__((target("avx2,fma")))
+static VMATH_NOINLINE VMATH_AVX2
 void SphPointAvx2( double x, double y, double z, double polarlong,
                    double *lon, double *lat ) {
    SphPoint( x, y, z, polarlong, lon, lat, 1 );
 }
 
-static VMATH_NOINLINE __attribute__((target("avx2,fma")))
+static VMATH_NOINLINE VMATH_AVX2
 void CartPointAvx2( double lon, double lat, double *x, double *y,
                     double *z ) {
    CartPoint( lon, lat, x, y, z, 1 );
@@ -891,32 +817,17 @@ static void SphToCartBase( int n, double bad, const double *lon,
 }
 
 #if VMATH_USE_AVX2
-static __attribute__((target("avx2,fma")))
+static VMATH_AVX2
 void CartToSphAvx2( int n, double bad, double polarlong, const double *x,
                     const double *y, const double *z, double *lon,
                     double *lat ) {
    CartToSph( n, bad, polarlong, x, y, z, lon, lat, FMA_AVX2 );
 }
 
-static __attribute__((target("avx2,fma")))
+static VMATH_AVX2
 void SphToCartAvx2( int n, double bad, const double *lon, const double *lat,
                     double *x, double *y, double *z ) {
    SphToCart( n, bad, lon, lat, x, y, z, FMA_AVX2 );
-}
-
-static int HaveAvx2( void ) {
-/*
-*  Name:
-*     HaveAvx2
-
-*  Purpose:
-*     Does the processor running this have AVX2 and FMA?
-
-*  Description:
-*     The compiler's support library asks the processor once and keeps the
-*     answer, so this is cheap enough to ask for each block.
-*/
-   return __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" );
 }
 #endif
 
@@ -934,25 +845,6 @@ static VMATH_AVX512
 void SphToCartAvx512( int n, double bad, const double *lon,
                       const double *lat, double *x, double *y, double *z ) {
    SphToCart( n, bad, lon, lat, x, y, z, FMA_AVX2 );
-}
-
-static int HaveAvx512( void ) {
-/*
-*  Name:
-*     HaveAvx512
-
-*  Purpose:
-*     Does the processor running this have everything that the build for
-*     AVX-512 uses?
-
-*  Description:
-*     This is as cheap as HaveAvx2. The answer is no if the operating system
-*     does not support the wider registers.
-*/
-   return __builtin_cpu_supports( "avx512f" ) &&
-          __builtin_cpu_supports( "avx512dq" ) &&
-          __builtin_cpu_supports( "avx512vl" ) &&
-          __builtin_cpu_supports( "avx2" ) && __builtin_cpu_supports( "fma" );
 }
 #endif
 

@@ -318,6 +318,8 @@ f     The MatrixMap class does not define any new routines beyond those
 *        than the rounding errors in the terms that are added to form it. A
 *        matrix now cancels with its inverse whatever the units of its
 *        axes.
+*     26-DEC-2026 (TIMJ):
+*        Moved the limits used by astMtrSolveVec to matrixmap.h.
 *class--
 */
 
@@ -351,17 +353,6 @@ f     The MatrixMap class does not define any new routines beyond those
 /* The number of doubles that astMtrSolve needs as work space for "n" rows:
    four vectors and two matrices. */
 #define MTRSOLVE_NWORK(n) (2*(n)*((n) + 2))
-
-/* astMtrSolveVec takes a 2x2 or 3x3 matrix to be singular if its determinant
-   is less than this fraction of the sum of the absolute values of the terms
-   that are added to form it. It allows for errors of a few times DBL_EPSILON
-   in each element. */
-#define MTRSOLVE_DETTOL (16*DBL_EPSILON)
-
-/* The range of that sum for which astMtrSolveVec evaluates the terms
-   directly. The terms may underflow or overflow outside it. */
-#define MTRSOLVE_MINSUM 1.0E-200
-#define MTRSOLVE_MAXSUM 1.0E200
 
 /* Include files. */
 /* ============== */

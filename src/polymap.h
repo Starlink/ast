@@ -124,6 +124,12 @@
 *        Add the protected astPolyPowersBlock method, which fills the rows
 *        of powers for a block of points, flags the points the blocked
 *        loop must evaluate again one at a time, and returns their number.
+*     26-DEC-2026 (TIMJ):
+*        astGetJacobian returns one PolyMap, which gives the outputs of the
+*        forward transformation as well as their derivatives.
+*     27-DEC-2026 (TIMJ):
+*        astIterInverse has a new argument for work space, which successive
+*        calls can share.
 *-
 */
 
@@ -176,7 +182,7 @@ typedef struct AstPolyMap {
    int iterinverse;           /* Use an iterative inverse? */
    int niterinverse;          /* Max number of iterations for iterative inverse */
    double tolinverse;         /* Target relative error for iterative inverse */
-   struct AstPolyMap **jacobian;/* PolyMaps defining Jacobian of forward transformation */
+   struct AstPolyMap *jacobian; /* Forward transformation and its derivatives */
    AstMapping *lintrunc;      /* A linear truncation of the PolyMap */
 } AstPolyMap;
 
@@ -214,9 +220,9 @@ typedef struct AstPolyMapVtab {
    void (* PolyCoeffs)( AstPolyMap *, int, int, double *, int *, int *);
    void (* FitPoly1DInit)( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
    void (* FitPoly2DInit)( AstPolyMap *, int, double **, AstMinPackData *, double *, int *);
-   AstPolyMap **(* GetJacobian)( AstPolyMap *, int * );
+   AstPolyMap *(* GetJacobian)( AstPolyMap *, int * );
    AstMapping *(* LinearGuess)( AstPolyMap *, int * );
-   void (* IterInverse)( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+   void (* IterInverse)( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
 
    int (*GetIterInverse)( AstPolyMap *, int * );
    int (* TestIterInverse)( AstPolyMap *, int * );
@@ -289,9 +295,9 @@ void astPolyCoeffs_( AstPolyMap *, int, int, double *, int *, int *);
 void astShowPoly_( AstPolyMap *, int * );
 
 # if defined(astCLASS)           /* Protected */
-   AstPolyMap **astGetJacobian_( AstPolyMap *, int * );
+   AstPolyMap *astGetJacobian_( AstPolyMap *, int * );
    AstMapping *astLinearGuess_( AstPolyMap *, int * );
-   void astIterInverse_( AstPolyMap *, AstPointSet *, AstPointSet *, int * );
+   void astIterInverse_( AstPolyMap *, AstPointSet *, AstPointSet *, double **, int * );
    AstPolyMap *astMergeShift_( AstPolyMap *, AstShiftMap *, int, int, int * );
    void astPolyPowers_( AstPolyMap *, double **, int, const int *, double **, int, int, int * );
    int astPolyPowersBlock_( AstPolyMap *, double **, int, int, const int *, double **, int, int, int, int *, int * );
@@ -375,8 +381,8 @@ astShowPoly_(astCheckPolyMap(this),STATUS_PTR)
         astINVOKE(V,astGetJacobian_(astCheckPolyMap(this),STATUS_PTR))
 #define astLinearGuess(this) \
         astINVOKE(O,astLinearGuess_(astCheckPolyMap(this),STATUS_PTR))
-#define astIterInverse(this,out,result) \
-        astINVOKE(V,astIterInverse_(astCheckPolyMap(this),out,result,STATUS_PTR))
+#define astIterInverse(this,out,result,space) \
+        astINVOKE(V,astIterInverse_(astCheckPolyMap(this),out,result,space,STATUS_PTR))
 #define astMergeShift(this,shift,before,force) \
         astINVOKE(O,astMergeShift_(astCheckPolyMap(this),astCheckShiftMap(shift),before,force,STATUS_PTR))
 #define astPolyPowers(this,work,ncoord,mxpow,ptr,point,fwd) \
