@@ -263,6 +263,60 @@ static void test_axes_line(void) {
     if (cur) cur = astAnnul(cur);
 }
 
+/* Conversions to a named coordinate system. */
+static void test_conversions(void) {
+    const char *root = getenv("ORACLE_TEST_ROOT");
+    if (!root) { fprintf(stderr, "skip test_conversions (no ORACLE_TEST_ROOT)\n"); return; }
+    CHECK(oracle_path_length("a/b.head") == 8);
+    CHECK(oracle_path_length("a/b.head@ICRS") == 8);
+    static const struct { const char *name, *cls, *system; } conv[] = {
+        { "wcsconv/inputs/solar-kcor.head@ICRS", "SkyFrame", "ICRS" },
+        /* AST calls the system that rotates with a body "FIXED". */
+        { "wcsconv/inputs/solar-kcor.head@Carrington", "BodyFrame", "FIXED" },
+        { "wcsconv/inputs/solar-kcor.head@Stonyhurst", "BodyFrame", "STONYHURST" },
+        /* The celestial axes of a cube, which has an RA/Dec alternate that is
+           not to be used. */
+        { "wcsconv/inputs/solar-dkist-visp.head@ICRS", "SkyFrame", "ICRS" },
+    };
+    for (size_t i = 0; i < sizeof conv / sizeof conv[0]; i++) {
+        AstFrame *base = NULL, *cur = NULL;
+        AstMapping *m = oracle_load_mapping(root, conv[i].name, &base, &cur);
+        CHECK(m && base && cur);
+        if (!m || !base || !cur) continue;
+        CHECK(astGetI(m, "Nin") == astGetI(base, "Naxes") && astGetI(m, "Nout") == 2);
+        CHECK(!strcmp(astGetC(cur, "Class"), conv[i].cls));
+        CHECK(!strcmp(astGetC(cur, "System"), conv[i].system));
+        m = astAnnul(m);
+        base = astAnnul(base);
+        cur = astAnnul(cur);
+    }
+    /* A position on Mars has no conversion to one on the Sun or the sky. */
+    CHECK(!oracle_load_mapping(root, "wcsconv/inputs/mars-astropy.head@Carrington", NULL, NULL));
+    CHECK(!oracle_load_mapping(root, "wcsconv/inputs/mars-astropy.head@ICRS", NULL, NULL));
+
+    /* The list of conversions. */
+    const char *path = "test_oracle_util_conversions.txt";
+    int n = -1;
+    FILE *fp = fopen(path, "w");
+    CHECK(fp != NULL);
+    if (!fp) return;
+    fputs("# comment\n\nx/a.head | ICRS\n  x/b.head|HPC  \n", fp);
+    fclose(fp);
+    char **list = oracle_read_conversions(path, &n);
+    CHECK(list && n == 2);
+    if (list && n == 2) {
+        CHECK(!strcmp(list[0], "x/a.head@ICRS") && !strcmp(list[1], "x/b.head@HPC"));
+    }
+    oracle_free_strings(list, n);
+    fp = fopen(path, "w");
+    if (fp) { fputs("x/a.head | ICRS | extra\n", fp); fclose(fp); }
+    CHECK(!oracle_read_conversions(path, &n) && n == 0);
+    fp = fopen(path, "w");
+    if (fp) { fputs("x/a.head\n", fp); fclose(fp); }
+    CHECK(!oracle_read_conversions(path, &n) && n == 0);
+    remove(path);
+}
+
 int main(void) {
     test_within_tol();
     test_within_tol_wrap();
@@ -274,6 +328,7 @@ int main(void) {
     test_load_mapping();
     test_scan_tree();
     test_axes_line();
+    test_conversions();
     if (failures) { fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     printf("test_oracle_util: all passed\n");
     return 0;

@@ -1,4 +1,5 @@
-# Sampling domains for simplify fixtures, read by gen_transform_oracle.
+# Sampling domains for simplify fixtures and for the conversions listed in
+# conversions.txt, read by gen_transform_oracle.
 #
 # A native dump carries no domain of its own, so by default each input of a
 # simplify fixture takes either sign with a magnitude spread logarithmically from
@@ -15,10 +16,14 @@
 #          undefined and close to which it is ill-conditioned
 #
 # The fixture's inputs are then sampled uniformly over the range, and an axis
-# whose <lo> equals its <hi> is held at that value.  Its .simp
-# partner is sampled at the same points, since check_transform_oracle compares
-# the two row by row.  Only the forward inputs are declared: the inverse section
-# is sampled at the forward outputs.
+# whose <lo> equals its <hi> is held at that value.
+#
+# A conversion is named by its header, "@" and the coordinate system, and its
+# default is the whole of the image.
+#
+# The .simp partner of a .map is sampled at the same points, since
+# check_transform_oracle compares the two row by row.  Only the forward inputs
+# are declared: the inverse section is sampled at the forward outputs.
 #
 # The generator fails on an entry that names no fixture, or whose number of
 # ranges is neither one nor the fixture's Nin.  Every entry needs a comment
@@ -190,3 +195,21 @@ simplify/poly_fitted_inverse_cancel.map   1 1.1
 simplify/neg_chebymap_iterinverse_2d.map   -2048 2048
 simplify/neg_chebymap_iterinverse_3d.map   -8 8
 simplify/neg_polymap_iterinverse_3d.map    -4 4
+
+# The centre of the image, which is a sampled point, is also the centre of the
+# Sun.  Position angle is undefined there, so the range stops short of the last
+# pixels to move the middle point away from it.
+wcsconv/inputs/solar-kcor.head@HPR 1 1000 1 1000
+
+# Conversions of images of the Sun in which much of the field is off the disc, to
+# coordinates that only a pixel on the disc has.  Each is sampled over the
+# smallest rectangle that holds the part of the disc in the image, so that most
+# points are on it.
+wcsconv/inputs/solar-solo-eui.head@Carrington 320 436 320 436
+wcsconv/inputs/solar-solo-eui.head@Stonyhurst 320 436 320 436
+wcsconv/inputs/solar-aditya-suit.head@Carrington 1190 3942 1 2586
+wcsconv/inputs/solar-aditya-suit.head@Stonyhurst 1190 3942 1 2586
+wcsconv/inputs/solar-kcor.head@Carrington 340 685 340 685
+wcsconv/inputs/solar-kcor.head@Stonyhurst 340 685 340 685
+wcsconv/inputs/solar-punch.head@Carrington 2036 2060 2036 2060
+wcsconv/inputs/solar-punch.head@Stonyhurst 2036 2060 2036 2060

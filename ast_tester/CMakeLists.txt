@@ -310,13 +310,17 @@ set(_oracle_overrides
 # directories and suffixes gen_transform_oracle uses) and fails on any fixture
 # that has a transform but no section, so an oracle cannot silently go stale
 # when fixtures are added.
-foreach(_orc simplify_fixtures headers framesets)
+foreach(_orc simplify_fixtures headers framesets conversions)
     if(_orc STREQUAL "simplify_fixtures")
         set(_tname "simplify")
         set(_corpus --corpus "simplify:.map" --corpus "simplify:.simp")
     elseif(_orc STREQUAL "headers")
         set(_tname "${_orc}")
         set(_corpus --corpus ":.head")
+    elseif(_orc STREQUAL "conversions")
+        # Built from a list of conversions rather than a scan
+        set(_tname "${_orc}")
+        set(_corpus --conversions "${AST_FIXTURE_SOURCE_ROOT}/oracle/conversions.txt")
     else()
         set(_tname "${_orc}")
         set(_corpus --corpus ":.ast")
@@ -399,6 +403,36 @@ if(_wcsdiff_python AND _wcsdiff_oracle_ok AND _wcsdiff_expected_ok)
 else()
     ast_add_skipped_test(wcsdiff)
     ast_add_skipped_test(wcsdiff_unit)
+endif()
+
+# --- Cross-validation of the solar conversions against sunpy ---
+# sunpydiff.py finds the coordinates in conversions.oracle again with astropy
+# and sunpy.  Only one of the CI jobs installs sunpy: the test does not depend
+# on the build, since transform_oracle_conversions compares the library with the
+# same values in every job.
+set(_sunpy_python FALSE)
+if(_wcsdiff_python)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "import sunpy.coordinates"
+                    RESULT_VARIABLE _sunpy_rc OUTPUT_QUIET ERROR_QUIET)
+    if(_sunpy_rc EQUAL 0)
+        set(_sunpy_python TRUE)
+    endif()
+endif()
+ast_fixture_status("oracle" "oracle/conversions.oracle" _conversions_ok)
+if(_sunpy_python AND _conversions_ok)
+    add_test(NAME sunpydiff
+             COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/sunpydiff.py"
+                     --root "${AST_FIXTURE_BINARY_ROOT}")
+    add_test(NAME sunpydiff_unit
+             COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                     -s "${CMAKE_CURRENT_SOURCE_DIR}" -p test_sunpydiff.py)
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(sunpydiff sunpydiff_unit PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(sunpydiff)
+    ast_add_skipped_test(sunpydiff_unit)
 endif()
 
 # --- FITS-WCS headers written for every arrangement of axes ---

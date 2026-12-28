@@ -629,11 +629,13 @@ work (SIMD kernels, refactors) can be checked for unintended changes.  See
 `docs/superpowers/specs/2026-06-27-transform-oracle-design.md`.
 
 - `gen_transform_oracle` (built, not a test) scans the fixture tree and writes
-  three committed reference files: `simplify_fixtures.oracle` (the
+  the committed reference files: `simplify_fixtures.oracle` (the
   `simplify/*.map` and `*.simp` native dumps), `headers.oracle` (the
   `*.head` FITS headers) and `framesets.oracle` (the `*.ast` FrameSet dumps).
   Headers and FrameSet dumps are sampled over their pixel grid.
   The headers include real images of the Sun and maps of Mars, whose origins are given in `wcsconv/cases.txt`; the oracle holds the coordinates of the primary description, and `wcsdiff` compares them with wcslib.
+  A fourth file, `conversions.oracle`, holds the pixels of the headers listed in `oracle/conversions.txt` converted to other coordinate systems.
+  `transform_oracle_conversions` checks it in every build, and `sunpydiff` compares it with sunpy in the one CI job that installs sunpy.
   Simplify dumps take inputs of either sign with magnitudes spread logarithmically from 1e-3 to 1e3, unless `oracle/transform_oracle_domains.txt` gives the fixture the range it is defined over (numbers, or `lon`/`lat` for angles); a `.simp` is sampled where its `.map` is.
 - `check_transform_oracle` (the ctest gate) reads an oracle file as its sole
   manifest, reloads each named fixture, re-transforms the recorded inputs and
@@ -666,7 +668,8 @@ cmake --build build --target gen_transform_oracle
 ./build/ast_tester/gen_transform_oracle ast_tester/fixtures \
     ast_tester/fixtures/oracle/simplify_fixtures.oracle \
     ast_tester/fixtures/oracle/headers.oracle \
-    ast_tester/fixtures/oracle/framesets.oracle
+    ast_tester/fixtures/oracle/framesets.oracle \
+    ast_tester/fixtures/oracle/conversions.oracle
 ```
 
 ## STC-S corpus

@@ -115,6 +115,9 @@ def _rows_to_section(nin: int, nout: int, rows: list[list[float]]) -> Section:
 def parse_oracle(text: str) -> dict[str, Fixture]:
     """Parse an oracle file into Fixtures keyed by relpath, ``.head`` ones only.
 
+    The key of a conversion to another coordinate system is the relpath, ``@``
+    and the name of the system.
+
     A ``# axes:`` line directly after a forward header is the fixture's axis
     metadata; every other line starting with ``#`` is a comment.
     """
@@ -123,11 +126,14 @@ def parse_oracle(text: str) -> dict[str, Fixture]:
     rows: list[list[float]] = []
     expect_axes = False
 
+    def is_header(relpath: str) -> bool:
+        return relpath.partition("@")[0].endswith(".head")
+
     def close() -> None:
         if current is None:
             return
         relpath, nin, nout, direction = current
-        if not relpath.endswith(".head"):
+        if not is_header(relpath):
             return
         fx = fixtures.setdefault(relpath, Fixture(relpath))
         section = _rows_to_section(nin, nout, rows)
@@ -147,7 +153,7 @@ def parse_oracle(text: str) -> dict[str, Fixture]:
         if line.startswith("# axes:") and expect_axes and current is not None:
             entries = line[len("# axes:"):].split()
             pairs = [tuple(e.split("|", 1)) for e in entries]
-            if current[0].endswith(".head"):
+            if is_header(current[0]):
                 fixtures.setdefault(current[0], Fixture(current[0])).axes = [
                     (k, u) for k, u in pairs
                 ]

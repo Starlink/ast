@@ -598,6 +598,9 @@ EXTRA_DIST = testhuge.sh test_keymap_mapsz.sh dist-fixtures.sh \
 # header and awk sources.
 EXTRA_DIST += wcsdiff.py test_wcsdiff.py
 
+# The same for the comparison of the solar conversions with sunpy.
+EXTRA_DIST += sunpydiff.py test_sunpydiff.py
+
 # The CMake suite runs tests this one does not, and it is meant to.  Automake
 # ships a source only if some target names it, so those extra tests' sources
 # would never reach the tarball, and the CMake build CI runs against an
@@ -672,13 +675,14 @@ dist-hook:
 	done
 
 # A shipped oracle must not name a fixture that was not shipped.  Its sections
-# are keyed by fixture path, so this is a text check.  A check rather than a
+# are keyed by fixture path, which "@" and a coordinate system may follow, so
+# this is a text check.  A check rather than a
 # filter on purpose: silently dropping sections would reduce coverage with
 # nothing to say so, while failing here forces the manifest and the oracle to be
 # reconciled.
 	@cd "$(distdir)/fixtures" && \
 	for orc in `find . -name '*.oracle' -type f`; do \
-	    for fx in `sed -n 's/^\[\([^ ]*\).*/\1/p' "$$orc" | sort -u`; do \
+	    for fx in `sed -n 's/^\[\([^ @]*\).*/\1/p' "$$orc" | sort -u`; do \
 	        test -e "$$fx" || { \
 	            echo "make dist: $$orc names undistributed fixture: $$fx" >&2; \
 	            exit 1; }; \

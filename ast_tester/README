@@ -17,7 +17,7 @@ and transform-oracle section headers are relative to that directory:
   in `wcsconv/cases.txt` say where each came from and what it is for.
 * `simplify/` contains the scenario and focused `.map`/`.simp` pairs, with
   registered cases in `simplify/cases.txt`.
-* `oracle/` contains the three transform oracles, per-fixture overrides, and
+* `oracle/` contains the four transform oracles, per-fixture overrides, and
   `wcsdiff-expected.txt`, the classification of every header fixture by the
   comparison with wcslib described below.
 * `plot/expected/` contains SVG and PostScript references.  Plot headers,
@@ -119,11 +119,30 @@ files.  Temporary output paths are recommended for review:
 
     cmake --build build --target gen_transform_oracle
     build/ast_tester/gen_transform_oracle ast_tester/fixtures \
-        /tmp/simplify.oracle /tmp/headers.oracle /tmp/framesets.oracle
+        /tmp/simplify.oracle /tmp/headers.oracle /tmp/framesets.oracle \
+        /tmp/conversions.oracle
 
 The generator recursively discovers `.head` and `.ast` inputs below the
 fixture root, and scans `simplify/` for `.map`/`.simp` pairs.  It sorts full
 fixture-root-relative paths so output is deterministic.
+
+`headers.oracle` holds the coordinates that each header describes.  To record a
+conversion of a header's pixels to another coordinate system, add a line to
+`fixtures/oracle/conversions.txt`.  The values go in `conversions.oracle`, which
+is written only if its path is given.
+
+Cross-validation against sunpy
+------------------------------
+
+`sunpydiff.py` compares the solar conversions in `conversions.oracle` with
+sunpy.  It finds the coordinates that a header describes with wcslib, and the
+observer and the date from the keywords, so nothing in it comes from AST.  It
+prints the largest difference for each conversion, and fails if any is over 0.005
+arcsec or if AST and sunpy do not agree about which pixels are on the Sun.  The
+`sunpydiff` and `sunpydiff_unit` ctests are skipped when the Python found at
+configure time cannot import sunpy.  One of the CI jobs installs it.
+
+    python -I -B ast_tester/sunpydiff.py
 
 Cross-validation against wcslib
 -------------------------------
