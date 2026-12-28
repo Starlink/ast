@@ -162,3 +162,11 @@ News fragments (performance and behaviour), prologue histories, and entries in `
 - The exact form of the recurrence, for example where a division becomes a multiplication by a reciprocal, provided it is the same everywhere.
 - How points that have converged are left out.
 - Whether the Newton step is in `vspline.c` or `splinemap.c`, provided the result for a point does not depend on the others, even in a build with `-ffast-math`.
+
+## Outcome
+
+- **Fused arithmetic is used.** It made the forward transformation of 65536 points 13 per cent faster on an Apple M4 Max, 10 per cent on an EPYC 9555 with AVX-512, and 3 to 4 per cent with AVX2 on that and on an EPYC 7713P, so it met the rule. The inverse gained 17 and 15 per cent on the first two, and was 2 to 3 per cent slower on the EPYC 7713P.
+- **A processor without a fused multiply-add rounds each product and sum.** The instruction would otherwise be replaced by a call to a function. Its results may differ in the last digits.
+- **Both builds are kept.** For 65536 points forward, the AVX2 build was 1.18 times as fast as the one for any processor on the EPYC 9555, and 1.26 times on the EPYC 7713P. The AVX-512 build was 1.11 times as fast as the AVX2 build, both with fused arithmetic, and 1.12 times for the inverse.
+- **The hosts** were an EPYC 7713P and a 9555. The 7702P named above was not used.
+- **Transformations in place** give the right results in both directions, which they did not before. Arrays that overlap in part are copied first.

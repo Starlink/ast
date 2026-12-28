@@ -20,8 +20,12 @@
 *     same values from the first two stages.
 *
 *     The order of the operations is fixed, so that a point has the same
-*     result wherever it is in a block, and on all processors. Every
-*     product and every sum is rounded, unless VSPLINE_FMA is set.
+*     result wherever it is in a block. Where the MA macro is used, the
+*     product and the sum are rounded once, by a fused multiply-add, on all
+*     processors that have one, and these give the same results. On others
+*     each is rounded, and results may differ in the last digits. The
+*     argument "use_fma" of the functions below says which to do, and should
+*     be a constant.
 
 *  Notes:
 *     - This file must be compiled with the options in AST_VMATH_FLAGS (see
@@ -68,11 +72,6 @@
 
 /* Macros. */
 /* ======= */
-
-/* Whether to fuse. Every build must fuse, or none, to give the same bits. */
-#if !defined( VSPLINE_FMA )
-#define VSPLINE_FMA 0
-#endif
 
 /* Short names. */
 #define MAXK AST__VSPLINE_MAXK
@@ -129,7 +128,7 @@ static VMATH_INLINE void Recur( int n, const double *restrict x,
                                 const double *restrict lo,
                                 const double *restrict hi,
                                 double *restrict b, double *restrict saved,
-                                double *restrict w ) {
+                                double *restrict w, int use_fma ) {
 /*
 *  Name:
 *     Recur
@@ -145,7 +144,6 @@ static VMATH_INLINE void Recur( int n, const double *restrict x,
 *     returned holding what it contributes to the second. "w" is returned
 *     holding the B-spline divided by the distance between the knots.
 */
-   const int use_fma = VSPLINE_FMA;
    int p;
    for( p = 0; p < n; p++ ) {
       const double q = b[ p ]/( hi[ p ] - lo[ p ] );
@@ -174,7 +172,7 @@ static VMATH_INLINE void Slope( int n, double factor,
 static VMATH_INLINE void Basis( int n, int k, const double *t,
                                 const int *restrict interval, const double *x,
                                 int deriv, double (*b)[ BLOCK ],
-                                double (*d)[ BLOCK ] ) {
+                                double (*d)[ BLOCK ], int use_fma ) {
 /*
 *  Name:
 *     Basis
@@ -221,7 +219,7 @@ static VMATH_INLINE void Basis( int n, int k, const double *t,
       for( p = 0; p < n; p++ ) saved[ p ] = 0.0;
       for( r = 0; r < j; r++ ) {
          Recur( n, x, knot[ r + k - 1 - j ], knot[ r + k - 1 ], b[ r ],
-                saved, w[ r + 1 ] );
+                saved, w[ r + 1 ], use_fma );
       }
       for( p = 0; p < n; p++ ) b[ j ][ p ] = saved[ p ];
    }
@@ -236,7 +234,8 @@ static VMATH_INLINE void Basis( int n, int k, const double *t,
 }
 
 static VMATH_INLINE double RowSum( int k, const double *c,
-                                   double (*b)[ BLOCK ], int p ) {
+                                   double (*b)[ BLOCK ], int p,
+                                   int use_fma ) {
 /*
 *  Name:
 *     RowSum
@@ -245,7 +244,6 @@ static VMATH_INLINE double RowSum( int k, const double *c,
 *     Add up the products of the "k" coefficients in a row with the values
 *     of the B-splines, or their derivatives, at point "p".
 */
-   const int use_fma = VSPLINE_FMA;
    double sum = c[ 0 ]*b[ 0 ][ p ];
    if( k > 1 ) sum = MA( c[ 1 ], b[ 1 ][ p ], sum );
    if( k == 3 ) {
@@ -263,7 +261,8 @@ static VMATH_INLINE double RowSum( int k, const double *c,
 
 static VMATH_INLINE void EvalKernel( const AstVspline *spline, int kx, int ky,
                                      int n, const double *x, const double *y,
-                                     int deriv, double *const *out ) {
+                                     int deriv, double *const *out,
+                                     int use_fma ) {
 /*
 *  Name:
 *     EvalKernel
@@ -275,7 +274,6 @@ static VMATH_INLINE void EvalKernel( const AstVspline *spline, int kx, int ky,
 *     The orders are given as arguments, so that a call with constants is
 *     compiled for those orders alone.
 */
-   const int use_fma = VSPLINE_FMA;
    const int nx = spline->nx;
    double bx[ MAXK ][ BLOCK ];
    double by[ MAXK ][ BLOCK ];
@@ -300,8 +298,8 @@ static VMATH_INLINE void EvalKernel( const AstVspline *spline, int kx, int ky,
    }
 
 /* Find the B-splines on each axis. */
-   Basis( n, kx, spline->tx, ix, x, deriv, bx, dx );
-   Basis( n, ky, spline->ty, iy, y, deriv, by, dy );
+   Basis( n, kx, spline->tx, ix, x, deriv, bx, dx, use_fma );
+   Basis( n, ky, spline->ty, iy, y, deriv, by, dy, use_fma );
 
 /* Add up the coefficients that apply to each point: along x first, and then
    over the rows. */
@@ -313,12 +311,14 @@ static VMATH_INLINE void EvalKernel( const AstVspline *spline, int kx, int ky,
       double su;
       double sv;
 
-      su = by[ 0 ][ p ]*RowSum( kx, cu, bx, p );
-      sv = by[ 0 ][ p ]*RowSum( kx, cv, bx, p );
+      su = by[ 0 ][ p ]*RowSum( kx, cu, bx, p, use_fma );
+      sv = by[ 0 ][ p ]*RowSum( kx, cv, bx, p, use_fma );
       if( !deriv ) {
          for( r = 1; r < ky; r++ ) {
-            su = MA( by[ r ][ p ], RowSum( kx, cu + r*nx, bx, p ), su );
-            sv = MA( by[ r ][ p ], RowSum( kx, cv + r*nx, bx, p ), sv );
+            su = MA( by[ r ][ p ],
+                     RowSum( kx, cu + r*nx, bx, p, use_fma ), su );
+            sv = MA( by[ r ][ p ],
+                     RowSum( kx, cv + r*nx, bx, p, use_fma ), sv );
          }
 
       } else {
@@ -327,19 +327,21 @@ static VMATH_INLINE void EvalKernel( const AstVspline *spline, int kx, int ky,
          double vx;
          double vy;
 
-         ux = by[ 0 ][ p ]*RowSum( kx, cu, dx, p );
-         vx = by[ 0 ][ p ]*RowSum( kx, cv, dx, p );
-         uy = dy[ 0 ][ p ]*RowSum( kx, cu, bx, p );
-         vy = dy[ 0 ][ p ]*RowSum( kx, cv, bx, p );
+         ux = by[ 0 ][ p ]*RowSum( kx, cu, dx, p, use_fma );
+         vx = by[ 0 ][ p ]*RowSum( kx, cv, dx, p, use_fma );
+         uy = dy[ 0 ][ p ]*RowSum( kx, cu, bx, p, use_fma );
+         vy = dy[ 0 ][ p ]*RowSum( kx, cv, bx, p, use_fma );
          for( r = 1; r < ky; r++ ) {
-            s = RowSum( kx, cu + r*nx, bx, p );
+            s = RowSum( kx, cu + r*nx, bx, p, use_fma );
             su = MA( by[ r ][ p ], s, su );
             uy = MA( dy[ r ][ p ], s, uy );
-            s = RowSum( kx, cv + r*nx, bx, p );
+            s = RowSum( kx, cv + r*nx, bx, p, use_fma );
             sv = MA( by[ r ][ p ], s, sv );
             vy = MA( dy[ r ][ p ], s, vy );
-            ux = MA( by[ r ][ p ], RowSum( kx, cu + r*nx, dx, p ), ux );
-            vx = MA( by[ r ][ p ], RowSum( kx, cv + r*nx, dx, p ), vx );
+            ux = MA( by[ r ][ p ],
+                     RowSum( kx, cu + r*nx, dx, p, use_fma ), ux );
+            vx = MA( by[ r ][ p ],
+                     RowSum( kx, cv + r*nx, dx, p, use_fma ), vx );
          }
          out[ 2 ][ p ] = ux;
          out[ 3 ][ p ] = uy;
@@ -358,14 +360,16 @@ static void EvalAny( const AstVspline *spline, int n, const double *x,
 *     EvalAny
 
 *  Purpose:
-*     Do as astVsplineEval does, for splines of any order.
+*     Do as astVsplineEval does, on any processor, for splines of any order.
 */
-   EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
+   EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out,
+               VMATH_HAS_FMA );
 }
 
 static VMATH_INLINE void EvalCubic( const AstVspline *spline, int n,
                                     const double *x, const double *y,
-                                    int deriv, double *const *out ) {
+                                    int deriv, double *const *out,
+                                    int use_fma ) {
 /*
 *  Name:
 *     EvalCubic
@@ -374,9 +378,9 @@ static VMATH_INLINE void EvalCubic( const AstVspline *spline, int n,
 *     Do as astVsplineEval does, for splines of order four on both axes.
 */
    if( deriv ) {
-      EvalKernel( spline, 4, 4, n, x, y, 1, out );
+      EvalKernel( spline, 4, 4, n, x, y, 1, out, use_fma );
    } else {
-      EvalKernel( spline, 4, 4, n, x, y, 0, out );
+      EvalKernel( spline, 4, 4, n, x, y, 0, out, use_fma );
    }
 }
 
@@ -390,7 +394,7 @@ static void EvalBase( const AstVspline *spline, int n, const double *x,
 *     Do as astVsplineEval does, on any processor.
 */
    if( spline->kx == 4 && spline->ky == 4 ) {
-      EvalCubic( spline, n, x, y, deriv, out );
+      EvalCubic( spline, n, x, y, deriv, out, VMATH_HAS_FMA );
    } else {
       EvalAny( spline, n, x, y, deriv, out );
    }
@@ -402,9 +406,9 @@ static VMATH_AVX2
 void EvalAvx2( const AstVspline *spline, int n, const double *x,
                const double *y, int deriv, double *const *out ) {
    if( spline->kx == 4 && spline->ky == 4 ) {
-      EvalCubic( spline, n, x, y, deriv, out );
+      EvalCubic( spline, n, x, y, deriv, out, 1 );
    } else {
-      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
+      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out, 1 );
    }
 }
 #endif
@@ -414,9 +418,9 @@ static VMATH_AVX512
 void EvalAvx512( const AstVspline *spline, int n, const double *x,
                  const double *y, int deriv, double *const *out ) {
    if( spline->kx == 4 && spline->ky == 4 ) {
-      EvalCubic( spline, n, x, y, deriv, out );
+      EvalCubic( spline, n, x, y, deriv, out, 1 );
    } else {
-      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out );
+      EvalKernel( spline, spline->kx, spline->ky, n, x, y, deriv, out, 1 );
    }
 }
 #endif

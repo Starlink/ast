@@ -9,7 +9,10 @@
 *     Values and derivatives are compared with those that come from the
 *     definition of a B-spline, for all pairs of orders from one to six.
 *     Blocks of many sizes are used, and each point must have the same bits
-*     in all of them, and in every build that the processor can run.
+*     in all of them, and in every build that the processor can run. The
+*     exception is a build without a fused multiply-add on a processor that
+*     has one: its values may differ in the last digits, so it is checked by
+*     itself.
 
 *  Notes:
 *     - This is a native C test with no Fortran original.
@@ -290,24 +293,25 @@ static const Build builds[] = {
 };
 #define NBUILD ( (int)( sizeof( builds )/sizeof( builds[ 0 ] ) ) )
 
-/* The build that the others are compared with. If the arithmetic is fused it
-   must be one with the instruction, so a build without it is left out. */
+/* The build that the others are compared with. It must be one that has a fused
+   multiply-add if any does, as those without it may give other results. */
 static int first_build( void ) {
    int i = 0;
-#if VSPLINE_FMA && !VMATH_HAS_FMA
+#if !VMATH_HAS_FMA
    for( i = 1; i < NBUILD - 1 && !builds[ i ].have(); i++ );
 #endif
    return i;
 }
 
-/* Check one spline against the reference, and every build and size of block
+/* Check one spline against the reference for build "first", and every size of
+   block in it and the builds after it, up to but not including "last",
    against blocks of one. */
-static void check_spline( const char *test, const Spline *sp ) {
+static void check_builds( const char *test, const Spline *sp, int first,
+                          int last ) {
    static double x[ MXPOINT ], y[ MXPOINT ];
    static double one[ 6 ][ MXPOINT ], many[ 6 ][ MXPOINT ];
    const AstVspline *s = &sp->s;
    char what[ 100 ];
-   int first = first_build();
    int deriv, i, ib, j, k, order;
 
    for( order = 0; order < 2; order++ ) {
@@ -338,7 +342,7 @@ static void check_spline( const char *test, const Spline *sp ) {
          }
       }
 
-      for( ib = first; ib < NBUILD; ib++ ) {
+      for( ib = first; ib < last; ib++ ) {
          if( !builds[ ib ].have() ) continue;
          for( k = 0; k < NSIZE; k++ ) {
             for( deriv = 0; deriv < 2; deriv++ ) {
@@ -374,6 +378,14 @@ static void check_spline( const char *test, const Spline *sp ) {
          }
       }
    }
+}
+
+/* Check one spline in every build. One that does not fuse, when others do, is
+   checked by itself. */
+static void check_spline( const char *test, const Spline *sp ) {
+   int first = first_build();
+   check_builds( test, sp, first, NBUILD );
+   if( first > 0 ) check_builds( test, sp, 0, 1 );
 }
 
 /* The first estimate and the step of an inverse. */
@@ -449,8 +461,9 @@ int main( void ) {
 
    for( i = 0; i < NBUILD; i++ ) {
       printf( " testvspline: %s%s\n", builds[ i ].name,
-              i < first_build() ? ": does not fuse, so not compared" :
-              builds[ i ].have() ? "" : ": not on this processor" );
+              !builds[ i ].have() ? ": not on this processor" :
+              i < first_build() ? ": does not fuse, so checked by itself" :
+              "" );
    }
 
    for( kx = 1; kx <= MAXK; kx++ ) {
