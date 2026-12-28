@@ -106,6 +106,10 @@ f     The FluxFrame class does not define any new routines beyond those
 *        Match: initialise the index of the matching target axis. Dump and
 *        Load: use an unsigned loop counter for the length of the UsedUnits
 *        keyword names. Remove variables that were set but never read.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1814,61 +1818,61 @@ void astInitFluxFrameVtab_(  AstFluxFrameVtab *vtab, const char *name, int *stat
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
 
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
-   parent_setsystem = frame->SetSystem;
+   astSaveParent( parent_setsystem, frame->SetSystem );
    frame->SetSystem = SetSystem;
-   parent_clearsystem = frame->ClearSystem;
+   astSaveParent( parent_clearsystem, frame->ClearSystem );
    frame->ClearSystem = ClearSystem;
 
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
 
-   parent_getlabel = frame->GetLabel;
+   astSaveParent( parent_getlabel, frame->GetLabel );
    frame->GetLabel = GetLabel;
 
-   parent_getsymbol = frame->GetSymbol;
+   astSaveParent( parent_getsymbol, frame->GetSymbol );
    frame->GetSymbol = GetSymbol;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
-   parent_clearunit = frame->ClearUnit;
+   astSaveParent( parent_clearunit, frame->ClearUnit );
    frame->ClearUnit = ClearUnit;
 
-   parent_getunit = frame->GetUnit;
+   astSaveParent( parent_getunit, frame->GetUnit );
    frame->GetUnit = GetUnit;
 
-   parent_setunit = frame->SetUnit;
+   astSaveParent( parent_setunit, frame->SetUnit );
    frame->SetUnit = SetUnit;
 
-   parent_match = frame->Match;
+   astSaveParent( parent_match, frame->Match );
    frame->Match = Match;
 
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
 
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
 
 /* Store replacement pointers for methods which will be over-ridden by new

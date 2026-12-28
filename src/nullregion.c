@@ -72,6 +72,10 @@ f     The NullRegion class does not define any new routines beyond those
 *     19-NOV-2026 (TIMJ):
 *        GetRegionBounds: return a bound for each axis of the current Frame,
 *        not of the base Frame.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -316,10 +320,10 @@ void astInitNullRegionVtab_(  AstNullRegionVtab *vtab, const char *name, int *st
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
 /* Store replacement pointers for methods which will be over-ridden by

@@ -110,6 +110,10 @@
 *        - A position less than one facet below or to the left of an HPX
 *        grid now gives bad values. The index of its facet was rounded
 *        towards zero, which put it in the first facet.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class-
 */
 
@@ -688,7 +692,7 @@ void astInitXphMapVtab_(  AstXphMapVtab *vtab, const char *name, int *status ) {
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
 /* Store replacement pointers for methods which will be over-ridden by

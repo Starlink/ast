@@ -85,6 +85,10 @@ f     The StcObsDataLocation class does not define any new routines beyond those
 *        read from a dump is a PointList.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -303,7 +307,7 @@ void astInitStcObsDataLocationVtab_(  AstStcObsDataLocationVtab *vtab, const cha
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
 /* Store replacement pointers for methods which will be over-ridden by

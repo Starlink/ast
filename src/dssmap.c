@@ -122,6 +122,10 @@ f     The DssMap class does not define any new routines beyond those
 *        - BuildWcs no longer reads an uninitialised pointer when looking
 *        for the sign of the plate centre declination after an earlier
 *        keyword was found to be missing.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -834,8 +838,8 @@ void astInitDssMapVtab_(  AstDssMapVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    object = (AstObjectVtab *) vtab;
 
-   parent_transform = mapping->Transform;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_transform, mapping->Transform );
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
    mapping->Transform = Transform;
 

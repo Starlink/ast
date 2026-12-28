@@ -159,6 +159,10 @@ f     - AST_OUTLINE<X>: Create a Polygon outlining values in a pixel array
 *        with the largest finite length if five times the length of the
 *        edge is not finite. The search otherwise had no end.
 
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -2937,25 +2941,25 @@ void astInitPolygonVtab_(  AstPolygonVtab *vtab, const char *name, int *status )
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_resetcache = region->ResetCache;
+   astSaveParent( parent_resetcache, region->ResetCache );
    region->ResetCache = ResetCache;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
    region->RegPins = RegPins;

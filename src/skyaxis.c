@@ -148,6 +148,10 @@ f     only within textual output (e.g. from AST_WRITE).
 *     10-DEC-2026 (TIMJ):
 *        AxisUnformat: tell the compiler that the field width formats are
 *        built at run time (-Wformat-nonliteral).
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -3543,47 +3547,47 @@ void astInitSkyAxisVtab_(  AstSkyAxisVtab *vtab, const char *name, int *status )
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    axis = (AstAxisVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_axisoverlay = axis->AxisOverlay;
+   astSaveParent( parent_axisoverlay, axis->AxisOverlay );
    axis->AxisOverlay = AxisOverlay;
-   parent_getaxisdirection = axis->GetAxisDirection;
+   astSaveParent( parent_getaxisdirection, axis->GetAxisDirection );
    axis->GetAxisDirection = GetAxisDirection;
-   parent_getaxislabel = axis->GetAxisLabel;
+   astSaveParent( parent_getaxislabel, axis->GetAxisLabel );
    axis->GetAxisLabel = GetAxisLabel;
-   parent_getaxissymbol = axis->GetAxisSymbol;
+   astSaveParent( parent_getaxissymbol, axis->GetAxisSymbol );
    axis->GetAxisSymbol = GetAxisSymbol;
-   parent_getaxisnormunit = axis->GetAxisNormUnit;
+   astSaveParent( parent_getaxisnormunit, axis->GetAxisNormUnit );
    axis->GetAxisNormUnit = GetAxisNormUnit;
-   parent_getaxisunit = axis->GetAxisUnit;
+   astSaveParent( parent_getaxisunit, axis->GetAxisUnit );
    axis->GetAxisUnit = GetAxisUnit;
 
-   parent_getaxistop = axis->GetAxisTop;
+   astSaveParent( parent_getaxistop, axis->GetAxisTop );
    axis->GetAxisTop = GetAxisTop;
 
-   parent_getaxisbottom = axis->GetAxisBottom;
+   astSaveParent( parent_getaxisbottom, axis->GetAxisBottom );
    axis->GetAxisBottom = GetAxisBottom;
 
-   parent_axisformat = axis->AxisFormat;
+   astSaveParent( parent_axisformat, axis->AxisFormat );
    axis->AxisFormat = AxisFormat;
 
-   parent_axisunformat = axis->AxisUnformat;
+   astSaveParent( parent_axisunformat, axis->AxisUnformat );
    axis->AxisUnformat = AxisUnformat;
 
-   parent_axisgap = axis->AxisGap;
+   astSaveParent( parent_axisgap, axis->AxisGap );
    axis->AxisGap = AxisGap;
 
-   parent_axisfields = axis->AxisFields;
+   astSaveParent( parent_axisfields, axis->AxisFields );
    axis->AxisFields = AxisFields;
 
 /* Store replacement pointers for methods which will be over-ridden by

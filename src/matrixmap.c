@@ -320,6 +320,10 @@ f     The MatrixMap class does not define any new routines beyond those
 *        axes.
 *     26-DEC-2026 (TIMJ):
 *        Moved the limits used by astMtrSolveVec to matrixmap.h.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1560,10 +1564,10 @@ void astInitMatrixMapVtab_(  AstMatrixMapVtab *vtab, const char *name, int *stat
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_mapsplit = mapping->MapSplit;
+   astSaveParent( parent_mapsplit, mapping->MapSplit );
    mapping->MapSplit = MapSplit;
 
 /* Store replacement pointers for methods which will be over-ridden by

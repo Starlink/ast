@@ -104,6 +104,10 @@ f     The IntraMap class does not define any new routines beyond those
 *        In Dump, write an unset IntraFlag as a blank string.  Its value is
 *        a NULL pointer, which a Channel with Full set to 1 dereferenced,
 *        since it writes unset values that are not helpful.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -702,19 +706,19 @@ void astInitIntraMapVtab_(  AstIntraMapVtab *vtab, const char *name, int *status
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
 /* Store replacement pointers for methods which will be over-ridden by
@@ -724,8 +728,8 @@ void astInitIntraMapVtab_(  AstIntraMapVtab *vtab, const char *name, int *status
 
 /* Store pointers to inherited methods that will be invoked explicitly
    by this class. */
-   parent_getnin = mapping->GetNin;
-   parent_getnout = mapping->GetNout;
+   astSaveParent( parent_getnin, mapping->GetNin );
+   astSaveParent( parent_getnout, mapping->GetNout );
 
 /* Declare the copy constructor, destructor and class dump
    function. */

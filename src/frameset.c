@@ -317,6 +317,10 @@ f     - AST_REMOVEFRAME: Remove a Frame from a FrameSet
 *        The direction of the first Mapping on the path was used, so a
 *        path that went up the tree and then down returned a FrameSet
 *        whose links on the way down were inverted.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -6285,19 +6289,19 @@ void astInitFrameSetVtab_(  AstFrameSetVtab *vtab, const char *name, int *status
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
 
-   parent_clear = object->Clear;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_clear, object->Clear );
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
    object->Clear = Clear;
 
-   parent_vset = object->VSet;
+   astSaveParent( parent_vset, object->VSet );
    object->VSet = VSet;
 
-   parent_getusedefs = object->GetUseDefs;
+   astSaveParent( parent_getusedefs, object->GetUseDefs );
    object->GetUseDefs = GetUseDefs;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 

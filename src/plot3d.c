@@ -187,6 +187,10 @@ f    AST_GRIDLINE, AST_POLYCURVE.
 *        Make the FrameSet used when calling astCast belong to the calling
 *        thread, created lazily on first use, rather than a process global
 *        variable locked to the thread the first creates it.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -3943,44 +3947,44 @@ SET_PLOT3D_ACCESSORS(Norm)
    mapping = (AstMappingVtab *) vtab;
    plot = (AstPlotVtab *) vtab;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_vset = object->VSet;
+   astSaveParent( parent_vset, object->VSet );
    object->VSet = VSet;
 
-   parent_cast = object->Cast;
+   astSaveParent( parent_cast, object->Cast );
    object->Cast = Cast;
 
-   parent_clear = object->Clear;
+   astSaveParent( parent_clear, object->Clear );
    object->Clear = Clear;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
 
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
 
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
 
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_clearcurrent = fset->ClearCurrent;
+   astSaveParent( parent_clearcurrent, fset->ClearCurrent );
    fset->ClearCurrent = ClearCurrent;
 
-   parent_setcurrent = fset->SetCurrent;
+   astSaveParent( parent_setcurrent, fset->SetCurrent );
    fset->SetCurrent = SetCurrent;
 
-   parent_removeframe = fset->RemoveFrame;
+   astSaveParent( parent_removeframe, fset->RemoveFrame );
    fset->RemoveFrame = RemoveFrame;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 

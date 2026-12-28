@@ -74,6 +74,10 @@ f     - AST_CIRCLEPARS: Get the geometric parameters of the Circle
 *     19-NOV-2026 (TIMJ):
 *        RegCentre: discard the boundary mesh kept by the parent Region when
 *        the Circle is moved. The mesh of the old position was still used.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -729,16 +733,16 @@ void astInitCircleVtab_(  AstCircleVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_resetcache = region->ResetCache;
+   astSaveParent( parent_resetcache, region->ResetCache );
    region->ResetCache = ResetCache;
 
    region->RegPins = RegPins;

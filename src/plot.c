@@ -792,6 +792,10 @@ f     - Title: The Plot title drawn using AST_GRID
 *     22-DEC-2026 (EMB):
 *        Added astFreePlotGlobals to free the polyline buffers when a thread
 *        exits.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -20104,24 +20108,24 @@ void astInitPlotVtab_(  AstPlotVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    fset = (AstFrameSetVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_removeframe = fset->RemoveFrame;
+   astSaveParent( parent_removeframe, fset->RemoveFrame );
    fset->RemoveFrame = RemoveFrame;
 
 /* Declare the destructor and copy constructor. */

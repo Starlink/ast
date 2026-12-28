@@ -269,6 +269,10 @@ f     - AST_CHEBYDOMAIN: Get the bounds of the domain of the ChebyMap
 *        IterInverse and IterSteps take their work space from the caller of
 *        astIterInverse, which can use it again, and leave a gap after each
 *        array in it.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -2832,27 +2836,27 @@ void astInitChebyMapVtab_(  AstChebyMapVtab *vtab, const char *name, int *status
    object = (AstObjectVtab *) vtab;
    polymap = (AstPolyMapVtab *) vtab;
 
-   parent_getjacobian = polymap->GetJacobian;
+   astSaveParent( parent_getjacobian, polymap->GetJacobian );
    polymap->GetJacobian = GetJacobian;
-   parent_linearguess = polymap->LinearGuess;
+   astSaveParent( parent_linearguess, polymap->LinearGuess );
    polymap->LinearGuess = LinearGuess;
-   parent_iterinverse = polymap->IterInverse;
+   astSaveParent( parent_iterinverse, polymap->IterInverse );
    polymap->IterInverse = IterInverse;
-   parent_getniterinverse = polymap->GetNiterInverse;
+   astSaveParent( parent_getniterinverse, polymap->GetNiterInverse );
    polymap->GetNiterInverse = GetNiterInverse;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_polypowers = polymap->PolyPowers;
+   astSaveParent( parent_polypowers, polymap->PolyPowers );
    polymap->PolyPowers = PolyPowers;
-   parent_polypowersblock = polymap->PolyPowersBlock;
+   astSaveParent( parent_polypowersblock, polymap->PolyPowersBlock );
    polymap->PolyPowersBlock = PolyPowersBlock;
 
-   parent_polytran = polymap->PolyTran;
+   astSaveParent( parent_polytran, polymap->PolyTran );
    polymap->PolyTran = PolyTran;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
    polymap->FitPoly1DInit = FitPoly1DInit;

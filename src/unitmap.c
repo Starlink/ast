@@ -74,6 +74,10 @@ f     The UnitMap class does not define any new routines beyond those
 *        coordinate arrays otherwise.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -334,7 +338,7 @@ void astInitUnitMapVtab_(  AstUnitMapVtab *vtab, const char *name, int *status )
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
 /* Store replacement pointers for methods which will be over-ridden by

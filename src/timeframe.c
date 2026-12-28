@@ -208,6 +208,10 @@ f     - AST_CURRENTTIME: Return the current system time
 *        GetTitle: do not pass a null time scale string to sprintf. Format,
 *        Match and Unformat: initialise the date separator, the matching
 *        target axis index and the date read from the string.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -3421,71 +3425,71 @@ void astInitTimeFrameVtab_(  AstTimeFrameVtab *vtab, const char *name, int *stat
    object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
 
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
-   parent_setsystem = frame->SetSystem;
+   astSaveParent( parent_setsystem, frame->SetSystem );
    frame->SetSystem = SetSystem;
-   parent_clearsystem = frame->ClearSystem;
+   astSaveParent( parent_clearsystem, frame->ClearSystem );
    frame->ClearSystem = ClearSystem;
 
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
 
-   parent_getlabel = frame->GetLabel;
+   astSaveParent( parent_getlabel, frame->GetLabel );
    frame->GetLabel = GetLabel;
 
-   parent_getsymbol = frame->GetSymbol;
+   astSaveParent( parent_getsymbol, frame->GetSymbol );
    frame->GetSymbol = GetSymbol;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
-   parent_getepoch = frame->GetEpoch;
+   astSaveParent( parent_getepoch, frame->GetEpoch );
    frame->GetEpoch = GetEpoch;
 
-   parent_getunit = frame->GetUnit;
+   astSaveParent( parent_getunit, frame->GetUnit );
    frame->GetUnit = GetUnit;
 
-   parent_setunit = frame->SetUnit;
+   astSaveParent( parent_setunit, frame->SetUnit );
    frame->SetUnit = SetUnit;
 
-   parent_match = frame->Match;
+   astSaveParent( parent_match, frame->Match );
    frame->Match = Match;
 
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
 
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
 
-   parent_format = frame->Format;
+   astSaveParent( parent_format, frame->Format );
    frame->Format = Format;
 
-   parent_unformat = frame->Unformat;
+   astSaveParent( parent_unformat, frame->Unformat );
    frame->Unformat = Unformat;
 
-   parent_abbrev = frame->Abbrev;
+   astSaveParent( parent_abbrev, frame->Abbrev );
    frame->Abbrev = Abbrev;
 
-   parent_fields = frame->Fields;
+   astSaveParent( parent_fields, frame->Fields );
    frame->Fields = Fields;
 
-   parent_gap = frame->Gap;
+   astSaveParent( parent_gap, frame->Gap );
    frame->Gap = Gap;
 
-   parent_centre = frame->Centre;
+   astSaveParent( parent_centre, frame->Centre );
    frame->Centre = Centre;
 
 /* Store replacement pointers for methods which will be over-ridden by new

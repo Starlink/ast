@@ -414,6 +414,10 @@ f     - AST_SKYOFFSETMAP: Obtain a Mapping from absolute to offset coordinates
 *     22-DEC-2026 (EMB):
 *         Added astFreeSkyFrameGlobals to annul the cached TDB and LAST
 *         TimeFrames when a thread exits.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -5075,92 +5079,92 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_gettop = frame->GetTop;
+   astSaveParent( parent_gettop, frame->GetTop );
    frame->GetTop = GetTop;
 
-   parent_normalpoints = frame->NormalPoints;
+   astSaveParent( parent_normalpoints, frame->NormalPoints );
    frame->NormalPoints = NormalPoints;
 
-   parent_setobsalt = frame->SetObsAlt;
+   astSaveParent( parent_setobsalt, frame->SetObsAlt );
    frame->SetObsAlt = SetObsAlt;
 
-   parent_setobslat = frame->SetObsLat;
+   astSaveParent( parent_setobslat, frame->SetObsLat );
    frame->SetObsLat = SetObsLat;
 
-   parent_setobslon = frame->SetObsLon;
+   astSaveParent( parent_setobslon, frame->SetObsLon );
    frame->SetObsLon = SetObsLon;
 
-   parent_clearobslon = frame->ClearObsLon;
+   astSaveParent( parent_clearobslon, frame->ClearObsLon );
    frame->ClearObsLon = ClearObsLon;
 
-   parent_clearobsalt = frame->ClearObsAlt;
+   astSaveParent( parent_clearobsalt, frame->ClearObsAlt );
    frame->ClearObsAlt = ClearObsAlt;
 
-   parent_clearobslat = frame->ClearObsLat;
+   astSaveParent( parent_clearobslat, frame->ClearObsLat );
    frame->ClearObsLat = ClearObsLat;
 
-   parent_getbottom = frame->GetBottom;
+   astSaveParent( parent_getbottom, frame->GetBottom );
    frame->GetBottom = GetBottom;
 
-   parent_getepoch = frame->GetEpoch;
+   astSaveParent( parent_getepoch, frame->GetEpoch );
    frame->GetEpoch = GetEpoch;
 
-   parent_format = frame->Format;
+   astSaveParent( parent_format, frame->Format );
    frame->Format = Format;
-   parent_gap = frame->Gap;
+   astSaveParent( parent_gap, frame->Gap );
    frame->Gap = Gap;
-   parent_getdirection = frame->GetDirection;
+   astSaveParent( parent_getdirection, frame->GetDirection );
    frame->GetDirection = GetDirection;
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
-   parent_setsystem = frame->SetSystem;
+   astSaveParent( parent_setsystem, frame->SetSystem );
    frame->SetSystem = SetSystem;
-   parent_clearsystem = frame->ClearSystem;
+   astSaveParent( parent_clearsystem, frame->ClearSystem );
    frame->ClearSystem = ClearSystem;
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
-   parent_getformat = frame->GetFormat;
+   astSaveParent( parent_getformat, frame->GetFormat );
    frame->GetFormat = GetFormat;
-   parent_getlabel = frame->GetLabel;
+   astSaveParent( parent_getlabel, frame->GetLabel );
    frame->GetLabel = GetLabel;
    frame->GetNormUnit = GetNormUnit;
-   parent_getsymbol = frame->GetSymbol;
+   astSaveParent( parent_getsymbol, frame->GetSymbol );
    frame->GetSymbol = GetSymbol;
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
-   parent_getunit = frame->GetUnit;
+   astSaveParent( parent_getunit, frame->GetUnit );
    frame->GetUnit = GetUnit;
-   parent_match = frame->Match;
+   astSaveParent( parent_match, frame->Match );
    frame->Match = Match;
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
-   parent_unformat = frame->Unformat;
+   astSaveParent( parent_unformat, frame->Unformat );
    frame->Unformat = Unformat;
 
-   parent_setdtai = frame->SetDtai;
+   astSaveParent( parent_setdtai, frame->SetDtai );
    frame->SetDtai = SetDtai;
-   parent_setdut1 = frame->SetDut1;
+   astSaveParent( parent_setdut1, frame->SetDut1 );
    frame->SetDut1 = SetDut1;
 
-   parent_cleardtai = frame->ClearDtai;
+   astSaveParent( parent_cleardtai, frame->ClearDtai );
    frame->ClearDtai = ClearDtai;
-   parent_cleardut1 = frame->ClearDut1;
+   astSaveParent( parent_cleardut1, frame->ClearDut1 );
    frame->ClearDut1 = ClearDut1;
 
 /* Store replacement pointers for methods which will be over-ridden by new
@@ -5188,9 +5192,9 @@ void astInitSkyFrameVtab_(  AstSkyFrameVtab *vtab, const char *name, int *status
 
 /* Store pointers to inherited methods that will be invoked explicitly
    by this class. */
-   parent_clearformat = frame->ClearFormat;
-   parent_setformat = frame->SetFormat;
-   parent_testformat = frame->TestFormat;
+   astSaveParent( parent_clearformat, frame->ClearFormat );
+   astSaveParent( parent_setformat, frame->SetFormat );
+   astSaveParent( parent_testformat, frame->TestFormat );
 
 /* Declare the copy constructor, destructor and class dump
    function. */

@@ -117,6 +117,10 @@ f     The XmlChan class does not define any new routines beyond those
 *        its own, as a run of closing tags does, was broken at its own
 *        start, for ever. Compare the astUnformat character count with the
 *        string length as unsigned values.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 
 * Further STC work:
@@ -2210,25 +2214,25 @@ void astInitXmlChanVtab_(  AstXmlChanVtab *vtab, const char *name, int *status )
    channel->ReadObject = ReadObject;
    channel->ReadString = ReadString;
 
-   parent_getindent = channel->GetIndent;
+   astSaveParent( parent_getindent, channel->GetIndent );
    channel->GetIndent = GetIndent;
 
-   parent_getfull = channel->GetFull;
+   astSaveParent( parent_getfull, channel->GetFull );
    channel->GetFull = GetFull;
 
-   parent_getcomment = channel->GetComment;
+   astSaveParent( parent_getcomment, channel->GetComment );
    channel->GetComment = GetComment;
 
 
 /* Save the inherited pointers to methods that will be extended, and
    replace them with pointers to the new member functions. */
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 /* Declare the class dump, copy and delete functions.*/
