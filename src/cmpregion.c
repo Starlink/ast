@@ -133,6 +133,10 @@ f     The CmpRegion class does not define any new routines beyond those
 *        no longer reported as bounded if one is inside the other or they
 *        are the same. It is then the inner Region, which is not bounded,
 *        and it has no boundary mesh.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1252,51 +1256,51 @@ void astInitCmpRegionVtab_(  AstCmpRegionVtab *vtab, const char *name, int *stat
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_getdefunc = region->GetDefUnc;
+   astSaveParent( parent_getdefunc, region->GetDefUnc );
    region->GetDefUnc = GetDefUnc;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_resetcache = region->ResetCache;
+   astSaveParent( parent_resetcache, region->ResetCache );
    region->ResetCache = ResetCache;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_clearclosed = region->ClearClosed;
+   astSaveParent( parent_clearclosed, region->ClearClosed );
    region->ClearClosed = ClearClosed;
 
-   parent_clearmeshsize = region->ClearMeshSize;
+   astSaveParent( parent_clearmeshsize, region->ClearMeshSize );
    region->ClearMeshSize = ClearMeshSize;
 
-   parent_setclosed = region->SetClosed;
+   astSaveParent( parent_setclosed, region->SetClosed );
    region->SetClosed = SetClosed;
 
-   parent_setmeshsize = region->SetMeshSize;
+   astSaveParent( parent_setmeshsize, region->SetMeshSize );
    region->SetMeshSize = SetMeshSize;
 
-   parent_getfillfactor = region->GetFillFactor;
+   astSaveParent( parent_getfillfactor, region->GetFillFactor );
    region->GetFillFactor = GetFillFactor;
 
-   parent_regsetattrib = region->RegSetAttrib;
+   astSaveParent( parent_regsetattrib, region->RegSetAttrib );
    region->RegSetAttrib = RegSetAttrib;
 
-   parent_regclearattrib = region->RegClearAttrib;
+   astSaveParent( parent_regclearattrib, region->RegClearAttrib );
    region->RegClearAttrib = RegClearAttrib;
 
 /* Store replacement pointers for methods which will be over-ridden by

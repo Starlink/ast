@@ -77,6 +77,10 @@ f     The SpecFluxFrame class does not define any new routines beyond those
 *        Labels of the two component Frames are long.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -498,13 +502,13 @@ void astInitSpecFluxFrameVtab_(  AstSpecFluxFrameVtab *vtab, const char *name, i
 /* Store replacement pointers for methods which will be over-ridden by
    new member functions implemented here. */
 
-   parent_match = frame->Match;
+   astSaveParent( parent_match, frame->Match );
    frame->Match = Match;
 
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
 /* Declare the copy constructor, destructor and class dump

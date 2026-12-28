@@ -268,6 +268,10 @@ f     The CmpFrame class does not define any new routines beyond those
 *     10-DEC-2026 (TIMJ):
 *        NormalPoints: initialise the returned PointSet pointer, so that an
 *        error reported before it is set does not annul an invalid pointer.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -4821,24 +4825,24 @@ void astInitCmpFrameVtab_(  AstCmpFrameVtab *vtab, const char *name, int *status
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
    mapping = (AstMappingVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_getusedefs = object->GetUseDefs;
+   astSaveParent( parent_getusedefs, object->GetUseDefs );
    object->GetUseDefs = GetUseDefs;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
@@ -4846,97 +4850,97 @@ void astInitCmpFrameVtab_(  AstCmpFrameVtab *vtab, const char *name, int *status
    mapping->Simplify = Simplify;
    mapping->Transform = Transform;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
-   parent_getepoch = frame->GetEpoch;
+   astSaveParent( parent_getepoch, frame->GetEpoch );
    frame->GetEpoch = GetEpoch;
 
-   parent_setepoch = frame->SetEpoch;
+   astSaveParent( parent_setepoch, frame->SetEpoch );
    frame->SetEpoch = SetEpoch;
 
-   parent_clearepoch = frame->ClearEpoch;
+   astSaveParent( parent_clearepoch, frame->ClearEpoch );
    frame->ClearEpoch = ClearEpoch;
 
-   parent_getdtai = frame->GetDtai;
+   astSaveParent( parent_getdtai, frame->GetDtai );
    frame->GetDtai = GetDtai;
 
-   parent_setdtai = frame->SetDtai;
+   astSaveParent( parent_setdtai, frame->SetDtai );
    frame->SetDtai = SetDtai;
 
-   parent_cleardtai = frame->ClearDtai;
+   astSaveParent( parent_cleardtai, frame->ClearDtai );
    frame->ClearDtai = ClearDtai;
 
-   parent_getdut1 = frame->GetDut1;
+   astSaveParent( parent_getdut1, frame->GetDut1 );
    frame->GetDut1 = GetDut1;
 
-   parent_setdut1 = frame->SetDut1;
+   astSaveParent( parent_setdut1, frame->SetDut1 );
    frame->SetDut1 = SetDut1;
 
-   parent_cleardut1 = frame->ClearDut1;
+   astSaveParent( parent_cleardut1, frame->ClearDut1 );
    frame->ClearDut1 = ClearDut1;
 
-   parent_getobslon = frame->GetObsLon;
+   astSaveParent( parent_getobslon, frame->GetObsLon );
    frame->GetObsLon = GetObsLon;
 
-   parent_setobslon = frame->SetObsLon;
+   astSaveParent( parent_setobslon, frame->SetObsLon );
    frame->SetObsLon = SetObsLon;
 
-   parent_clearobslon = frame->ClearObsLon;
+   astSaveParent( parent_clearobslon, frame->ClearObsLon );
    frame->ClearObsLon = ClearObsLon;
 
-   parent_getobslat = frame->GetObsLat;
+   astSaveParent( parent_getobslat, frame->GetObsLat );
    frame->GetObsLat = GetObsLat;
 
-   parent_setobslat = frame->SetObsLat;
+   astSaveParent( parent_setobslat, frame->SetObsLat );
    frame->SetObsLat = SetObsLat;
 
-   parent_clearobslat = frame->ClearObsLat;
+   astSaveParent( parent_clearobslat, frame->ClearObsLat );
    frame->ClearObsLat = ClearObsLat;
 
-   parent_getobsalt = frame->GetObsAlt;
+   astSaveParent( parent_getobsalt, frame->GetObsAlt );
    frame->GetObsAlt = GetObsAlt;
 
-   parent_setobsalt = frame->SetObsAlt;
+   astSaveParent( parent_setobsalt, frame->SetObsAlt );
    frame->SetObsAlt = SetObsAlt;
 
-   parent_clearobsalt = frame->ClearObsAlt;
+   astSaveParent( parent_clearobsalt, frame->ClearObsAlt );
    frame->ClearObsAlt = ClearObsAlt;
 
-   parent_angle = frame->Angle;
+   astSaveParent( parent_angle, frame->Angle );
    frame->Angle = Angle;
 
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
 
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
 
-   parent_clearalignsystem = frame->ClearAlignSystem;
+   astSaveParent( parent_clearalignsystem, frame->ClearAlignSystem );
    frame->ClearAlignSystem = ClearAlignSystem;
 
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
 
-   parent_setactiveunit = frame->SetActiveUnit;
+   astSaveParent( parent_setactiveunit, frame->SetActiveUnit );
    frame->SetActiveUnit = SetActiveUnit;
 
-   parent_getactiveunit = frame->GetActiveUnit;
+   astSaveParent( parent_getactiveunit, frame->GetActiveUnit );
    frame->GetActiveUnit = GetActiveUnit;
 
-   parent_setframeflags = frame->SetFrameFlags;
+   astSaveParent( parent_setframeflags, frame->SetFrameFlags );
    frame->SetFrameFlags = SetFrameFlags;
 
-   parent_getmaxaxes = frame->GetMaxAxes;
+   astSaveParent( parent_getmaxaxes, frame->GetMaxAxes );
    frame->GetMaxAxes = GetMaxAxes;
 
-   parent_getminaxes = frame->GetMinAxes;
+   astSaveParent( parent_getminaxes, frame->GetMinAxes );
    frame->GetMinAxes = GetMinAxes;
 
 /* Store replacement pointers for methods which will be over-ridden by

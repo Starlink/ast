@@ -4,13 +4,19 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+#  The jobs only need to read the repository.
+permissions:
+  contents: read
+
 #  Every pull request must add a release-notes fragment to newsfragments/
 #  (see newsfragments/README.md), unless it carries the "no news" label
-#  because nothing a user would notice has changed.  towncrier compares the
+#  because nothing a user would notice has changed.  Those from Dependabot only
+#  update the workflows, so they do not need one.  towncrier compares the
 #  pull request with its base branch, so the whole history is fetched.
 jobs:
   towncrier:
-    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no news') }}
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no news')
+      && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

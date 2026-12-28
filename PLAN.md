@@ -384,6 +384,12 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   value after another thread has used the FitsChan class first. Its leak
   checks need LeakSanitizer, which the CMake build enables for this test on
   Linux only.
+- testclassinit (conditional on pthreads) — several threads can use the same
+  classes for the first time at once, and get the same results as a single
+  thread. Most faults of this kind are only seen in a build configured with
+  `AST_ENABLE_THREAD_SANITIZER`. A CI job runs all the tests that have the
+  ctest label `threads` in such a build; a new test that uses threads should
+  be added to `AST_THREAD_TESTS` in `ast_tester/CMakeLists.txt`.
 - testthreadunload (conditional on pthreads and dladdr) — a thread that has used
   AST can exit after the module that brought AST into the process has been
   unloaded with dlclose.

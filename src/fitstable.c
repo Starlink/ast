@@ -111,6 +111,10 @@ f     - AST_PUTTABLEHEADER: Store FITS headers within a FitsTable
 *        holds a TFORM value quoted in an error message. UpdateHeader: make
 *        the buffer for a TDIM value large enough for a column of strings,
 *        which has one more number than it has dimensions.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1822,18 +1826,18 @@ void astInitFitsTableVtab_(  AstFitsTableVtab *vtab, const char *name, int *stat
    object = (AstObjectVtab *) vtab;
    table = (AstTableVtab *) vtab;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_addcolumn = table->AddColumn;
+   astSaveParent( parent_addcolumn, table->AddColumn );
    table->AddColumn = AddColumn;
 
 /* Declare the copy constructor, destructor and class dump function. */

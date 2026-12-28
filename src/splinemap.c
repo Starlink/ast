@@ -165,6 +165,10 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        Transform gives the right results, in both directions, if the
 *        output arrays are, or overlap, the input arrays. The values were
 *        wrong for the forward transformation and bad for the inverse.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1086,13 +1090,13 @@ void astInitSplineMapVtab_(  AstSplineMapVtab *vtab, const char *name, int *stat
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_rate = mapping->Rate;
+   astSaveParent( parent_rate, mapping->Rate );
    mapping->Rate = Rate;
 
 /* Store replacement pointers for methods which will be over-ridden by
@@ -1124,13 +1128,13 @@ void astInitSplineMapVtab_(  AstSplineMapVtab *vtab, const char *name, int *stat
    vtab->SplineCoeffs = SplineCoeffs;
    vtab->SplineKnots = SplineKnots;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 /* Declare the class dump, copy and delete functions.*/

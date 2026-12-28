@@ -208,6 +208,10 @@ f     The CmpMap class does not define any new routines beyond those
 *     10-DEC-2026 (TIMJ):
 *        Remove the unused CmpMap Rate implementation; the parent class's
 *        Rate is used.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1094,21 +1098,21 @@ void astInitCmpMapVtab_(  AstCmpMapVtab *vtab, const char *name, int *status ) {
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_maplist = mapping->MapList;
+   astSaveParent( parent_maplist, mapping->MapList );
    mapping->MapList = MapList;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_mapsplit = mapping->MapSplit;
+   astSaveParent( parent_mapsplit, mapping->MapSplit );
    mapping->MapSplit = MapSplit;
 
 /* Store replacement pointers for methods which will be over-ridden by

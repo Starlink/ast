@@ -600,6 +600,10 @@ f     The YamlChan class does not define any new routines beyond those
 *        that is too new should be "at most" the one supported.
 *     23-DEC-2026 (TIMJ):
 *        GetTime: accept the byear_str and jyear_str formats.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1686,17 +1690,17 @@ void astInitYamlChanVtab_(  AstYamlChanVtab *vtab, const char *name, int *status
    object = (AstObjectVtab *) vtab;
    channel = (AstChannelVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
    channel->Write = Write;
-   parent_read = channel->Read;
+   astSaveParent( parent_read, channel->Read );
    channel->Read = Read;
 
 #if defined( YAML_BACKEND )
@@ -1711,10 +1715,10 @@ void astInitYamlChanVtab_(  AstYamlChanVtab *vtab, const char *name, int *status
    channel->WriteObject = WriteObject;
 #endif
 
-   parent_getindent = channel->GetIndent;
+   astSaveParent( parent_getindent, channel->GetIndent );
    channel->GetIndent = GetIndent;
 
-   parent_setindent = channel->SetIndent;
+   astSaveParent( parent_setindent, channel->SetIndent );
    channel->SetIndent = SetIndent;
 
    vtab->ClearVerboseRead = ClearVerboseRead;

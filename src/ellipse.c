@@ -104,6 +104,10 @@ f     - AST_ELLIPSEPARS: Get the geometric parameters of the Ellipse
 *        astBestEllipse_: initialise the mesh pointers. Make the local
 *        astEllipseId_ prototype agree with the definition
 *        (-Warray-parameter).
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -573,16 +577,16 @@ void astInitEllipseVtab_(  AstEllipseVtab *vtab, const char *name, int *status )
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_resetcache = region->ResetCache;
+   astSaveParent( parent_resetcache, region->ResetCache );
    region->ResetCache = ResetCache;
 
    region->RegPins = RegPins;

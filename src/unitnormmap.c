@@ -118,6 +118,10 @@ f     The UnitNormMap class does not define any new routines beyond those
 *        In astLoadUnitNormMap, do not use the new UnitNormMap if the
 *        parent loader failed to supply one, and delete it rather than
 *        leak it if it has no axes.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -690,11 +694,11 @@ void astInitUnitNormMapVtab_(  AstUnitNormMapVtab *vtab, const char *name, int *
    replace them with pointers to the new member functions. */
    AstObjectVtab *object = (AstObjectVtab *) vtab;
    AstMappingVtab *mapping = (AstMappingVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
    object->Equal = Equal;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
 /* Store replacement pointers for methods which will be over-ridden by

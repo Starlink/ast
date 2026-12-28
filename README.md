@@ -127,6 +127,19 @@ cmake --build build-dev
 ctest --test-dir build-dev --output-on-failure
 ```
 
+To check the tests that use several threads for data races:
+
+```shell
+cmake -B build-tsan \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DAST_ENABLE_THREAD_SANITIZER=ON
+cmake --build build-tsan --target ast_thread_tests
+ctest --test-dir build-tsan -L threads --output-on-failure
+```
+
+If you run a program that uses AST with the thread sanitizer yourself, set `TSAN_OPTIONS=detect_deadlocks=0`.
+Otherwise the program can hang on Linux once a thread has locked more than 128 Objects, which is a limit of the sanitizer.
+
 To limit or increase parallelism explicitly, use:
 
 ```shell
@@ -223,6 +236,7 @@ good fit for sanitizer builds or routine CI runs.
 | `AST_WITH_MEMDEBUG` | `OFF` | Enable memory leak debugging |
 | `AST_ENABLE_WARNINGS` | `OFF` | Enable compiler-specific development warnings |
 | `AST_ENABLE_SANITIZERS` | `OFF` | Enable address and undefined-behavior sanitizers on supported compilers |
+| `AST_ENABLE_THREAD_SANITIZER` | `OFF` | Enable the thread sanitizer on supported compilers (cannot be combined with `AST_ENABLE_SANITIZERS`) |
 | `AST_ENABLE_COVERAGE` | `OFF` | Enable coverage instrumentation for supported compilers |
 | `AST_ENABLE_HUGE_TEST` | `OFF` | Build the manual `testhuge_c` stress test |
 

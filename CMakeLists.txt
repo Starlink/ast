@@ -116,6 +116,7 @@ option(AST_WITH_MEMDEBUG "Enable AST memory leak debugging" OFF)
 option(AST_ENABLE_WARNINGS "Enable extra compiler warnings for development builds" OFF)
 option(AST_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (needs AST_ENABLE_WARNINGS)" OFF)
 option(AST_ENABLE_SANITIZERS "Enable address/undefined sanitizers for supported compilers" OFF)
+option(AST_ENABLE_THREAD_SANITIZER "Enable the thread sanitizer for supported compilers" OFF)
 option(AST_ENABLE_COVERAGE "Enable compiler coverage instrumentation for supported compilers" OFF)
 option(AST_ENABLE_HUGE_TEST "Build the huge manual stress test converted from testhuge.f" OFF)
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)
@@ -192,8 +193,31 @@ if(AST_ENABLE_SANITIZERS)
     endif()
 endif()
 
-if(AST_ENABLE_COVERAGE AND AST_ENABLE_SANITIZERS)
-    message(FATAL_ERROR "AST_ENABLE_COVERAGE and AST_ENABLE_SANITIZERS cannot be enabled together")
+# The thread sanitizer cannot be used in the same program as the address
+# sanitizer, so it has an option of its own.
+if(AST_ENABLE_THREAD_SANITIZER)
+    if(AST_ENABLE_SANITIZERS)
+        message(FATAL_ERROR "AST_ENABLE_THREAD_SANITIZER and AST_ENABLE_SANITIZERS cannot be enabled together")
+    endif()
+    if(NOT AST_WITH_PTHREADS)
+        message(FATAL_ERROR "AST_ENABLE_THREAD_SANITIZER needs AST_WITH_PTHREADS")
+    endif()
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+        list(APPEND AST_SANITIZER_COMPILE_FLAGS
+            -fno-omit-frame-pointer
+            -fsanitize=thread
+        )
+        list(APPEND AST_SANITIZER_LINK_FLAGS
+            -fno-omit-frame-pointer
+            -fsanitize=thread
+        )
+    else()
+        message(WARNING "AST_ENABLE_THREAD_SANITIZER is ON, but the thread sanitizer is not configured for compiler ${CMAKE_C_COMPILER_ID}")
+    endif()
+endif()
+
+if(AST_ENABLE_COVERAGE AND (AST_ENABLE_SANITIZERS OR AST_ENABLE_THREAD_SANITIZER))
+    message(FATAL_ERROR "AST_ENABLE_COVERAGE cannot be enabled together with a sanitizer")
 endif()
 
 if(AST_ENABLE_COVERAGE)

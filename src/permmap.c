@@ -134,6 +134,10 @@ f     The PermMap class does not define any new routines beyond those
 *        end.
 *        - MapSplit: stop looking at the selected inputs once two of them
 *        are found to be fed by the same output.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -746,7 +750,7 @@ void astInitPermMapVtab_(  AstPermMapVtab *vtab, const char *name, int *status )
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
    mapping->MapSplit = MapSplit;

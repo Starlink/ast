@@ -1936,6 +1936,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        a map of the whole sky. Many HPX maps were not written, because
 *        rounding errors moved positions from the edge of one polar facet to
 *        the edge of the next.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables. Set the length of the largest integer once only.
 *class--
 */
 
@@ -20586,27 +20590,27 @@ void astInitFitsChanVtab_(  AstFitsChanVtab *vtab, const char *name, int *status
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    channel = (AstChannelVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
-   parent_write = channel->Write;
+   astSaveParent( parent_write, channel->Write );
    channel->Write = Write;
-   parent_read = channel->Read;
+   astSaveParent( parent_read, channel->Read );
    channel->Read = Read;
-   parent_getskip = channel->GetSkip;
+   astSaveParent( parent_getskip, channel->GetSkip );
    channel->GetSkip = GetSkip;
-   parent_getfull = channel->GetFull;
+   astSaveParent( parent_getfull, channel->GetFull );
    channel->GetFull = GetFull;
    channel->WriteBegin = WriteBegin;
    channel->WriteIsA = WriteIsA;
@@ -20616,7 +20620,7 @@ void astInitFitsChanVtab_(  AstFitsChanVtab *vtab, const char *name, int *status
    channel->WriteString = WriteString;
    channel->WriteObject = WriteObject;
    channel->GetNextData = GetNextData;
-   parent_setsourcefile = channel->SetSourceFile;
+   astSaveParent( parent_setsourcefile, channel->SetSourceFile );
    channel->SetSourceFile = SetSourceFile;
 
 /* Declare the class dump, copy and delete functions.*/
@@ -20626,8 +20630,10 @@ void astInitFitsChanVtab_(  AstFitsChanVtab *vtab, const char *name, int *status
 
 /* Max number of characters needed to format an int. */
    LOCK_MUTEX4
-   sprintf( buf, "%d", INT_MAX );
-   int_dig = strlen( buf );
+   if( int_dig == 0 ) {
+      sprintf( buf, "%d", INT_MAX );
+      int_dig = strlen( buf );
+   }
    UNLOCK_MUTEX4
 
 /* If we have just initialised the vtab for the current class, indicate

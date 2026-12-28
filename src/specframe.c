@@ -191,6 +191,10 @@ f     - AST_GETREFPOS: Get reference position in any celestial system
 *         RefDec values belong to the calling thread, annulled when the
 *         thread created lazily on first use, rather than a process global
 *         variable locked to the thread the first creates it.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -2439,56 +2443,56 @@ void astInitSpecFrameVtab_(  AstSpecFrameVtab *vtab, const char *name, int *stat
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
 
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
-   parent_setsystem = frame->SetSystem;
+   astSaveParent( parent_setsystem, frame->SetSystem );
    frame->SetSystem = SetSystem;
-   parent_clearsystem = frame->ClearSystem;
+   astSaveParent( parent_clearsystem, frame->ClearSystem );
    frame->ClearSystem = ClearSystem;
 
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
 
-   parent_getlabel = frame->GetLabel;
+   astSaveParent( parent_getlabel, frame->GetLabel );
    frame->GetLabel = GetLabel;
 
-   parent_getsymbol = frame->GetSymbol;
+   astSaveParent( parent_getsymbol, frame->GetSymbol );
    frame->GetSymbol = GetSymbol;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
-   parent_clearunit = frame->ClearUnit;
+   astSaveParent( parent_clearunit, frame->ClearUnit );
    frame->ClearUnit = ClearUnit;
 
-   parent_getunit = frame->GetUnit;
+   astSaveParent( parent_getunit, frame->GetUnit );
    frame->GetUnit = GetUnit;
 
-   parent_setunit = frame->SetUnit;
+   astSaveParent( parent_setunit, frame->SetUnit );
    frame->SetUnit = SetUnit;
 
-   parent_match = frame->Match;
+   astSaveParent( parent_match, frame->Match );
    frame->Match = Match;
 
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
 
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
 
 /* Store replacement pointers for methods which will be over-ridden by new

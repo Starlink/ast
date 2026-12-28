@@ -80,6 +80,10 @@ f     The NormMap class does not define any new routines beyond those
 *        and is a Frame, and that the NormMap has one input and one output
 *        for each of its axes. The transformation read or wrote beyond the
 *        coordinate arrays otherwise.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -332,14 +336,14 @@ void astInitNormMapVtab_(  AstNormMapVtab *vtab, const char *name, int *status )
    mapping->RemoveRegions = RemoveRegions;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_mapsplit = mapping->MapSplit;
+   astSaveParent( parent_mapsplit, mapping->MapSplit );
    mapping->MapSplit = MapSplit;
 
 /* Store replacement pointers for methods which will be over-ridden by

@@ -369,6 +369,10 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *     10-DEC-2026 (TIMJ):
 *        OverlapX: initialise the inside flag, which is not set after an
 *        error. Declare astMapRegionId_ locally (-Wmissing-prototypes).
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 
 *  Implementation Notes:
@@ -4815,14 +4819,14 @@ void astInitRegionVtab_(  AstRegionVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    frame = (AstFrameVtab *) vtab;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_getusedefs = object->GetUseDefs;
+   astSaveParent( parent_getusedefs, object->GetUseDefs );
    object->GetUseDefs = GetUseDefs;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 

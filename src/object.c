@@ -295,6 +295,10 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        In astManageLock, release the primary mutex if the secondary mutex
 *        cannot be locked after waiting for the primary one. The Object
 *        could never be locked again otherwise.
+*     28-DEC-2026 (TIMJ):
+*        Added astSaveParent, which a class initialiser uses to save the
+*        pointers to inherited methods in static variables shared by all
+*        threads. Do not use a static variable to hold a zeroed pointer.
 *class--
 */
 
@@ -374,9 +378,6 @@ static char amdel[ MAXLEN_TUNEC ] = "%-%^20+%s85+'%+";
 static char asdel[ MAXLEN_TUNEC ] = "%-%^20+%s85+\"%+";
 static char exdel[ MAXLEN_TUNEC ] = "10%-%^50+%s70+";
 
-/* A pointer full of zeros. */
-static AstObject *zero_ptr;
-
 /* A flag which indicates what should happen when an AST Object is
    deleted. If this flag is non-zero, the memory used by the Object is
    not freed, but a pointer to it is placed on the end of a list of free
@@ -448,6 +449,10 @@ static pthread_mutex_t mutex1 = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t mutex2 = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK_MUTEX2 pthread_mutex_lock( &mutex2 );
 #define UNLOCK_MUTEX2 pthread_mutex_unlock( &mutex2 );
+
+/* mutex3 guards the static variables in which each class saves pointers to
+   the methods that it inherits (see astSaveParent). */
+static pthread_mutex_t mutex3 = PTHREAD_MUTEX_INITIALIZER;
 
 /* Each Object contains two mutexes. The primary mutex (mutex1) is used
    to guard access to all aspects of the Object except for the "locker"
@@ -5794,6 +5799,63 @@ f     - A value of .FALSE. will be returned if this function should fail
    return valid;
 }
 
+#if defined(THREAD_SAFE)
+void astLockParents_( void ) {
+/*
+*+
+*  Name:
+*     astLockParents
+
+*  Purpose:
+*     Lock the mutex that guards the saved pointers to inherited methods.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "object.h"
+*     void astLockParents_( void )
+
+*  Class Membership:
+*     Object member function.
+
+*  Description:
+*     This function locks the mutex that guards the static variables in
+*     which each class saves pointers to the methods that it inherits from
+*     its parent class. It should only be used by the astSaveParent macro.
+*-
+*/
+   pthread_mutex_lock( &mutex3 );
+}
+
+void astUnlockParents_( void ) {
+/*
+*+
+*  Name:
+*     astUnlockParents
+
+*  Purpose:
+*     Unlock the mutex that guards the saved pointers to inherited methods.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "object.h"
+*     void astUnlockParents_( void )
+
+*  Class Membership:
+*     Object member function.
+
+*  Description:
+*     This function unlocks the mutex locked by astLockParents. It should
+*     only be used by the astSaveParent macro.
+*-
+*/
+   pthread_mutex_unlock( &mutex3 );
+}
+#endif
+
 void astInitObjectVtab_(  AstObjectVtab *vtab, const char *name, int *status ) {
 /*
 *+
@@ -5927,10 +5989,6 @@ void astInitObjectVtab_(  AstObjectVtab *vtab, const char *name, int *status ) {
    astEndPM;
 
    if( astOK && known_vtabs ) known_vtabs[ ivtab ] = vtab;
-
-/* Fill a pointer value with zeros (not necessarily the same thing as a
-   NULL pointer) for subsequent use. */
-   (void) memset( &zero_ptr, 0, sizeof( AstObject * ) );
 
 /* If we have just initialised the vtab for the current class, indicate
    that the vtab is now initialised. */
@@ -8336,9 +8394,10 @@ AstObject *astI2P_( int integer, int *status ) {
 /* Local Variables: */
    IdUnion temp;                 /* Overlapping int and pointer */
 
-/* Clear the pointer value in the "temp" IdUnion and then set the
-   integer part of it to the value to be stored. */
-   temp.pointer = zero_ptr;
+/* Fill the "temp" IdUnion with zeros (not necessarily the same thing as a
+   NULL pointer) and then set the integer part of it to the value to be
+   stored. */
+   (void) memset( &temp, 0, sizeof( temp ) );
    temp.integer = integer;
 
 /* Return the resulting pointer value. */

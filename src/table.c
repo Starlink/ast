@@ -141,6 +141,10 @@ f     - AST_REMOVEROW: Remove a row from a Table
 *        Make the ParseKey prototype agree with its definition
 *        (-Warray-parameter), and compare the character count from the cell
 *        key parse with the key length as unsigned values.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -2187,30 +2191,30 @@ void astInitTableVtab_(  AstTableVtab *vtab, const char *name, int *status ) {
    object = (AstObjectVtab *) vtab;
    keymap = (AstKeyMapVtab *) vtab;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
 
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
 
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
 
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_mapremove = keymap->MapRemove;
+   astSaveParent( parent_mapremove, keymap->MapRemove );
 
 /* Define convenience macros for overriding methods inherited from the
    parent KeyMap class using all data type supported by KeyMap. */

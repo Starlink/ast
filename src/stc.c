@@ -89,6 +89,10 @@ f     - AST_GETSTCNCOORD: Returns the number of AstroCoords elements in an Stc
 *        dump without question.
 *     10-DEC-2026 (TIMJ):
 *        Remove variables that were set but never read.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1488,84 +1492,84 @@ void astInitStcVtab_(  AstStcVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
 #if defined(THREAD_SAFE)
-   parent_managelock = object->ManageLock;
+   astSaveParent( parent_managelock, object->ManageLock );
    object->ManageLock = ManageLock;
 #endif
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
 
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
 
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
 
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
-   parent_clearclosed = region->ClearClosed;
+   astSaveParent( parent_clearclosed, region->ClearClosed );
    region->ClearClosed = ClearClosed;
 
-   parent_setclosed = region->SetClosed;
+   astSaveParent( parent_setclosed, region->SetClosed );
    region->SetClosed = SetClosed;
 
    region->TestClosed = TestClosed;
    region->GetClosed = GetClosed;
 
-   parent_regsetattrib = region->RegSetAttrib;
+   astSaveParent( parent_regsetattrib, region->RegSetAttrib );
    region->RegSetAttrib = RegSetAttrib;
 
-   parent_regclearattrib = region->RegClearAttrib;
+   astSaveParent( parent_regclearattrib, region->RegClearAttrib );
    region->RegClearAttrib = RegClearAttrib;
 
-   parent_clearnegated = region->ClearNegated;
+   astSaveParent( parent_clearnegated, region->ClearNegated );
    region->ClearNegated = ClearNegated;
 
-   parent_setnegated = region->SetNegated;
+   astSaveParent( parent_setnegated, region->SetNegated );
    region->SetNegated = SetNegated;
 
    region->TestNegated = TestNegated;
    region->GetNegated = GetNegated;
 
-   parent_setmeshsize = region->SetMeshSize;
+   astSaveParent( parent_setmeshsize, region->SetMeshSize );
    region->SetMeshSize = SetMeshSize;
 
-   parent_clearmeshsize = region->ClearMeshSize;
+   astSaveParent( parent_clearmeshsize, region->ClearMeshSize );
    region->ClearMeshSize = ClearMeshSize;
 
    region->TestMeshSize = TestMeshSize;
    region->GetMeshSize = GetMeshSize;
 
-   parent_setfillfactor = region->SetFillFactor;
+   astSaveParent( parent_setfillfactor, region->SetFillFactor );
    region->SetFillFactor = SetFillFactor;
 
-   parent_clearfillfactor = region->ClearFillFactor;
+   astSaveParent( parent_clearfillfactor, region->ClearFillFactor );
    region->ClearFillFactor = ClearFillFactor;
 
    region->TestFillFactor = TestFillFactor;
    region->GetFillFactor = GetFillFactor;
 
-   parent_getusedefs = object->GetUseDefs;
+   astSaveParent( parent_getusedefs, object->GetUseDefs );
    object->GetUseDefs = GetUseDefs;
 
-   parent_getdefunc = region->GetDefUnc;
+   astSaveParent( parent_getdefunc, region->GetDefUnc );
    region->GetDefUnc = GetDefUnc;
 
 /* Store replacement pointers for methods which will be over-ridden by

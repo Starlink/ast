@@ -133,6 +133,10 @@ f     - AST_SPECADD: Add a spectral coordinate conversion to an SpecMap
 *        It sized them from the count in the dump, so a count of INT_MAX
 *        made it allocate and clear tens of gigabytes before it noticed
 *        that the first step was missing.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1932,13 +1936,13 @@ void astInitSpecMapVtab_(  AstSpecMapVtab *vtab, const char *name, int *status )
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
    mapping = (AstMappingVtab *) vtab;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_rate = mapping->Rate;
+   astSaveParent( parent_rate, mapping->Rate );
    mapping->Rate = Rate;
 
 /* Store replacement pointers for methods which will be over-ridden by

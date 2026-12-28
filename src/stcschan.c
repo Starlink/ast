@@ -202,6 +202,10 @@ f     The StcsChan class does not define any new routines beyond those
 *        format string (-Wformat-nonliteral).
 *        FormatValue returns an empty string if an error has already
 *        occurred.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1983,19 +1987,19 @@ void astInitStcsChanVtab_(  AstStcsChanVtab *vtab, const char *name, int *status
    object = (AstObjectVtab *) vtab;
    channel = (AstChannelVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
    channel->Write = Write;
    channel->Read = Read;
 
-   parent_getindent = channel->GetIndent;
+   astSaveParent( parent_getindent, channel->GetIndent );
    channel->GetIndent = GetIndent;
 
 /* Declare the Dump function for this class. There is no destructor or

@@ -508,6 +508,12 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        so unused output pixels were set to NaN and "wlim" was ignored. It
 *        was too small for any odd number, so "wlim" was applied too
 *        leniently.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables. Use constants for pi and pi/2 in the interpolation
+*        kernels. They were calculated on first use without a lock, so another
+*        thread could use them before they were set.
 *class--
 */
 
@@ -547,6 +553,7 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 #include "unitmap.h"             /* Unit Mappings */
 #include "permmap.h"             /* Axis permutations */
 #include "winmap.h"              /* Window scalings */
+#include "wcsmap.h"              /* AST__DPI and AST__DPIBY2 constants */
 #include "globals.h"             /* Thread-safe global data access */
 
 /* Error code definitions. */
@@ -2676,15 +2683,15 @@ VTAB_GENERIC(LD)
    replace them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
-   parent_equal = object->Equal;
+   astSaveParent( parent_equal, object->Equal );
    object->Equal = Equal;
 
 /* Declare the destructor, copy constructor and dump function. */
@@ -16680,19 +16687,8 @@ static void Sinc( double offset, const double params[], int flags,
 *     generate errors.
 */
 
-/* Local Variables: */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise a local value for pi. Do this
-   only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      init = 1;
-   }
-
 /* Scale the offset. */
-   offset *= pi;
+   offset *= AST__DPI;
 
 /* Evaluate the function. */
    *value = ( offset != 0.0 ) ? ( sin( offset ) / offset ) : 1.0;
@@ -16745,27 +16741,16 @@ static void SincCos( double offset, const double params[], int flags,
 
 /* Local Variables: */
    double offset_k;              /* Scaled offset */
-   static double halfpi;         /* Value of pi/2 */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise local values for pi and
-   pi/2. Do this only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      halfpi = 0.5 * pi;
-      init = 1;
-   }
 
 /* Multiply the offset by pi and remove its sign. */
-   offset = pi * fabs( offset );
+   offset = AST__DPI * fabs( offset );
 
 /* Find the offset scaled by the "k" factor. */
    offset_k = offset * params[ 0 ];
 
 /* If the cos(k*pi*x) term has not reached zero, calculate the
    result. */
-   if ( offset_k < halfpi ) {
+   if ( offset_k < AST__DPIBY2 ) {
       *value = ( ( offset != 0.0 ) ? ( sin( offset ) / offset ) : 1.0 ) *
                cos( offset_k );
 
@@ -16821,18 +16806,9 @@ static void SincGauss( double offset, const double params[], int flags,
 
 /* Local Variables: */
    double offset_pi;             /* Offset multiplied by pi */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise a local value for pi. Do this
-   only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      init = 1;
-   }
 
 /* Find the offset scaled by pi. */
-   offset_pi = pi * offset;
+   offset_pi = AST__DPI * offset;
 
 /* Calculate the result. */
    *value = ( ( offset_pi != 0.0 ) ? ( sin( offset_pi ) / offset_pi ) : 1.0 ) *
@@ -16886,27 +16862,16 @@ static void SincSinc( double offset, const double params[], int flags,
 
 /* Local Variables: */
    double offset_k;              /* Scaled offset */
-   static double halfpi;         /* Value of pi/2 */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise local values for pi and
-   pi/2. Do this only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      halfpi = 0.5 * pi;
-      init = 1;
-   }
 
 /* Multiply the offset by pi and remove its sign. */
-   offset = pi * fabs( offset );
+   offset = AST__DPI * fabs( offset );
 
 /* Find the offset scaled by the "k" factor. */
    offset_k = offset * params[ 0 ];
 
 /* If the sinc(k*pi*x) term has not reached zero, calculate the
    result. */
-   if ( offset_k < halfpi ) {
+   if ( offset_k < AST__DPIBY2 ) {
       *value = ( ( offset != 0.0 ) ? ( sin( offset ) / offset ) : 1.0 ) *
                ( ( offset_k != 0.0 ) ? ( sin( offset_k ) / offset_k ) : 1.0 );
 
@@ -17139,19 +17104,8 @@ static void Somb( double offset, const double params[], int flags,
 *     generate errors.
 */
 
-/* Local Variables: */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise a local value for pi. Do this
-   only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      init = 1;
-   }
-
 /* Scale the offset. */
-   offset *= pi;
+   offset *= AST__DPI;
 
 /* Evaluate the function. */
    *value = ( offset != 0.0 ) ? ( 2.0*J1Bessel( offset, status ) / offset ) : 1.0;
@@ -17205,27 +17159,16 @@ static void SombCos( double offset, const double params[], int flags,
 
 /* Local Variables: */
    double offset_k;              /* Scaled offset */
-   static double halfpi;         /* Value of pi/2 */
-   static double pi;             /* Value of pi */
-   static int init = 0;          /* Initialisation flag */
-
-/* On the first invocation, initialise local values for pi and
-   pi/2. Do this only once. */
-   if ( !init ) {
-      pi = acos( -1.0 );
-      halfpi = 0.5 * pi;
-      init = 1;
-   }
 
 /* Multiply the offset by pi and remove its sign. */
-   offset = pi * fabs( offset );
+   offset = AST__DPI * fabs( offset );
 
 /* Find the offset scaled by the "k" factor. */
    offset_k = offset * params[ 0 ];
 
 /* If the cos(k*pi*x) term has not reached zero, calculate the
    result. */
-   if ( offset_k < halfpi ) {
+   if ( offset_k < AST__DPIBY2 ) {
       *value = ( ( offset != 0.0 ) ? ( J1Bessel( offset, status ) / offset ) : 1.0 ) *
                cos( offset_k );
 

@@ -134,6 +134,10 @@ f     The Box class does not define any new routines beyond those
 *     19-NOV-2026 (TIMJ):
 *        Simplify: do not test or annul the Polygon that could replace the
 *        Box if neither order of its vertices gave one.
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -1188,34 +1192,34 @@ void astInitBoxVtab_(  AstBoxVtab *vtab, const char *name, int *status ) {
    mapping = (AstMappingVtab *) vtab;
    region = (AstRegionVtab *) vtab;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_transform = mapping->Transform;
+   astSaveParent( parent_transform, mapping->Transform );
    mapping->Transform = Transform;
 
-   parent_simplify = mapping->Simplify;
+   astSaveParent( parent_simplify, mapping->Simplify );
    mapping->Simplify = Simplify;
 
-   parent_setnegated = region->SetNegated;
+   astSaveParent( parent_setnegated, region->SetNegated );
    region->SetNegated = SetNegated;
 
-   parent_setunc = region->SetUnc;
+   astSaveParent( parent_setunc, region->SetUnc );
    region->SetUnc = SetUnc;
 
-   parent_setclosed = region->SetClosed;
+   astSaveParent( parent_setclosed, region->SetClosed );
    region->SetClosed = SetClosed;
 
-   parent_clearnegated = region->ClearNegated;
+   astSaveParent( parent_clearnegated, region->ClearNegated );
    region->ClearNegated = ClearNegated;
 
-   parent_clearclosed = region->ClearClosed;
+   astSaveParent( parent_clearclosed, region->ClearClosed );
    region->ClearClosed = ClearClosed;
 
-   parent_setregfs = region->SetRegFS;
+   astSaveParent( parent_setregfs, region->SetRegFS );
    region->SetRegFS = SetRegFS;
 
-   parent_resetcache = region->ResetCache;
+   astSaveParent( parent_resetcache, region->ResetCache );
    region->ResetCache = ResetCache;
 
    mapping->MapMerge = MapMerge;

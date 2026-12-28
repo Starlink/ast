@@ -119,6 +119,10 @@ f     only within textual output (e.g. from AST_WRITE).
 *     11-DEC-2026 (TIMJ):
 *        Format values with snprintf into the size of the buffer rather
 *        than sprintf (-Wdeprecated-declarations on macOS).
+*     28-DEC-2026 (TIMJ):
+*        Use astSaveParent to save the pointers to inherited methods, so that
+*        threads that initialise the class at the same time do not write to
+*        the same variables.
 *class--
 */
 
@@ -2044,15 +2048,15 @@ void astInitAxisVtab_(  AstAxisVtab *vtab, const char *name, int *status ) {
    them with pointers to the new member functions. */
    object = (AstObjectVtab *) vtab;
 
-   parent_clearattrib = object->ClearAttrib;
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
    object->ClearAttrib = ClearAttrib;
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
 /* Declare the destructor, copy constructor and dump function. */
