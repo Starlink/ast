@@ -21,7 +21,8 @@
 *       - knots that extend beyond the area covered, with positions between
 *         the edge of that area and the last knot;
 *       - inverses that end just outside the area covered, that do not
-*         converge, and that are given no iterations;
+*         converge, that are given no iterations, and whose targets are
+*         too large to square;
 *       - rates of change, which must not depend on what has been
 *         transformed, and must agree with finite differences.
 *
@@ -356,6 +357,29 @@ static void test_limits( void ) {
          fail( "one hopeless point", "the wrong points are bad" );
          break;
       }
+   }
+
+/* Values that are far too large, or infinite, have no position. The squares
+   of some of these overflow. */
+   for( int outunit = 0; outunit < 2; outunit++ ) {
+      const double far[ 6 ] = { 1.0E6, 1.0E153, 1.0E155, -1.0E200, HUGE_VAL,
+                                -HUGE_VAL };
+      astSetI( map, "OutUnit", outunit );
+      fill( x, 300, -0.9*HALF, 0.9*HALF );
+      for( int i = 0; i < 6; i++ ) {
+         x[ 20 + 40*i ] = far[ i ];
+         y[ 40 + 40*i ] = far[ i ];
+      }
+      check_agree( "far values", (AstMapping *) map, 300, x, y, 0 );
+      for( int i = 0; i < 300; i++ ) {
+         int isfar = ( i >= 20 && i <= 240 && i%20 == 0 );
+         if( ( u[ i ] == AST__BAD ) != isfar ||
+             ( v[ i ] == AST__BAD ) != isfar ) {
+            fail( "far values", "the wrong points are bad" );
+            break;
+         }
+      }
+      for( int i = 0; i < 6; i++ ) y[ 40 + 40*i ] = 0.0;
    }
    map = astAnnul( map );
 }

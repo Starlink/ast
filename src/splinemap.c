@@ -159,7 +159,8 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        IterInverse does one block of points at a time, and evaluates the
 *        splines only at points that have not converged. A position that
 *        converges just outside the knots is always moved back to their
-*        edge: that depended on the other points in the call.
+*        edge: that depended on the other points in the call. There is no
+*        position for a value that is infinite, or whose square overflows.
 *     27-DEC-2026 (TIMJ):
 *        Transform gives the right results, in both directions, if the
 *        output arrays are, or overlap, the input arrays. The values were
@@ -1212,6 +1213,7 @@ static void InverseBlock( AstSplineMap *this, int outunit, int maxiter,
    double mat[ 4 ];
    double px[ AST__VSPLINE_BLOCK ];
    double py[ AST__VSPLINE_BLOCK ];
+   double step;
    double uu[ AST__VSPLINE_BLOCK ];
    double vec[ 2 ];
    double vv[ AST__VSPLINE_BLOCK ];
@@ -1356,9 +1358,12 @@ static void InverseBlock( AstSplineMap *this, int outunit, int maxiter,
          py[ i ] += dy[ i ];
 
 /* If it has converged, store the position, which may be just outside the
-   region covered by the knots, and drop the point. */
-         if( dx[ i ]*dx[ i ] + dy[ i ]*dy[ i ] <=
-             maxerr*( px[ i ]*px[ i ] + py[ i ]*py[ i ] ) ) {
+   region covered by the knots, and drop the point. If the wanted value is
+   far too large, both sides of the test can overflow, so check that the
+   step has not. */
+         step = dx[ i ]*dx[ i ] + dy[ i ]*dy[ i ];
+         if( step <= DBL_MAX &&
+             step <= maxerr*( px[ i ]*px[ i ] + py[ i ]*py[ i ] ) ) {
             x[ index[ i ] ] = Restrict( px[ i ], box[ 0 ], box[ 1 ] );
             y[ index[ i ] ] = Restrict( py[ i ], box[ 2 ], box[ 3 ] );
 
