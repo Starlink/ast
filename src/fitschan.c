@@ -40329,13 +40329,6 @@ static const char *SurfaceCode( AstBodyFrame *frm, int *status ) {
       for( i = 0; i < NBODY_CODE && astOK; i++ ) {
          if( !strcmp( sys, body_code[ i ].system ) ) code = body_code[ i ].code;
       }
-
-/* Planetographic latitudes are the same as planetocentric ones only if the
-   body is a sphere. */
-      if( astGetLatType( frm ) == AST__GRAPHIC &&
-          ( astGetRadiusA( frm ) == AST__BAD ||
-            astGetRadiusB( frm ) != astGetRadiusA( frm ) ||
-            astGetRadiusC( frm ) != astGetRadiusA( frm ) ) ) code = NULL;
    }
    return astOK ? code : NULL;
 }

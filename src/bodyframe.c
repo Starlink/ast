@@ -214,6 +214,9 @@ f     The BodyFrame class does not define any new routines beyond those
 *     28-DEC-2026 (TIMJ):
 *        Use the ObsX, ObsY and ObsZ attributes of the Frame class as the
 *        position of an observer who is not on the Earth.
+*     28-DEC-2026 (TIMJ):
+*        Report an error if RadiusA, RadiusB or RadiusC is set for the Sun,
+*        and clear them if the body becomes the Sun.
 *class--
 
 *  Implementation Notes:
@@ -412,6 +415,7 @@ static const char *GetSymbol( AstFrame *, int, int * );
 static const char *GetTitle( AstFrame *, int * );
 static const char *SystemString( AstFrame *, AstSystemType, int * );
 static double CheckRadius( AstBodyFrame *, const char *, double, double, int * );
+static void ClearRadii( AstBodyFrame * );
 static double Meridian( AstBodyFrame *, int * );
 static double ObsDistance( AstBodyFrame *, int * );
 static double TableRadius( AstBodyFrame *, int, int * );
@@ -435,7 +439,7 @@ static void Copy( const AstObject *, AstObject *, int * );
 static void Delete( AstObject *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void LoadError( AstChannel *, const char *, const char *, int * );
-static void LoadRadius( AstChannel *, const char *, const char *, double *, int * );
+static void LoadRadius( AstBodyFrame *, AstChannel *, const char *, const char *, double *, int * );
 static void Overlay( AstFrame *, const int *, AstFrame *, int * );
 static void SetAttrib( AstObject *, const char *, int * );
 static void SetSkyRefIs( AstSkyFrame *, int, int * );
@@ -749,7 +753,8 @@ static double CheckRadius( AstBodyFrame *this, const char *attrib,
 
 *  Description:
 *     This function returns the value to be stored for an attribute, and
-*     reports an error if the supplied value is not allowed.
+*     reports an error if the supplied value is not allowed. No value is
+*     allowed for the Sun, whose size is given by the SunRadius attribute.
 
 *  Parameters:
 *     this
@@ -777,7 +782,51 @@ static double CheckRadius( AstBodyFrame *this, const char *attrib,
       return old;
    }
 
+   if( astBodyHasSky( this ) ) {
+      astError( AST__ATTIN, "astSet(%s): The %s attribute cannot be set for "
+                "the Sun, which is taken to be a sphere.", status,
+                astGetClass( this ), attrib );
+      astError( AST__ATTIN, "Use the SunRadius attribute for the radius of the "
+                "Sun, or set the Body attribute first to describe another "
+                "body.", status );
+      return old;
+   }
+
    return value;
+}
+
+static void ClearRadii( AstBodyFrame *this ) {
+/*
+*  Name:
+*     ClearRadii
+
+*  Purpose:
+*     Remove any values that have been set for the radii of a body.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "bodyframe.h"
+*     void ClearRadii( AstBodyFrame *this )
+
+*  Class Membership:
+*     BodyFrame member function.
+
+*  Description:
+*     This function is used when the body described by a BodyFrame becomes the
+*     Sun, for which RadiusA, RadiusB and RadiusC cannot be set.
+
+*  Parameters:
+*     this
+*        Pointer to the BodyFrame.
+
+*  Notes:
+*     -  This function works even if the global error status is set.
+*/
+   this->radiusa = AST__BAD;
+   this->radiusb = AST__BAD;
+   this->radiusc = AST__BAD;
 }
 
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
@@ -2215,8 +2264,9 @@ static void LoadError( AstChannel *channel, const char *attrib,
              attrib, value );
 }
 
-static void LoadRadius( AstChannel *channel, const char *item,
-                        const char *attrib, double *radius, int *status ) {
+static void LoadRadius( AstBodyFrame *this, AstChannel *channel,
+                        const char *item, const char *attrib, double *radius,
+                        int *status ) {
 /*
 *  Name:
 *     LoadRadius
@@ -2229,8 +2279,9 @@ static void LoadRadius( AstChannel *channel, const char *item,
 
 *  Synopsis:
 *     #include "bodyframe.h"
-*     void LoadRadius( AstChannel *channel, const char *item,
-*                      const char *attrib, double *radius, int *status )
+*     void LoadRadius( AstBodyFrame *this, AstChannel *channel,
+*                      const char *item, const char *attrib, double *radius,
+*                      int *status )
 
 *  Class Membership:
 *     BodyFrame member function.
@@ -2240,6 +2291,8 @@ static void LoadRadius( AstChannel *channel, const char *item,
 *     class, and reports an error if it is not allowed.
 
 *  Parameters:
+*     this
+*        Pointer to the BodyFrame. Its Body should already have been loaded.
 *     channel
 *        Pointer to the Channel.
 *     item
@@ -2261,7 +2314,7 @@ static void LoadRadius( AstChannel *channel, const char *item,
    value = astReadDouble( channel, item, AST__BAD );
    if( !astOK || value == AST__BAD ) return;
 
-   if( ValidRadius( value ) ) {
+   if( ValidRadius( value ) && !astBodyHasSky( this ) ) {
       *radius = value;
    } else {
       (void) snprintf( text, sizeof( text ), "%.*g", AST__DBL_DIG, value );
@@ -3229,8 +3282,7 @@ static void Shape( AstBodyFrame *this, AstBodyFrame *other,
 *     This function returns the three radii that describe the shape of the
 *     body for a BodyFrame that is being matched with another BodyFrame for the
 *     same body. A radius that has been set in only one of the two is used for
-*     both. This includes the SunRadius attribute, which gives the default
-*     radii of the Sun.
+*     both. All the radii of the Sun are given by the SunRadius attribute.
 
 *  Parameters:
 *     this
@@ -3247,14 +3299,17 @@ static void Shape( AstBodyFrame *this, AstBodyFrame *other,
 /* Check the global error status. */
    if ( !astOK ) return;
 
-/* Get the default values. */
+/* The Sun is a sphere. */
    if( astBodyHasSky( this ) ) {
       radii[ 0 ] = astGetSunRadius( astTestSunRadius( this ) ? this : other );
+      radii[ 1 ] = radii[ 0 ];
       radii[ 2 ] = radii[ 0 ];
-   } else {
-      radii[ 0 ] = TableRadius( this, 0, status );
-      radii[ 2 ] = TableRadius( this, 1, status );
+      return;
    }
+
+/* For any other body, get the default values. */
+   radii[ 0 ] = TableRadius( this, 0, status );
+   radii[ 2 ] = TableRadius( this, 1, status );
 
 /* Replace them by any values that have been set. The default for the second
    is the value of the first. */
@@ -4510,15 +4565,17 @@ static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
 *     longitude, but not for their radii.
 *
 *     If the body is changed, any values that have been set for the Title, and
-*     for the Label and Symbol of each axis, are cleared.
+*     for the Label and Symbol of each axis, are cleared. If it is changed to
+*     the Sun, so are any that have been set for RadiusA, RadiusB and RadiusC,
+*     since these cannot be set for the Sun.
 
 *  Applicability:
 *     BodyFrame
 *        All BodyFrames have this attribute.
 *att--
 */
-/* The Body value is NULL if it is not set. */
-astMAKE_CLEAR(BodyFrame,Body,body,astFree( this->body ))
+/* The Body value is NULL if it is not set. The body is then the Sun. */
+astMAKE_CLEAR(BodyFrame,Body,body,( ClearRadii( this ), astFree( this->body ) ))
 astMAKE_GET(BodyFrame,Body,const char *,NULL,( this->body ? this->body : "Sun" ))
 astMAKE_TEST(BodyFrame,Body,( this->body != NULL ))
 
@@ -4575,6 +4632,7 @@ static void SetBody( AstBodyFrame *this, const char *value, int *status ) {
       if( astOK ) {
          (void) astFree( this->body );
          this->body = body;
+         if( astBodyHasSky( this ) ) ClearRadii( this );
       }
    } else {
       astError( AST__ATTIN, "astSetBody(%s): A blank name was given for the "
@@ -4946,12 +5004,11 @@ int astGetLonDir_( AstBodyFrame *this, int *status ) {
 c     value AST__BAD.
 f     value AST__BAD.
 *
-*     The default for the Sun is the value of the SunRadius attribute, so that
-*     it is a sphere. The conversion between directions on the sky and
-*     positions on the Sun always uses SunRadius, and treats the Sun as a
-*     sphere. So a value set for RadiusA, RadiusB or RadiusC does not change
-*     which point on the Sun is seen in any direction, or its planetocentric
-*     latitude.
+*     The Sun is taken to be a sphere, and all three radii have the value of
+*     the SunRadius attribute, which every SkyFrame has. An error is reported
+*     if an attempt is made to set any of them for the Sun: set SunRadius
+*     instead. Since a BodyFrame describes the Sun until its Body attribute is
+*     set, the radii of another body must be set after Body.
 *
 *     When two BodyFrames are aligned, a radius that has been set in only one
 *     of them is used for both. If it has been set in both, each uses its own
@@ -5741,9 +5798,9 @@ AstBodyFrame *astLoadBodyFrame_( void *mem, size_t size,
 
 /* RadiusA, RadiusB and RadiusC. */
 /* ----------------------------- */
-      LoadRadius( channel, "rada", "RadiusA", &(new->radiusa), status );
-      LoadRadius( channel, "radb", "RadiusB", &(new->radiusb), status );
-      LoadRadius( channel, "radc", "RadiusC", &(new->radiusc), status );
+      LoadRadius( new, channel, "rada", "RadiusA", &(new->radiusa), status );
+      LoadRadius( new, channel, "radb", "RadiusB", &(new->radiusb), status );
+      LoadRadius( new, channel, "radc", "RadiusC", &(new->radiusc), status );
 
 /* The parent loader accepts offset coordinates, which this class does not
    support. */

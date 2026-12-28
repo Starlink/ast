@@ -991,6 +991,55 @@ static void test_bodies( void ) {
    check( "Sun", astGetD( bf, "RadiusC" ), 7.0E8, 0.0 );
    check_error( "radii", 0 );
 
+/* The Sun is a sphere, whose size can only be set using SunRadius. The error
+   message says so. */
+   for( i = 0; i < 3; i++ ) {
+      for( j = 0; j < 3; j++ ) {
+         bf = astBodyFrame( j ? "Body=Sun,SunRadius=7.0E8" : "SunRadius=7.0E8" );
+         if( j == 2 ) {
+            astSet( bf, "%s=7.0E8", radii[ i ] );
+         } else {
+            astSetD( bf, radii[ i ], 6.9E8 );
+         }
+         check( radii[ i ], holds( errors, "SunRadius" ), 1, 0.0 );
+         check( radii[ i ], holds( errors, radii[ i ] ), 1, 0.0 );
+         check_error( radii[ i ], AST__ATTIN );
+         check( radii[ i ], astTest( bf, radii[ i ] ), 0, 0.0 );
+         check( radii[ i ], astGetD( bf, radii[ i ] ), 7.0E8, 0.0 );
+         astClear( bf, radii[ i ] );
+         check_error( radii[ i ], 0 );
+      }
+   }
+
+/* A BodyFrame describes the Sun until Body is set, so that must come first. */
+   bf = astBodyFrame( "RadiusA=3.4E6,Body=Mars" );
+   check( "RadiusA", bf == NULL, 1, 0.0 );
+   check_error( "RadiusA", AST__ATTIN );
+   bf = astBodyFrame( "Body=Mars,RadiusA=3.4E6" );
+   check( "RadiusA", astGetD( bf, "RadiusA" ), 3.4E6, 0.0 );
+
+/* The radii of another body are not kept if it is replaced by the Sun, but
+   they are if it is replaced by a third. */
+   for( i = 0; i < 4; i++ ) {
+      bf = planet( "Mars", "RadiusA=3.4E6,RadiusB=3.41E6,RadiusC=3.3E6" );
+      if( i == 0 ) {
+         astSet( bf, "Body=Moon" );
+      } else if( i == 1 ) {
+         astSet( bf, "Body= sun " );
+      } else if( i == 2 ) {
+         astClear( bf, "Body" );
+      } else {
+         astSet( bf, "Body=Sun" );
+         astSet( bf, "Body=Mars" );
+      }
+      for( j = 0; j < 3; j++ ) {
+         check( radii[ j ], astTest( bf, radii[ j ] ), i == 0, 0.0 );
+      }
+      check( "RadiusC", astGetD( bf, "RadiusC" ), i == 0 ? 3.3E6 : i == 3 ?
+             3376200.0 : 6.957E8, 1.0E-6 );
+   }
+   check_error( "Body", 0 );
+
 /* No other SkyFrame has these attributes. */
    sf = astSkyFrame( " " );
    for( i = 0; i < 6; i++ ) {
@@ -1025,8 +1074,7 @@ static void test_conventions( void ) {
       { "Mars", "RadiusA=3.4E6,RadiusC=3.3E6", 60.0, 58.497060503653 },
       { "Ceres", "RadiusA=487300,RadiusC=454700", 45.0, 41.045340734245 },
       { "Ceres", "RadiusA=487300,RadiusB=487300,RadiusC=454700", 60.0,
-        56.451443928505 },
-      { "Sun", "RadiusC=6.9E8", 45.0, 44.528652594279 }
+        56.451443928505 }
    };
    static const char *const same[] = { "Moon", "Venus", "Mercury", "Sun" };
    static const double in[ 2 ] = { 0.7, 0.6123 };
@@ -1209,14 +1257,9 @@ static void test_radii( void ) {
         -100.0 },
       { "Mars", "RadiusB=3.3E6", " ", 45.0, 45.0 },
 
-/* The Sun is a sphere of the size given by SunRadius, unless told
-   otherwise. */
+/* The Sun is a sphere of the size given by SunRadius. */
       { "Sun", "LatType=Graphic,SunRadius=7E8", " ", 45.0, 45.0 },
-      { "Sun", "LatType=Graphic,SunRadius=7E8", "SunRadius=6E8", 45.0, 45.0 },
-      { "Sun", "LatType=Graphic,SunRadius=6E8", "RadiusA=6.957E8,RadiusC=6.9E8",
-        45.0, 44.528652594279 },
-      { "Sun", "LatType=Graphic,RadiusC=6.9E8", "SunRadius=7E8", 45.0,
-        44.175699836699 }
+      { "Sun", "LatType=Graphic,SunRadius=7E8", "SunRadius=6E8", 45.0, 45.0 }
    };
    AstBodyFrame *from;
    AstBodyFrame *to;
@@ -3473,10 +3516,8 @@ static void test_other_bodies( void ) {
                                 ) != NULL, 1, 0.0 );
    check_error( "Region", 0 );
 
-/* The Sun, with its longitudes and latitudes in other forms. Its radii have no
-   effect on where a point on it is seen. */
+/* The Sun, with its longitudes and latitudes in other forms. */
    for( isys = 0; isys < 2; isys++ ) {
-      static const double q = ( 6.9E8*6.9E8 )/( 6.957E8*6.957E8 );
       double centric[ 2 ];
       double pos[ 2 ] = { 1.0E-3, 1.5E-3 };
       snprintf( what, sizeof( what ), "Sun and sky, %s", systems[ isys ] );
@@ -3484,10 +3525,6 @@ static void test_other_bodies( void ) {
       other = (AstFrame *) body( systems[ isys ], CRAFT );
       transform( convert( frm, other ), 2, pos, 2, centric );
       check( what, centric[ 0 ] != AST__BAD, 1, 0.0 );
-      astSet( other, "RadiusA=7.5E8,RadiusB=7.4E8,RadiusC=6.5E8" );
-      transform( convert( frm, other ), 2, pos, 2, out );
-      check( what, out[ 0 ], centric[ 0 ], 0.0 );
-      check( what, out[ 1 ], centric[ 1 ], 0.0 );
       other = (AstFrame *) body( systems[ isys ], CRAFT ",LonDir=West" );
       transform( convert( frm, other ), 2, pos, 2, out );
       check( what, out[ 0 ], -centric[ 0 ], 0.0 );
@@ -3495,13 +3532,12 @@ static void test_other_bodies( void ) {
       transform( convert( other, frm ), 2, out, 2, out );
       check( what, out[ 0 ], pos[ 0 ], 1.0E-14 );
       check( what, out[ 1 ], pos[ 1 ], 1.0E-14 );
-      astSet( other, "LatType=Graphic,RadiusA=6.957E8" );
-      astSet( other, "RadiusC=6.9E8" );
+      astSet( other, "LatType=Graphic" );
       for( i = 0; i < 2; i++ ) {
          map = i ? convert( frm, other ) : find( frm, other, &found );
          transform( map, 2, pos, 2, out );
          check( what, out[ 0 ], -centric[ 0 ], 0.0 );
-         check( what, out[ 1 ], atan( tan( centric[ 1 ] )/q ), 1.0E-12 );
+         check( what, out[ 1 ], centric[ 1 ], 0.0 );
       }
       transform( convert( other, frm ), 2, out, 2, out );
       check( what, out[ 0 ], pos[ 0 ], 1.0E-14 );
@@ -3511,11 +3547,7 @@ static void test_other_bodies( void ) {
       check( what, remainder( out[ 0 ] + in[ 0 ] - ( isys ? 1.0 : -1.0 )*
                               ( CARR( 1 ) - STON( 1 ) )*D2R, 2.0*AST__DPI ),
              0.0, 1.0E-7 );
-      check( what, out[ 1 ], atan( tan( in[ 1 ] )*q ), 1.0E-12 );
-
-/* There is no conversion if the shape needed is not known. */
-      astSet( other, "RadiusB=6.9E8" );
-      check_related( what, other, frm, 0 );
+      check( what, out[ 1 ], in[ 1 ], 1.0E-12 );
    }
    astEnd;
 }
@@ -3537,7 +3569,9 @@ static void test_unchanged( void ) {
       { "Ceres", "RadiusA=5E5", "LatType=Graphic", AST__ILOST },
       { "Mars", "LatType=Graphic", "LatType=Centric,RadiusB=3.3E6",
         AST__ILOST },
-      { "Mars", " ", NULL, AST__ILOST }
+      { "Mars", " ", NULL, AST__ILOST },
+      { "Sun", " ", "RadiusA=7.0E8", AST__ATTIN },
+      { "Sun", "LatType=Graphic", "RadiusC=6.9E8", AST__ATTIN }
    };
    static const struct {
       const char *change;
@@ -6234,13 +6268,8 @@ static void test_fits_none( void ) {
       { "XX", "BodyCode=XX", 0 },
       { "Sun", "LonDir=West", 0 },
       { "Sun", "System=STONYHURST,LonDir=West", 0 },
-      { "Sun", "LatType=Graphic,RadiusC=6.9E8", 0 },
-      { "Sun", "LatType=Graphic,RadiusB=6.9E8", 0 },
-      { "Sun", "LatType=Graphic,RadiusA=7.0E8", 0 },
       { "Sun", "LatType=Graphic", 1 },
       { "Sun", "LatType=Graphic,SunRadius=7.0E8", 1 },
-      { "Sun", "LatType=Graphic,RadiusA=7E8,RadiusC=7E8", 1 },
-      { "Sun", "RadiusA=7E8,RadiusC=6.9E8", 1 },
       { "Sun", "LatType=Centric,LonDir=East", 1 }
    };
    static const char *const absent[] = {
@@ -9001,6 +9030,9 @@ static void test_load( void ) {
    check_load( bf, "RadB = 3400001", "RadB = -3400001", AST__BADIN );
    check_load( bf, "RadC = 3300000", "RadC = 3.3E300", AST__BADIN );
    check_load( bf, "Body = \"Mars\"", "Body = \"mars\"", 0 );
+
+/* The Sun cannot have radii of its own. */
+   check_load( bf, "Body = \"Mars\"", "Body = \"Sun\"", AST__BADIN );
 
 /* A dump only has items for the values that have been set. */
    for( i = 0; i < 2; i++ ) {

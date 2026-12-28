@@ -479,7 +479,7 @@ AST follows this design, with these names.
 | `System` | `FIXED` rotates with the body (Carrington, for the Sun); `STONYHURST` is measured from the meridian facing the Earth | `FIXED` |
 | `LatType` | `Centric` or `Graphic` | `Centric` |
 | `LonDir` | `East` or `West` | the IAU rule for the body and `LatType` |
-| `RadiusA`, `RadiusB`, `RadiusC` | reference ellipsoid | IAU values for known bodies |
+| `RadiusA`, `RadiusB`, `RadiusC` | reference ellipsoid; cannot be set for the Sun, which is a sphere of radius `SunRadius` | IAU values for known bodies |
 | Observer | as for `SkyFrame`, for the Sun only | as for `SkyFrame` |
 
 **Alignment.**

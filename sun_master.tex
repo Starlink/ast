@@ -9631,7 +9631,7 @@ The latitudes on maps of the Earth are of this type.
 
 The two types are the same at the equator and at the poles.
 Between these they differ by up to 0.34 degrees on Mars, which is 20 kilometres on the surface, and by up to 3.84 degrees on Jupiter.
-AST converts one to the other using the radii of the body, which are given by the RadiusA, RadiusB and RadiusC attributes and have default values for the Sun, the Moon and the planets.
+AST converts one to the other using the radii of the body, which are given by the RadiusA, RadiusB and RadiusC attributes and have default values for the Moon and the planets.
 For any other body, set the radii before you convert latitudes.
 
 Longitude can increase to the east or to the west, as given by the LonDir attribute.
@@ -9641,7 +9641,8 @@ The default value of LonDir depends on the body and on the type of latitude (see
 The System attribute selects the meridian from which longitude is measured.
 Bodies other than the Sun have only one system, which is called ``FIXED'' because the meridian is fixed to the surface.
 
-The Sun is taken to be a sphere, so both types of latitude are the same, and its longitudes increase to the east, which is the direction in which it rotates.
+The Sun is taken to be a sphere, whose size is given by the SunRadius attribute, so RadiusA, RadiusB and RadiusC cannot be set for it.
+Both types of latitude are the same, and its longitudes increase to the east, which is the direction in which it rotates.
 As seen from the Earth with north at the top, this is from left to right.
 The right hand edge of the disc is nevertheless known as the west limb, because it is on the west side of the Sun on the sky.
 There is no landmark on the Sun from which to measure longitude, like the one at Greenwich on the Earth.
