@@ -589,6 +589,17 @@ f     The YamlChan class does not define any new routines beyond those
 *        array. A value of thousands of millions made the read allocate
 *        and fill that much memory, and a value of zero made a PermMap
 *        with no inputs.
+*     23-DEC-2026 (K. Glotfelty):
+*        GetTime: test the value, not the format, for the prefix a
+*        TimeFrame needs, so that byear, jyear and jd times given as bare
+*        numbers are no longer read as an MJD.
+*        ReadPoly: refuse an ortho_polynomial whose basis is not Chebyshev,
+*        rather than reading it as a ChebyMap.
+*        StartYamlDoc: write the #ASDF_STANDARD line after the #ASDF line.
+*        Accept core/ndarray-1.2.0, and say that the minor version of a class
+*        that is too new should be "at most" the one supported.
+*     23-DEC-2026 (TIMJ):
+*        GetTime: accept the byear_str and jyear_str formats.
 *class--
 */
 
@@ -654,6 +665,16 @@ f     The YamlChan class does not define any new routines beyond those
 
 /* The ASDF version header. */
 #define ASDF_HEADER "#ASDF 1.0.0"
+
+/* The version of the ASDF standard that a written document declares. Without
+   this line a reader has to assume the oldest version, whose tag set does not
+   include the tags written here, and the whole tree comes back untagged. The
+   core, time and unit tags written by this class (e.g. core/ndarray-1.0.0)
+   all belong to version 1.5.0, and are not all in later versions. Note, the
+   gwcs/fitswcs_imaging-1.0.0 and gwcs/spherical_cartesian-1.3.0 tags are only
+   defined for version 1.6.0 and later, so the Python asdf package does not
+   recognise those two transforms in a document written by this class. */
+#define ASDF_STANDARD_HEADER "#ASDF_STANDARD 1.5.0"
 
 /* The major version numbers required by this module for the two
    supported STSci schemas (gwcs/ and asdf/transform/). */
@@ -5792,7 +5813,9 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
          if( format &&
              strcmp( format, "iso" ) &&
              strcmp( format, "byear" ) &&
+             strcmp( format, "byear_str" ) &&
              strcmp( format, "jyear" ) &&
+             strcmp( format, "jyear_str" ) &&
              strcmp( format, "jd" ) &&
              strcmp( format, "mjd" ) ){
             astError( AST__BYAML, "astRead(YamlChan): Supplied ASDF Time "
@@ -5818,22 +5841,26 @@ static double GetTime( AstKeyMap *km, const char *name, AstFrame *frm,
    astSetObsAlt( tfrm, astGetObsAlt( frm ) );
 
 /* If the format is specified, ensure the string includes any prefix
-   required by the TimeFrame. */
+   required by the TimeFrame. The value should already include it if the
+   format is "byear_str" or "jyear_str", and should not if the format is
+   "byear" or "jyear", but either is accepted with or without it. */
    if( format ) {
-      if( !strcmp( format, "byear" ) &&
-          strncasecmp( format, "B", 1 ) ){
+      if( ( !strcmp( format, "byear" ) ||
+            !strcmp( format, "byear_str" ) ) &&
+          strncasecmp( value, "B", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "B%s", value );
          value = vbuf;
-      } else if( !strcmp( format, "jyear" ) &&
-                 strncasecmp( format, "J", 1 ) ){
+      } else if( ( !strcmp( format, "jyear" ) ||
+                   !strcmp( format, "jyear_str" ) ) &&
+                 strncasecmp( value, "J", 1 ) ){
          snprintf( vbuf, sizeof( vbuf ), "J%s", value );
          value = vbuf;
       } else if( !strcmp( format, "jd" ) &&
-                 strncasecmp( format, "JD", 2 ) ){
+                 strncasecmp( value, "JD", 2 ) ){
          snprintf( vbuf, sizeof( vbuf ), "JD %s", value );
          value = vbuf;
       } else if( !strcmp( format, "mjd" ) &&
-                 strncasecmp( format, "MJD", 2 ) ){
+                 strncasecmp( value, "MJD", 3 ) ){
          snprintf( vbuf, sizeof( vbuf ), "MJD %s", value );
          value = vbuf;
       }
@@ -6223,7 +6250,7 @@ static int IsA##Class( const char *class, int *status ){ \
             } else if( minor > Minor ){ \
                astError( AST__BASDF, "astRead(YamlChan): ASDF class (%s) " \
                          "unsupported minor version number %d (should be " \
-                         "at least %d).", status, class, minor, Minor ); \
+                         "at most %d).", status, class, minor, Minor ); \
             } \
    \
          } else {  \
@@ -6307,7 +6334,7 @@ MAKE_TEST(Icrs,astropy/coordinates/frames,1,3)
 MAKE_TEST(Time,asdf/time,1,4)
 MAKE_TEST(EarthLocation,astropy/coordinates,1,2)
 MAKE_TEST(Quantity,asdf/unit,1,3)
-MAKE_TEST(NDArray,asdf/core,1,1)
+MAKE_TEST(NDArray,asdf/core,1,2)
 /* LCOV_EXCL_BR_STOP */
 #undef MAKE_TEST
 
@@ -9807,6 +9834,7 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
    AstMapping *pm;
    AstWinMap *wm;
    char rowname[30];
+   const char *polytype;
    double *cof_ptr;
    double *coeff_f;
    double *domain;
@@ -9838,6 +9866,21 @@ static AstMapping *ReadPoly( AstYamlChan *this, AstKeyMap *km, int isortho,
 
 /* Check inherited status */
    if( !astOK ) return result;
+
+/* An ortho_polynomial names its basis in the mandatory "polynomial_type"
+   field, which may be "chebyshev", "legendre" or "hermite". Only Chebyshev
+   is supported (astChebyMap below), so check rather than assume: the other
+   two bases have entirely different basis functions, so reading one as a
+   Chebyshev would give a plausible but wrong Mapping. A missing field is
+   taken as Chebyshev so that files which omit it are unaffected. */
+   if( isortho ) {
+      polytype = Get0C( km, "polynomial_type", 1, "chebyshev", status );
+      if( astOK && polytype && strcasecmp( polytype, "chebyshev" ) ) {
+         astError( AST__BYAML, "astRead(YamlChan): The '%s' polynomial_type "
+                   "of an ASDF ortho_polynomial is not supported by AST "
+                   "(only 'chebyshev' is).", status, polytype );
+      }
+   }
 
 /* The coefficients array may be stored in a vector-valued Quantity or in an
    NDarray or in an array of arrays. None of these are primitive and so
@@ -14263,14 +14306,16 @@ static void StartYamlDoc( AstYamlChan *this, AstYamlEmitter *emitter,
       EMIT_CHECK(this, emitter, status, astYamlEmitStreamStart( emitter ));
    }
 
-/* Write the comment required by ASDF (the YAML backend cannot emit comments
-   so we need to format and write the line directly using our sink function).
+/* Write the comments required by ASDF (the YAML backend cannot emit comments
+   so we need to format and write the lines directly using our sink function).
    Also determine the tag prefix for the DOCUMENT-START event. */
    enc = astGetYamlEncoding( this );
    tag_prefix = NULL;
    if( enc == ASDF_ENCODING ) {
       AstYamlWriter( this, (unsigned char *) ASDF_HEADER "\n",
                      strlen( ASDF_HEADER "\n" ) );
+      AstYamlWriter( this, (unsigned char *) ASDF_STANDARD_HEADER "\n",
+                     strlen( ASDF_STANDARD_HEADER "\n" ) );
       tag_prefix = ASDF_TAG;
 
    } else if( enc == NATIVE_ENCODING ) {
@@ -21502,7 +21547,7 @@ f     affects the behaviour of the AST_WRITE routine  when
 *     barycentricmeanecliptic.
 *     - Earth locations must be specified using the WGS84 ellipsoid.
 *     - Times must be specified in one of the following formats: iso,
-*     byear, jyear, jd, mjd.
+*     byear, byear_str, jyear, jyear_str, jd, mjd.
 *     - Only the following transform classes are supported:
 *     identity, scale, multiplyscale, remap_axes, shift, compose,
 *     concatenate, constant, divide, fix_inputs, affine, rotate2d,
