@@ -104,9 +104,11 @@ In C, batches of 4,000 were timed on two AMD processors, against no batches, for
 | EPYC 9555 | 0.91 | 1.23 |
 | EPYC 7702P | 0.52 | 0.70 |
 
-The cause of the losses is not known yet.
-One possibility is that glibc returns the work arrays of each batch to the kernel and has to fetch them again, which could affect the port as well.
-Batches of 30,000 have been timed only on the M4 Max.
+The cause is that each batch allocated and freed its own work arrays, and glibc returned that memory to the kernel, which had to supply it again for the next batch.
+On the EPYC 9555 the losses went away when glibc was told to keep freed memory, and the inverse of the ChebyMap at 262,144 points was then 1.17 times as fast with batches as without.
+C now allocates its work arrays once for each call and uses them for every batch.
+The patch does not do that: each batch makes its own `PointSet`s, so on Linux it can be expected to have the same fault.
+The port should share its work arrays between batches before it adopts them.
 To leave batches out, make `inverse_batches` return the single range `0..npoint`.
 
 ## Checks
