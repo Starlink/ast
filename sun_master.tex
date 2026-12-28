@@ -9487,9 +9487,8 @@ AST takes the position of the observer from the first of the following that appl
 
 \begin{enumerate}
 
-\item If any of the SunObsLon, SunObsLat and SunObsDist attributes has been set, the position is given by these three attributes.
+\item If the ObsX, ObsY and ObsZ attributes have all been set, the position is given by these three attributes.
 They describe the position relative to the Sun, so they can be used for a spacecraft anywhere in the solar system.
-Any that has not been set takes its default value, which is zero for SunObsLon and SunObsLat, and one astronomical unit for SunObsDist.
 
 \item If both ObsLon and ObsLat have been set, the observer is at the position on the Earth given by ObsLon, ObsLat and ObsAlt.
 
@@ -9497,20 +9496,56 @@ Any that has not been set takes its default value, which is zero for SunObsLon a
 
 \end{enumerate}
 
-SunObsLon and SunObsLat are \emph{Stonyhurst heliographic} coordinates, in degrees.
+ObsX, ObsY and ObsZ are the components of the vector from the centre of the Sun to the observer, in metres.
+Their axes are those of the ICRS: the X axis points to right ascension zero, the Y axis to right ascension 6 hours, and the Z axis to the north celestial pole.
+This is the form in which the position of a spacecraft is given by most of the software that describes orbits, such as the SPICE toolkit, although the unit there is often the kilometre.
+The position is fixed in space, so it should be changed if the Epoch is changed.
+Only its direction affects conversions between celestial coordinate systems.
+
+A FITS header for an image of the Sun describes the same position in a different way.
+HGLN\_OBS and HGLT\_OBS are its \emph{Stonyhurst heliographic} coordinates, in degrees.
 These are a longitude and latitude on the Sun.
 Latitude is measured from the solar equator, and longitude from the meridian that faces the Earth, increasing towards the west limb as seen from the Earth.
 So the Earth itself is always at a longitude of zero.
-SunObsDist is the distance from the centre of the Sun to the observer, in metres.
-It does not affect conversions between celestial coordinate systems, so it can be left unset if it is not known.
+DSUN\_OBS is the distance from the centre of the Sun to the observer, in metres.
 
-When a FITS header is read, these attributes are set from the keywords listed in \secref{ss:fitswcssolar}, and ObsLon, ObsLat and ObsAlt from the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
-If the header does not say where the observer was, but you know, set the attributes in the FrameSet as soon as you have read it, before converting it to another system:
+When a FITS header is read, ObsX, ObsY and ObsZ are set from these keywords and the others listed in \secref{ss:fitswcssolar}, and ObsLon, ObsLat and ObsAlt from the OBSGEO-X, OBSGEO-Y and OBSGEO-Z keywords.
+If the header does not say where the observer was, but you know the Stonyhurst coordinates, put them into the FitsChan before you read the FrameSet:
 
 c+
 \small
 \begin{terminalv}
-astSet( wcsinfo, "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+astSetFitsF( fitschan, "HGLN_OBS", -21.8, "", 1 );
+astSetFitsF( fitschan, "HGLT_OBS", 3.5, "", 1 );
+astSetFitsF( fitschan, "DSUN_OBS", 9.3489464E10, "", 1 );
+astClear( fitschan, "Card" );
+wcsinfo = astRead( fitschan );
+\end{terminalv}
+\normalsize
+c-
+f+
+\small
+\begin{terminalv}
+      CALL AST_SETFITSF( FITSCHAN, 'HGLN_OBS', -21.8D0, ' ', .TRUE.,
+     :                   STATUS )
+      CALL AST_SETFITSF( FITSCHAN, 'HGLT_OBS', 3.5D0, ' ', .TRUE.,
+     :                   STATUS )
+      CALL AST_SETFITSF( FITSCHAN, 'DSUN_OBS', 9.3489464D10, ' ',
+     :                   .TRUE., STATUS )
+      CALL AST_CLEAR( FITSCHAN, 'Card', STATUS )
+      WCSINFO = AST_READ( FITSCHAN, STATUS )
+\end{terminalv}
+\normalsize
+f-
+
+The header must have the right date, since the Stonyhurst coordinates are relative to the Earth.
+If you know the vector instead, set the attributes in the FrameSet as soon as you have read it, before converting it to another system.
+This is the position of the same spacecraft:
+
+c+
+\small
+\begin{terminalv}
+astSet( wcsinfo, "ObsX=9.2071722E10, ObsY=1.6157120E10, ObsZ=1.423178E9" );
 astSet( wcsinfo, "System=ICRS" );
 \end{terminalv}
 \normalsize
@@ -9518,8 +9553,8 @@ c-
 f+
 \small
 \begin{terminalv}
-      CALL AST_SET( WCSINFO, 'SunObsLon=-21.8, SunObsLat=3.5, '//
-     :              'SunObsDist=9.3489464E10', STATUS )
+      CALL AST_SET( WCSINFO, 'ObsX=9.2071722E10, '//
+     :              'ObsY=1.6157120E10, ObsZ=1.423178E9', STATUS )
       CALL AST_SET( WCSINFO, 'System=ICRS', STATUS )
 \end{terminalv}
 \normalsize
@@ -9537,7 +9572,7 @@ AstSkyFrame *hpc, *icrs;
 ...
 
 hpc = astSkyFrame( "System=HPC, Epoch=MJD 59876.825488,"
-                   "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+                   "ObsX=9.2071722E10, ObsY=1.6157120E10, ObsZ=1.423178E9" );
 icrs = astSkyFrame( "System=ICRS" );
 cvt = astConvert( hpc, icrs, "" );
 \end{terminalv}
@@ -9551,8 +9586,8 @@ f+
       ...
 
       HPC = AST_SKYFRAME( 'System=HPC, Epoch=MJD 59876.825488, '//
-     :                    'SunObsLon=-21.8, SunObsLat=3.5, '//
-     :                    'SunObsDist=9.3489464E10', STATUS )
+     :                    'ObsX=9.2071722E10, ObsY=1.6157120E10, '//
+     :                    'ObsZ=1.423178E9', STATUS )
       ICRS = AST_SKYFRAME( 'System=ICRS', STATUS )
       CVT = AST_CONVERT( HPC, ICRS, ' ', STATUS )
 \end{terminalv}
@@ -9692,7 +9727,7 @@ double lat, lon, lat1, lon1;
 ...
 
 carr = astBodyFrame( "System=CARRINGTON, Epoch=MJD 59876.825488,"
-                     "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+                     "ObsX=9.2071722E10, ObsY=1.6157120E10, ObsZ=1.423178E9" );
 ston = astCopy( carr );
 astSet( ston, "System=STONYHURST" );
 cvt = astConvert( carr, ston, "" );
@@ -9716,8 +9751,8 @@ f+
 
       CARR = AST_BODYFRAME( 'System=CARRINGTON, '//
      :                      'Epoch=MJD 59876.825488, '//
-     :                      'SunObsLon=-21.8, SunObsLat=3.5, '//
-     :                      'SunObsDist=9.3489464E10', STATUS )
+     :                      'ObsX=9.2071722E10, '//
+     :                      'ObsY=1.6157120E10, ObsZ=1.423178E9', STATUS )
       STON = AST_COPY( CARR, STATUS )
       CALL AST_SET( STON, 'System=STONYHURST', STATUS )
       CVT = AST_CONVERT( CARR, STON, ' ', STATUS )
@@ -19908,19 +19943,21 @@ projection type.}
 \fitskey{WCSNAME\emph{a}}{Used to set the Title attribute of a
 BodyFrame.}{Holds the Title of a BodyFrame, if it has been set.}
 
-\fitskey{HGLN\_OBS, HGLT\_OBS}{Used to set the SunObsLon and SunObsLat
-attributes of the SkyFrame or BodyFrame, if both are present.}{Written if both
-SunObsLon and SunObsLat have been set.}
+\fitskey{HGLN\_OBS, HGLT\_OBS}{Used with DSUN\_OBS and the date to set the
+ObsX, ObsY and ObsZ attributes of the SkyFrame or BodyFrame, if both are
+present.}{Written if ObsX, ObsY and ObsZ have all been set, for the date that
+is given by the header.}
 
-\fitskey{CRLN\_OBS, CRLT\_OBS}{Used to set SunObsLon and SunObsLat if either
-HGLN\_OBS or HGLT\_OBS is missing. They are Carrington coordinates, which
-rotate with the Sun, so they are converted using the date and DSUN\_OBS, and
-are ignored without DSUN\_OBS. HGLT\_OBS is used if CRLT\_OBS is
-missing.}{Never written. Cards already present are left unchanged.}
+\fitskey{CRLN\_OBS, CRLT\_OBS}{Used in the same way if either HGLN\_OBS or
+HGLT\_OBS is missing. They are Carrington coordinates, which rotate with the
+Sun, so they depend on DSUN\_OBS, and are ignored without it. HGLT\_OBS is
+used if CRLT\_OBS is missing.}{Never written. Cards already present are left
+unchanged.}
 
-\fitskey{DSUN\_OBS}{Used to set the SunObsDist attribute if there is also a
-usable longitude and latitude. A value less than the radius of the Sun is
-ignored.}{Written if SunObsLon, SunObsLat and SunObsDist have all been set.}
+\fitskey{DSUN\_OBS}{Used with a longitude and latitude, as above. A value less
+than the radius of the Sun is ignored. If there is no usable value,
+HGLN\_OBS and HGLT\_OBS are taken to describe an observer at a distance of one
+astronomical unit.}{Written with HGLN\_OBS and HGLT\_OBS.}
 
 \fitskey{RSUN\_REF}{Used to set the SunRadius attribute. Ignored if it
 differs from the default value of SunRadius by more than 5 per

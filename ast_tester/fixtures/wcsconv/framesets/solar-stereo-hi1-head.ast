@@ -47,6 +47,9 @@
 #         Uni2 = "arcseconds" 	# Units for axis 2
 #         Bot2 = -1.5707963267948966 	# Lowest legal axis value
 #         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = -958823641.30128467 	# Sun to observer, ICRS X axis (metres)
+          ObsY = 132708705541.31454 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = 57248058503.959373 	# Sun to observer, ICRS Z axis (metres)
           Ax1 = 	# Axis number 1
              Begin SkyAxis 	# Celestial coordinate axis
              End SkyAxis
@@ -59,9 +62,6 @@
           SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
           SRef1 = -0.93329630807955621 	# Ref. pos. Tx -192506.18
           SRef2 = 0.098096650139940372 	# Ref. pos. Ty 20233.89
-          SOLon = 1.7971562251367752 	# Stonyhurst longitude of observer [rad]
-          SOLat = -0.033670055163827858 	# Heliographic latitude of observer [rad]
-          SODist = 144533249018 	# Distance from Sun to observer [m]
        End SkyFrame
     Frm3 = 	# Frame number 3
        Begin SkyFrame 	# Description of celestial coordinate system
@@ -79,6 +79,9 @@
 #         Dir1 = 0 	# Plot axis 1 in reverse direction
 #         Bot2 = -1.5707963267948966 	# Lowest legal axis value
 #         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = -958823641.30128467 	# Sun to observer, ICRS X axis (metres)
+          ObsY = 132708705541.31454 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = 57248058503.959373 	# Sun to observer, ICRS Z axis (metres)
           Ax1 = 	# Axis number 1
              Begin SkyAxis 	# Celestial coordinate axis
              End SkyAxis
@@ -91,9 +94,6 @@
           SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
           SRef1 = -0.58716518118962868 	# Ref. pos. RA -2:14:34.1
           SRef2 = -0.23511903437362427 	# Ref. pos. Dec -13:28:17
-          SOLon = 1.7971562251367752 	# Stonyhurst longitude of observer [rad]
-          SOLat = -0.033670055163827858 	# Heliographic latitude of observer [rad]
-          SODist = 144533249018 	# Distance from Sun to observer [m]
        End SkyFrame
     Map2 = 	# Mapping between nodes 1 and 2
        Begin CmpMap 	# Compound Mapping

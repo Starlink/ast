@@ -75,6 +75,63 @@ static void set_all( AstObject *obj, const char *settings ) {
    }
 }
 
+/* Check the position of the observer in space that is held by an Object, in
+   metres. If "want" is NULL there must be none. */
+static void check_vector( const char *what, void *obj, const double *want,
+                          double tol ) {
+   static const char *const names[ 3 ] = { "ObsX", "ObsY", "ObsZ" };
+   int i;
+
+   if( !obj ) {
+      check( what, 0, 1, 0.0 );
+      return;
+   }
+   for( i = 0; i < 3; i++ ) {
+      check( what, astTest( obj, names[ i ] ), want != NULL, 0.0 );
+      check( what, astGetD( obj, names[ i ] ), want ? want[ i ] : 0.0, tol );
+   }
+}
+
+/* Get the attribute settings for an observer at a Stonyhurst longitude and
+   latitude, in degrees, and a distance from the Sun, in metres, at a given
+   Epoch. They are found by reading a FITS header. The returned string is
+   replaced by the next call. */
+static const char *observer_at( const char *epoch, double lon, double lat,
+                                double dist ) {
+   static const char *const cards[] = {
+      "CTYPE1  = 'HPLN-TAN'", "CTYPE2  = 'HPLT-TAN'", "CRPIX1  = 1.0",
+      "CRPIX2  = 1.0", "CRVAL1  = 0.0", "CRVAL2  = 0.0", "CDELT1  = 0.001",
+      "CDELT2  = 0.001", "TIMESYS = 'TDB'"
+   };
+   static char result[ 150 ];
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   double year;
+   int i;
+
+   astBegin;
+   year = astGetD( astSkyFrame( "%s", epoch ), "Epoch" );
+   fc = astFitsChan( NULL, NULL, " " );
+   for( i = 0; i < (int)( sizeof( cards )/sizeof( *cards ) ); i++ ) {
+      astPutFits( fc, cards[ i ], 0 );
+   }
+   astSetFitsF( fc, "MJD-OBS", 51544.5 + ( year - 2000.0 )*365.25, "", 0 );
+   astSetFitsF( fc, "HGLN_OBS", lon, "", 0 );
+   astSetFitsF( fc, "HGLT_OBS", lat, "", 0 );
+   astSetFitsF( fc, "DSUN_OBS", dist, "", 0 );
+   astClear( fc, "Card" );
+   fs = astRead( fc );
+   check( "observer", fs && astTest( fs, "ObsX" ), 1, 0.0 );
+   result[ 0 ] = '\0';
+   if( fs ) {
+      snprintf( result, sizeof( result ), "ObsX=%.4f,ObsY=%.4f,ObsZ=%.4f",
+                astGetD( fs, "ObsX" ), astGetD( fs, "ObsY" ),
+                astGetD( fs, "ObsZ" ) );
+   }
+   astEnd;
+   return result;
+}
+
 /* Create a BodyFrame at the usual Epoch. */
 static AstBodyFrame *body( const char *system, const char *settings ) {
    AstBodyFrame *result = astBodyFrame( EPOCH );
@@ -127,8 +184,8 @@ static void check_attributes( const char *what, void *got, void *want ) {
    static const char *const attribs[] = {
       "Class", "System", "AlignSystem", "Epoch", "NegLon", "Domain",
       "Title", "Label(1)", "Label(2)", "Symbol(1)", "Symbol(2)", "Format(1)",
-      "Unit(1)", "Direction(1)", "ObsLon", "ObsLat", "ObsAlt", "SunObsLon",
-      "SunObsLat", "SunObsDist", "SunRadius", "SkyRefIs", "LonAxis"
+      "Unit(1)", "Direction(1)", "ObsLon", "ObsLat", "ObsAlt", "ObsX",
+      "ObsY", "ObsZ", "SunRadius", "SkyRefIs", "LonAxis"
    };
    static const char *const body_attribs[] = {
       "Body", "BodyCode", "LatType", "LonDir", "RadiusA", "RadiusB", "RadiusC"
@@ -438,8 +495,7 @@ static void test_systems( void ) {
                   CARR( 3 ) - CARR( 1 ) + STON( 1 ), 0.1,
                   1.0E-7 );
    fs = astFindFrame( ston, ground, " " );
-   check( "observers", astTest( astGetFrame( fs, AST__CURRENT ), "SunObsLon" ),
-          0, 0.0 );
+   check_vector( "observers", fs, NULL, 0.0 );
    transform( astGetMapping( fs, AST__BASE, AST__CURRENT ), 2, in, 2, out );
    transform( convert( ston, ground ), 2, in, 2, out2 );
    check( "observers", out[ 0 ], out2[ 0 ], 1.0E-14 );
@@ -455,7 +511,7 @@ static void test_systems( void ) {
    check( "astFindFrame", astTest( later, "Body" ), 1, 0.0 );
    check( "astFindFrame", astGetD( later, "Epoch" ), astGetD( ston, "Epoch" ),
           0.0 );
-   check( "astFindFrame", astGetD( later, "SunObsLon" ), -21.8, 1.0E-12 );
+   check_vector( "astFindFrame", later, craft_vec, 0.0 );
    check_error( "systems", 0 );
    astEnd;
 }
@@ -478,7 +534,7 @@ static void test_usedefs( void ) {
    check_error( "UseDefs", AST__NOVAL );
    astSet( bf, EPOCH );
    convert( bf, fixed );
-   check( "UseDefs", strstr( errors, "SunObsDist" ) != NULL, 1, 0.0 );
+   check( "UseDefs", strstr( errors, "\"ObsX\"" ) != NULL, 1, 0.0 );
    check( "UseDefs", strstr( errors, "\"ObsLon\"" ) != NULL, 1, 0.0 );
    check_error( "UseDefs", AST__NOVAL );
    set_all( (AstObject *) bf, GROUND );
@@ -486,20 +542,25 @@ static void test_usedefs( void ) {
                   0.0, 1.0E-7 );
    check_error( "UseDefs", 0 );
 
-/* An observer given by the SunObs... attributes is used in place of the one on
-   the ground, and only its distance is needed. */
-   astSet( bf, "SunObsLon=0.1,SunObsLat=1.0" );
+/* An observer in space is used in place of the one on the ground, but not if
+   part of the position is missing. */
+   astSet( bf, "ObsX=1.2E11,ObsY=1.0E10" );
+   check_convert( "ObsX", bf, fixed, STON( 3 ), 0.0, CARR( 3 ), 0.0, 1.0E-7 );
+   astClear( bf, "ObsLon,ObsLat" );
    convert( bf, fixed );
-   check( "SunObsDist", strstr( errors, "SunObsDist" ) != NULL, 1, 0.0 );
-   check( "SunObsDist", strstr( errors, "\"ObsLon\"" ) == NULL, 1, 0.0 );
-   check_error( "SunObsDist", AST__NOVAL );
+   check( "ObsX", strstr( errors, "\"ObsZ\"" ) != NULL, 1, 0.0 );
+   check_error( "ObsX", AST__NOVAL );
    convert( fixed, bf );
-   check_error( "SunObsDist", AST__NOVAL );
-   astClear( bf, "SunObsLon,SunObsLat" );
-   astSetD( bf, "SunObsDist", 9.3489464E10 );
-   check_convert( "SunObsDist", bf, fixed, STON( 1 ), 0.0,
-                  CARR( 1 ), 0.0, 1.0E-7 );
-   check_error( "SunObsDist", 0 );
+   check_error( "ObsX", AST__NOVAL );
+   set_all( (AstObject *) bf, GROUND );
+   astSet( bf, CRAFT );
+   check_convert( "ObsX", bf, fixed, STON( 1 ), 0.0, CARR( 1 ), 0.0, 1.0E-7 );
+   check_error( "ObsX", 0 );
+
+/* One at the centre of the Sun is an error. */
+   astSet( bf, "ObsX=0,ObsY=0,ObsZ=0" );
+   convert( bf, fixed );
+   check_error( "ObsX", AST__ATTIN );
    astEnd;
 }
 
@@ -571,7 +632,7 @@ static void test_axes( void ) {
    frm = astPickAxes( body( "FIXED", CRAFT ), 2, perm, &map );
    check_text( "astPickAxes", astGetC( frm, "Class" ), "BodyFrame" );
    check( "astPickAxes", astGetI( frm, "LonAxis" ), 2, 0.0 );
-   check( "astPickAxes", astGetD( frm, "SunObsLon" ), -21.8, 1.0E-12 );
+   check_vector( "astPickAxes", frm, craft_vec, 0.0 );
    check_error( "astPickAxes", 0 );
 
 /* Together with a SpecFrame, in either order. */
@@ -1337,8 +1398,10 @@ static void test_centre( void ) {
    } centres[] = {
       { CRAFT, -21.8, 3.5 },
       { OTHER, -63.500847, 4.9 },
-      { "SunObsLon=170,SunObsLat=-60,SunObsDist=5.0E9", 170.0, -60.0 },
-      { "SunObsLon=0,SunObsLat=0,SunObsDist=1.5E12", 0.0, 0.0 }
+      { "ObsX=-2843283419.8930,ObsY=892995227.4099,ObsZ=-4014760132.0608",
+        170.0, -60.0 },
+      { "ObsX=1273561129779.6550,ObsY=769599907428.7325,"
+        "ObsZ=189097940761.0122", 0.0, 0.0 }
    };
    AstBodyFrame *bf;
    AstBodyFrame *fixed;
@@ -1382,14 +1445,13 @@ static void test_centre( void ) {
 
 /* Longitudes do not jump by 360 degrees anywhere on the visible side. */
 static void test_continuous( void ) {
-   static const char *const obs[] = {
-      "UseDefs=1", "SunObsLon=179,SunObsLat=5,SunObsDist=1.5E11",
-      "SunObsLon=-90,SunObsLat=-30,SunObsDist=1.5E11"
-   };
+   static const double place[ 3 ][ 2 ] = { { 0.0, 0.0 }, { 179.0, 5.0 },
+                                           { -90.0, -30.0 } };
    AstBodyFrame *bf;
    AstMapping *map;
    AstSkyFrame *hpc;
-   char what[ 200 ];
+   char obs[ 150 ];
+   char what[ 300 ];
    double in[ 2 ];
    double last;
    double norm[ 2 ];
@@ -1407,14 +1469,17 @@ static void test_continuous( void ) {
    astBegin;
    for( date = 0; date < ndate; date++ ) {
       for( i = 0; i < 3; i++ ) {
+         snprintf( obs, sizeof( obs ), "%s", i == 0 ? "UseDefs=1" :
+                   observer_at( dates[ date ].epoch, place[ i ][ 0 ],
+                                place[ i ][ 1 ], 1.5E11 ) );
          for( isys = 0; isys < 2; isys++ ) {
             hpc = sky( "HPC", dates[ date ].epoch );
-            set_all( (AstObject *) hpc, obs[ i ] );
+            set_all( (AstObject *) hpc, obs );
             bf = bare_body( systems[ isys ], dates[ date ].epoch );
-            set_all( (AstObject *) bf, obs[ i ] );
+            set_all( (AstObject *) bf, obs );
             for( dir = 0; dir < 2; dir++ ) {
                snprintf( what, sizeof( what ), "%s, %s, %s, %d",
-                         dates[ date ].epoch, obs[ i ], systems[ isys ], dir );
+                         dates[ date ].epoch, obs, systems[ isys ], dir );
                map = dir ? convert( bf, hpc ) : convert( hpc, bf );
                if( map && dir ) astInvert( map );
                low = 0;
@@ -1602,7 +1667,7 @@ static const struct {
    { NULL, CRAFT, NULL },
    { EPOCH, CRAFT, NULL },
    { EPOCH, GROUND, "SunRadius=6.96E8" },
-   { NULL, "SunObsDist=9.0E10", NULL },
+   { NULL, "ObsX=1.27E11,ObsY=7.7E10,ObsZ=1.9E10", NULL },
    { LATER, OTHER, "SunRadius=6.9E8" },
    { LATER, NULL, NULL },
    { NULL, GROUND, "SunRadius=6.9E8" }
@@ -1629,8 +1694,8 @@ static void *give( void *frame, int i, int j ) {
    Frames, and set in the same way. */
 static void check_observation( const char *what, void *got, void *want ) {
    static const char *const attribs[] = {
-      "Epoch", "ObsLon", "ObsLat", "ObsAlt", "SunObsLon", "SunObsLat",
-      "SunObsDist", "SunRadius"
+      "Epoch", "ObsLon", "ObsLat", "ObsAlt", "ObsX", "ObsY", "ObsZ",
+      "SunRadius"
    };
    char text[ 100 ];
    int i;
@@ -2398,8 +2463,8 @@ static void test_pictures( void ) {
 }
 
 /* If UseDefs is zero in either Frame, conversion between them needs a value
-   for the Epoch and for every part of the position of the observer. A value
-   in either Frame is enough. */
+   for the Epoch and for the position of the observer. A value in either Frame
+   is enough. */
 static void test_surface_usedefs( void ) {
    static const struct {
       const char *epoch;
@@ -2408,16 +2473,17 @@ static void test_surface_usedefs( void ) {
    } sets[] = {
       { NULL, NULL, "\"Epoch\"" },
       { NULL, CRAFT, "\"Epoch\"" },
-      { EPOCH, NULL, "\"SunObsLon\"" },
-      { EPOCH, "SunObsLat=1,SunObsDist=1.5E11", "\"SunObsLon\"" },
-      { EPOCH, "SunObsLon=1,SunObsDist=1.5E11", "\"SunObsLat\"" },
-      { EPOCH, "SunObsLon=1,SunObsLat=1", "\"SunObsDist\"" },
-      { EPOCH, "SunObsLon=1,ObsLon=3,ObsLat=4", "\"SunObsLat\"" },
+      { EPOCH, NULL, "\"ObsX\"" },
+      { EPOCH, "ObsY=1.0E10,ObsZ=1.0E9", "\"ObsX\"" },
+      { EPOCH, "ObsX=1.5E11,ObsZ=1.0E9", "\"ObsY\"" },
+      { EPOCH, "ObsX=1.5E11,ObsY=1.0E10", "\"ObsZ\"" },
+      { EPOCH, "ObsX=1.5E11,ObsLon=3", "\"ObsLat\"" },
       { EPOCH, "ObsLon=3", "\"ObsLat\"" },
       { EPOCH, "ObsLat=3", "\"ObsLon\"" },
       { EPOCH, CRAFT, NULL },
       { EPOCH, GROUND, NULL },
-      { EPOCH, "ObsLon=3,ObsLat=4", NULL }
+      { EPOCH, "ObsLon=3,ObsLat=4", NULL },
+      { EPOCH, "ObsX=1.5E11,ObsLon=3,ObsLat=4", NULL }
    };
    static const char *const skies[] = { "HPC", "ICRS" };
    AstBodyFrame *bf;
@@ -3084,14 +3150,16 @@ static void test_limb( void ) {
    double xout[ 4 ];
    double y[ 4 ];
    double yout[ 4 ];
+   const char *observer;
    int i;
    int j;
 
    astBegin;
-   bf = body( "STONYHURST", "SunObsLon=0,SunObsLat=3,SunObsDist=1.5E11" );
+   observer = observer_at( EPOCH, 0.0, 3.0, 1.5E11 );
+   bf = body( "STONYHURST", observer );
    sf = astSkyFrame( EPOCH );
-   set_all( (AstObject *) sf,
-            "System=HPC,SunObsLon=0,SunObsLat=3,SunObsDist=1.5E11" );
+   astSet( sf, "System=HPC" );
+   set_all( (AstObject *) sf, observer );
    cvt = astConvert( bf, sf, " " );
    astTran2( cvt, 4, lon, lat, 1, x, y );
    for( i = 0; i < 2; i++ ) {
@@ -3839,13 +3907,13 @@ static void test_west( void ) {
 static void test_simpvertices( void ) {
    static const double half = 10.0*D2R;
    static const double lat = 55.0*D2R;
-   static const char *const observer = "SunObsLon=0,SunObsLat=0,"
-                                       "SunObsDist=1.496E11,Epoch=2022.8";
+   static const char *const epoch = "Epoch=2022.8";
    AstBodyFrame *bf;
    AstMapping *map;
    AstRegion *mapped;
    AstRegion *reg;
    AstSkyFrame *sf;
+   const char *observer;
    double centre[ 2 ];
    double dir[ 2 ];
    double points[ 2 ][ 4 ];
@@ -3858,9 +3926,12 @@ static void test_simpvertices( void ) {
    int wrong;
 
    astBegin;
+   observer = observer_at( epoch, 0.0, 0.0, 1.496E11 );
    bf = astBodyFrame( "System=STONYHURST" );
+   astSet( bf, "%s", epoch );
    set_all( (AstObject *) bf, observer );
    sf = astSkyFrame( "System=HPC" );
+   astSet( sf, "%s", epoch );
    set_all( (AstObject *) sf, observer );
    map = convert( bf, sf );
    for( i = 0; i < 4; i++ ) {
@@ -4407,27 +4478,37 @@ static const char *card_text( AstFitsChan *fc, const char *name ) {
    return astGetFitsS( fc, name, &result ) ? result : NULL;
 }
 
-/* Check that a header has one card for a keyword, with the value of an
-   attribute, if the attribute is set in the given Frame, and otherwise that
-   it has none. */
-static void check_card( const char *what, AstFitsChan *fc, const char *name,
-                        void *frm, const char *attrib ) {
-   int there = astTest( frm, attrib );
-   double want = there ? astGetD( frm, attrib ) : AST__BAD;
-   char where[ 400 ];
-
-   snprintf( where, sizeof( where ), "%s, %s", what, name );
-   check( where, card_count( fc, name ), there, 0.0 );
-   check( where, card_value( fc, name ), want,
-          there ? 1.0E-13*fabs( want ) : 0.0 );
-}
-
-/* Check the cards that give the solar observer. */
+/* Check that the cards that give the solar observer describe the position in
+   the given Frame at the date of the header, or are absent if it has none. */
 static void check_observer_cards( const char *what, AstFitsChan *fc,
                                   void *frm ) {
-   check_card( what, fc, "HGLN_OBS", frm, "SunObsLon" );
-   check_card( what, fc, "HGLT_OBS", frm, "SunObsLat" );
-   check_card( what, fc, "DSUN_OBS", frm, "SunObsDist" );
+   static const char *const names[] = { "HGLN_OBS", "HGLT_OBS", "DSUN_OBS",
+                                        "MJD-OBS", "TIMESYS" };
+   AstFitsChan *copy;
+   char card[ 81 ];
+   double want[ 3 ];
+   int i;
+   int there = astTest( frm, "ObsX" ) && astTest( frm, "ObsY" ) &&
+               astTest( frm, "ObsZ" );
+
+   for( i = 0; i < 3; i++ ) {
+      check( what, card_count( fc, names[ i ] ), there, 0.0 );
+   }
+   if( !there ) return;
+
+/* Use only these cards and the date. */
+   copy = astFitsChan( NULL, NULL, " " );
+   put_cards( copy, "CTYPE1  = 'HPLN-TAN'\nCTYPE2  = 'HPLT-TAN'\n"
+                    "CRPIX1  = 1.0\nCRPIX2  = 1.0\nCRVAL1  = 0.0\n"
+                    "CRVAL2  = 0.0\nCDELT1  = 0.001\nCDELT2  = 0.001\n" );
+   for( i = 0; i < 5; i++ ) {
+      astClear( fc, "Card" );
+      if( astFindFits( fc, names[ i ], card, 0 ) ) astPutFits( copy, card, 0 );
+   }
+   want[ 0 ] = astGetD( frm, "ObsX" );
+   want[ 1 ] = astGetD( frm, "ObsY" );
+   want[ 2 ] = astGetD( frm, "ObsZ" );
+   check_vector( what, read_back( copy ), want, 2.0 );
 }
 
 /* Check the type and units of the axes of one description. "version" is its
@@ -4519,8 +4600,8 @@ static const struct {
    const char *name;
    double tol;
 } kept[] = {
-   { "Epoch", 1.0E-10 }, { "SunObsLon", 1.0E-11 }, { "SunObsLat", 1.0E-11 },
-   { "SunObsDist", 1.0E-3 }, { "SunRadius", 1.0E-5 }, { "ObsAlt", 1.0E-5 }
+   { "Epoch", 1.0E-10 }, { "ObsX", 0.5 }, { "ObsY", 0.5 }, { "ObsZ", 0.5 },
+   { "SunRadius", 1.0E-5 }, { "ObsAlt", 1.0E-5 }
 };
 
 /* The same, with the attributes of the two current Frames. The default Title
@@ -4628,17 +4709,9 @@ static void test_fits( void ) {
          check( what, astGetD( frm, "Epoch" ),
                 astGetD( astBodyFrame( EPOCH ), "Epoch" ), 1.0E-10 );
          check( what, astGetD( frm, "SunRadius" ), 6.957E8, 0.0 );
-         check( what, astTest( frm, "SunObsLon" ), j == 1 || j == 2, 0.0 );
+         check_vector( what, frm, j == 1 ? craft_vec : j == 2 ? other_vec : NULL,
+                       j == 2 ? 3.0E4 : 1.0 );
          check( what, astTest( frm, "ObsLon" ), j == 3, 0.0 );
-         if( j == 1 ) {
-            check( what, astGetD( frm, "SunObsLon" ), -21.8, 1.0E-12 );
-            check( what, astGetD( frm, "SunObsLat" ), 3.5, 1.0E-12 );
-            check( what, astGetD( frm, "SunObsDist" ), 9.3489464E10, 0.0 );
-         } else if( j == 2 ) {
-            check( what, astGetD( frm, "SunObsLon" ), -63.500847, 1.0E-5 );
-            check( what, astGetD( frm, "SunObsLat" ), 4.9, 1.0E-12 );
-            check( what, astGetD( frm, "SunObsDist" ), 1.4893E11, 0.0 );
-         }
 
 /* A map of a part of it, with the projection used by SDO. The pixel at each
    reference position is seen in the right direction. */
@@ -4875,7 +4948,8 @@ static void test_fits_forms( void ) {
       check_text( "cube", astGetC( frm, "System(1)" ), "FIXED" );
       check_text( "cube", astGetC( frm, "System(2)" ), "AWAV" );
       check( "cube", astTest( frm, "RefRA(2)" ), 0, 0.0 );
-      check( "cube", astGetD( frm, "SunObsLon(1)" ), -21.8, 1.0E-12 );
+      check( "cube", astTest( frm, "ObsX(1)" ), 1, 0.0 );
+      check( "cube", astGetD( frm, "ObsX" ), astGetD( frm, "ObsX(1)" ), 0.0 );
    }
    for( i = 0; i < 2 && fs; i++ ) {
 
@@ -5043,7 +5117,7 @@ static void test_fits_odd( void ) {
       check( bad[ i ], fs && astIsABodyFrame( astGetFrame( fs, AST__CURRENT ) ),
              1, 0.0 );
       check( bad[ i ], astWarnings( fc ) != NULL, 1, 0.0 );
-      check( bad[ i ], fs && ( astTest( fs, "SunObsLon" ) ||
+      check( bad[ i ], fs && ( astTest( fs, "ObsX" ) ||
                                astTest( fs, "SunRadius" ) ), 0, 0.0 );
    }
 
@@ -5985,13 +6059,13 @@ static void test_fits_rewrite( void ) {
       "DSUN_OBS= 1.5E11\nWCSNAME = 'A name'\nEQUINOX = 2000.0\n"
    };
    static const char *const observers[] = {
-      "", CRAFT, OTHER, GROUND, "SunObsLon=-21.8,SunObsLat=3.5"
+      "", CRAFT, OTHER, GROUND
    };
    static const char *const epochs[] = {
       "", "Epoch=MJD 55484.000766000", EPOCH
    };
    static const char *const names[ 6 ] = {
-      "ObsLon", "ObsLat", "ObsAlt", "SunObsLon", "SunObsLat", "SunObsDist"
+      "ObsLon", "ObsLat", "ObsAlt", "ObsX", "ObsY", "ObsZ"
    };
    static const char *bend_fwd[ 2 ] = { "u = x + x*x", "v = y + x*y" };
    static const char *bend_inv[ 2 ] = { "x", "y" };
@@ -6020,7 +6094,7 @@ static void test_fits_rewrite( void ) {
             crln = card_count( fc, "CRLN_OBS" );
 
 /* A position on the Earth that is not used is left as it is. */
-            k = strstr( observers[ j ], "SunObs" ) ? 3 : 0;
+            k = strstr( observers[ j ], "ObsX" ) ? 3 : 0;
             for( ; k < 6; k++ ) astClear( fs, names[ k ] );
             set_all( (AstObject *) fs, observers[ j ] );
             set_all( (AstObject *) fs, epochs[ j%3 ] );
@@ -6796,10 +6870,9 @@ static void test_planet_observer( void ) {
    check( "observer", warnings_about( fc, "_OBS" ), 0, 0.0 );
    check( "observer", warnings_about( fc, "RSUN" ), 0, 0.0 );
    if( fs ) {
-      check( "observer", astTest( fs, "SunObsLon" ), 0, 0.0 );
+      check_vector( "observer", fs, NULL, 0.0 );
       check( "observer", astTest( fs, "SunRadius" ), 0, 0.0 );
-      astSet( fs, "SunObsLon=0.1,SunObsLat=0.1" );
-      astSet( fs, "SunObsDist=1.5E11,SunRadius=6.96E8" );
+      astSet( fs, CRAFT ",SunRadius=6.96E8" );
       check( "observer", write_to( fc, fs, "FITS-WCS" ), 1, 0.0 );
       check( "observer", card_value( fc, "DSUN_OBS" ), 1.0E3, 0.0 );
       check_text( "observer", card_text( fc, "HGLN_OBS" ), "N/A" );
@@ -9190,7 +9263,7 @@ static void test_manual( void ) {
    text = "";
 /* ---- */
    carr = astBodyFrame( "System=CARRINGTON, Epoch=MJD 59876.825488,"
-                        "SunObsLon=-21.8, SunObsLat=3.5, SunObsDist=9.3489464E10" );
+                        "ObsX=9.2071722E10, ObsY=1.6157120E10, ObsZ=1.423178E9" );
    ston = astCopy( carr );
    astSet( ston, "System=STONYHURST" );
    cvt = astConvert( carr, ston, "" );

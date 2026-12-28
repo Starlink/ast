@@ -279,6 +279,8 @@ f     The CmpFrame class does not define any new routines beyond those
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        Override the ObsX, ObsY and ObsZ accessor methods.
 *class--
 */
 
@@ -688,6 +690,9 @@ static double (* parent_getdtai)( AstFrame *, int * );
 static double (* parent_getdut1)( AstFrame *, int * );
 static double (* parent_getepoch)( AstFrame *, int * );
 static double (* parent_getobsalt)( AstFrame *, int * );
+static double (* parent_getobsx)( AstFrame *, int * );
+static double (* parent_getobsy)( AstFrame *, int * );
+static double (* parent_getobsz)( AstFrame *, int * );
 static double (* parent_getobslat)( AstFrame *, int * );
 static double (* parent_getobslon)( AstFrame *, int * );
 static int (* parent_getactiveunit)( AstFrame *, int * );
@@ -702,6 +707,9 @@ static void (* parent_cleardtai)( AstFrame *, int * );
 static void (* parent_cleardut1)( AstFrame *, int * );
 static void (* parent_clearepoch)( AstFrame *, int * );
 static void (* parent_clearobsalt)( AstFrame *, int * );
+static void (* parent_clearobsx)( AstFrame *, int * );
+static void (* parent_clearobsy)( AstFrame *, int * );
+static void (* parent_clearobsz)( AstFrame *, int * );
 static void (* parent_clearobslat)( AstFrame *, int * );
 static void (* parent_clearobslon)( AstFrame *, int * );
 static void (* parent_overlay)( AstFrame *, const int *, AstFrame *, int * );
@@ -712,6 +720,9 @@ static void (* parent_setdut1)( AstFrame *, double, int * );
 static void (* parent_setepoch)( AstFrame *, double, int * );
 static void (* parent_setframeflags)( AstFrame *, int, int * );
 static void (* parent_setobsalt)( AstFrame *, double, int * );
+static void (* parent_setobsx)( AstFrame *, double, int * );
+static void (* parent_setobsy)( AstFrame *, double, int * );
+static void (* parent_setobsz)( AstFrame *, double, int * );
 static void (* parent_setobslat)( AstFrame *, double, int * );
 static void (* parent_setobslon)( AstFrame *, double, int * );
 
@@ -887,6 +898,18 @@ static void SetObsLat( AstFrame *, double, int * );
 static double GetObsAlt( AstFrame *, int * );
 static void ClearObsAlt( AstFrame *, int * );
 static void SetObsAlt( AstFrame *, double, int * );
+
+static double GetObsX( AstFrame *, int * );
+static void ClearObsX( AstFrame *, int * );
+static void SetObsX( AstFrame *, double, int * );
+
+static double GetObsY( AstFrame *, int * );
+static void ClearObsY( AstFrame *, int * );
+static void SetObsY( AstFrame *, double, int * );
+
+static double GetObsZ( AstFrame *, int * );
+static void ClearObsZ( AstFrame *, int * );
+static void SetObsZ( AstFrame *, double, int * );
 
 static void ClearAlignSystem( AstFrame *, int * );
 
@@ -5016,6 +5039,33 @@ void astInitCmpFrameVtab_(  AstCmpFrameVtab *vtab, const char *name, int *status
 
    astSaveParent( parent_clearobsalt, frame->ClearObsAlt );
    frame->ClearObsAlt = ClearObsAlt;
+
+   astSaveParent( parent_getobsx, frame->GetObsX );
+   frame->GetObsX = GetObsX;
+
+   astSaveParent( parent_setobsx, frame->SetObsX );
+   frame->SetObsX = SetObsX;
+
+   astSaveParent( parent_clearobsx, frame->ClearObsX );
+   frame->ClearObsX = ClearObsX;
+
+   astSaveParent( parent_getobsy, frame->GetObsY );
+   frame->GetObsY = GetObsY;
+
+   astSaveParent( parent_setobsy, frame->SetObsY );
+   frame->SetObsY = SetObsY;
+
+   astSaveParent( parent_clearobsy, frame->ClearObsY );
+   frame->ClearObsY = ClearObsY;
+
+   astSaveParent( parent_getobsz, frame->GetObsZ );
+   frame->GetObsZ = GetObsZ;
+
+   astSaveParent( parent_setobsz, frame->SetObsZ );
+   frame->SetObsZ = SetObsZ;
+
+   astSaveParent( parent_clearobsz, frame->ClearObsZ );
+   frame->ClearObsZ = ClearObsZ;
 
    astSaveParent( parent_angle, frame->Angle );
    frame->Angle = Angle;
@@ -10664,6 +10714,70 @@ MAKE_CLEAR(Unit)
 MAKE_GET(Unit,const char *,NULL,0,NULL)
 MAKE_SET(Unit,const char *)
 MAKE_TEST(Unit)
+
+/*
+*  Name:
+*     MAKE_OBSXYZ
+
+*  Purpose:
+*     Implement the methods that access ObsX, ObsY and ObsZ in a CmpFrame.
+
+*  Type:
+*     Private macro.
+
+*  Synopsis:
+*     #include "cmpframe.h"
+*     MAKE_OBSXYZ(attr,lcattr)
+
+*  Class Membership:
+*     Defined by the CmpFrame class.
+
+*  Description:
+*     This macro implements functions Get<attr>, Set<attr> and Clear<attr>,
+*     which over-ride the methods inherited from the Frame class. As for ObsAlt,
+*     a value is set or cleared in both component Frames as well as in the
+*     CmpFrame itself. The value returned is that of the CmpFrame or, if it has
+*     none, of the first component Frame that has one.
+
+*  Parameters:
+*     attr
+*        The name of the attribute, as in "ObsX".
+*     lcattr
+*        The name in lower case, as used in the names of the pointers to the
+*        parent methods.
+*/
+#define MAKE_OBSXYZ(attr,lcattr) \
+static double Get##attr( AstFrame *this_frame, int *status ) { \
+   AstCmpFrame *this = (AstCmpFrame *) this_frame; \
+   if ( !astOK ) return 0.0; \
+   if ( !astTest##attr( this ) ) { \
+      if ( astTest##attr( this->frame1 ) ) return astGet##attr( this->frame1 ); \
+      if ( astTest##attr( this->frame2 ) ) return astGet##attr( this->frame2 ); \
+   } \
+   return (*parent_get##lcattr)( this_frame, status ); \
+} \
+\
+static void Set##attr( AstFrame *this_frame, double val, int *status ) { \
+   AstCmpFrame *this = (AstCmpFrame *) this_frame; \
+   if ( !astOK ) return; \
+   (*parent_set##lcattr)( this_frame, val, status ); \
+   astSet##attr( this->frame1, val ); \
+   astSet##attr( this->frame2, val ); \
+} \
+\
+static void Clear##attr( AstFrame *this_frame, int *status ) { \
+   AstCmpFrame *this = (AstCmpFrame *) this_frame; \
+   if ( !astOK ) return; \
+   (*parent_clear##lcattr)( this_frame, status ); \
+   astClear##attr( this->frame1 ); \
+   astClear##attr( this->frame2 ); \
+}
+
+MAKE_OBSXYZ(ObsX,obsx)
+MAKE_OBSXYZ(ObsY,obsy)
+MAKE_OBSXYZ(ObsZ,obsz)
+
+#undef MAKE_OBSXYZ
 
 /* Copy constructor. */
 /* ----------------- */

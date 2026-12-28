@@ -380,6 +380,8 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        Override the ObsX, ObsY and ObsZ accessor methods.
 *class--
 
 *  Implementation Notes:
@@ -1230,6 +1232,21 @@ static double GetObsAlt( AstFrame *, int * );
 static int TestObsAlt( AstFrame *, int * );
 static void ClearObsAlt( AstFrame *, int * );
 static void SetObsAlt( AstFrame *, double, int * );
+
+static double GetObsX( AstFrame *, int * );
+static int TestObsX( AstFrame *, int * );
+static void ClearObsX( AstFrame *, int * );
+static void SetObsX( AstFrame *, double, int * );
+
+static double GetObsY( AstFrame *, int * );
+static int TestObsY( AstFrame *, int * );
+static void ClearObsY( AstFrame *, int * );
+static void SetObsY( AstFrame *, double, int * );
+
+static double GetObsZ( AstFrame *, int * );
+static int TestObsZ( AstFrame *, int * );
+static void ClearObsZ( AstFrame *, int * );
+static void SetObsZ( AstFrame *, double, int * );
 
 static double GetObsLat( AstFrame *, int * );
 static int TestObsLat( AstFrame *, int * );
@@ -4974,6 +4991,21 @@ void astInitRegionVtab_(  AstRegionVtab *vtab, const char *name, int *status ) {
    frame->TestObsAlt = TestObsAlt;
    frame->GetObsAlt = GetObsAlt;
    frame->SetObsAlt = SetObsAlt;
+
+   frame->ClearObsX = ClearObsX;
+   frame->TestObsX = TestObsX;
+   frame->GetObsX = GetObsX;
+   frame->SetObsX = SetObsX;
+
+   frame->ClearObsY = ClearObsY;
+   frame->TestObsY = TestObsY;
+   frame->GetObsY = GetObsY;
+   frame->SetObsY = SetObsY;
+
+   frame->ClearObsZ = ClearObsZ;
+   frame->TestObsZ = TestObsZ;
+   frame->GetObsZ = GetObsZ;
+   frame->SetObsZ = SetObsZ;
 
    frame->ClearObsLat = ClearObsLat;
    frame->TestObsLat = TestObsLat;
@@ -13290,6 +13322,21 @@ MAKE_GET(ObsAlt,double)
 MAKE_SET(ObsAlt,double,D)
 MAKE_TEST(ObsAlt)
 MAKE_CLEAR(ObsAlt)
+
+MAKE_GET(ObsX,double)
+MAKE_SET(ObsX,double,D)
+MAKE_TEST(ObsX)
+MAKE_CLEAR(ObsX)
+
+MAKE_GET(ObsY,double)
+MAKE_SET(ObsY,double,D)
+MAKE_TEST(ObsY)
+MAKE_CLEAR(ObsY)
+
+MAKE_GET(ObsZ,double)
+MAKE_SET(ObsZ,double,D)
+MAKE_TEST(ObsZ)
+MAKE_CLEAR(ObsZ)
 
 /* Clear, Get, Set and Test axis-dependent Frame attributes. */
 MAKE_CLEAR_AXIS(Direction)

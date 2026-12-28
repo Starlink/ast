@@ -39,6 +39,8 @@
 *     body.
 *     astBodyByCode: Find a body from its FITS code.
 *     astBodyByName: Find a body from its name.
+*     astSunFromObs: Get the Stonyhurst position of an observer from the vector
+*     from the Sun.
 *     astSunMeridian: Get the Carrington longitude of the meridian facing the
 *     Earth.
 *     astSunOrient: Get the direction of the solar pole and the rotation of
@@ -76,6 +78,8 @@
 *        Original version.
 *     24-DEC-2026 (TIMJ):
 *        Added astBodyByName and astBodyByCode.
+*     28-DEC-2026 (TIMJ):
+*        Added astSunFromObs.
 */
 
 /* Module Macros. */
@@ -412,6 +416,84 @@ const AstBodyInfo *astBodyByName_( const char *name, int *status ) {
       if( astChrMatch( bodies[ i ].name, name ) ) return bodies + i;
    }
    return NULL;
+}
+
+void astSunFromObs_( double mjd, const double vec[ 3 ], double *lon,
+                     double *lat, double *dist, int *status ) {
+/*
+*+
+*  Name:
+*     astSunFromObs
+
+*  Purpose:
+*     Get the Stonyhurst position of an observer from the vector from the Sun.
+
+*  Type:
+*     Protected function.
+
+*  Synopsis:
+*     #include "bodypos.h"
+*     void astSunFromObs( double mjd, const double vec[ 3 ], double *lon,
+*                         double *lat, double *dist )
+
+*  Description:
+*     This function returns the position of an observer at a given time in
+*     Stonyhurst heliographic coordinates, given the vector from the centre of
+*     the Sun to the observer on ICRS axes. It is the inverse of astSunToObs.
+
+*  Parameters:
+*     mjd
+*        The time, as a TDB Modified Julian Date.
+*     vec
+*        The vector, in metres.
+*     lon
+*        Pointer to a double in which to return the Stonyhurst longitude of
+*        the observer, in radians, in the range -PI to PI.
+*     lat
+*        Pointer to a double in which to return the heliographic latitude of
+*        the observer, in radians.
+*     dist
+*        Pointer to a double in which to return the distance from the centre
+*        of the Sun to the observer, in metres.
+
+*  Notes:
+*     -  AST__BAD will be returned for all three values if any of the
+*     arguments is AST__BAD, or if this function is invoked with the global
+*     error status set.
+*-
+*/
+
+/* Local Variables: */
+   double dec;                   /* Declination of the solar pole */
+   double earth[ 3 ];            /* Vector from the Sun to the Earth */
+   double mat[ 9 ];              /* ICRS to solar axes matrix */
+   double ra;                    /* Right ascension of the solar pole */
+   double w;                     /* Rotation angle of the Sun */
+   double z;                     /* Component along the solar pole */
+
+/* Initialise. */
+   *lon = AST__BAD;
+   *lat = AST__BAD;
+   *dist = AST__BAD;
+
+/* Check the global error status, and the supplied values. */
+   if ( !astOK || mjd == AST__BAD || vec[ 0 ] == AST__BAD ||
+        vec[ 1 ] == AST__BAD || vec[ 2 ] == AST__BAD ) return;
+
+/* Get axes with Z along the solar pole. As in astSunToObs, the X axis can be
+   at any longitude. */
+   astSunOrient( mjd, &ra, &dec, &w );
+   astBodyAxes( ra, dec, 0.0, mat );
+   astSunToEarth( mjd, earth );
+
+/* The longitude is the angle around the pole from the Earth to the
+   observer. */
+   *lon = palDrange( AxesLon( mat, vec, status ) -
+                     AxesLon( mat, earth, status ) );
+   *dist = sqrt( vec[ 0 ]*vec[ 0 ] + vec[ 1 ]*vec[ 1 ] + vec[ 2 ]*vec[ 2 ] );
+   z = mat[ 6 ]*vec[ 0 ] + mat[ 7 ]*vec[ 1 ] + mat[ 8 ]*vec[ 2 ];
+   *lat = atan2( z, hypot( mat[ 0 ]*vec[ 0 ] + mat[ 1 ]*vec[ 1 ] + mat[ 2 ]*vec[ 2 ],
+                           mat[ 3 ]*vec[ 0 ] + mat[ 4 ]*vec[ 1 ] + mat[ 5 ]*vec[ 2 ] ) );
 }
 
 double astSunMeridian_( double mjd, double dist, int *status ) {

@@ -82,6 +82,8 @@
 *        Original version.
 *     24-DEC-2026 (TIMJ):
 *        Added AstBodyInfo, astBodyByName and astBodyByCode.
+*     28-DEC-2026 (TIMJ):
+*        Added astSunFromObs.
 *-
 */
 
@@ -122,6 +124,7 @@ void astBodyAxes_( double, double, double, double[ 9 ], int * );
 void astSunOrient_( double, double *, double *, double *, int * );
 void astSunToEarth_( double, double[ 3 ], int * );
 void astSunToGround_( double, double, double, double, double[ 3 ], int * );
+void astSunFromObs_( double, const double[ 3 ], double *, double *, double *, int * );
 void astSunToObs_( double, double, double, double, double[ 3 ], int * );
 #endif
 
@@ -137,6 +140,7 @@ void astSunToObs_( double, double, double, double, double[ 3 ], int * );
 #define astSunOrient(mjd,ra,dec,w) astSunOrient_(mjd,ra,dec,w,STATUS_PTR)
 #define astSunToEarth(mjd,vec) astSunToEarth_(mjd,vec,STATUS_PTR)
 #define astSunToGround(mjd,lon,lat,alt,vec) astSunToGround_(mjd,lon,lat,alt,vec,STATUS_PTR)
+#define astSunFromObs(mjd,vec,lon,lat,dist) astSunFromObs_(mjd,vec,lon,lat,dist,STATUS_PTR)
 #define astSunToObs(mjd,lon,lat,dist,vec) astSunToObs_(mjd,lon,lat,dist,vec,STATUS_PTR)
 #endif
 #endif

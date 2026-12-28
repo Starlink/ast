@@ -47,6 +47,9 @@
 #         Uni2 = "arcseconds" 	# Units for axis 2
 #         Bot2 = -1.5707963267948966 	# Lowest legal axis value
 #         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = -148847114893.87512 	# Sun to observer, ICRS X axis (metres)
+          ObsY = 17269954166.396515 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = 16124542965.498236 	# Sun to observer, ICRS Z axis (metres)
           Ax1 = 	# Axis number 1
              Begin SkyAxis 	# Celestial coordinate axis
              End SkyAxis
@@ -59,9 +62,6 @@
           SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
           SRef1 = 0 	# Ref. pos. Tx 0.00
           SRef2 = 0 	# Ref. pos. Ty 0.00
-          SOLon = 0 	# Stonyhurst longitude of observer [rad]
-          SOLat = -0.073330786508947518 	# Heliographic latitude of observer [rad]
-          SODist = 150710702390.32825 	# Distance from Sun to observer [m]
           SunRad = 695700000 	# Radius of the Sun [m]
        End SkyFrame
     Frm3 = 	# Frame number 3
@@ -80,6 +80,9 @@
 #         Dir1 = 0 	# Plot axis 1 in reverse direction
 #         Bot2 = -1.5707963267948966 	# Lowest legal axis value
 #         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = -148847114893.87512 	# Sun to observer, ICRS X axis (metres)
+          ObsY = 17269954166.396515 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = 16124542965.498236 	# Sun to observer, ICRS Z axis (metres)
           Ax1 = 	# Axis number 1
              Begin SkyAxis 	# Celestial coordinate axis
              End SkyAxis
@@ -92,9 +95,6 @@
           SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
           SRef1 = 0.66053064616153312 	# Ref. pos. RA 2:31:22.9
           SRef2 = 0.25993810242358961 	# Ref. pos. Dec 14:53:36
-          SOLon = 0 	# Stonyhurst longitude of observer [rad]
-          SOLat = -0.073330786508947518 	# Heliographic latitude of observer [rad]
-          SODist = 150710702390.32825 	# Distance from Sun to observer [m]
           SunRad = 695700000 	# Radius of the Sun [m]
        End SkyFrame
     Map2 = 	# Mapping between nodes 1 and 2

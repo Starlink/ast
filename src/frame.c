@@ -55,6 +55,9 @@ f     AST_FRAME
 *     - ObsAlt: Geodetic altitude of observer
 *     - ObsLat: Geodetic latitude of observer
 *     - ObsLon: Geodetic longitude of observer
+*     - ObsX: X coordinate of observer relative to the Sun
+*     - ObsY: Y coordinate of observer relative to the Sun
+*     - ObsZ: Z coordinate of observer relative to the Sun
 *     - Permute: Permute axis order?
 *     - PreserveAxes: Preserve axes?
 *     - Symbol(axis): Axis symbol
@@ -400,6 +403,8 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        Added the ObsX, ObsY and ObsZ attributes.
 *class--
 */
 
@@ -1037,6 +1042,23 @@ static double GetObsAlt( AstFrame *, int * );
 static int TestObsAlt( AstFrame *, int * );
 static void ClearObsAlt( AstFrame *, int * );
 static void SetObsAlt( AstFrame *, double, int * );
+
+static double GetObsX( AstFrame *, int * );
+static int TestObsX( AstFrame *, int * );
+static void ClearObsX( AstFrame *, int * );
+static void SetObsX( AstFrame *, double, int * );
+
+static double GetObsY( AstFrame *, int * );
+static int TestObsY( AstFrame *, int * );
+static void ClearObsY( AstFrame *, int * );
+static void SetObsY( AstFrame *, double, int * );
+
+static double GetObsZ( AstFrame *, int * );
+static int TestObsZ( AstFrame *, int * );
+static void ClearObsZ( AstFrame *, int * );
+static void SetObsZ( AstFrame *, double, int * );
+
+static double CheckObsXYZ( AstFrame *, const char *, double, double, int * );
 
 static double GetDtai( AstFrame *, int * );
 static int TestDtai( AstFrame *, int * );
@@ -2326,6 +2348,60 @@ static char *CleanDomain( char *domain, int *status ) {
    return domain;
 }
 
+static double CheckObsXYZ( AstFrame *this, const char *attrib, double value,
+                           double old, int *status ) {
+/*
+*  Name:
+*     CheckObsXYZ
+
+*  Purpose:
+*     Check a new value for the ObsX, ObsY or ObsZ attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "frame.h"
+*     double CheckObsXYZ( AstFrame *this, const char *attrib, double value,
+*                         double old, int *status )
+
+*  Class Membership:
+*     Frame member function.
+
+*  Description:
+*     This function returns the value to be stored for one of the attributes
+*     that give the position of an observer in space, and reports an error if
+*     the supplied value is AST__BAD or is not finite.
+
+*  Parameters:
+*     this
+*        Pointer to the Frame.
+*     attrib
+*        The attribute name, for use in the error message.
+*     value
+*        The new value.
+*     old
+*        The stored value of the attribute.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     "value" if it is allowed, and "old" otherwise.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return old;
+
+   if( !astISFINITE( value ) || value == AST__BAD ) {
+      astError( AST__ATTIN, "astSet(%s): Invalid value (%.*g) given for the "
+                "%s attribute.", status, astGetClass( this ), AST__DBL_DIG,
+                value, attrib );
+      return old;
+   }
+
+   return value;
+}
+
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -2539,6 +2615,21 @@ L1:
 /* ------- */
    } else if ( !strcmp( attrib, "obsalt" ) ) {
       astClearObsAlt( this );
+
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      astClearObsX( this );
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      astClearObsY( this );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      astClearObsZ( this );
 
 /* Dtai */
 /* --- */
@@ -5386,6 +5477,36 @@ L1:
          result = getattrib_buff;
       }
 
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      dval = astGetObsX( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      dval = astGetObsY( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      dval = astGetObsZ( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
 /* Dtai. */
 /* ---- */
    } else if ( !strcmp( attrib, "dtai" ) ) {
@@ -6438,6 +6559,21 @@ void astInitFrameVtab_(  AstFrameVtab *vtab, const char *name, int *status ) {
    vtab->TestObsAlt = TestObsAlt;
    vtab->GetObsAlt = GetObsAlt;
    vtab->SetObsAlt = SetObsAlt;
+
+   vtab->ClearObsX = ClearObsX;
+   vtab->TestObsX = TestObsX;
+   vtab->GetObsX = GetObsX;
+   vtab->SetObsX = SetObsX;
+
+   vtab->ClearObsY = ClearObsY;
+   vtab->TestObsY = TestObsY;
+   vtab->GetObsY = GetObsY;
+   vtab->SetObsY = SetObsY;
+
+   vtab->ClearObsZ = ClearObsZ;
+   vtab->TestObsZ = TestObsZ;
+   vtab->GetObsZ = GetObsZ;
+   vtab->SetObsZ = SetObsZ;
 
    vtab->ClearDtai = ClearDtai;
    vtab->GetDtai = GetDtai;
@@ -8852,6 +8988,16 @@ static void Overlay( AstFrame *template, const int *template_axes,
       if( astValidateSystem( result, sys, "astOverlay" ) ) {
          astSetAlignSystem( result, sys );
       }
+
+/* Transfer the position of an observer in space as a whole, since part of one
+   is not a position. This is done after the System has been changed, because
+   a sub-class may then have to convert values held by the result, for which
+   it needs the original observer. */
+   if( astHASOBSXYZ( template ) ) {
+      astSetObsX( result, astGetObsX( template ) );
+      astSetObsY( result, astGetObsY( template ) );
+      astSetObsZ( result, astGetObsZ( template ) );
+   }
    }
 
 /* Now transfer attributes associated with individual axes. Obtain the number
@@ -10683,6 +10829,27 @@ L1:
         && ( nc >= len ) ) {
       astSetObsAlt( this, dval );
 
+/* ObsX. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsx= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsX( this, dval );
+
+/* ObsY. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsy= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsY( this, dval );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsz= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsZ( this, dval );
+
 /* Dtai. */
 /* ---- */
    } else if ( nc = 0,
@@ -11843,6 +12010,21 @@ L1:
 /* ------- */
    } else if ( !strcmp( attrib, "obsalt" ) ) {
       result = astTestObsAlt( this );
+
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      result = astTestObsX( this );
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      result = astTestObsY( this );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      result = astTestObsZ( this );
 
 /* Dtai. */
 /* ---- */
@@ -13953,7 +14135,7 @@ f     The Mapping returned by astFindFrame or astConvert will use the
 *
 *        Aligning in "HPC" keeps each position at the same offset from the
 *        centre of the Sun, as each observer sees it, whatever the Epochs and
-*        the positions of the two observers (see attribute SunObsDist). A
+*        the positions of the two observers (see attribute ObsX). A
 *        feature on the Sun has nearly the same offsets for all observers who
 *        look at the same time and are near the Earth. The offsets seen from
 *        the centre of the Earth differ by less than 0.3 arc-seconds from
@@ -14131,9 +14313,9 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        it is seen from, so this system should be qualified by an Epoch, in
 *        the TDB timescale, and by the position of the observer. The observer
 *        can be anywhere in the solar system. The position is given by the
-*        SunObsLon, SunObsLat and SunObsDist attributes, or by ObsLon, ObsLat
-*        and ObsAlt for an observer on the Earth, and is the centre of the
-*        Earth if none of these is set. See attribute SunObsDist for details.
+*        ObsX, ObsY and ObsZ attributes, or by ObsLon, ObsLat and ObsAlt for
+*        an observer on the Earth, and is the centre of the Earth if none of
+*        these is set. See attribute ObsX for details.
 *
 *        Two SkyFrames that use "HPC" or "HPR" are aligned in "HPC" unless
 *        the AlignSystem attribute has been set. For this reason, changing the
@@ -14209,7 +14391,7 @@ f        AST_SET.
 *        can only be used for the Sun. An error is reported if the
 *        coordinates of any other body have to be converted. This
 *        system should be qualified with an Epoch value, and with the
-*        position of the observer (see attribute SunObsDist). The latter
+*        position of the observer (see attribute ObsX). The latter
 *        gives the time taken by light to travel from the Sun, during which
 *        the Sun rotates. Its effect is about 0.08 degrees for each
 *        astronomical unit.
@@ -14468,6 +14650,164 @@ astMAKE_TEST(Frame,ObsAlt,(this->obsalt!=AST__BAD))
 /*
 *att++
 *  Name:
+*     ObsX
+
+*  Purpose:
+*     The X coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     The ObsX, ObsY and ObsZ attributes together give the position of an
+*     observer who need not be on the Earth, such as a spacecraft. They are the
+*     components of the vector from the centre of the Sun to the observer, in
+*     metres, at the time given by the Epoch attribute. The X axis points to
+*     right ascension zero and declination zero in the ICRS, the Y axis to
+*     right ascension 6 hours and declination zero, and the Z axis to
+*     declination 90 degrees.
+*
+*     The position is used only if all three attributes have been set. It is
+*     then used in place of any position on the Earth given by the ObsLon,
+*     ObsLat and ObsAlt attributes. The default for each attribute is zero.
+*
+c     Set all three in a single call to
+c     astSet,
+f     Set all three in a single call to
+f     AST_SET,
+*     especially if they are being changed in the current Frame of a FrameSet,
+*     so that no use is made of a mixture of an old and a new position. They do
+*     not depend on the Epoch, so they should be changed if it is.
+*
+*     This is the form in which positions are given by most software for
+*     spacecraft. For instance, the SPICE toolkit gives it as the position of
+*     the spacecraft relative to the Sun in the "J2000" frame, with no
+*     correction for light time, but in kilometres.
+*
+*     Most classes make no use of these attributes. In particular, a SpecFrame
+*     and a TimeFrame only use a position on the Earth.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+*     SkyFrame
+*        The position of the observer defines the helioprojective coordinate
+*        systems "HPC" and "HPR" (see the System attribute). It has no effect
+*        on other celestial coordinate systems, and "AZEL" only uses a position
+*        on the Earth. The observer is taken from the first of the following
+*        that applies:
+*
+*        - If ObsX, ObsY and ObsZ have all been set, the position is given by
+*        those three attributes.
+*        - If both ObsLon and ObsLat have been set, the observer is at the
+*        position on the Earth given by ObsLon, ObsLat and ObsAlt.
+*        - Otherwise, the observer is at the centre of the Earth.
+*
+c        If a SkyFrame is used as a template by astFindFrame, a position
+f        If a SkyFrame is used as a template by AST_FINDFRAME, a position
+*        that it does not have is taken from the target Frame, as for any other
+*        attribute. The exception is a template with a System value of "HPC" or
+*        "HPR" that has an observer on the Earth, given by ObsLon and ObsLat.
+*        Any ObsX, ObsY and ObsZ values in the target are then ignored, so that
+*        the observer is the one in the template.
+*
+*        Conversion between a helioprojective system and another celestial
+*        coordinate system depends on the direction of the observer from the
+*        Sun, but not on the distance.
+*     BodyFrame
+*        Conversion between the "FIXED" and "STONYHURST" systems of a
+*        BodyFrame depends on the distance of the observer, but not on the
+*        direction. The position of the observer is found in the way described
+*        above, and is used in the same way for a "STONYHURST" template as for
+*        a template with a System value of "HPC".
+*
+*        Conversion between a BodyFrame and any other SkyFrame depends on both
+*        the distance and the direction of the observer. If neither Frame gives
+*        a position for the observer, the observer is at the centre of the
+*        Earth. If only one does, its position is used for both. If both do,
+*        that of the SkyFrame gives the point on the Sun that is seen in a
+*        given direction, and that of the BodyFrame is used only as described
+*        above.
+
+*att--
+*/
+/* The position of an observer in space (metres). Clear a value by setting it
+   to AST__BAD, returning zero as the default value. Any finite value is
+   acceptable. */
+astMAKE_CLEAR(Frame,ObsX,obsx,AST__BAD)
+astMAKE_GET(Frame,ObsX,double,0.0,((this->obsx!=AST__BAD)?this->obsx:0.0))
+astMAKE_SET(Frame,ObsX,double,obsx,CheckObsXYZ( this, "ObsX", value, this->obsx, status ))
+astMAKE_TEST(Frame,ObsX,(this->obsx!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
+*     ObsY
+
+*  Purpose:
+*     The Y coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute is one of three that give the position of an observer
+*     relative to the centre of the Sun, in metres. See attribute ObsX, which
+*     describes how they are used.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+
+*att--
+*/
+astMAKE_CLEAR(Frame,ObsY,obsy,AST__BAD)
+astMAKE_GET(Frame,ObsY,double,0.0,((this->obsy!=AST__BAD)?this->obsy:0.0))
+astMAKE_SET(Frame,ObsY,double,obsy,CheckObsXYZ( this, "ObsY", value, this->obsy, status ))
+astMAKE_TEST(Frame,ObsY,(this->obsy!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
+*     ObsZ
+
+*  Purpose:
+*     The Z coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute is one of three that give the position of an observer
+*     relative to the centre of the Sun, in metres. See attribute ObsX, which
+*     describes how they are used.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+
+*att--
+*/
+astMAKE_CLEAR(Frame,ObsZ,obsz,AST__BAD)
+astMAKE_GET(Frame,ObsZ,double,0.0,((this->obsz!=AST__BAD)?this->obsz:0.0))
+astMAKE_SET(Frame,ObsZ,double,obsz,CheckObsXYZ( this, "ObsZ", value, this->obsz, status ))
+astMAKE_TEST(Frame,ObsZ,(this->obsz!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
 *     ObsLon
 
 *  Purpose:
@@ -14486,6 +14826,9 @@ astMAKE_TEST(Frame,ObsAlt,(this->obsalt!=AST__BAD))
 *     attribute, but specialised subclasses of Frame may use it. For instance,
 *     the SpecFrame, SkyFrame and TimeFrame classes use it. The default value
 *     is zero.
+*
+*     The observer rotates with the Earth. For an observer who does not, such
+*     as a spacecraft, see attribute ObsX.
 *
 *     The value is stored internally in radians, but is converted to and
 *     from a degrees string for access. Some example input formats are:
@@ -15084,6 +15427,23 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    dval = set ? GetObsAlt( this, status ) : astGetObsAlt( this );
    astWriteDouble( channel, "ObsAlt", set, 0, dval, "Observers geodetic altitude (metres)" );
 
+/* ObsX, ObsY, ObsZ. */
+/* ----------------- */
+/* These are written only if set, so that they do not appear in the dumps of
+   the many Frames that make no use of them. */
+   if( TestObsX( this, status ) ) {
+      astWriteDouble( channel, "ObsX", 1, 1, GetObsX( this, status ),
+                      "Sun to observer, ICRS X axis (metres)" );
+   }
+   if( TestObsY( this, status ) ) {
+      astWriteDouble( channel, "ObsY", 1, 1, GetObsY( this, status ),
+                      "Sun to observer, ICRS Y axis (metres)" );
+   }
+   if( TestObsZ( this, status ) ) {
+      astWriteDouble( channel, "ObsZ", 1, 1, GetObsZ( this, status ),
+                      "Sun to observer, ICRS Z axis (metres)" );
+   }
+
 /* Dtai*/
 /* ---- */
    set = TestDtai( this, status );
@@ -15394,6 +15754,9 @@ AstFrame *astInitFrame_( void *mem, size_t size, int init,
          new->obsalt = AST__BAD;
          new->obslat = AST__BAD;
          new->obslon = AST__BAD;
+         new->obsx = AST__BAD;
+         new->obsy = AST__BAD;
+         new->obsz = AST__BAD;
          new->dtai = AST__BAD;
          new->dut1 = AST__BAD;
          new->flags = 0;
@@ -15770,6 +16133,27 @@ AstFrame *astLoadFrame_( void *mem, size_t size,
 /* ------- */
          new->obsalt = astReadDouble( channel, "obsalt", AST__BAD );
          if ( TestObsAlt( new, status ) ) SetObsAlt( new, new->obsalt, status );
+
+/* ObsX, ObsY, ObsZ. */
+/* ----------------- */
+         new->obsx = astReadDouble( channel, "obsx", AST__BAD );
+         if( !astISFINITE( new->obsx ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsX attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsx );
+         }
+         new->obsy = astReadDouble( channel, "obsy", AST__BAD );
+         if( !astISFINITE( new->obsy ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsY attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsy );
+         }
+         new->obsz = astReadDouble( channel, "obsz", AST__BAD );
+         if( !astISFINITE( new->obsz ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsZ attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsz );
+         }
 
 /* Dtai. */
 /* ---- */

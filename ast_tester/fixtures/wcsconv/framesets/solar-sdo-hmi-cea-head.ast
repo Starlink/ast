@@ -46,6 +46,9 @@
 #         Uni2 = "degrees" 	# Units for axis 2
 #         Bot2 = -1.5707963267948966 	# Lowest legal axis value
 #         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = 17068141977.12623 	# Sun to observer, ICRS X axis (metres)
+          ObsY = -138642336093.47238 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = -60076394691.4478 	# Sun to observer, ICRS Z axis (metres)
           Ax1 = 	# Axis number 1
              Begin SkyAxis 	# Celestial coordinate axis
              End SkyAxis
@@ -58,9 +61,6 @@
           SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
           SRef1 = -0.47808675146387558 	# Ref. pos. Lon -27.3924
           SRef2 = 0.093210180494718534 	# Ref. pos. Lat 5.3405
-          SOLon = -0.000353362327126084 	# Stonyhurst longitude of observer [rad]
-          SOLat = 0.044784424294534914 	# Heliographic latitude of observer [rad]
-          SODist = 152059830419.2442 	# Distance from Sun to observer [m]
           SunRad = 696000000 	# Radius of the Sun [m]
        IsA SkyFrame 	# Description of celestial coordinate system
           Body = "Sun" 	# Body whose surface is described

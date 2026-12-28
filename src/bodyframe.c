@@ -85,7 +85,7 @@ f     the template for AST_FINDFRAME, it finds a BodyFrame for any body, unless
 *     reached the observer. The light left the Sun earlier, by a time that
 *     depends on the distance of the observer, so conversion also uses the
 *     position of the observer. This is given by the same attributes as for a
-*     SkyFrame (see attribute SunObsDist), and is the centre of the Earth by
+*     SkyFrame (see attribute ObsX), and is the centre of the Earth by
 *     default.
 *
 *     If the Body, System, LatType or LonDir is changed, any values that have
@@ -211,6 +211,9 @@ f     The BodyFrame class does not define any new routines beyond those
 *        Documentation: the edges of a Polygon also change when the type of
 *        latitude is changed. List the values of BodyCode that a FITS header
 *        can hold.
+*     28-DEC-2026 (TIMJ):
+*        Use the ObsX, ObsY and ObsZ attributes of the Frame class as the
+*        position of an observer who is not on the Earth.
 *class--
 
 *  Implementation Notes:
@@ -259,14 +262,11 @@ f     The BodyFrame class does not define any new routines beyond those
 /* Is the observer of the Sun given by the attributes for an observer anywhere
    in the solar system, or by those for an observer on the Earth? The first of
    these takes precedence, as in astSunObserver. */
-#define SUNOBS(frame) ( astTestSunObsLon( frame ) || \
-                        astTestSunObsLat( frame ) || \
-                        astTestSunObsDist( frame ) )
-#define EARTHOBS(frame) ( !SUNOBS( frame ) && astTestObsLon( frame ) && \
+#define EARTHOBS(frame) ( !astHASOBSXYZ( frame ) && astTestObsLon( frame ) && \
                           astTestObsLat( frame ) )
 
 /* Has a position been given for the observer in either of these ways? */
-#define HASOBS(frame) ( SUNOBS( frame ) || EARTHOBS( frame ) )
+#define HASOBS(frame) ( astHASOBSXYZ( frame ) || EARTHOBS( frame ) )
 
 /* Two observations are at the same time if their Epochs differ by less than
    EPOCH_TOL, in days, and if their distances from the Sun differ by less than
@@ -2903,9 +2903,9 @@ static void Overlay( AstFrame *template, const int *template_axes,
    replaces any other. This would be ignored if the result still had a value
    for an attribute that takes precedence over it. */
    if( astGetSystem( template ) == AST__STONYHURST && EARTHOBS( template ) ) {
-      astClearSunObsDist( result );
-      astClearSunObsLat( result );
-      astClearSunObsLon( result );
+      astClearObsX( result );
+      astClearObsY( result );
+      astClearObsZ( result );
    }
 
 /* Invoke the parent class astOverlay method to transfer attributes inherited
@@ -3839,10 +3839,10 @@ static void TakeObservation( AstSkyFrame *this, AstSkyFrame *other,
    attributes is part of an incomplete position on the Earth. An observer in
    space does not replace it, since it is ignored. */
    if( !HASOBS( this ) && HASOBS( other ) ) {
-      if( SUNOBS( other ) ) {
-         TAKE(SunObsLon)
-         TAKE(SunObsLat)
-         TAKE(SunObsDist)
+      if( astHASOBSXYZ( other ) ) {
+         TAKE(ObsX)
+         TAKE(ObsY)
+         TAKE(ObsZ)
       } else {
          astClearObsAlt( this );
          TAKE(ObsLon)
@@ -4415,11 +4415,9 @@ static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
 *     default values should not be used for attributes), this function reports
 *     an error if no value has been set for an attribute that is needed.
 *
-*     The Epoch and the distance of the observer from the Sun define Stonyhurst
-*     longitudes. The direction of the observer has no effect on them, but is
-*     needed as well to convert to or from directions on the sky. The observer
-*     is given by SunObsLon, SunObsLat and SunObsDist, or by ObsLon and ObsLat
-*     if the observer is on the Earth.
+*     The Epoch and the position of the observer are always needed. The
+*     observer is given by ObsX, ObsY and ObsZ, or by ObsLon and ObsLat if the
+*     observer is on the Earth.
 
 *  Parameters:
 *     this
@@ -4444,23 +4442,8 @@ static void VerifyAttrs( AstBodyFrame *this, int sky, int *status ) {
    text = NULL;
    if( !astTestEpoch( this ) ) {
       text = "\"Epoch\" attribute (epoch of observation)";
-   } else if( SUNOBS( this ) ) {
-      if( sky && !astTestSunObsLon( this ) ) {
-         text = "\"SunObsLon\" attribute (Stonyhurst longitude of the "
-                "observer)";
-      } else if( sky && !astTestSunObsLat( this ) ) {
-         text = "\"SunObsLat\" attribute (heliographic latitude of the "
-                "observer)";
-      } else if( !astTestSunObsDist( this ) ) {
-         text = "\"SunObsDist\" attribute (distance from the Sun to the "
-                "observer)";
-      }
-   } else if( !EARTHOBS( this ) ) {
-      text = sky ?
-             "\"SunObsLon\", \"SunObsLat\" and \"SunObsDist\" attributes "
-             "(position of the observer), or for the \"ObsLon\" and "
-             "\"ObsLat\" attributes," :
-             "\"SunObsDist\" attribute (distance from the Sun to the "
+   } else if( !HASOBS( this ) ) {
+      text = "\"ObsX\", \"ObsY\" and \"ObsZ\" attributes (position of the "
              "observer), or for the \"ObsLon\" and \"ObsLat\" attributes,";
    }
 

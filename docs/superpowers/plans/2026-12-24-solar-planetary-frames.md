@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Changed since:** the attributes `SunObsLon`, `SunObsLat` and `SunObsDist` of this plan were replaced by `ObsX`, `ObsY` and `ObsZ`, which belong to `Frame`; see the spec.
+
 **Goal:** Read, convert and write solar and planetary coordinates in AST, with helioprojective systems in `SkyFrame` and positions on a body in a new `BodyFrame` class.
 
 **Architecture:** Helioprojective coordinates are directions, so they become `SkyFrame` systems built on the existing `HPCEQ` and `HPREQ` conversions of `SlaMap`.

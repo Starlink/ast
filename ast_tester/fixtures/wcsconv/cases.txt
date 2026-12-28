@@ -381,23 +381,24 @@ tpv-offaxis_fits-wcs | wcsconv/inputs/tpv-offaxis.head | wcsconv/expected/tpv-of
 #                the Earth, with a warning
 #   aditya-suit  DSUN_OBS and RSUN_REF in kilometres, so they are ignored, with a
 #                warning
-# The two HMI rows need astequal: the Stonyhurst longitude of the observer is a
-# small difference between two Carrington longitudes.
+# The native rows with OBSX, OBSY and OBSZ need astequal.  Each is a sum of
+# products that can nearly cancel: OBSX of stereo-hi1 is 150 times smaller than
+# the distance from the Sun, and holds the rounding error of the larger terms.
 solar-dkist-visp_native | wcsconv/inputs/solar-dkist-visp.head | wcsconv/expected/solar-dkist-visp.native | native |  |
 solar-dkist-visp_fits-wcs | wcsconv/inputs/solar-dkist-visp.head | wcsconv/expected/solar-dkist-visp.fits-wcs | fits-wcs | FitsDigits=8 |
 solar-sdo-hmi_native | wcsconv/inputs/solar-sdo-hmi.head | wcsconv/expected/solar-sdo-hmi.native | native |  | astequal
 solar-sdo-hmi_fits-wcs | wcsconv/inputs/solar-sdo-hmi.head | wcsconv/expected/solar-sdo-hmi.fits-wcs | fits-wcs | FitsDigits=8 |
 solar-sdo-hmi-cea_native | wcsconv/inputs/solar-sdo-hmi-cea.head | wcsconv/expected/solar-sdo-hmi-cea.native | native |  | astequal
 solar-sdo-hmi-cea_fits-wcs | wcsconv/inputs/solar-sdo-hmi-cea.head | wcsconv/expected/solar-sdo-hmi-cea.fits-wcs | fits-wcs | FitsDigits=8 |
-solar-solo-eui_native | wcsconv/inputs/solar-solo-eui.head | wcsconv/expected/solar-solo-eui.native | native |  |
+solar-solo-eui_native | wcsconv/inputs/solar-solo-eui.head | wcsconv/expected/solar-solo-eui.native | native |  | astequal
 solar-solo-eui_fits-wcs | wcsconv/inputs/solar-solo-eui.head | wcsconv/expected/solar-solo-eui.fits-wcs | fits-wcs | FitsDigits=8 |
-solar-stereo-hi1_native | wcsconv/inputs/solar-stereo-hi1.head | wcsconv/expected/solar-stereo-hi1.native | native |  |
+solar-stereo-hi1_native | wcsconv/inputs/solar-stereo-hi1.head | wcsconv/expected/solar-stereo-hi1.native | native |  | astequal
 solar-stereo-hi1_fits-wcs | wcsconv/inputs/solar-stereo-hi1.head | wcsconv/expected/solar-stereo-hi1.fits-wcs | fits-wcs | FitsDigits=8 |
-solar-punch_native | wcsconv/inputs/solar-punch.head | wcsconv/expected/solar-punch.native | native |  |
+solar-punch_native | wcsconv/inputs/solar-punch.head | wcsconv/expected/solar-punch.native | native |  | astequal
 solar-punch_fits-wcs | wcsconv/inputs/solar-punch.head | wcsconv/expected/solar-punch.fits-wcs | fits-wcs | FitsDigits=8 |
 solar-kcor_native | wcsconv/inputs/solar-kcor.head | wcsconv/expected/solar-kcor.native | native |  |
 solar-kcor_fits-wcs | wcsconv/inputs/solar-kcor.head | wcsconv/expected/solar-kcor.fits-wcs | fits-wcs | FitsDigits=8 |
-solar-aditya-suit_native | wcsconv/inputs/solar-aditya-suit.head | wcsconv/expected/solar-aditya-suit.native | native |  |
+solar-aditya-suit_native | wcsconv/inputs/solar-aditya-suit.head | wcsconv/expected/solar-aditya-suit.native | native |  | astequal
 solar-aditya-suit_fits-wcs | wcsconv/inputs/solar-aditya-suit.head | wcsconv/expected/solar-aditya-suit.fits-wcs | fits-wcs | FitsDigits=8 |
 # mars-*: a map of the whole of Mars, as GDAL 3.13.4 writes it (for a sphere) and
 # as astropy 8.1.0rc1 does (for an ellipsoid, with planetographic latitude).

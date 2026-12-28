@@ -26,12 +26,22 @@ typedef struct Case {
    double ston[ 2 ][ 2 ];                    /* Stonyhurst, on the Sun */
 } Case;
 
-/* The attributes of a spacecraft, and of a telescope on the ground. */
-#define CRAFT "SunObsLon=-21.8,SunObsLat=3.5,SunObsDist=9.3489464E10"
+/* The attributes of a spacecraft at a Stonyhurst longitude of -21.8 degrees
+   and a latitude of 3.5 degrees, 9.3489464E10 metres from the Sun, and the
+   same position as numbers. */
+#define CRAFT "ObsX=92071721542.6893,ObsY=16157120282.0765,ObsZ=1423177909.9210"
+static const double craft_vec[ 3 ] = { 92071721542.6893, 16157120282.0765,
+                                       1423177909.9210 };
+
+/* The attributes of a telescope on the ground. */
 #define GROUND "ObsLon=-156.2564,ObsLat=20.7067,ObsAlt=3067"
 
-/* The attributes of another spacecraft. */
-#define OTHER "SunObsLon=-63.500847,SunObsLat=4.9,SunObsDist=1.4893E11"
+/* The same for another spacecraft, at a longitude of -63.500847 degrees and a
+   latitude of 4.9 degrees, 1.4893E11 metres from the Sun. */
+#define OTHER "ObsX=126021916200.0255,ObsY=-70591082760.2259," \
+              "ObsZ=-36270105762.3587"
+static const double other_vec[ 3 ] = { 126021916200.0255, -70591082760.2259,
+                                       -36270105762.3587 };
 
 static const Case cases[ 4 ] = {
    { "UseDefs=1",                            /* The centre of the Earth */

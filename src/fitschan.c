@@ -2076,6 +2076,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        Treat a fiducial point as being at a native pole only if it is, within
 *        rounding error. It was if it was within 2 arc-seconds of one. Use
 *        formulae in WcsNatPole that are accurate close to a pole.
+*     28-DEC-2026 (TIMJ):
+*        Hold the solar observer read from HGLN_OBS, HGLT_OBS and DSUN_OBS, or
+*        from CRLN_OBS and CRLT_OBS, in the ObsX, ObsY and ObsZ attributes.
 *class--
 */
 
@@ -2283,6 +2286,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 #include "keymap.h"
 #include "pal.h"
 #include "erfa.h"
+#include "erfam.h"               /* ERFA constants */
 #include "slamap.h"
 #include "bodypos.h"
 #include "specframe.h"
@@ -3020,12 +3024,13 @@ static void ShowFits( AstFitsChan *, int * );
 static void Shpc1( double, double, int, double *, double *, int * );
 static void SinkWrap( void (*)( const char * ), const char *, int * );
 static void SkyPole( AstWcsMap *, AstMapping *, int, int, int *, char, FitsStore *, const char *, const char *, int * );
+static double SunDate( AstFitsChan *, FitsStore *, AstSkyFrame *, char, const char *, const char *, int * );
 static int SunDiffers( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
 static int SunSystem( const double[ SUN_NKEY ] );
 static int UsesSunObs( AstSkyFrame *, int * );
 static void SunFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static void SunObserver( AstFitsChan *, FitsStore *, AstSkyFrame *, double, const char *, const char *, int * );
-static void SunToStore( AstFrame *, char, FitsStore *, int * );
+static void SunToStore( AstFitsChan *, AstFrame *, char, FitsStore *, const char *, const char *, int * );
 static void SwapItemC( char *****, int, int, char, const char *, const char *, int * );
 static AstBodyFrame *PlanetFrame( AstFitsChan *, FitsStore *, char, const char *, const char *, const char *, int * );
 static AstSkyFrame *FindSkyFrame( AstFrame *, int * );
@@ -4237,7 +4242,7 @@ static int AddVersion( AstFitsChan *this, AstFrameSet *fs, int ipix, int iwcs,
    header. It may not be, even if the linear part was found above. For
    instance, no CTYPE is stored for celestial axes that have no projection. */
    if( CompleteVersion( store, s, method, class, status ) ) {
-      SunToStore( wcsfrm, s, store, status );
+      SunToStore( this, wcsfrm, s, store, method, class, status );
       PlanetToStore( this, wcsfrm, s, store, method, class, status );
    }
 
@@ -39504,6 +39509,129 @@ static int SplitMat( int naxis, double *matrix, double *cdelt, int *status ){
    return ok;
 }
 
+static double SunDate( AstFitsChan *this, FitsStore *store,
+                       AstSkyFrame *skyfrm, char s, const char *method,
+                       const char *class, int *status ){
+/*
+*  Name:
+*     SunDate
+
+*  Purpose:
+*     Find the date that will be used to read the solar observer in a header.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     double SunDate( AstFitsChan *this, FitsStore *store,
+*                     AstSkyFrame *skyfrm, char s, const char *method,
+*                     const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The meaning of HGLN_OBS and HGLT_OBS depends on the date. This function
+*     is called when they are written, and returns the date that SunObserver
+*     will use when they are read again. This may not be the Epoch of the
+*     SkyFrame that gives the observer. It is the first of these that exists:
+*
+*     - the date in the FitsStore, which is the Epoch of the primary
+*     description;
+*     - a date that is already in the header;
+*     - the equinox of the supplied description, if it has one;
+*     - the default Epoch of a SkyFrame.
+
+*  Parameters:
+*     this
+*        The FitsChan to which the header will be written.
+*     store
+*        The FitsStore. It should already hold the date and the equinox.
+*     skyfrm
+*        The SkyFrame that gives the observer.
+*     s
+*        The version letter of its description, or a space for the primary.
+*     method
+*        The calling method. Used only in error messages.
+*     class
+*        The object class. Used only in error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The date, as a TDB Modified Julian Date.
+
+*  Notes:
+*     -  A value of AST__BAD will be returned if this function is invoked with
+*     the global error status set, or if it should fail for any reason.
+*/
+
+/* Local Variables: */
+   astDECLARE_GLOBALS            /* Declare the thread specific global data */
+   AstSkyFrame *frm;             /* A SkyFrame with the default Epoch */
+   char *cval;                   /* Text of a keyword value */
+   char *timesys;                /* TIMESYS value */
+   double eq;                    /* Equinox of the description */
+   double mjd;                   /* Returned value */
+   int i;                        /* Loop count */
+   int old_ignore_used;          /* Original value of ignore_used */
+
+/* The keywords that give a date, in the order in which they are preferred. */
+   static const char *const date[ 3 ][ 2 ] = { { "MJD-AVG", "DATE-AVG" },
+                                               { "MJD-BEG", "DATE-BEG" },
+                                               { "MJD-OBS", "DATE-OBS" } };
+
+/* Check the global error status. */
+   if( !astOK ) return AST__BAD;
+
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this);
+
+/* The date that will be written. */
+   mjd = ChooseEpoch( this, store, ' ', method, class, status );
+
+/* If there is none, look for one in the header, including in cards that have
+   been read into an AST object. */
+   if( mjd == AST__BAD ) {
+      old_ignore_used = ignore_used;
+      ignore_used = 0;
+      for( i = 0; i < 3 && mjd == AST__BAD; i++ ) {
+         if( !GetDefinedValue( this, date[ i ][ 0 ], AST__FLOAT, (void *) &mjd,
+                               method, class, status ) &&
+             GetDefinedValue( this, date[ i ][ 1 ], AST__STRING,
+                              (void *) &cval, method, class, status ) ) {
+            mjd = DateObs( cval, status );
+         }
+      }
+      if( mjd != AST__BAD ) {
+         timesys = NULL;
+         GetDefinedValue( this, "TIMESYS", AST__STRING, (void *) &timesys,
+                          method, class, status );
+         mjd = TDBConv( mjd, TimeSysToAst( this, timesys, method, class, status ),
+                        0, method, class, status );
+      }
+      ignore_used = old_ignore_used;
+   }
+
+/* Otherwise use the equinox. A helioprojective system does not have one, and
+   neither does a position on the surface of a body. */
+   if( mjd == AST__BAD && !UsesSunObs( skyfrm, status ) &&
+       !astIsABodyFrame( skyfrm ) ) {
+      eq = GetItem( &(store->equinox), 0, 0, s, NULL, method, class, status );
+      if( eq != AST__BAD ) mjd = ( eq < 1984.0 ) ? palEpb2d( eq ) : palEpj2d( eq );
+   }
+
+/* Otherwise the Epoch will be left unset. */
+   if( mjd == AST__BAD ) {
+      frm = astCopy( skyfrm );
+      astClearEpoch( frm );
+      mjd = astGetEpoch( frm );
+      frm = astAnnul( frm );
+   }
+
+   return astOK ? mjd : AST__BAD;
+}
+
 static int SunDiffers( AstFitsChan *this, FitsStore *store,
                        AstSkyFrame *skyfrm, double ep, const char *method,
                        const char *class, int *status ){
@@ -39568,11 +39696,12 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
    double geolat;                /* Geodetic latitude of observer (radians) */
    double geolon;                /* Geodetic longitude of observer (radians) */
    double h;                     /* Geodetic altitude of observer (metres) */
+   double hglt;                  /* Stonyhurst latitude in FitsStore (degrees) */
    double norm2;                 /* Square of distance from the Sun */
    double obs1[ 3 ];             /* Position of the observer */
    double obs2[ 3 ];             /* Position that would be read */
    double val;                   /* Keyword value */
-   double xyz[ 3 ];              /* Geocentric position of the observer */
+   double xyz[ 3 ];              /* Cartesian position of the observer */
    int fixed;                    /* Is the solar observer already decided? */
    int i;                        /* Loop count */
    int result;                   /* Returned value */
@@ -39611,11 +39740,10 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
    can replace the values, a complete position in this SkyFrame will be
    written, and so will be read. */
    fixed = store->sunver && !store->sunfree;
-   if( !result && ( fixed || !astTestSunObsLon( skyfrm ) ||
-                    !astTestSunObsLat( skyfrm ) ) ) {
-      astClearSunObsLon( read );
-      astClearSunObsLat( read );
-      astClearSunObsDist( read );
+   if( !result && ( fixed || !astHASOBSXYZ( skyfrm ) ) ) {
+      astClearObsX( read );
+      astClearObsY( read );
+      astClearObsZ( read );
       astClearObsLon( read );
       astClearObsLat( read );
       astClearObsAlt( read );
@@ -39623,11 +39751,13 @@ static int SunDiffers( AstFitsChan *this, FitsStore *store,
 /* Otherwise, the solar observer in the FitsStore will be read, if any. */
       val = GetItem( &(store->hglnobs), 0, 0, ' ', NULL, method, class, status );
       if( fixed && val != AST__BAD ) {
-         astSetSunObsLon( read, val*AST__DD2R );
-         val = GetItem( &(store->hgltobs), 0, 0, ' ', NULL, method, class, status );
-         astSetSunObsLat( read, val*AST__DD2R );
-         val = GetItem( &(store->dsunobs), 0, 0, ' ', NULL, method, class, status );
-         if( val != AST__BAD ) astSetSunObsDist( read, val );
+         hglt = GetItem( &(store->hgltobs), 0, 0, ' ', NULL, method, class, status );
+         astSunToObs( astGetEpoch( read ), val*AST__DD2R, hglt*AST__DD2R,
+                      GetItem( &(store->dsunobs), 0, 0, ' ', NULL, method,
+                               class, status ), xyz );
+         astSetObsX( read, xyz[ 0 ] );
+         astSetObsY( read, xyz[ 1 ] );
+         astSetObsZ( read, xyz[ 2 ] );
 
 /* If there is none, the observer is on the Earth. */
       } else {
@@ -39684,18 +39814,16 @@ static void SunFromStore( AstFitsChan *this, FitsStore *store,
 *     FitsChan member function.
 
 *  Description:
-*     This function writes HGLN_OBS, HGLT_OBS and, if the distance is known,
-*     DSUN_OBS cards for the solar observer in the supplied FitsStore.
+*     This function writes HGLN_OBS, HGLT_OBS and DSUN_OBS cards for the solar
+*     observer in the supplied FitsStore, if it has one.
 *
 *     It also removes cards already in the header from which another observer
 *     would be read (see function SunObserver):
 *
-*     - If the FitsStore has an observer without a distance, any DSUN_OBS
-*     card.
-*     - If it has no solar observer, so that the observer is on the Earth, the
-*     DSUN_OBS, HGLN_OBS and HGLT_OBS cards, provided that an observer would
-*     be read from them. Without them, CRLN_OBS and CRLT_OBS are not used, and
-*     so they are never changed.
+*     - If the FitsStore has no solar observer, so that the observer is on the
+*     Earth, the DSUN_OBS, HGLN_OBS and HGLT_OBS cards, provided that an
+*     observer would be read from them. Without them, CRLN_OBS and CRLT_OBS
+*     are not used, and so they are never changed.
 *     - If it has no observer at all, so that the observer is at the centre of
 *     the Earth, the OBSGEO-X, OBSGEO-Y and OBSGEO-Z cards as well.
 
@@ -39742,13 +39870,9 @@ static void SunFromStore( AstFitsChan *this, FitsStore *store,
    hgln = GetItem( &(store->hglnobs), 0, 0, ' ', NULL, method, class, status );
    hglt = GetItem( &(store->hgltobs), 0, 0, ' ', NULL, method, class, status );
    dsun = GetItem( &(store->dsunobs), 0, 0, ' ', NULL, method, class, status );
-   if( hgln != AST__BAD && hglt != AST__BAD ) {
-      if( dsun != AST__BAD ) {
-         SetValue( this, "DSUN_OBS", &dsun, AST__FLOAT,
-                   "[m] Distance of observer from the Sun", status );
-      } else {
-         remove[ 0 ] = ( val[ SUN_DSUN ] != AST__BAD );
-      }
+   if( hgln != AST__BAD && hglt != AST__BAD && dsun != AST__BAD ) {
+      SetValue( this, "DSUN_OBS", &dsun, AST__FLOAT,
+                "[m] Distance of observer from the Sun", status );
       SetValue( this, "HGLN_OBS", &hgln, AST__FLOAT,
                 "[deg] Stonyhurst longitude of observer", status );
       SetValue( this, "HGLT_OBS", &hglt, AST__FLOAT,
@@ -39794,12 +39918,16 @@ static void SunObserver( AstFitsChan *this, FitsStore *store,
 
 *  Description:
 *     This function sets the SunRadius attribute of a SkyFrame from the
-*     RSUN_REF keyword, and the SunObsLon, SunObsLat and SunObsDist
-*     attributes from the first of these that is complete:
+*     RSUN_REF keyword, and the ObsX, ObsY and ObsZ attributes from the first
+*     of these that is complete:
 *
 *     - HGLN_OBS and HGLT_OBS, with DSUN_OBS.
 *     - CRLN_OBS and either CRLT_OBS or HGLT_OBS, with DSUN_OBS.
-*     - HGLN_OBS and HGLT_OBS alone, in which case SunObsDist is left unset.
+*     - HGLN_OBS and HGLT_OBS alone, in which case the distance from the Sun
+*     is taken to be 1 au.
+*
+*     The keywords give a position relative to the Earth or to the surface of
+*     the Sun, both of which move, so it applies only at the Epoch.
 *
 *     A Carrington position is not used without DSUN_OBS. Some headers give
 *     one that is much less accurate than assuming an observer on the Earth.
@@ -39848,6 +39976,7 @@ static void SunObserver( AstFitsChan *this, FitsStore *store,
    double lon;                   /* Stonyhurst longitude (radians) */
    double rsun;                  /* RSUN_REF value */
    double val[ SUN_NKEY ];       /* The keyword values */
+   double vec[ 3 ];              /* Vector from the Sun to the observer */
    int haslon;                   /* Is there an observer longitude? */
    int i;                        /* Loop count */
    int system;                   /* Coordinates that give the observer */
@@ -39896,39 +40025,40 @@ static void SunObserver( AstFitsChan *this, FitsStore *store,
 
    if( rsun != AST__BAD ) astSetSunRadius( frm, rsun );
 
-/* Form the Stonyhurst position of the observer. */
+/* Form the Stonyhurst position of the observer. This depends on the date, as
+   does its conversion to a vector below. */
    lon = AST__BAD;
    lat = AST__BAD;
+   if( mjd == AST__BAD ) mjd = astGetEpoch( frm );
    if( system == SUN_STONYHURST ) {
       lon = hgln*AST__DD2R;
       lat = hglt*AST__DD2R;
 
 /* A Carrington longitude is measured from a meridian that rotates with the
-   Sun, so it depends on the date, and on the time taken by the light to
-   reach the observer. */
+   Sun, so it also depends on the time taken by the light to reach the
+   observer. */
    } else if( system == SUN_CARRINGTON ) {
-      if( mjd == AST__BAD ) mjd = astGetEpoch( frm );
       lon = palDrange( crln*AST__DD2R - astSunMeridian( mjd, dsun ) );
       lat = crlt*AST__DD2R;
-
-      if( !astISFINITE( lon ) ) {
-         lon = AST__BAD;
-         Warn( this, "badsunobs", "The observer position given by "
-               "CRLN_OBS is ignored because the date or equinox of the "
-               "header is unusable.", method, class, status );
-         haslon = 0;
-      }
    }
 
    if( lon != AST__BAD ) {
-      astSetSunObsLon( frm, lon );
-      astSetSunObsLat( frm, lat );
-      if( dsun != AST__BAD ) {
-         astSetSunObsDist( frm, dsun );
+      astSunToObs( mjd, lon, lat, ( dsun != AST__BAD ) ? dsun : ERFA_DAU, vec );
+
+      if( !astISFINITE( vec[ 0 ] ) || !astISFINITE( vec[ 1 ] ) ||
+          !astISFINITE( vec[ 2 ] ) ) {
+         Warn( this, "badsunobs", "The observer position is ignored because "
+               "the date or equinox of the header is unusable.", method, class,
+               status );
       } else {
-         Warn( this, "badsunobs", "DSUN_OBS is missing or unusable, so "
-               "SunObsDist is left at its default of 1 au, about the "
-               "distance of the Earth.", method, class, status );
+         astSetObsX( frm, vec[ 0 ] );
+         astSetObsY( frm, vec[ 1 ] );
+         astSetObsZ( frm, vec[ 2 ] );
+         if( dsun == AST__BAD ) {
+            Warn( this, "badsunobs", "DSUN_OBS is missing or unusable, so the "
+                  "observer is assumed to be 1 au from the Sun, about the "
+                  "distance of the Earth.", method, class, status );
+         }
       }
 
    } else if( haslon ) {
@@ -39989,7 +40119,9 @@ static int SunSystem( const double val[ SUN_NKEY ] ) {
    return SUN_NONE;
 }
 
-static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
+static void SunToStore( AstFitsChan *this, AstFrame *frm, char s,
+                        FitsStore *store, const char *method,
+                        const char *class, int *status ){
 /*
 *  Name:
 *     SunToStore
@@ -40001,7 +40133,9 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 *     Private function.
 
 *  Synopsis:
-*     void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status )
+*     void SunToStore( AstFitsChan *this, AstFrame *frm, char s,
+*                      FitsStore *store, const char *method,
+*                      const char *class, int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -40009,14 +40143,19 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 *  Description:
 *     This function is called when a description of a Frame that will be
 *     written to the header (see function CompleteVersion) has been added to a
-*     FitsStore. If the Frame contains a SkyFrame, the SunObsLon, SunObsLat,
-*     SunObsDist and SunRadius attributes are stored as values for HGLN_OBS,
-*     HGLT_OBS, DSUN_OBS and RSUN_REF, in degrees and metres. Nothing is stored
-*     for a BodyFrame that describes a body other than the Sun.
+*     FitsStore. If the Frame contains a SkyFrame, the position given by the
+*     ObsX, ObsY and ObsZ attributes is stored as values for HGLN_OBS, HGLT_OBS
+*     and DSUN_OBS, and SunRadius as a value for RSUN_REF, in degrees and
+*     metres. Nothing is stored for a BodyFrame that describes a body other
+*     than the Sun.
+*
+*     HGLN_OBS is relative to the Earth, so it is evaluated at the date that
+*     will be read from the header. This may not be the Epoch of the Frame, as
+*     the header has only one date.
 *
 *     A FITS header can hold only one observer. It is determined by the first
-*     description that has values for both SunObsLon and SunObsLat, whatever
-*     its System, or whose coordinates depend on the observer (see function
+*     description that has values for ObsX, ObsY and ObsZ, whatever its
+*     System, or whose coordinates depend on the observer (see function
 *     UsesSunObs). If the latter has no such values then none are stored, since
 *     the observer is on the Earth. The solar radius is taken from the first
 *     description that has one.
@@ -40027,12 +40166,19 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
 *     no values, one that has them.
 
 *  Parameters:
+*     this
+*        The FitsChan.
 *     frm
 *        The Frame.
 *     s
 *        The co-ordinate version character of the description.
 *     store
-*        The FitsStore.
+*        The FitsStore. It should already hold the date, if the header will
+*        have one.
+*     method
+*        The calling method. Used only in error messages.
+*     class
+*        The object class. Used only in error messages.
 *     status
 *        Pointer to the inherited status variable.
 */
@@ -40042,6 +40188,7 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
    double dist;                  /* DSUN_OBS value */
    double lat;                   /* HGLT_OBS value */
    double lon;                   /* HGLN_OBS value */
+   double vec[ 3 ];              /* Vector from the Sun to the observer */
    int decides;                  /* Does the SkyFrame decide the observer? */
    int hasobs;                   /* Does the SkyFrame have an observer? */
    int isfree;                   /* Can another SkyFrame decide it instead? */
@@ -40061,11 +40208,11 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
    }
 
 /* The observer. */
-   hasobs = astTestSunObsLon( skyfrm ) && astTestSunObsLat( skyfrm );
+   hasobs = astHASOBSXYZ( skyfrm );
    uses = UsesSunObs( skyfrm, status );
    isfree = !uses && astIsABodyFrame( skyfrm );
-   stored = ( GetItem( &(store->hglnobs), 0, 0, ' ', NULL, "astWrite",
-                       "FitsChan", status ) != AST__BAD );
+   stored = ( GetItem( &(store->hglnobs), 0, 0, ' ', NULL, method, class,
+                       status ) != AST__BAD );
    if( !store->sunver ) {
       decides = uses || hasobs || isfree;
    } else {
@@ -40075,10 +40222,31 @@ static void SunToStore( AstFrame *frm, char s, FitsStore *store, int *status ){
    if( decides ) {
       store->sunver = s;
       store->sunfree = isfree;
-      lon = hasobs ? astGetSunObsLon( skyfrm )*AST__DR2D : AST__BAD;
-      lat = hasobs ? astGetSunObsLat( skyfrm )*AST__DR2D : AST__BAD;
-      dist = ( hasobs && astTestSunObsDist( skyfrm ) ) ?
-             astGetSunObsDist( skyfrm ) : AST__BAD;
+      lon = AST__BAD;
+      lat = AST__BAD;
+      dist = AST__BAD;
+      if( hasobs ) {
+         vec[ 0 ] = astGetObsX( skyfrm );
+         vec[ 1 ] = astGetObsY( skyfrm );
+         vec[ 2 ] = astGetObsZ( skyfrm );
+         astSunFromObs( SunDate( this, store, skyfrm, s, method, class, status ),
+                        vec, &lon, &lat, &dist );
+
+/* Remove the rounding error of the conversion, which would show in a small
+   angle, such as the zero longitude of an observer at the Earth. An angle of
+   1.0E-12 degrees is 3 millimetres at the distance of the Earth. */
+         if( dist > 0.0 && astISFINITE( lon ) && astISFINITE( dist ) ) {
+            lon = round( lon*AST__DR2D*1.0E12 )/1.0E12;
+            lat = round( lat*AST__DR2D*1.0E12 )/1.0E12;
+
+/* An observer at the centre of the Sun has no direction, and one at an
+   unusable date has no longitude. */
+         } else {
+            lon = AST__BAD;
+            lat = AST__BAD;
+            dist = AST__BAD;
+         }
+      }
       SetItem( &(store->hglnobs), 0, 0, ' ', lon, status );
       SetItem( &(store->hgltobs), 0, 0, ' ', lat, status );
       SetItem( &(store->dsunobs), 0, 0, ' ', dist, status );
@@ -41951,8 +42119,8 @@ static int UsesSunObs( AstSkyFrame *skyfrm, int *status ) {
 
 *  Description:
 *     This function identifies the systems whose coordinates depend on the
-*     date, and on the position given by the SunObsLon, SunObsLat and
-*     SunObsDist attributes. They are the helioprojective systems, and the
+*     date, and on the position of the observer (see attribute ObsX). They
+*     are the helioprojective systems, and the
 *     Stonyhurst system of a BodyFrame, in which a feature on the Sun moves by
 *     an amount that depends on the time taken by the light to reach the
 *     observer. The coordinates of the "FIXED" system rotate with the Sun, so
@@ -49509,10 +49677,10 @@ f     data will be written to the FitsChan and AST_WRITE will return
 *     have the coordinate specifications "HPLN" and "HPLT" (SkyFrame System
 *     "HPC") or "HRLN" and "HRLT" (System "HPR"). CUNITi keywords are always
 *     written for these axes, although their values are in degrees, which is
-*     the default. If the SunObsLon and SunObsLat attributes are set in a
-*     SkyFrame, whatever its System, they are written to the keywords HGLN_OBS
-*     and HGLT_OBS, and SunObsDist, if set, is written to DSUN_OBS.
-*     SunRadius, if set, is written to RSUN_REF.
+*     the default. If the ObsX, ObsY and ObsZ attributes are set in a SkyFrame,
+*     whatever its System, the position is written to the keywords HGLN_OBS,
+*     HGLT_OBS and DSUN_OBS. These depend on the date, so the date of the
+*     header should be correct. SunRadius, if set, is written to RSUN_REF.
 *     These keywords are used when the header is read. If HGLN_OBS or HGLT_OBS
 *     is missing, CRLN_OBS and CRLT_OBS are read instead. These two are never
 *     written, but are left unchanged if they are already in the FitsChan.
@@ -51020,12 +51188,12 @@ astMAKE_TEST(FitsChan,Warnings,( this->warnings != NULL ))
 *     solar radius is ignored, as is an RSUN_REF value that differs from
 *     the nominal solar radius by more than 5%, and an HGLT_OBS or CRLT_OBS
 *     value outside the range -90 to +90. If HGLN_OBS and HGLT_OBS are
-*     given without a usable DSUN_OBS, they are used and the SunObsDist
-*     attribute is left unset. The observer position is ignored, and AST
-*     assumes a different observer (see the SunObsLon attribute), if there
-*     is no usable longitude or latitude, if a Carrington position given by
-*     CRLN_OBS has no usable DSUN_OBS, or if a Carrington longitude cannot
-*     be converted because the date or equinox is unusable.
+*     given without a usable DSUN_OBS, the observer is assumed to be 1 au
+*     from the Sun. The observer position is ignored, and AST assumes a
+*     different observer (see the ObsX attribute), if there is no usable
+*     longitude or latitude, if a Carrington position given by CRLN_OBS has
+*     no usable DSUN_OBS, or if the position cannot be converted because the
+*     date or equinox is unusable.
 *
 *     - "BadUnit": This condition arises when reading a FrameSet from a
 *     non-Native encoded FitsChan if the CUNITi value of a celestial axis

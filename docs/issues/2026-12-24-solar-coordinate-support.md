@@ -468,7 +468,7 @@ AST follows this design, with these names.
 | Attribute | Meaning | Default |
 |---|---|---|
 | `System` | adds `HPC` and `HPR` | – |
-| `SunObsLon`, `SunObsLat`, `SunObsDist` | observer's Stonyhurst longitude and latitude, and distance from Sun centre | 0, 0 and 1 au; if none of the three is set, the observer is at `ObsLon`, `ObsLat` and `ObsAlt` if both `ObsLon` and `ObsLat` are set, otherwise at the Earth's centre |
+| `ObsX`, `ObsY`, `ObsZ` (of every `Frame`) | vector from the centre of the Sun to the observer, in metres, on ICRS axes | unless all three are set, the observer is at `ObsLon`, `ObsLat` and `ObsAlt` if both `ObsLon` and `ObsLat` are set, otherwise at the Earth's centre |
 | `SunRadius` | solar radius to use when converting to a `BodyFrame` | 695 700 km |
 
 **BodyFrame**
@@ -496,7 +496,14 @@ There is more than one sensible way to align two solar images, and `AlignSystem`
 `UseDefs=0` makes `SkyFrame` report an error naming the missing attribute instead of using a default.
 `UseDefs=0` also stops the observer being assumed when none is given.
 So an application can ask for a conversion to succeed only if the header supports it.
-If only some of `SunObsLon`, `SunObsLat` and `SunObsDist` are set, the others still take their defaults.
+If only some of `ObsX`, `ObsY` and `ObsZ` are set, they are ignored.
+
+**The position of the observer.**
+`ObsX`, `ObsY` and `ObsZ` belong to `Frame`, beside `ObsLon`, `ObsLat` and `ObsAlt`, because nothing about the position of a spacecraft is special to the Sun.
+SPICE and Horizons give a position as a vector on inertial axes, and JWST headers hold one, although not with the same origin.
+Stonyhurst coordinates are only used in solar headers, so `FitsChan` converts them when it reads and writes `HGLN_OBS`, `HGLT_OBS` and `DSUN_OBS`.
+The conversion uses the date of the header.
+`SpecFrame` and `TimeFrame` do not use the vector, since they also need the velocity of the observer (see [the report on OBSGEO](2026-12-28-obsgeo-spacecraft-position.md)).
 
 **Presentation.**
 HPC is formatted in arcsec, with west to the right.

@@ -302,6 +302,9 @@ f     - AST_VERSION: Return the verson of the AST library being used.
 *        Added astSaveParent, which a class initialiser uses to save the
 *        pointers to inherited methods in static variables shared by all
 *        threads. Do not use a static variable to hold a zeroed pointer.
+*     28-DEC-2026 (TIMJ):
+*        UseDefs: say which attributes give the position of the observer of a
+*        BodyFrame.
 *class--
 */
 
@@ -5552,14 +5555,12 @@ f        AST_GETFRAME.
 *        assigned a value explicitly: Epoch, Equinox.
 *     BodyFrame
 *        If UseDefs is zero, an error is reported when aligning BodyFrames if
-*        the Epoch or the distance from the Sun to the observer is required
-*        but has not been assigned a value explicitly. The distance is given
-*        by SunObsDist or, if none of SunObsLon, SunObsLat and SunObsDist has
-*        been assigned a value, by ObsLon and ObsLat. Aligning a BodyFrame with
-*        any other SkyFrame always requires the Epoch and the whole position of
-*        the observer, given by SunObsLon, SunObsLat and SunObsDist or by
-*        ObsLon and ObsLat. An error is then reported if UseDefs is zero in
-*        either of the two Frames and a value has been assigned in neither.
+*        the Epoch or the position of the observer is required but has not
+*        been assigned a value explicitly. The position is given by ObsX, ObsY
+*        and ObsZ, or by ObsLon and ObsLat. Aligning a BodyFrame with any other
+*        SkyFrame always requires both. An error is then reported if UseDefs is
+*        zero in either of the two Frames and a value has been assigned in
+*        neither.
 *     SpecFrame
 *        If UseDefs is zero, an error is reported when aligning SpecFrames
 *        if any of the following attributes are required but have not been
