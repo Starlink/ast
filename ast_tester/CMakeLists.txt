@@ -1307,6 +1307,7 @@ endif()
 
 if(HAVE_PTHREADS)
     ast_add_test(testthreads EXTRA_LIBS Threads::Threads)
+    ast_add_test(testclassinit EXTRA_LIBS Threads::Threads)
     ast_add_test(testthreadexit EXTRA_LIBS Threads::Threads)
     # Leak detection is the point of this test, and it does not enable
     # AST's memory cache (except in one test), so turn LeakSanitizer back on

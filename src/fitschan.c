@@ -1939,7 +1939,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
-*        the same variables.
+*        the same variables. Set the length of the largest integer once only.
 *class--
 */
 
@@ -20630,8 +20630,10 @@ void astInitFitsChanVtab_(  AstFitsChanVtab *vtab, const char *name, int *status
 
 /* Max number of characters needed to format an int. */
    LOCK_MUTEX4
-   sprintf( buf, "%d", INT_MAX );
-   int_dig = strlen( buf );
+   if( int_dig == 0 ) {
+      sprintf( buf, "%d", INT_MAX );
+      int_dig = strlen( buf );
+   }
    UNLOCK_MUTEX4
 
 /* If we have just initialised the vtab for the current class, indicate

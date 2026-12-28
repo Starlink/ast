@@ -131,7 +131,8 @@ f     The MathMap class does not define any new routines beyond those
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
-*        the same variables.
+*        the same variables. In DefaultSeed, only use the random number
+*        generator that all threads share while the mutex is locked.
 *class--
 */
 
@@ -1546,6 +1547,7 @@ static int DefaultSeed( const Rcontext *context, int *status ) {
    int iwarm;                    /* Loop counter for warm-up iterations */
    static long init = 0;         /* Local initialisation performed? */
    static long int rand;         /* Local random integer */
+   long int next;                /* Random integer used by this call */
    unsigned long int bits;       /* Bit pattern for producing result */
 
 /* On the first invocation, initialise a local random number generator
@@ -1571,6 +1573,11 @@ static int DefaultSeed( const Rcontext *context, int *status ) {
 /* Note that this initialisation has been performed. */
       init = 1;
    }
+
+/* Generate the next local random integer, for use below. The generator is
+   shared by all threads. */
+   rand = ( rand * a + c ) % m;
+   next = rand;
    UNLOCK_MUTEX5
 
 /* Generate a new bit pattern from the system time. Apart from the
@@ -1593,12 +1600,9 @@ static int DefaultSeed( const Rcontext *context, int *status ) {
 /* Finally, in order to produce different seeds when this function is
    invoked twice in rapid succession on the same object (with no
    intermediate processing), we also mask in a pseudo-random value
-   generated here. Generate the next local random integer. */
-   rand = ( rand * a + c ) % m;
-
-/* We then scale this value to give an integer in the range 0 to
+   generated above. We scale this value to give an integer in the range 0 to
    ULONG_MAX and mask the corresponding bit pattern into our seed. */
-   bits ^= (unsigned long int) ( ( (double) rand / (double) ( m - 1UL ) ) *
+   bits ^= (unsigned long int) ( ( (double) next / (double) ( m - 1UL ) ) *
                                  ( ( (double) ULONG_MAX + 1.0 ) *
                                    ( 1.0 - DBL_EPSILON ) ) );
 

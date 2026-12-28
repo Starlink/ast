@@ -151,7 +151,7 @@ f     only within textual output (e.g. from AST_WRITE).
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
-*        the same variables.
+*        the same variables. Set the angle conversion constants once only.
 *class--
 */
 
@@ -3612,10 +3612,12 @@ void astInitSkyAxisVtab_(  AstSkyAxisVtab *vtab, const char *name, int *status )
 
 /* Initialize constants for converting between hours, degrees and radians. */
    LOCK_MUTEX2
-   palDtf2r( 1, 0, 0.0, &hr2rad, &stat );
-   palDaf2r( 1, 0, 0.0, &deg2rad, &stat );
-   palDaf2r( 180, 0, 0.0, &pi, &stat );
-   piby2 = 0.5*pi;
+   if( piby2 == 0.0 ) {
+      palDtf2r( 1, 0, 0.0, &hr2rad, &stat );
+      palDaf2r( 1, 0, 0.0, &deg2rad, &stat );
+      palDaf2r( 180, 0, 0.0, &pi, &stat );
+      piby2 = 0.5*pi;
+   }
    UNLOCK_MUTEX2
 
 /* If we have just initialised the vtab for the current class, indicate

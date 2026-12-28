@@ -86,7 +86,10 @@
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
-*        the same variables.
+*        the same variables. Check whether AST_REPLACE_NAN has been read with
+*        the mutex locked. Use the NAN constant in astCheckNaN and
+*        astCheckNaNF rather than building a value the first time that one is
+*        needed.
 */
 
 /* Module Macros. */
@@ -496,14 +499,6 @@ int astTest##attr##_( AstPointSet *this, int axis, int *status ) { \
 /* Address of this static variable is used as a unique identifier for
    member of this class. */
 static int class_check;
-
-/* This static variable is used to hold an IEEE 754 quiet double precision
-   Nan value. */
-static double ast_nan = 0.0;
-
-/* This static variable is used to hold an IEEE 754 quiet single precision
-   Nan value. */
-static float ast_nanf = 0.0;
 
 /* Enable or disable the astReplaceNan method. */
 static int replace_nan = -1;
@@ -1626,8 +1621,8 @@ void astInitPointSetVtab_(  AstPointSetVtab *vtab, const char *name, int *status
    variable. Not set = do not check for NaNs, "1" = replace NaNs with
    AST__BAD silently, anything else = report an error if any NaNs are
    encountered. */
+   LOCK_MUTEX1
    if( replace_nan == -1 ) {
-      LOCK_MUTEX1
       envvar = getenv( "AST_REPLACE_NAN" );
       if( !envvar ) {
          replace_nan = IGNORE_NANS;
@@ -1636,8 +1631,8 @@ void astInitPointSetVtab_(  AstPointSetVtab *vtab, const char *name, int *status
       } else {
          replace_nan = REPORT_NANS;
       }
-      UNLOCK_MUTEX1
    }
+   UNLOCK_MUTEX1
 
 /* If we have just initialised the vtab for the current class, indicate
    that the vtab is now initialised, and store a pointer to the class
@@ -1686,19 +1681,7 @@ double astCheckNaN_( double value ) {
 *-
 */
 
-/* Ensure the ast_nan static variable has been initialised.
-   Setting all bits to 1 produces a quiet NaN. */
-   if( ast_nan == 0.0 ) {
-      unsigned char *p;
-      size_t i;
-      LOCK_MUTEX1
-      p = (unsigned char *) &ast_nan;
-      for( i = 0; i < sizeof( ast_nan ); i++ ) *(p++) = 255;
-      UNLOCK_MUTEX1
-   }
-
-/* Do the test */
-   return ( value == AST__NAN ) ? ast_nan : value;
+   return ( value == AST__NAN ) ? (double) NAN : value;
 }
 
 float astCheckNaNF_( float value ) {
@@ -1739,19 +1722,7 @@ float astCheckNaNF_( float value ) {
 *-
 */
 
-/* Ensure the ast_nanf static variable has been initialised.
-   Setting all bits to 1 produces a quiet NaN. */
-   if( ast_nanf == 0.0 ) { 
-      unsigned char *p; 
-      size_t i;
-      LOCK_MUTEX1 
-      p = (unsigned char *) &ast_nanf; 
-      for( i = 0; i < sizeof( ast_nanf ); i++ ) *(p++) = 255; 
-      UNLOCK_MUTEX1 
-   }
-
-/* Now do the test */
-   return ( value == AST__NANF ) ? ast_nanf : value;
+   return ( value == AST__NANF ) ? NAN : value;
 }
 
 static void PermPoints( AstPointSet *this, int forward, const int perm[], int *status ) {
