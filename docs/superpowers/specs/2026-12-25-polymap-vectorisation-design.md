@@ -160,3 +160,14 @@ On ARM the target is to match the port's forward speed for large arrays to withi
 - Whether the arithmetic for one point is a function of its own or the block function with one point, subject to the limit on small calls.
 - Whether 16 points is still the best place to change to the block loop.
 - Whether adding two terms in each pass is worth trying. It gives the same bits.
+
+## Outcome
+
+The finished code differs from this design in four ways.
+
+- **No fused arithmetic.** It made the forward transformations of 65536 points at most 4.6 per cent faster on an Apple M4 Max, 1.6 per cent on an EPYC 7702P and 0.4 per cent on an EPYC 9555, so it did not meet the 5 per cent rule. Every product and sum is rounded. All processors give the same forward results, which are those that x86-64 processors gave before, and those of the Rust port.
+- **Aligned rows.** The rows of powers start at a multiple of 64 bytes. This made the forward transformations up to 35 per cent faster with AVX-512.
+- **An iterative inverse in batches.** It is done for 12,000 points at a time. The batches of a call share their work space: with new arrays for each, glibc returned the memory to the kernel, and the inverse of a ChebyMap took up to twice as long.
+- **The Rust port** needs no patch for fused arithmetic. What else it can take from this work is in `docs/superpowers/plans/2026-12-27-rust-polynomial-speedups.md`.
+
+The AVX-512 build was 1.07 to 1.33 times as fast as the AVX2 build for the forward transformations of 65536 points on an EPYC 9555, and at most 1.04 times for the inverses.

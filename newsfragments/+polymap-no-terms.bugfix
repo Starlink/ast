@@ -1,0 +1,1 @@
+A PolyMap or ChebyMap that is read from a dump and has a forward transformation without any terms no longer crashes when its iterative inverse is used. Every position is now given as bad.
