@@ -1,6 +1,6 @@
 # Design: faster SplineMap for large numbers of points
 
-Status: for review.
+Status: approved on 2026-12-27.
 
 ## Intent
 
