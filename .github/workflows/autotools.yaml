@@ -11,6 +11,10 @@ on:
         description: Extra flags to pass to make
         required: false
 
+#  A job can only read the repository unless it asks for more.
+permissions:
+  contents: read
+
 #  Every push to a branch is checked, and so is every pull request -- the
 #  latter so that forks are covered too, since a fork's push never reaches
 #  this repository.  A branch in this repository with an open pull request is
@@ -27,6 +31,11 @@ jobs:
   build-and-test:
     name: Build and run `make check`
     runs-on: ${{ matrix.os }}
+    #  The ccache action deletes the caches that it replaces.  Without this
+    #  they would fill the space GitHub allows and push out newer ones.
+    permissions: &build_and_test_permissions
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +94,7 @@ jobs:
             flang
 
       - name: Setup ccache action
-        uses: Chocobo1/setup-ccache-action@v1.5.1
+        uses: Chocobo1/setup-ccache-action@85ed78428a2cf784edc1d4cb9c784af4bc9baaab # v1.5.1
 
       - name: Set up uv for documentation
         if: ${{ matrix.dist }}
@@ -271,6 +280,7 @@ jobs:
       || (github.event_name == 'pull_request'
         && github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ${{ matrix.os }}
+    permissions: *build_and_test_permissions
     strategy:
       fail-fast: false
       matrix:

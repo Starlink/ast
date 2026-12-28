@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+#  The jobs only need to read the repository.
+permissions:
+  contents: read
+
 #  Every push to a branch is checked, and so is every pull request -- the
 #  latter so that forks are covered too, since a fork's push never reaches
 #  this repository.  For a branch in this repository with an open pull request

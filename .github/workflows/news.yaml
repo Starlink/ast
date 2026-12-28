@@ -4,6 +4,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+#  The jobs only need to read the repository.
+permissions:
+  contents: read
+
 #  Every pull request must add a release-notes fragment to newsfragments/
 #  (see newsfragments/README.md), unless it carries the "no news" label
 #  because nothing a user would notice has changed.  towncrier compares the
