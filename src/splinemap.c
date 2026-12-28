@@ -150,6 +150,13 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        Jacobian matrix to be singular, and so returned bad positions, if
 *        its determinant was below 1.0E-20. That depends on the units of the
 *        axes.
+*     27-DEC-2026 (TIMJ):
+*        Evaluate the splines in vspline.c, which finds both outputs, and
+*        all their derivatives, for a block of points at once. Results
+*        change in the last digits. Rate gives a bad value where an axis
+*        has no knot interval with a width, whatever its order. The forward
+*        transformation can be done in place: it used the first output as
+*        the first input when it evaluated the second.
 *class--
 */
 
@@ -178,6 +185,7 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 #include "matrixmap.h"           /* Matrix multiplication mappings */
 #include "channel.h"             /* I/O channels */
 #include "splinemap.h"           /* Interface definition for this class */
+#include "vspline.h"             /* Arithmetic of splines */
 
 /* Error code definitions. */
 /* ----------------------- */
@@ -267,6 +275,7 @@ static void Copy( const AstObject *, AstObject *, int * );
 static void Delete( AstObject *, int * );
 static void Dintrv( const double *, int, double, int *, int *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
+static void EvalBlock( AstSplineMap *, int, int, const double *, const double *, int, double *const *, int * );
 static void IterInverse( AstSplineMap *, AstPointSet *, AstPointSet *, int * );
 static void SplineCoeffs( AstSplineMap *, int, int, int, double *, int * );
 static void SplineKnots( AstSplineMap *, int, int, double *, int * );
@@ -1055,6 +1064,158 @@ static int Equal( AstObject *this_object, AstObject *that_object, int *status ) 
 
 /* Return the result, */
    return result;
+}
+
+static void EvalBlock( AstSplineMap *this, int outunit, int n,
+                       const double *x, const double *y, int deriv,
+                       double *const *out, int *status ) {
+/*
+*  Name:
+*     EvalBlock
+
+*  Purpose:
+*     Evaluate the splines of a SplineMap for a block of positions.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "splinemap.h"
+*     void EvalBlock( AstSplineMap *this, int outunit, int n,
+*                     const double *x, const double *y, int deriv,
+*                     double *const *out, int *status )
+
+*  Class Membership:
+*     SplineMap member function
+
+*  Description:
+*     This function finds the values of the two splines, and their
+*     derivatives if they are wanted, at any positions. The splines are
+*     defined only within the basic interval of each sequence of knots,
+*     which runs from knot k-1 to knot n and includes both. This is the
+*     whole extent of the knots if the first k and the last k of them are
+*     coincident, but is smaller otherwise.
+
+*  Parameters:
+*     this
+*        Pointer to the SplineMap. Its Invert attribute is ignored.
+*     outunit
+*        The value of the OutUnit attribute, which says what to do with a
+*        position outside that area.
+*     n
+*        The number of positions, from one to AST__VSPLINE_BLOCK.
+*     x
+*        The position of each point on the first axis.
+*     y
+*        The position of each point on the second axis.
+*     deriv
+*        Are derivatives needed?
+*     out
+*        Pointers to arrays that are returned holding, for each point, u and
+*        v and, if "deriv" is non-zero, du/dx, du/dy, dv/dx and dv/dy. The
+*        first two can be "x" and "y", in either order. All are AST__BAD if
+*        the position is bad on either axis. If it is outside the area
+*        covered on either axis, or is NaN, they are those of a unit
+*        transformation if "outunit" is non-zero, and AST__BAD if not. If no
+*        knot interval on an axis has a width, they are AST__BAD at every
+*        position inside.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstVspline spline;
+   double *pwork[ 6 ];
+   double work[ 6 ][ AST__VSPLINE_BLOCK ];
+   double xin[ AST__VSPLINE_BLOCK ];
+   double yin[ AST__VSPLINE_BLOCK ];
+   double xhi;
+   double xlo;
+   double yhi;
+   double ylo;
+   int flat;
+   int i;
+   int j;
+   int nin;
+   int nout;
+
+/* Check inherited status */
+   if( !astOK ) return;
+
+/* Get the area over which the splines are defined, and see if it has any
+   width on both axes. */
+   xlo = this->tx[ this->kx - 1 ];
+   xhi = this->tx[ this->nx ];
+   ylo = this->ty[ this->ky - 1 ];
+   yhi = this->ty[ this->ny ];
+   flat = !( xhi > xlo && yhi > ylo );
+
+/* Copy the positions at which the splines have a value. The original arrays
+   may be about to be overwritten. The test is written so that a NaN fails
+   it. A bad value fails it too, unless the knots extend that far. */
+   nout = deriv ? 6 : 2;
+   nin = 0;
+   for( i = 0; i < n; i++ ) {
+      const double xx = x[ i ];
+      const double yy = y[ i ];
+      if( xx >= xlo && xx <= xhi && yy >= ylo && yy <= yhi &&
+          xx != AST__BAD && yy != AST__BAD && !flat ) {
+         xin[ nin ] = xx;
+         yin[ nin ] = yy;
+         nin++;
+      }
+   }
+
+/* Describe the splines. */
+   spline.kx = this->kx;
+   spline.ky = this->ky;
+   spline.nx = this->nx;
+   spline.ny = this->ny;
+   spline.tx = this->tx;
+   spline.ty = this->ty;
+   spline.cu = this->cu;
+   spline.cv = this->cv;
+
+/* If all positions have a value, store the results directly. */
+   if( nin == n ) {
+      astVsplineEval( &spline, n, xin, yin, deriv, out );
+
+/* Otherwise, evaluate those that do. */
+   } else {
+      for( j = 0; j < nout; j++ ) pwork[ j ] = work[ j ];
+      if( nin > 0 ) astVsplineEval( &spline, nin, xin, yin, deriv, pwork );
+
+/* Store the results for the others. */
+      nin = 0;
+      for( i = 0; i < n; i++ ) {
+         const double xx = x[ i ];
+         const double yy = y[ i ];
+         if( xx == AST__BAD || yy == AST__BAD ) {
+            for( j = 0; j < nout; j++ ) out[ j ][ i ] = AST__BAD;
+
+         } else if( xx >= xlo && xx <= xhi && yy >= ylo && yy <= yhi ) {
+            if( flat ) {
+               for( j = 0; j < nout; j++ ) out[ j ][ i ] = AST__BAD;
+            } else {
+               for( j = 0; j < nout; j++ ) out[ j ][ i ] = work[ j ][ nin ];
+               nin++;
+            }
+
+         } else if( outunit ) {
+            out[ 0 ][ i ] = xx;
+            out[ 1 ][ i ] = yy;
+            if( deriv ) {
+               out[ 2 ][ i ] = 1.0;
+               out[ 3 ][ i ] = 0.0;
+               out[ 4 ][ i ] = 0.0;
+               out[ 5 ][ i ] = 1.0;
+            }
+
+         } else {
+            for( j = 0; j < nout; j++ ) out[ j ][ i ] = AST__BAD;
+         }
+      }
+   }
 }
 
 static const char *GetAttrib( AstObject *this_object, const char *attrib, int *status ) {
@@ -2073,12 +2234,10 @@ static double Rate( AstMapping *this_mapping, double *at, int ax1, int ax2, int 
 
 /* Local Variables: */
    AstSplineMap *this;
-   const double *coef;
-   double def;
+   double *out[ 6 ];
    double result;
-   double work[ 4*MAX_K ];
-   int xder;
-   int yder;
+   double values[ 6 ];
+   int i;
 
 /* Initialise */
    result = AST__BAD;
@@ -2112,34 +2271,11 @@ static double Rate( AstMapping *this_mapping, double *at, int ax1, int ax2, int 
 /* Check inputs are good */
    } else if( astOK && at[ 0 ] != AST__BAD && at[ 1 ] != AST__BAD ) {
 
-/* Choose the B-spline coefficients to use, based on whether we are
-   finding the rate of change of output u or output v. */
-      if( ax1 == 0 ){
-         coef = this->cu;
-      } else {
-         coef = this->cv;
-      }
-
-/* Set flags indicating which input axis is to be changed in order to
-   cause a change in the selected output. */
-      if( ax2 == 0 ){
-         xder = 1;
-         yder = 0;
-      } else {
-         xder = 0;
-         yder = 1;
-      }
-
-      if( astGetOutUnit(this ) ){
-         def = ( ax1 == ax2 ) ? 1.0 : 0.0;
-      } else {
-         def = AST__BAD;
-      }
-
-/* Calculate the rate of change. */
-      result = Db2val( def, at[ 0 ], at[ 1 ], xder, yder, this->tx, this->ty,
-                       this->nx, this->ny, this->kx, this->ky, coef, work,
-                       status );
+/* Find both values and all four derivatives, and pick out the one that is
+   wanted. */
+      for( i = 0; i < 6; i++ ) out[ i ] = values + i;
+      EvalBlock( this, astGetOutUnit( this ), 1, at, at + 1, 1, out, status );
+      if( astOK ) result = values[ 2 + 2*ax1 + ax2 ];
    }
 
    return result;
@@ -2604,11 +2740,8 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
    AstSplineMap *map;            /* Pointer to SplineMap to be applied */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
-   double *xin;                  /* Pointer to next X input axis value */
-   double *yin;                  /* Pointer to next Y input axis value */
-   double *xout;                 /* Pointer to next X output axis value */
-   double *yout;                 /* Pointer to next Y output axis value */
-   double work[ 4*MAX_K ];       /* Work array */
+   double *out_block[ 2 ];       /* Pointers to output data for a block */
+   int n;                        /* Number of points in a block */
    int npoint;                   /* Number of points */
    int outunit;                  /* Value of OutUnit attribute */
    int point;                    /* Loop counter for points */
@@ -2649,29 +2782,16 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* First do the forward transformation. */
       if( forward ){
 
-/* Loop to apply the polynomial to each point in turn.*/
-         xin = ptr_in[ 0 ];
-         yin = ptr_in[ 1 ];
-         xout = ptr_out[ 0 ];
-         yout = ptr_out[ 1 ];
-         for ( point = 0; point < npoint; point++,xin++,yin++,xout++,yout++ ) {
-
-/* If the input position is good calculate the output X and Y axis
-   values. */
-            if( *xin != AST__BAD && *yin != AST__BAD ){
-               *xout =  Db2val( outunit?*xin:AST__BAD, *xin, *yin, 0, 0, map->tx, map->ty,
-                                map->nx, map->ny, map->kx, map->ky, map->cu, work, status );
-               *yout =  Db2val( outunit?*yin:AST__BAD, *xin, *yin, 0, 0, map->tx, map->ty,
-                                map->nx, map->ny, map->kx, map->ky, map->cv, work, status );
-
-/* If the input position is bad store bad output values. */
-            } else {
-               *xout =  AST__BAD;
-               *yout =  AST__BAD;
-            }
+/* Evaluate the splines for one block of points after another. */
+         for( point = 0; point < npoint; point += n ) {
+            n = astMIN( AST__VSPLINE_BLOCK, npoint - point );
+            out_block[ 0 ] = ptr_out[ 0 ] + point;
+            out_block[ 1 ] = ptr_out[ 1 ] + point;
+            EvalBlock( map, outunit, n, ptr_in[ 0 ] + point,
+                       ptr_in[ 1 ] + point, 0, out_block, status );
          }
 
-/* If using the inverse transformation, use an iterative metrhod. */
+/* If using the inverse transformation, use an iterative method. */
       } else {
          IterInverse( map, in, result, status );
       }

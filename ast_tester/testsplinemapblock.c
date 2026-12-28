@@ -8,8 +8,9 @@
 
 *  Description:
 *     Each case transforms the same positions in one call, in calls of seven
-*     points and in calls of one, and requires the same bits from all. The
-*     cases are:
+*     points and in calls of one, and requires the same bits from all. It
+*     then does so with the input arrays as the output arrays. The cases
+*     are:
 *
 *       - a cubic spline, in both directions;
 *       - splines of other orders, and of different orders on the two axes;
@@ -18,7 +19,9 @@
 *         attribute set and clear;
 *       - calls in which no position is good;
 *       - knots that extend beyond the area covered, with positions between
-*         the edge of that area and the last knot.
+*         the edge of that area and the last knot;
+*       - rates of change, which must not depend on what has been
+*         transformed, and must agree with finite differences.
 *
 *     The splines are close to a unit Mapping, so that they have an inverse.
 
@@ -120,13 +123,16 @@ static void tran_chunked( AstMapping *map, int npoint, const double *x,
 }
 
 /* Check that the results for "npoint" positions do not depend on how they
-   are divided into calls. The results are left in "u" and "v". */
+   are divided into calls, or on whether the output arrays are the input
+   arrays, in the same order or the other. The results are left in "u" and
+   "v". */
 static double u[ MAXPOINT ];
 static double v[ MAXPOINT ];
 static void check_agree( const char *what, AstMapping *map, int npoint,
                          const double *x, const double *y, int forward ) {
    static double u2[ MAXPOINT ];
    static double v2[ MAXPOINT ];
+   size_t size = (size_t) npoint*sizeof( double );
    char why[ 100 ];
    int chunk;
 
@@ -137,6 +143,22 @@ static void check_agree( const char *what, AstMapping *map, int npoint,
          sprintf( why, "one call and calls of %d differ (forward=%d)", chunk,
                   forward );
          fail( what, why );
+      }
+   }
+
+/* The inverse is not yet done in place. */
+   if( forward ) {
+      for( int i = 0; i < 2; i++ ) {
+         double *px = i ? v2 : u2;
+         double *py = i ? u2 : v2;
+         memcpy( u2, x, size );
+         memcpy( v2, y, size );
+         astTran2( map, npoint, u2, v2, forward, px, py );
+         if( !same_bits( u, px, npoint ) || !same_bits( v, py, npoint ) ) {
+            sprintf( why, "the results in place%s differ (forward=%d)",
+                     i ? ", with the arrays swapped," : "", forward );
+            fail( what, why );
+         }
       }
    }
 
@@ -275,6 +297,60 @@ static void test_wide( void ) {
    map = astAnnul( map );
 }
 
+/* The rates of change. */
+static void test_rate( void ) {
+   static double x[ 300 ];
+   static double y[ 300 ];
+   static double before[ 300 ][ 4 ];
+   const double same[ 6 ] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
+   const double knots[ 6 ] = { 0.0, 1.0, 2.0, 3.0, 4.0, 5.0 };
+   const double coeffs[ 25 ] = { 0.0 };
+   double at[ 2 ];
+   AstSplineMap *map = make_spline( 4, 4, 30, 30, 0, 5.0, " " );
+
+   fill( x, 300, -0.99*HALF, 0.99*HALF );
+   fill( y, 300, -0.99*HALF, 0.99*HALF );
+   for( int pass = 0; pass < 2; pass++ ) {
+      for( int i = 0; i < 300; i++ ) {
+         at[ 0 ] = x[ i ];
+         at[ 1 ] = y[ i ];
+         for( int j = 0; j < 4; j++ ) {
+            double rate = astRate( map, at, 1 + j/2, 1 + j%2 );
+            if( pass == 0 ) {
+               double px[ 2 ] = { x[ i ], x[ i ] };
+               double py[ 2 ] = { y[ i ], y[ i ] };
+               double pu[ 2 ], pv[ 2 ], diff;
+               double *p = ( j%2 ) ? py : px;
+               p[ 0 ] -= 0.05;
+               p[ 1 ] += 0.05;
+               astTran2( map, 2, px, py, 1, pu, pv );
+               diff = ( j < 2 ) ? pu[ 1 ] - pu[ 0 ] : pv[ 1 ] - pv[ 0 ];
+               before[ i ][ j ] = rate;
+               if( !( fabs( rate - diff/( p[ 1 ] - p[ 0 ] ) ) < 1.0E-6 ) ) {
+                  fail( "rate", "it is not that of finite differences" );
+                  j = 4;
+                  i = 300;
+               }
+            } else if( !same_bits( &rate, before[ i ] + j, 1 ) ) {
+               fail( "rate", "it depends on earlier transformations" );
+            }
+         }
+      }
+      if( pass == 0 ) astTran2( map, 300, y, x, 1, u, v );
+   }
+   map = astAnnul( map );
+
+/* If the knots of an axis all coincide, there is no value or derivative
+   anywhere. */
+   map = astSplineMap( 1, 1, 5, 5, same, knots, coeffs, coeffs, " " );
+   at[ 0 ] = 1.0;
+   at[ 1 ] = 1.0;
+   if( astRate( map, at, 1, 1 ) != AST__BAD ) {
+      fail( "rate", "it is not bad where no knot interval has a width" );
+   }
+   map = astAnnul( map );
+}
+
 int main( void ) {
    int status = 0;
 
@@ -285,6 +361,7 @@ int main( void ) {
    test_mixed();
    test_hopeless();
    test_wide();
+   test_rate();
 
    astEnd;
    if( !astOK ) {
