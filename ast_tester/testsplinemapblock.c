@@ -9,8 +9,8 @@
 *  Description:
 *     Each case transforms the same positions in one call, in calls of seven
 *     points and in calls of one, and requires the same bits from all. It
-*     then does so with the input arrays as the output arrays. The cases
-*     are:
+*     then does so with the input arrays as the output arrays, and with
+*     arrays that overlap in part. The cases are:
 *
 *       - a cubic spline, in both directions;
 *       - splines of other orders, and of different orders on the two axes;
@@ -20,6 +20,8 @@
 *       - calls in which no position is good;
 *       - knots that extend beyond the area covered, with positions between
 *         the edge of that area and the last knot;
+*       - inverses that end just outside the area covered, that do not
+*         converge, and that are given no iterations;
 *       - rates of change, which must not depend on what has been
 *         transformed, and must agree with finite differences.
 *
@@ -130,8 +132,8 @@ static double u[ MAXPOINT ];
 static double v[ MAXPOINT ];
 static void check_agree( const char *what, AstMapping *map, int npoint,
                          const double *x, const double *y, int forward ) {
-   static double u2[ MAXPOINT ];
-   static double v2[ MAXPOINT ];
+   static double u2[ MAXPOINT + 1 ];
+   static double v2[ MAXPOINT + 1 ];
    size_t size = (size_t) npoint*sizeof( double );
    char why[ 100 ];
    int chunk;
@@ -146,20 +148,26 @@ static void check_agree( const char *what, AstMapping *map, int npoint,
       }
    }
 
-/* The inverse is not yet done in place. */
-   if( forward ) {
-      for( int i = 0; i < 2; i++ ) {
-         double *px = i ? v2 : u2;
-         double *py = i ? u2 : v2;
-         memcpy( u2, x, size );
-         memcpy( v2, y, size );
-         astTran2( map, npoint, u2, v2, forward, px, py );
-         if( !same_bits( u, px, npoint ) || !same_bits( v, py, npoint ) ) {
-            sprintf( why, "the results in place%s differ (forward=%d)",
-                     i ? ", with the arrays swapped," : "", forward );
-            fail( what, why );
-         }
+   for( int i = 0; i < 2; i++ ) {
+      double *px = i ? v2 : u2;
+      double *py = i ? u2 : v2;
+      memcpy( u2, x, size );
+      memcpy( v2, y, size );
+      astTran2( map, npoint, u2, v2, forward, px, py );
+      if( !same_bits( u, px, npoint ) || !same_bits( v, py, npoint ) ) {
+         sprintf( why, "the results in place%s differ (forward=%d)",
+                  i ? ", with the arrays swapped," : "", forward );
+         fail( what, why );
       }
+   }
+
+   memcpy( u2, x, size );
+   memcpy( v2, y, size );
+   astTran2( map, npoint, u2, v2, forward, u2 + 1, v2 + 1 );
+   if( !same_bits( u, u2 + 1, npoint ) || !same_bits( v, v2 + 1, npoint ) ) {
+      sprintf( why, "the results with arrays that overlap differ "
+               "(forward=%d)", forward );
+      fail( what, why );
    }
 
    if( !astOK ) {
@@ -249,11 +257,7 @@ static void test_mixed( void ) {
             break;
          }
       }
-      x[ 103 ] = AST__BAD;
-      y[ 107 ] = AST__BAD;
       check_agree( what, (AstMapping *) map, MAXPOINT, x, y, 0 );
-      x[ 103 ] = HUGE_VAL;
-      y[ 107 ] = -HUGE_VAL;
    }
    map = astAnnul( map );
 }
@@ -293,6 +297,65 @@ static void test_wide( void ) {
       astSetI( map, "OutUnit", outunit );
       check_agree( what, (AstMapping *) map, MAXPOINT, x, y, 1 );
       check_agree( what, (AstMapping *) map, MAXPOINT, x, y, 0 );
+   }
+   map = astAnnul( map );
+}
+
+/* Targets whose inverse is just beyond the edge of the area covered. */
+static void test_edge( void ) {
+   static double x[ MAXPOINT ];
+   static double y[ MAXPOINT ];
+   AstSplineMap *map = make_spline( 4, 4, 30, 30, 0, 5.0, "InvTol=1.0E-3" );
+
+/* Step across the edge in small amounts, with other points between that take
+   more iterations. */
+   for( int i = 0; i < 300; i++ ) {
+      x[ i ] = HALF;
+      y[ i ] = -HALF + 13.0*i;
+   }
+   astTran2( map, 300, x, y, 1, u, v );
+   for( int i = 0; i < 300; i++ ) {
+      x[ i ] = u[ i ] + ( i%2 ? 0.01*( i%50 ) : -500.0 );
+      y[ i ] = v[ i ];
+   }
+   check_agree( "edge", (AstMapping *) map, 300, x, y, 0 );
+   for( int i = 0; i < 300; i++ ) {
+      if( u[ i ] != AST__BAD && !( fabs( u[ i ] ) <= HALF &&
+                                   fabs( v[ i ] ) <= HALF ) ) {
+         fail( "edge", "a position is outside the area covered" );
+         break;
+      }
+   }
+   map = astAnnul( map );
+}
+
+/* The attributes that limit the inverse, and a point that has none. */
+static void test_limits( void ) {
+   static double x[ 300 ];
+   static double y[ 300 ];
+   AstSplineMap *map = make_spline( 4, 4, 30, 30, 0, 5.0, " " );
+
+   fill( x, 300, -0.9*HALF, 0.9*HALF );
+   fill( y, 300, -0.9*HALF, 0.9*HALF );
+   for( int niter = 0; niter < 2; niter++ ) {
+      astSetI( map, "InvNiter", niter );
+      astSetD( map, "InvTol", 0.0 );
+      check_agree( "limits", (AstMapping *) map, 300, x, y, 0 );
+      for( int i = 0; i < 300; i++ ) {
+         if( u[ i ] != AST__BAD || v[ i ] != AST__BAD ) {
+            fail( "limits", "a point that has not converged is not bad" );
+            break;
+         }
+      }
+   }
+   astClear( map, "InvNiter,InvTol" );
+   x[ 150 ] = 1.0E6;
+   check_agree( "one hopeless point", (AstMapping *) map, 300, x, y, 0 );
+   for( int i = 0; i < 300; i++ ) {
+      if( ( u[ i ] == AST__BAD ) != ( i == 150 ) ) {
+         fail( "one hopeless point", "the wrong points are bad" );
+         break;
+      }
    }
    map = astAnnul( map );
 }
@@ -361,6 +424,8 @@ int main( void ) {
    test_mixed();
    test_hopeless();
    test_wide();
+   test_edge();
+   test_limits();
    test_rate();
 
    astEnd;

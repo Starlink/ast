@@ -154,9 +154,16 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 *        Evaluate the splines in vspline.c, which finds both outputs, and
 *        all their derivatives, for a block of points at once. Results
 *        change in the last digits. Rate gives a bad value where an axis
-*        has no knot interval with a width, whatever its order. The forward
-*        transformation can be done in place: it used the first output as
-*        the first input when it evaluated the second.
+*        has no knot interval with a width, whatever its order.
+*     27-DEC-2026 (TIMJ):
+*        IterInverse does one block of points at a time, and evaluates the
+*        splines only at points that have not converged. A position that
+*        converges just outside the knots is always moved back to their
+*        edge: that depended on the other points in the call.
+*     27-DEC-2026 (TIMJ):
+*        Transform gives the right results, in both directions, if the
+*        output arrays are, or overlap, the input arrays. The values were
+*        wrong for the forward transformation and bad for the inverse.
 *class--
 */
 
@@ -197,6 +204,7 @@ f     - AST_SPLINECOEFFS: Retrieve the coefficients of a SplineMap
 #include <math.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
@@ -258,9 +266,8 @@ AstSplineMap *astSplineMapId_( int, int, int, int, const double[],
 /* Prototypes for Private Member Functions. */
 /* ======================================== */
 static AstPointSet *Transform( AstMapping *, AstPointSet *, int, AstPointSet *, int * );
-static double Db2val( double, double, double, int, int, const double *, const double *, int, int, int, int, const double *, double *, int * );
-static double Dbvalu( const double *, const double *, int, int, int, double, int, double *, int * );
 static double Rate( AstMapping *, double *, int, int, int * );
+static double Restrict( double, double, double );
 static int Equal( AstObject *, AstObject *, int * );
 static int GetIsLinear( AstMapping *, int * );
 static int GetSplineKx( AstSplineMap *, int * );
@@ -273,9 +280,9 @@ static void CheckKnots( const char *, const char *, int, const double *, int * )
 static void CheckSizes( const char *, int, int, int, int, int * );
 static void Copy( const AstObject *, AstObject *, int * );
 static void Delete( AstObject *, int * );
-static void Dintrv( const double *, int, double, int *, int *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void EvalBlock( AstSplineMap *, int, int, const double *, const double *, int, double *const *, int * );
+static void InverseBlock( AstSplineMap *, int, int, double, const double[ 4 ], int, const double *, const double *, double *, double *, int * );
 static void IterInverse( AstSplineMap *, AstPointSet *, AstPointSet *, int * );
 static void SplineCoeffs( AstSplineMap *, int, int, int, double *, int * );
 static void SplineKnots( AstSplineMap *, int, int, double *, int * );
@@ -511,459 +518,6 @@ static void CheckSizes( const char *method, int kx, int ky, int nx, int ny,
                 status, method, nx, ny );
    }
 }
-
-static double Db2val( double def, double xval, double yval, int idx, int idy,
-                      const double *tx, const double *ty, int nx, int ny,
-                      int kx, int ky, const double *bcoef, double *work,
-                      int *status ) {
-/*
-*  Name:
-*     Db2val
-
-*  Purpose:
-*     Evaluate a 2-dimensional B-spline value or derivative at a given position
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "splinemap.h"
-*     double Db2val( double def, double xval, double yval, int idx, int idy,
-*                    const double *tx, const double *ty, int nx, int ny,
-*                    int kx, int ky, const double *bcoef, double *work,
-*                    int *status )
-
-*  Class Membership:
-*     SplineMap member function
-
-*  Description:
-*     This function evaluates the B-representation (T,A,N,K) of a 2-dimensional
-*     B-spline at (xval,yval). To evaluate  the  interpolant itself, set idx=idy=0,
-*     to evaluate the first partial  with  respect to x, set idx=1,idy=0, and so on.
-
-*  Parameters:
-*     def
-*        The value to return if the supplied (xval,yval) position is outside
-*        the region in which the spline is defined. This region extends
-*        from tx[kx-1] to tx[nx] in x and from ty[ky-1] to ty[ny] in y.
-*     xval
-*        X coordinate of evaluation point.
-*     yval
-*        Y coordinate of evaluation point.
-*     idx
-*        X derivative of piecewise polynomial to evaluate. Zero for the
-*        function value itself.
-*     idy
-*        Y derivative of piecewise polynomial to evaluate. Zero for the
-*        function value itself.
-*     tx
-*        Pointer to a sequence of knots defining the piecewise polynomial in
-*        the x direction (length (nx+kx)).
-*     ty
-*        Pointer to a sequence of knots defining the piecewise polynomial in
-*        the y direction (length (ny+ky)).
-*     nx
-*        The number of interpolation points in x. That is, the number of B-spline
-*        coefficients in x (nx = sum of knot multiplicities - kx).
-*     ny
-*        The number of interpolation points in y. That is, the number of B-spline
-*        coefficients in y (ny = sum of knot multiplicities - ky).
-*     kx
-*        Order of polynomial pieces in x.
-*     ky
-*        Order of polynomial pieces in y.
-*     bcoef
-*        Pointer to array (size nx*ny) holding the B-spline coefficients.
-*     work
-*        Work array (size 3*max(kx,ky) + ky)
-*     status
-*        Pointer to global error status.
-
-*  Notes:
-*     This code is based on the Fortran routine db2val, part of the public
-*     domain CMLIB package. Array indices have been changed from one-based
-*     to zero-based.
-
-*/
-
-/* Local Variables. */
-   double result;
-   int iloy;
-   int inbv;
-   int inbvx;
-   int iw;
-   int k;
-   int kcol;
-   int lefty;
-   int mflag;
-
-/* Check inherited status */
-   if( !astOK ) return AST__BAD;
-
-/* The B-representation defines the spline only within the basic interval
-   of each knot sequence, which runs from knot k-1 to knot n. This is the
-   whole extent of the knots when the first k and the last k knots are
-   coincident (as they are for knots chosen by the CMLIB routine db2ink),
-   but is smaller otherwise. A position outside it has no spline value, and
-   would select columns of coefficients that do not exist. The test is
-   written so that a NaN, which is inside no interval, fails it too. */
-   if( !( xval >= tx[ kx - 1 ] && xval <= tx[ nx ] &&
-          yval >= ty[ ky - 1 ] && yval <= ty[ ny ] ) ) return def;
-
-   iloy = 0;
-   inbvx = 0;
-
-/* Find "lefty" such that ty[lefty] <= yval < ty[lefty+1]. As in Dbvalu,
-   only the knots up to the end of the basic interval are searched, so that
-   a position on the upper limit of that interval is flagged by "mflag"
-   whatever the multiplicity of the final knots. */
-   Dintrv( ty, ny + 1, yval, &iloy, &lefty, &mflag );
-
-/* The CMLIB routine db2val gives no value for a position on the upper
-   limit of the basic interval (a non-zero "mflag"). Instead, step back to
-   the last knot interval of non-zero width, as the CMLIB routine dbvalu
-   does for its own knots, so that the value returned is the limit
-   approached from below. As in dbvalu, no value can be obtained if the
-   first interval is reached and it too has zero width. */
-   if( mflag != 0 ) {
-      if( yval > ty[ lefty ] ) return AST__BAD;
-
-      do {
-         if( lefty == ky - 1 ) return AST__BAD;
-         lefty--;
-      } while( yval == ty[ lefty ] );
-   }
-
-/* Evaluate the spline in x for each of the columns of coefficients that
-   contribute at "yval". Dbvalu gives no value if none of the knot
-   intervals in x has a non-zero width. */
-   iw = ky;
-   kcol = lefty - ky;
-   for (k = 0; k < ky; k++) {
-      kcol++;
-      work[ k ] = Dbvalu( tx, bcoef + nx*kcol, nx, kx, idx, xval,
-                          inbvx, work + iw, status );
-      if( work[ k ] == AST__BAD ) return AST__BAD;
-   }
-
-   inbv = 0;
-   kcol = lefty - ky + 1;
-   result = Dbvalu( ty + kcol, work, ky, ky, idy, yval, inbv,
-                    work + iw, status );
-
-   return result;
-}
-
-static double Dbvalu( const double *t, const double *a, int n, int k, int ideriv,
-                      double x, int inbv, double *work, int *status ) {
-/*
-*  Name:
-*     Dbvalu
-
-*  Purpose:
-*     Evaluate a B-spline value or derivative at a given position
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "splinemap.h"
-*     double Dbvalu( const double *t, const double *a, int n, int k, int ideriv,
-*                    double x, int inbv, double *work, int *status )
-
-*  Class Membership:
-*     SplineMap member function
-
-*  Description:
-*     This function  evaluates the B-representation (T,A,N,k) of a B-spline
-*     at X for the function value on IDERIV=0 or any of its derivatives on
-*     IDERIV=1,2,...,k-1.  Right limiting values (right derivatives) are returned
-*     except at the right end point x=t[n] where left limiting values are computed.
-*     The spline is defined on t[k-1] <= x <= t[n].  A value of AST__BAD is returned
-*     when x is outside this interval.
-*
-*     To compute left derivatives or left limiting values at a knot t[i], replace n
-*     by i and set x=t[i], i=k,n.
-
-*  Parameters:
-*     t
-*        knot vector of length n + k.
-*     a
-*        B-spline coefficient vector of length n.
-*     n
-*        Number of B-spline coefficients (n = sum of knot multiplicities - k).
-*     k
-*        Order of the B-spline, k >= 1.
-*     ideriv
-*        Order of the derivative, 0 <= ideriv <= k-1. Zero returns the B-spline value
-*        itself.
-*     x
-*        Argument, t[k-1] <= x <= t[n]
-*     inbv
-*        An initialization parameter which must be set to 0 the first time Dbvalu is
-*        called.
-*     work
-*        Work vector of length 3*k.
-*     status
-*        Pointer to global error status.
-
-*  Notes:
-*     This code is based on the Fortran routine Dbvalu, part of the public
-*     domain CMLIB package. Array indices have been changed from one-based
-*     to zero-based.
-
-*/
-
-/* Local Variables: */
-   double fkmj;
-   double result;
-   int i;
-   int iderp1;
-   int ilo;
-   int ihi;
-   int ihmkmj;
-   int imk;
-   int imkpj;
-   int ip1;
-   int ip1mj;
-   int ipj;
-   int j1;
-   int j2;
-   int j;
-   int jj;
-   int km1;
-   int kmider;
-   int kmj;
-   int kpk;
-   int mflag;
-
-/* Check inherited status */
-   if( !astOK ) return AST__BAD;
-
-   if( k < 1 || n < k || ideriv < 0 ) {
-      astError( AST__INTER, "SplineMap: Dbvalu called with inappropriate "
-                "arguments (internal AST programming error).", status );
-      return AST__BAD;
-   }
-
-/* A spline of order k is a piecewise polynomial of degree k-1, so any
-   derivative of order k or higher is identically zero within each piece.
-   This arises from valid data - e.g. the iterative inverse requesting the
-   Jacobian of an order-1 spline - so return the mathematical value rather
-   than reporting an error.  A zero Jacobian makes the inverse iteration
-   flag its points as singular, yielding AST__BAD outputs. */
-   if( ideriv >= k ) return 0.0;
-
-   if( !( x >= t[ k - 1 ] ) ) return AST__BAD;
-   kmider = k - ideriv;
-
-/* Find i in (k-1,n-1) such that
-   t[i] <= x < t[i+1] (or <= t[i+1] if t[i] < t[i+1] = t[n]) */
-   km1 = k - 1;
-   Dintrv( t, n + 1, x, &inbv, &i, &mflag );
-
-   if( mflag != 0 ) {
-      if( x > t[ i ] ) return AST__BAD;
-
-/* Step back to the last knot interval of non-zero width. A left limiting
-   value cannot be obtained if the first interval is reached and it too
-   has zero width. */
-      do {
-         if( i == k - 1 ) return AST__BAD;
-         i--;
-      } while( x == t[ i ] );
-   }
-
-/* Difference the coefficients ideriv times.
-   work[i] = aj[i], work[k+i] = dp[i], work[k+k+i] = dm[i], i=0,k-1 */
-
-   imk = i - k + 1;
-   for( j = 0; j < k; j++ ) {
-      imkpj = imk + j;
-      work[ j ] = a[ imkpj ];
-   }
-
-   if( ideriv != 0 ) {
-      for( j = 1; j <= ideriv; j++ ) {
-         kmj = k - j;
-         fkmj = (double)kmj;
-         for( jj = 0; jj < kmj; jj++ ) {
-            ihi = i + jj + 1;
-            ihmkmj = ihi - kmj;
-            work[ jj ] = (work[ jj + 1 ] - work[ jj ]) / (t[ ihi ] - t[ ihmkmj ]) * fkmj;
-         }
-      }
-   }
-
-/* Compute value at x in (t(i), t(i+1)) of ideriv-th derivative given its
-   relevevant B-spline coeff. in a[0],...,a[k-ideriv-1]. */
-   if( ideriv != km1 ) {
-
-      ip1 = i + 1;
-      kpk = k + k;
-      j1 = k;
-      j2 = kpk;
-
-      for( j = 1; j <= kmider; j++ ) {
-         ipj = i + j;
-         work[ j1 ] = t[ ipj ] - x;
-         ip1mj = ip1 - j;
-         work[ j2 ] = x - t[ ip1mj ];
-         j1++;
-         j2++;
-      }
-
-      iderp1 = ideriv + 1;
-      for( j = iderp1; j <= km1; j++ ) {
-         kmj = k - j;
-         ilo = kmj - 1;
-         for( jj = 0; jj < kmj; jj++ ) {
-            work[ jj ] = (work[ jj + 1 ] * work[ kpk + ilo ] + work[ jj ] * work[ k + jj ]) / (work[ kpk + ilo ] + work[ k + jj ]);
-            ilo--;
-         }
-      }
-   }
-
-   result = work[ 0 ];
-   return result;
-
-}
-
-static void Dintrv( const double *xt, int lxt, double x, int *ilo, int *ileft,
-                    int *mflag ) {
-/*
-*  Name:
-*     Dintrv
-
-*  Purpose:
-*     Find the knot containing a given x value.
-
-*  Type:
-*     Private function.
-
-*  Synopsis:
-*     #include "splinemap.h"
-*     void Dintrv( const double *xt, int lxt, double x, int *ilo, int *ileft,
-*                  int *mflag )
-
-*  Class Membership:
-*     SplineMap member function
-
-*  Description:
-*     This function  computes the largest integer 'ileft' in [0,lxt-1] such
-*     that xt[ileft] <= x. Precisely,
-*
-*      if( x < xt[ 0 ] )                 then ileft=1 and mflag=-1
-*      if( xt[ i ] <= x < xt[ i + 1 ] ) then ileft=i and mflag=0
-*      if( xt[ lxt - 1 ] <= x )          then ileft=lxt-1 and mflag=1
-*
-*     That is, when multiplicities are present in the break point to the
-*     left of x, the largest index is taken for 'ileft'.
-
-*  Parameters:
-*     xt
-*        Array containing the position of the knots in the x-direction,
-*        in non-decreasing order.
-*     lxt
-*        The total number of knots in the x-direction (i.e. the length of "tx").
-*     x
-*        The x co-ordinate of the point to be transformed.
-*     ilo
-*        An initialization parameter which must be set to 0 before the first
-*        time the spline array 'xt' is processed by this function. On
-*        exit, 'ilo' contains information for efficient processing after the
-*        initial call and 'ilo' must not be changed by the caller.  Distinct
-*        splines require distinct 'ilo' parameters.
-*     ileft
-*        Returned holding the largest integer satisfying 'xt[ileft] <= x'
-*        (zero-based).
-*     mflag
-*        Returned holding a flag that indicates when X is out of bpunds.
-
-*  Notes:
-*     This code is a transliteration of the Fortran routine Dintrv, part of the public
-*     domain CMLIB package. Array indices have been changed from one-based to
-*     zero-based. All the use of goto remains as replaing it with better structuring
-*     would be very prone to error...
-
-*/
-
-/* Local Variables: */
-   int ihi;
-   int istep;
-   int middle;
-
-   ihi = *ilo + 1;
-   if( ihi < lxt - 1 ) goto label10;
-   if( x >= xt[ lxt - 1 ] ) goto label110;
-   if( lxt <= 1 ) goto label90;
-   *ilo = lxt - 2;
-   ihi = lxt - 1;
-
-label10:
-    if( x >= xt[ ihi ] ) goto label40;
-    if( x >= xt[ *ilo ] ) goto label100;
-
-/* Now x < xt[ ihi ]. Find lower bound */
-    istep = 1;
-label20:
-    ihi = *ilo;
-    *ilo = ihi - istep;
-    if( *ilo <= 0 ) goto label30;
-    if( x >= xt[ *ilo ] ) goto label70;
-    istep = istep * 2;
-    goto label20;
-
-label30:
-    *ilo = 0;
-    if( x < xt[ 0 ] ) goto label90;
-    goto label70;
-
-/* Now x >= xt[ ilo ]. Find upper bound */
-label40:
-    istep = 1;
-label50:
-    *ilo = ihi;
-    ihi = *ilo + istep;
-    if( ihi >= lxt - 1 ) goto label60;
-    if( x < xt[ ihi ] ) goto label70;
-    istep = istep * 2;
-    goto label50;
-
-label60:
-    if( x >= xt[ lxt - 1 ] ) goto label110;
-    ihi = lxt - 1;
-
-/* Now xt[ ilo ] <= x < xt[ ihi ]. Narrow the interval */
-label70:
-    middle = (*ilo + ihi) / 2;
-    if( middle == *ilo ) goto label100;
-
-/* Note: it is assumed that middle = ilo in case ihi = ilo+1 */
-    if( x < xt[ middle ]) {
-        ihi = middle;
-        goto label70;
-    } else {
-        *ilo = middle;
-        goto label70;
-    }
-
-label90:
-    *mflag = -1;
-    *ileft = 0;
-    return;
-
-label100:
-    *mflag = 0;
-    *ileft = *ilo;
-    return;
-
-label110:
-    *mflag = 1;
-    *ileft = lxt - 1;
-    return;
-}
-
 
 static int Equal( AstObject *this_object, AstObject *that_object, int *status ) {
 /*
@@ -1592,6 +1146,235 @@ void astInitSplineMapVtab_(  AstSplineMapVtab *vtab, const char *name, int *stat
    }
 }
 
+static void InverseBlock( AstSplineMap *this, int outunit, int maxiter,
+                          double maxerr, const double box[ 4 ], int n,
+                          const double *u, const double *v, double *x,
+                          double *y, int *status ) {
+/*
+*  Name:
+*     InverseBlock
+
+*  Purpose:
+*     Find the positions at which the splines have given values, for a block
+*     of points.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "splinemap.h"
+*     void InverseBlock( AstSplineMap *this, int outunit, int maxiter,
+*                        double maxerr, const double box[ 4 ], int n,
+*                        const double *u, const double *v, double *x,
+*                        double *y, int *status )
+
+*  Class Membership:
+*     SplineMap member function
+
+*  Description:
+*     This function does the iterations described under IterInverse. A point
+*     takes no further part in them once it has converged, or has been found
+*     to have no position, so its result does not depend on the other points
+*     in the block.
+
+*  Parameters:
+*     this
+*        Pointer to the SplineMap. Its Invert attribute is ignored.
+*     outunit
+*        The value of the OutUnit attribute.
+*     maxiter
+*        The largest number of iterations.
+*     maxerr
+*        The square of the largest relative error in a position.
+*     box
+*        The lower and upper bounds on the first axis, and then those on the
+*        second, of the area in which a position must be.
+*     n
+*        The number of points, from one to AST__VSPLINE_BLOCK.
+*     u
+*        The wanted value of the first spline at each point.
+*     v
+*        The wanted value of the second spline.
+*     x
+*        Returned holding the position of each point on the first axis, or
+*        AST__BAD if none is found. It can be "u" or "v".
+*     y
+*        Returned holding the position on the second axis. It can be "u" or
+*        "v".
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   double *f[ 6 ];
+   double dx[ AST__VSPLINE_BLOCK ];
+   double dy[ AST__VSPLINE_BLOCK ];
+   double mat[ 4 ];
+   double px[ AST__VSPLINE_BLOCK ];
+   double py[ AST__VSPLINE_BLOCK ];
+   double uu[ AST__VSPLINE_BLOCK ];
+   double vec[ 2 ];
+   double vv[ AST__VSPLINE_BLOCK ];
+   double work[ 6 ][ AST__VSPLINE_BLOCK ];
+   int i;
+   int index[ AST__VSPLINE_BLOCK ];
+   int iter;
+   int j;
+   int nleft;
+   int nused;
+   int ok;
+   int solved[ AST__VSPLINE_BLOCK ];
+
+/* Check inherited status */
+   if( !astOK ) return;
+
+/* Copy the wanted values, leaving out points for which either is bad. The
+   original arrays may be about to be overwritten. Remember which point each
+   copy is for, and store bad positions for all points until better ones are
+   found. */
+   nleft = 0;
+   for( i = 0; i < n; i++ ) {
+      if( u[ i ] != AST__BAD && v[ i ] != AST__BAD ) {
+         uu[ nleft ] = u[ i ];
+         vv[ nleft ] = v[ i ];
+         index[ nleft++ ] = i;
+      }
+   }
+   for( i = 0; i < n; i++ ) {
+      x[ i ] = AST__BAD;
+      y[ i ] = AST__BAD;
+   }
+   if( nleft == 0 ) return;
+
+/* Form the initial guess at each position. It is assumed that the the
+   B-splines transform (x,y) into (u,v) as follows:
+
+      u = x + Pu(x,y)
+      v = y + Pv(x,y)
+
+   where (Pu,Pv) are small perturbations. Inverting the above gives:
+
+      x = u - Pu(x,y)
+      y = v - Pv(x,y)
+
+   Since the perturbations are assumed to be small we can approximate
+   Pu(x,y) by Pu(u,v) and Pv(x,y) by Pv(u,v):
+
+      x = u - Pu(u,v)
+      y = v - Pv(u,v)
+
+   If we apply the B-splines directly to the supplied (u,v) values,
+   the spline outputs (u',v') will be:
+
+      u' = u + Pu(u,v)
+      v' = v + Pv(u,v)
+
+   Eliminating Pu and Pv from the above two sets of equations gives:
+
+      x = 2.u - u'
+      y = 2.v - v'
+
+   which provide an initial approximation to the required input (x,y)
+   values. If the splines have no value at (u,v), use (u,v) itself. */
+   for( j = 0; j < 6; j++ ) f[ j ] = work[ j ];
+   EvalBlock( this, outunit, nleft, uu, vv, 0, f, status );
+   for( i = 0; i < nleft; i++ ) {
+      if( f[ 0 ][ i ] == AST__BAD ) f[ 0 ][ i ] = uu[ i ];
+      if( f[ 1 ][ i ] == AST__BAD ) f[ 1 ][ i ] = vv[ i ];
+   }
+   astVsplineGuess( nleft, uu, f[ 0 ], px );
+   astVsplineGuess( nleft, vv, f[ 1 ], py );
+
+/* Loop round doing iterations of a Newton-Raphson algorithm, until no points
+   are left, or the maximum number of iterations have been performed. The
+   points that are left are kept together at the start of the arrays. */
+   for( iter = 0; iter < maxiter && nleft > 0 && astOK; iter++ ) {
+
+/* Restrict the guesses to the region covered by the knots. */
+      for( i = 0; i < nleft; i++ ) {
+         px[ i ] = Restrict( px[ i ], box[ 0 ], box[ 1 ] );
+         py[ i ] = Restrict( py[ i ], box[ 2 ], box[ 3 ] );
+      }
+
+/* Find the values of the splines there, and the elements of the Jacobian
+   matrix. */
+      EvalBlock( this, outunit, nleft, px, py, 1, f, status );
+
+/* Drop any points at which there is no value, leaving their positions bad.
+   For the others, replace the values by the offsets from them to the wanted
+   values. */
+      nused = nleft;
+      nleft = 0;
+      for( i = 0; i < nused; i++ ) {
+         ok = 1;
+         for( j = 0; j < 6; j++ ) {
+            if( f[ j ][ i ] == AST__BAD ) ok = 0;
+         }
+         if( ok ) {
+            if( nleft < i ) {
+               uu[ nleft ] = uu[ i ];
+               vv[ nleft ] = vv[ i ];
+               px[ nleft ] = px[ i ];
+               py[ nleft ] = py[ i ];
+               index[ nleft ] = index[ i ];
+               for( j = 0; j < 6; j++ ) f[ j ][ nleft ] = f[ j ][ i ];
+            }
+            f[ 0 ][ nleft ] = uu[ nleft ] - f[ 0 ][ nleft ];
+            f[ 1 ][ nleft ] = vv[ nleft ] - f[ 1 ][ nleft ];
+            nleft++;
+         }
+      }
+
+/* For each position, we now invert the matrix equation
+
+   D_out = Jacobian.D_in
+
+   to find a guess at the vector (D_in) holding the offsets from the
+   current input positions guesses to their required values. */
+      astVsplineStep( nleft, (const double *const *) f, MTRSOLVE_DETTOL,
+                      MTRSOLVE_MINSUM, MTRSOLVE_MAXSUM, dx, dy, solved );
+
+/* Loop over the points, keeping those that need another iteration. */
+      nused = nleft;
+      nleft = 0;
+      for( i = 0; i < nused; i++ ) {
+
+/* If the equations are not suitable for astVsplineStep, solve them with
+   more care. If the matrix is singular, drop the point, leaving its
+   position bad. */
+         if( !solved[ i ] ) {
+            for( j = 0; j < 4; j++ ) mat[ j ] = f[ 2 + j ][ i ];
+            vec[ 0 ] = f[ 0 ][ i ];
+            vec[ 1 ] = f[ 1 ][ i ];
+            if( !astMtrSolveVec( 2, mat, vec ) ) continue;
+            dx[ i ] = vec[ 0 ];
+            dy[ i ] = vec[ 1 ];
+         }
+
+/* Update the guess. */
+         px[ i ] += dx[ i ];
+         py[ i ] += dy[ i ];
+
+/* If it has converged, store the position, which may be just outside the
+   region covered by the knots, and drop the point. */
+         if( dx[ i ]*dx[ i ] + dy[ i ]*dy[ i ] <=
+             maxerr*( px[ i ]*px[ i ] + py[ i ]*py[ i ] ) ) {
+            x[ index[ i ] ] = Restrict( px[ i ], box[ 0 ], box[ 1 ] );
+            y[ index[ i ] ] = Restrict( py[ i ], box[ 2 ], box[ 3 ] );
+
+/* Otherwise, keep it for the next iteration. */
+         } else {
+            uu[ nleft ] = uu[ i ];
+            vv[ nleft ] = vv[ i ];
+            px[ nleft ] = px[ i ];
+            py[ nleft ] = py[ i ];
+            index[ nleft ] = index[ i ];
+            nleft++;
+         }
+      }
+   }
+}
+
 static void IterInverse( AstSplineMap *this, AstPointSet *out,
                          AstPointSet *result, int *status ){
 /*
@@ -1632,317 +1415,62 @@ static void IterInverse( AstSplineMap *this, AstPointSet *out,
 */
 
 /* Local Variables: */
-   AstPointSet *work;
    double **ptr_in;
    double **ptr_out;
-   double **ptr_work;
-   double *mat;
-   double *pu;
-   double *pv;
-   double *px;
-   double *py;
-   double *pa;
-   double *pb;
-   double *vec;
    double a;
-   double dwork[ 4*MAX_K ];
+   double box[ 4 ];
    double maxerr;
-   double vlensq;
-   double xlensq;
-   double xlo;
-   double xhi;
-   double ylo;
-   double yhi;
-   int *flags;
-   int fwd;
-   int icoord;
-   int ipoint;
-   int iter;
    int maxiter;
-   int nconv;
+   int n;
    int npoint;
    int outunit;
-   int ok;
+   int start;
 
 /* Check inherited status */
    if( !astOK ) return;
-
-/* See if we should use the forward or inverse transformation of the
-   SplineMap. This depends on whether the SplineMap has been inverted.
-   We want to use the original forward transformation (i.e. the
-   transformation defined by the B-splines). */
-   fwd = !astGetInvert( this );
 
 /* See how to handle positions that fall outside the bounding box of the
    knots. */
    outunit = astGetOutUnit( this );
 
-/* Get the number of points to be transformed. */
-   npoint = astGetNpoint( out );
+/* Get the maximum number of iterations to perform. */
+   maxiter = astGetInvNiter( this );
 
-/* Get another PointSet to hold intermediate results. */
-   work = astPointSet( npoint, 2, " ", status );
+/* Get the target relative error for the returned input axis values, and
+   square it. */
+   maxerr = astGetInvTol( this );
+   maxerr *= maxerr;
 
-/* Get pointers to the data arrays for all PointSets. Note, here "in" and
+/* Get the bounds of the region covered by the knots. Reduce it by a tiny
+   amount to avoid edge cases. */
+   box[ 0 ] = this->tx[ 0 ];
+   box[ 1 ] = this->tx[ this->nx + this->kx - 1 ];
+   a = 1.0E-16*( box[ 1 ] - box[ 0 ] );
+   box[ 0 ] += a;
+   box[ 1 ] -= a;
+
+   box[ 2 ] = this->ty[ 0 ];
+   box[ 3 ] = this->ty[ this->ny + this->ky - 1 ];
+   a = 1.0E-16*( box[ 3 ] - box[ 2 ] );
+   box[ 2 ] += a;
+   box[ 3 ] -= a;
+
+/* Get pointers to the data arrays for both PointSets. Note, here "in" and
    "out" refer to inputs and outputs of the forward transformation of the
    original uninverted SplineMap. That is, the original forward transformation
    transforms "inputs" into "outputs" and the original inverse
    transformation transforms "outputs" into "inputs". */
+   npoint = astGetNpoint( out );
    ptr_in = astGetPoints( result );  /* Returned input positions */
    ptr_out = astGetPoints( out );    /* Supplied output positions */
-   ptr_work = astGetPoints( work );  /* Work space */
 
-/* Allocate an array to hold flags indicating if each position has
-   converged. astCalloc will initialise it to hold zero at every element. */
-   flags = astCalloc( npoint, sizeof( int ) );
-
-/* Allocate memory to hold the Jacobian matrix at a single point. */
-   mat = astMalloc( sizeof( double )*2*2 );
-
-/* Allocate memory to hold the offset vector. */
-   vec = astMalloc( sizeof( double )*2 );
-
-/* Initialise the number of positions which have reached the required
-   accuracy. */
-   nconv = 0;
-
-/* Check pointers can be used safely. */
-   if( astOK ) {
-
-/* Store the initial guess at the required input positions. It is assumed
-   that the the B-splines transform (x,y) into (u,v) as follows:
-
-      u = x + Pu(x,y)
-      v = y + Pv(x,y)
-
-   where (Pu,Pv) are small perturbations. Inverting the above gives:
-
-      x = u - Pu(x,y)
-      y = v - Pv(x,y)
-
-   Since the perturbations are assumed to be small we can approximate
-   Pu(x,y) by Pu(u,v) and Pv(x,y) by Pv(u,v):
-
-      x = u - Pu(u,v)
-      y = v - Pv(u,v)
-
-   If we apply the B-splines directly to the supplied (u,v) values,
-   the spline outputs (u',v') will be:
-
-      u' = u + Pu(u,v)
-      v' = v + Pv(u,v)
-
-   Eliminating Pu and Pv from the above two sets of equations gives:
-
-      x = 2.u - u'
-      y = 2.v - v'
-
-   which provide an initial approximation to the required input (x,y)
-   values. First get pointers to the first element of the required arrays. */
-      pu = ptr_out[ 0 ];
-      pv = ptr_out[ 1 ];
-      px = ptr_in[ 0 ];
-      py = ptr_in[ 1 ];
-
-/* Loop over all points. If the (u,v) values are good apply the above
-   expressions to get the approximations to (x,y). */
-      for( ipoint = 0; ipoint< npoint; ipoint++,pu++,pv++,px++,py++ ) {
-
-         if( *pu != AST__BAD && *pv != AST__BAD ){
-
-            a = Db2val( outunit?*pu:AST__BAD, *pu, *pv, 0, 0, this->tx, this->ty,
-                        this->nx, this->ny, this->kx, this->ky, this->cu, dwork,
-                        status );
-            if( *pu != AST__BAD && a != AST__BAD ){
-               *px = 2*(*pu) - a;
-            } else {
-               *px = *pu;
-            }
-
-            a = Db2val( outunit?*pv:AST__BAD, *pu, *pv, 0, 0, this->tx, this->ty,
-                        this->nx, this->ny, this->kx, this->ky, this->cv, dwork,
-                        status );
-            if( *pv != AST__BAD && a != AST__BAD ){
-               *py = 2*(*pv) - a;
-            } else {
-               *py = *pv;
-            }
-
-/* Indicate that points with bad input axis values are effectively converged. */
-            if( *px == AST__BAD || *py == AST__BAD ){
-               *px = AST__BAD;
-               *py = AST__BAD;
-               flags[ ipoint ] = 1;
-               nconv++;
-            }
-
-/* Indicate that points with bad output axis values are effectively converged. */
-         } else {
-            *px = AST__BAD;
-            *py = AST__BAD;
-            flags[ ipoint ] = 1;
-            nconv++;
-         }
-      }
-
-/* Get the maximum number of iterations to perform. */
-      maxiter = astGetInvNiter( this );
-
-/* Get the target relative error for the returned input axis values, and
-   square it. */
-      maxerr = astGetInvTol( this );
-      maxerr *= maxerr;
-
-/* Save the bounds of the region covered by the knots. Reduce it by a
-   tiny amount to avoid edge cases. */
-      xlo = this->tx[ 0 ];
-      xhi = this->tx[ this->nx + this->kx - 1 ];
-      a = 1.0E-16*(xhi - xlo);
-      xlo += a;
-      xhi -= a;
-
-      ylo = this->ty[ 0 ];
-      yhi = this->ty[ this->ny + this->ky - 1 ];
-      a = 1.0E-16*(yhi - ylo);
-      ylo += a;
-      yhi -= a;
-
-/* Loop round doing iterations of a Newton-Raphson algorithm, until
-   all points have achieved the required relative error, or the
-   maximum number of iterations have been performed. */
-      for( iter = 0; iter < maxiter && nconv < npoint && astOK; iter++ ) {
-
-/* Restrict the input position guesses to the region covered by the
-   knots. */
-         px = ptr_in[ 0 ];
-         py = ptr_in[ 1 ];
-         for( ipoint = 0; ipoint< npoint; ipoint++,px++,py++ ) {
-            if( *px != AST__BAD ) {
-               if( *px < xlo ) {
-                  *px = xlo;
-               } else if( *px > xhi ) {
-                  *px = xhi;
-               }
-            }
-            if( *py != AST__BAD ) {
-               if( *py < ylo ) {
-                  *py = ylo;
-               } else if( *py > yhi ) {
-                  *py = yhi;
-               }
-            }
-         }
-
-/* Use the original forward transformation of the supplied SplineMap to
-   transform the current guesses at the required input positions into
-   the corresponding output positions. Store the results in the "work"
-   PointSet. */
-         (void) astTransform( this, result, fwd, work );
-
-/* Modify the work PointSet so that it holds "D_out" - the offsets from the
-   output positions produced by the current input position guesses, and the
-   required output positions. */
-         for( icoord = 0; icoord < 2; icoord++ ) {
-            pa = ptr_out[ icoord ];
-            pb = ptr_work[ icoord ];
-            for( ipoint = 0; ipoint< npoint; ipoint++,pa++,pb++ ) {
-               if( *pa != AST__BAD && *pb != AST__BAD ){
-                  *pb = *pa - *pb;
-               } else {
-                  *pb = AST__BAD;
-               }
-            }
-         }
-
-/* Loop over all points. */
-         px = ptr_in[ 0 ];
-         py = ptr_in[ 1 ];
-         for( ipoint = 0; ipoint < npoint; ipoint++,pu++,pv++,px++,py++ ) {
-
-/* Do not change positions that have already converged. */
-            if( !flags[ ipoint ] ) {
-
-/* For each position, we now invert the matrix equation
-
-   D_out = Jacobian.D_in
-
-   to find a guess at the vector (D_in) holding the offsets from the
-   current input positions guesses to their required values.
-
-   Get the numerical values for the elements of the Jacobian matrix at
-   the current input point guess. */
-               mat[ 0 ] = Db2val( outunit?1.0:AST__BAD, *px, *py, 1, 0, this->tx,
-                                  this->ty, this->nx, this->ny, this->kx, this->ky, this->cu,
-                                  dwork, status );
-               mat[ 1 ] = Db2val( outunit?0.0:AST__BAD, *px, *py, 0, 1, this->tx,
-                                  this->ty, this->nx,this->ny, this->kx, this->ky, this->cu,
-                                  dwork, status );
-               mat[ 2 ] = Db2val( outunit?0.0:AST__BAD, *px, *py, 1, 0, this->tx,
-                                  this->ty, this->nx,this->ny, this->kx, this->ky, this->cv,
-                                  dwork, status );
-               mat[ 3 ] = Db2val( outunit?1.0:AST__BAD, *px, *py, 0, 1, this->tx,
-                                  this->ty, this->nx,this->ny, this->kx, this->ky, this->cv,
-                                  dwork, status );
-
-/* Store the offset from the current output position to the required
-   output position. */
-               vec[ 0 ] = ptr_work[ 0 ][ ipoint ];
-               vec[ 1 ] = ptr_work[ 1 ][ ipoint ];
-
-/* Find the corresponding offset from the current input position to the
-   required input position. */
-               if( vec[ 0 ] != AST__BAD && vec[ 1 ] != AST__BAD &&
-                   mat[ 0 ] != AST__BAD && mat[ 1 ] != AST__BAD &&
-                   mat[ 2 ] != AST__BAD && mat[ 3 ] != AST__BAD ){
-                  ok = astMtrSolveVec( 2, mat, vec );
-               } else {
-                  ok = 0;
-               }
-
-/* If the matrix was singular, the input position cannot be evaluated so
-   store a bad value for it and indicate it has converged. */
-               if( !ok ) {
-                  *px = AST__BAD;
-                  *py = AST__BAD;
-                  flags[ ipoint ] = 1;
-                  nconv++;
-
-/* Otherwise, update the input position guess. */
-               } else {
-                  *px += vec[ 0 ];
-                  *py += vec[ 1 ];
-                  xlensq = (*px)*(*px) + (*py)*(*py);
-                  vlensq = vec[ 0 ]*vec[ 0 ] +  vec[ 1 ]*vec[ 1 ];
-
-/* Check for convergence. */
-                  if( vlensq <= maxerr*xlensq ) {
-                     flags[ ipoint ] = 1;
-                     nconv++;
-                  }
-               }
-            }
-         }
-      }
-
-/* If any points failed to converge, set the corresponding output values
-   to AST__BAD. */
-      if( nconv < npoint ){
-         px = ptr_in[ 0 ];
-         py = ptr_in[ 1 ];
-         for( ipoint = 0; ipoint < npoint; ipoint++,px++,py++ ) {
-            if( !flags[ ipoint ] ) {
-               *px = AST__BAD;
-               *py = AST__BAD;
-            }
-         }
-      }
+/* Transform one block of points after another. */
+   for( start = 0; start < npoint && astOK; start += n ) {
+      n = astMIN( AST__VSPLINE_BLOCK, npoint - start );
+      InverseBlock( this, outunit, maxiter, maxerr, box, n,
+                    ptr_out[ 0 ] + start, ptr_out[ 1 ] + start,
+                    ptr_in[ 0 ] + start, ptr_in[ 1 ] + start, status );
    }
-
-/* Free resources. */
-   vec = astFree( vec );
-   mat = astFree( mat );
-   flags = astFree( flags );
-   work = astAnnul( work );
 }
 
 static int MapMerge( AstMapping *this, int where, int series, int *nmap,
@@ -2279,6 +1807,23 @@ static double Rate( AstMapping *this_mapping, double *at, int ax1, int ax2, int 
    }
 
    return result;
+}
+
+static double Restrict( double value, double lo, double hi ) {
+/*
+*  Name:
+*     Restrict
+
+*  Purpose:
+*     Return the value nearest to a given one in the range "lo" to "hi", or
+*     NaN if it is NaN.
+
+*  Type:
+*     Private function.
+*/
+   if( value < lo ) return lo;
+   if( value > hi ) return hi;
+   return value;
 }
 
 static void SetAttrib( AstObject *this_object, const char *setting, int *status ) {
@@ -2736,15 +2281,20 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 */
 
 /* Local Variables: */
+   AstPointSet *copy;            /* Pointer to a copy of the input PointSet */
    AstPointSet *result;          /* Pointer to output PointSet */
    AstSplineMap *map;            /* Pointer to SplineMap to be applied */
    double **ptr_in;              /* Pointer to input coordinate data */
    double **ptr_out;             /* Pointer to output coordinate data */
    double *out_block[ 2 ];       /* Pointers to output data for a block */
+   int i;                        /* Index of a pair of arrays */
    int n;                        /* Number of points in a block */
    int npoint;                   /* Number of points */
    int outunit;                  /* Value of OutUnit attribute */
    int point;                    /* Loop counter for points */
+   uintptr_t size;               /* Bytes in each array */
+   uintptr_t start_in;           /* Address of an input array */
+   uintptr_t start_out;          /* Address of an output array */
 
 /* Check the global error status. */
    if ( !astOK ) return NULL;
@@ -2779,8 +2329,24 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
 /* ------------------------------ */
    if( astOK ){
 
+/* A block of points can be transformed in place, but would overwrite the
+   positions of later points if an output array overlaps an input array in
+   part. In that case, use a copy of the input positions. */
+      copy = NULL;
+      size = (uintptr_t) npoint*sizeof( double );
+      for( i = 0; i < 4 && !copy && astOK; i++ ) {
+         start_in = (uintptr_t) ptr_in[ i/2 ];
+         start_out = (uintptr_t) ptr_out[ i%2 ];
+         if( start_in != start_out && start_in < start_out + size &&
+             start_out < start_in + size ) {
+            copy = astCopy( in );
+            in = copy;
+            ptr_in = astGetPoints( in );
+         }
+      }
+
 /* First do the forward transformation. */
-      if( forward ){
+      if( forward && astOK ){
 
 /* Evaluate the splines for one block of points after another. */
          for( point = 0; point < npoint; point += n ) {
@@ -2795,6 +2361,8 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
       } else {
          IterInverse( map, in, result, status );
       }
+
+      if( copy ) copy = astAnnul( copy );
    }
 
 /* Return a pointer to the output PointSet. */
