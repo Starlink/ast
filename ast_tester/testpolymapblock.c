@@ -44,7 +44,9 @@
 *         block by its own method (testchebymapblock covers it fully);
 *       - exactly eight and seven points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
-*         as the inputs, which must equal the transformation out of place.
+*         as the inputs, which must equal the transformation out of place;
+*       - the iterative inverse of a PolyMap and a ChebyMap, with output
+*         arrays that are, or overlap, the input arrays.
 
 *     Each comparison also checks that the single call raises no overflow or
 *     invalid floating-point exception that the small calls do not.
@@ -776,6 +778,58 @@ static void test_in_place( void ) {
    pm = astAnnul( pm );
 }
 
+/* An iterative inverse must give the same results when its output arrays
+   are its input arrays, are those arrays in another order, or overlap them
+   in part. */
+static void test_inverse_in_place( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   static double x2[ MAXPOINT + 1 ], y2[ MAXPOINT + 1 ];
+   const double coeff[ 4*4 ] = { 1.0, 1, 1, 0,   0.001, 1, 2, 0,
+                                 1.0, 2, 0, 1,   0.001, 2, 1, 1 };
+   const double lbnd[ 2 ] = { -10.0, -10.0 };
+   const double ubnd[ 2 ] = { 10.0, 10.0 };
+   const int np[ 3 ] = { 5, 600, MAXPOINT };
+   const char *name[ 3 ] = { "the same arrays", "swapped arrays",
+                             "overlapping arrays" };
+   AstMapping *map[ 2 ];
+
+   map[ 0 ] = (AstMapping *) astPolyMap( 2, 2, 4, coeff, 0, NULL,
+                                         "IterInverse=1" );
+   map[ 1 ] = (AstMapping *) astChebyMap( 2, 2, 4, coeff, 0, NULL, lbnd, ubnd,
+                                          NULL, NULL, "IterInverse=1" );
+   for( int m = 0; m < 2; m++ ) {
+      for( int k = 0; k < 3; k++ ) {
+         size_t size = np[ k ]*sizeof( double );
+         fill( x, np[ k ], -0.9, 0.9 );
+         fill( y, np[ k ], -0.8, 0.8 );
+         y[ 3 ] = AST__BAD;
+         astTran2( map[ m ], np[ k ], x, y, 0, o1, o2 );
+         for( int i = 0; i < 3; i++ ) {
+            double *px = ( i == 1 ) ? y2 : x2;
+            double *py = ( i == 1 ) ? x2 : y2;
+            if( i == 2 ) {
+               px++;
+               py++;
+            }
+            memcpy( x2, x, size );
+            memcpy( y2, y, size );
+            astTran2( map[ m ], np[ k ], x2, y2, 0, px, py );
+            if( !astOK ) {
+               fail( "inverse in place: transformation failed" );
+               astClearStatus;
+            } else if( !same_bits( px, o1, np[ k ] ) ||
+                       !same_bits( py, o2, np[ k ] ) ) {
+               fprintf( stderr, "%s, %d points, %s: ",
+                        m ? "ChebyMap" : "PolyMap", np[ k ], name[ i ] );
+               fail( "inverse in place: the results differ from the "
+                     "transformation out of place" );
+            }
+         }
+      }
+      map[ m ] = astAnnul( map[ m ] );
+   }
+}
+
 int main( void ) {
    int status = 0;
 
@@ -799,6 +853,7 @@ int main( void ) {
    test_chebymap();
    test_threshold();
    test_in_place();
+   test_inverse_in_place();
 
    if( !astOK ) {
       fail( "an AST error was left set" );

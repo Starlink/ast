@@ -325,6 +325,10 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        sub-class, in batches of points. The results are unchanged.
 *        astIterInverse has a new argument for work space, so that the
 *        batches share it.
+*     27-DEC-2026 (TIMJ):
+*        Copy the supplied positions before an iterative inverse, of a
+*        PolyMap or of a sub-class, if the returned positions are to be
+*        stored in the same memory. The results were wrong.
 *class--
 */
 
@@ -2963,6 +2967,10 @@ static void InverseBatches( AstPolyMap *this, AstPointSet *out,
 *     and the iteration of a batch stops when its own points have
 *     converged. The position found for a point does not depend on the
 *     other points in its batch, so the results are those of a single call.
+*
+*     astIterInverse stores its estimates in "result" while it still needs
+*     the positions in "out". If the two share any memory, the positions
+*     are copied first.
 
 *  Parameters:
 *     this
@@ -2970,7 +2978,8 @@ static void InverseBatches( AstPolyMap *this, AstPointSet *out,
 *     out
 *        PointSet holding the positions to be transformed.
 *     result
-*        PointSet in which to store the transformed positions.
+*        PointSet in which to store the transformed positions. Its arrays
+*        can be those of "out", or overlap them.
 *     status
 *        Pointer to the inherited status variable.
 */
@@ -2978,34 +2987,60 @@ static void InverseBatches( AstPolyMap *this, AstPointSet *out,
 /* Local Variables: */
    AstPointSet *batch_out;
    AstPointSet *batch_result;
+   AstPointSet *copy;
    double **pout;
    double **presult;
    double **ptr_out;
    double **ptr_result;
    double *space;
    int icoord;
+   int jcoord;
    int n;
    int ncoord_out;
    int ncoord_result;
    int npoint;
    int start;
+   uintptr_t a;
+   uintptr_t b;
+   uintptr_t size;
 
 /* Check inherited status */
    if( !astOK ) return;
 
-/* There is nothing to divide if all the points fit in one batch. */
    space = NULL;
+   copy = NULL;
    npoint = astGetNpoint( out );
-   if( npoint <= POLYMAP_INVERSE_POINTS ) {
-      astIterInverse( this, out, result, &space );
-      space = astFree( space );
-      return;
-   }
-
    ptr_out = astGetPoints( out );
    ptr_result = astGetPoints( result );
    ncoord_out = astGetNcoord( out );
    ncoord_result = astGetNcoord( result );
+
+/* If any array of results overlaps an array of supplied positions, use a
+   copy of the supplied positions. */
+   if( astOK ) {
+      size = (uintptr_t) npoint*sizeof( double );
+      for( icoord = 0; icoord < ncoord_out && !copy && astOK; icoord++ ) {
+         a = (uintptr_t) ptr_out[ icoord ];
+         for( jcoord = 0; jcoord < ncoord_result; jcoord++ ) {
+            b = (uintptr_t) ptr_result[ jcoord ];
+            if( a < b + size && b < a + size ) {
+               copy = astCopy( out );
+               out = copy;
+               ptr_out = astGetPoints( out );
+               break;
+            }
+         }
+      }
+   }
+
+/* There is nothing to divide if all the points fit in one batch. */
+   if( npoint <= POLYMAP_INVERSE_POINTS ) {
+      astIterInverse( this, out, result, &space );
+      space = astFree( space );
+      if( copy ) copy = astAnnul( copy );
+      return;
+   }
+
    pout = astMalloc( sizeof( *pout )*(size_t) ncoord_out );
    presult = astMalloc( sizeof( *presult )*(size_t) ncoord_result );
 
@@ -3033,6 +3068,7 @@ static void InverseBatches( AstPolyMap *this, AstPointSet *out,
    pout = astFree( pout );
    presult = astFree( presult );
    space = astFree( space );
+   if( copy ) copy = astAnnul( copy );
 }
 
 static AstMapping *LinearGuess( AstPolyMap *this, int *status ){
