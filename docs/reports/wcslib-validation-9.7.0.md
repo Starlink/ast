@@ -1,7 +1,7 @@
-# Validation of AST against WCSLIB
+# Validation of AST 9.7.0 against WCSLIB 8.10
 
-This report describes how the interpretation of FITS-WCS headers by AST has been compared with that of WCSLIB, what the comparison found, and where the two libraries still differ.
-It was written on 28 December 2026 for the release that follows AST 9.6.0.
+This report describes how the interpretation of FITS-WCS headers by AST 9.7.0 has been compared with that of WCSLIB, what the comparison found, and where the two libraries still differ.
+It was written for the release of AST 9.7.0, in December 2026, and is not updated for later versions.
 
 ## Summary
 
@@ -85,7 +85,7 @@ The headers for the older AIPS codes GLS and NCP also agree.
 
 ## Faults that were found and fixed
 
-All of these are fixed in this release.
+All of these are fixed in AST 9.7.0.
 The size is the largest error that was found in the tests.
 
 | Fault | Size |

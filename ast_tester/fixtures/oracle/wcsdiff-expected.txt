@@ -186,7 +186,7 @@ wcsconv/inputs/pixel-shear.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/polco.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
 wcsconv/inputs/polco2.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
 wcsconv/inputs/projp-nopv0.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
-wcsconv/inputs/projp-pv.head | DIFF | 3.24e+05 | 0 | 5.54e+20 | 13 | PROJP and PV1_m on a TAN, all zero: wcslib applies (phi_0, theta_0)=(0, 0), which puts the image 90 degrees from CRVAL; AST ignores them with a warning, as such values are not meant; deliberate, see docs/wcslib-validation.md
+wcsconv/inputs/projp-pv.head | DIFF | 3.24e+05 | 0 | 5.54e+20 | 13 | PROJP and PV1_m on a TAN, all zero: wcslib applies (phi_0, theta_0)=(0, 0), which puts the image 90 degrees from CRVAL; AST ignores them with a warning, as such values are not meant; deliberate, see docs/reports/wcslib-validation-9.7.0.md
 wcsconv/inputs/projp-pv0only.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
 wcsconv/inputs/projp.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
 wcsconv/inputs/restfreq-ghz.head | AGREE | 0 | 0 | 0 | 0 |

@@ -22,8 +22,8 @@ way that AST reads and writes FITS-WCS headers has been compared with WCSLIB,
 and every difference that was not deliberate has been removed, except for the
 one described under CUNITi below. A large number of faults in the reading and
 writing of ASDF files by a YamlChan have also been fixed. Reports on the speed
-of AST and on the comparison with WCSLIB are in the docs directory of the git
-repository.
+of AST and on the comparison with WCSLIB are in the docs/reports directory of
+the git repository.
 
 IMPORTANT - changes that may break existing code
 ------------------------------------------------
@@ -581,12 +581,12 @@ Documentation
   FITS-WCS header, and when.
 
 - Two reports have been added to the git repository. The file
-  docs/wcslib-validation.md describes how the reading and writing of FITS-WCS
-  headers has been compared with WCSLIB, and lists the differences that remain.
-  The file docs/performance.md gives the speed of each class of Mapping and of
-  some real images compared with AST 9.6.0, explains how the gains were made so
-  that the methods can be used elsewhere, and shows that no accuracy has been
-  lost.
+  docs/reports/wcslib-validation-9.7.0.md describes how the reading and writing
+  of FITS-WCS headers has been compared with WCSLIB, and lists the differences
+  that remain. The file docs/reports/performance-9.7.0.md gives the speed of
+  each class of Mapping and of some real images compared with AST 9.6.0,
+  explains how the gains were made so that the methods can be used elsewhere,
+  and shows that no accuracy has been lost.
 
 Build and test changes
 ----------------------

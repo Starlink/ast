@@ -23056,7 +23056,7 @@ This release concentrates on speed and on agreement with other software.
 The classes of Mapping that take most of the time for a modern camera are between 2 and 37 times faster for large numbers of points, with no loss of accuracy.
 The way that AST reads and writes FITS-WCS headers has been compared with WCSLIB, and every difference that was not deliberate has been removed, except for the one described under CUNITi below.
 A large number of faults in the reading and writing of ASDF files by a YamlChan have also been fixed.
-Reports on the speed of AST and on the comparison with WCSLIB are in the docs directory of the git repository.
+Reports on the speed of AST and on the comparison with WCSLIB are in the docs/reports directory of the git repository.
 
 \subsubsection{IMPORTANT - Changes That May Break Existing Code}
 
@@ -23314,8 +23314,8 @@ Reports on the speed of AST and on the comparison with WCSLIB are in the docs di
 \item The documentation of astTran1, astTran2, astTranN and astTranP now says when the output arrays may be the input arrays: a Mapping with one input and one output transforms coordinates in place, and the result of overlapping input and output arrays is otherwise undefined.
 \item SUN/210 now says that a FrameSet with a SIP distortion can be written to a FITS-WCS header, and when.
 \item Two reports have been added to the git repository.
-  The file docs/wcslib-validation.md describes how the reading and writing of FITS-WCS headers has been compared with WCSLIB, and lists the differences that remain.
-  The file docs/performance.md gives the speed of each class of Mapping and of some real images compared with AST 9.6.0, explains how the gains were made so that the methods can be used elsewhere, and shows that no accuracy has been lost.
+  The file docs/reports/wcslib-validation-9.7.0.md describes how the reading and writing of FITS-WCS headers has been compared with WCSLIB, and lists the differences that remain.
+  The file docs/reports/performance-9.7.0.md gives the speed of each class of Mapping and of some real images compared with AST 9.6.0, explains how the gains were made so that the methods can be used elsewhere, and shows that no accuracy has been lost.
 \end{enumerate}
 
 \subsubsection{Build and Test Changes}

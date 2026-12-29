@@ -58,6 +58,8 @@ An issue is not always removed by the pull request that deals with it, so go thr
    ```
 
    The dated plans and specifications in `docs/superpowers` are records of the time when they were written, and are left as they are.
+   So are the reports in `docs/reports`, each of which describes the version in its name.
+   A report on a later version is a new file, with the version in its name, its title and its column headings.
 
 An issue that is still open does not have to delay the release, but look for any that should, such as a crash or a wrong result in a common case.
 

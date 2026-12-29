@@ -11,7 +11,7 @@ They are built with the tests, so that they keep compiling, but a benchmark is n
 | `bench_lock` | Locking a FrameSet |
 
 `compare_versions.py` uses the first three to compare the speed and the accuracy of two versions of the library.
-`docs/performance.md` reports what it found for the release after AST 9.6.0.
+`docs/reports/performance-9.7.0.md` reports what it found for AST 9.7.0, compared with 9.6.0.
 
 ## Comparing two versions
 

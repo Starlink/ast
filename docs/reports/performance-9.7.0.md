@@ -1,8 +1,8 @@
-# Performance of AST since version 9.6.0
+# Performance of AST 9.7.0 compared with 9.6.0
 
-This report describes how much faster AST has become since version 9.6.0, how that was done, and how the results were shown to be as accurate as before.
-It was written for the release of AST 9.7.0, in December 2026.
-A [companion report](wcslib-validation.md) compares the coordinates that AST finds with those of WCSLIB.
+This report describes how much faster AST 9.7.0 is than AST 9.6.0, how that was done, and how the results were shown to be as accurate as before.
+It was written for the release of AST 9.7.0, in December 2026, and is not updated for later versions.
+A [companion report](wcslib-validation-9.7.0.md) compares the coordinates that AST 9.7.0 finds with those of WCSLIB.
 
 ## Summary
 
@@ -69,7 +69,7 @@ Different threads can work on different images, or on parts of the same one, if 
 The figure, and the times given below it, are for the M1 Ultra, except where another processor is named.
 The two rows of the figure have different vertical scales.
 
-![Four charts of the millions of points transformed each second by AST 9.6.0 and 9.7.0, against the number of points in a call, for the Roman and LSSTCam images in each direction. The speed rises with the number of points up to about 4096, and is then constant up to 16 million. There it is 13 against 4.3 for Roman in both directions, 15 against 2.5 for LSSTCam from pixels to sky, and 5.1 against 0.6 from sky to pixels. The Python package gwcs, shown for Roman alone, is far slower for small calls, passes AST 9.6.0 at about 16 thousand points to the sky and 40 thousand to pixels, and reaches 7.8, which is less than AST 9.7.0.](performance-cameras.svg)
+![Four charts of the millions of points transformed each second by AST 9.6.0 and 9.7.0, against the number of points in a call, for the Roman and LSSTCam images in each direction. The speed rises with the number of points up to about 4096, and is then constant up to 16 million. There it is 13 against 4.3 for Roman in both directions, 15 against 2.5 for LSSTCam from pixels to sky, and 5.1 against 0.6 from sky to pixels. The Python package gwcs, shown for Roman alone, is far slower for small calls, passes AST 9.6.0 at about 16 thousand points to the sky and 40 thousand to pixels, and reaches 7.8, which is less than AST 9.7.0.](performance-9.7.0-cameras.svg)
 
 - **The speed is the same for 16 thousand points as for 16 million.**
   It varies by less than 5 per cent in that range, for both versions.
@@ -84,7 +84,7 @@ The two rows of the figure have different vertical scales.
   So a catalogue of a thousand sources should be done in one call, not in a thousand, and an image done pixel by pixel would take five minutes instead of 1.3 seconds.
 - **The coordinates are the same.**
   For a grid of 65536 positions on each detector, no position on the sky differs between the versions by more than 1E-10 arcseconds, and none on the detector by more than 5E-10 pixels.
-- **AST is now faster than the Python package `gwcs` for calls of any size.**
+- **AST 9.7.0 is faster than the Python package `gwcs` for calls of any size.**
   With version 1.0.3 of `gwcs`, the Roman image takes 2.1 seconds in each direction, compared with 1.3 for AST.
   AST 9.6.0 was slower than `gwcs` for calls of more than about 16 thousand points to the sky, or 40 thousand to pixels.
   Small calls differ much more: 1024 points take 1.6 milliseconds to the sky with `gwcs` and 0.09 with AST, and a single point takes 1.5 milliseconds and 0.018.
@@ -97,7 +97,7 @@ The two rows of the figure have different vertical scales.
 
 ### Mappings
 
-| Mapping | Forward, 9.6.0 | Now | Times faster | Inverse, 9.6.0 | Now | Times faster |
+| Mapping | Forward, 9.6.0 | 9.7.0 | Times faster | Inverse, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | PolyMap, 1 axis, degree 3 | 9.19 | 0.97 | 9.6 | 83.1 | 17.6 | 4.8 |
 | PolyMap, 2 axes, degree 1 | 18.5 | 1.00 | 18.5 | - | - | - |
@@ -122,7 +122,7 @@ The same comparison was made on two server processors.
 The first is an AMD EPYC 9555, which has AVX-512, with GCC 11.5 on Linux.
 Nothing else was using the computer.
 
-| Mapping, on an EPYC 9555 | Forward, 9.6.0 | Now | Times faster | Inverse, 9.6.0 | Now | Times faster |
+| Mapping, on an EPYC 9555 | Forward, 9.6.0 | 9.7.0 | Times faster | Inverse, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | PolyMap, 1 axis, degree 3 | 7.71 | 0.522 | 14.8 | 68.9 | 15.0 | 4.6 |
 | PolyMap, 2 axes, degree 1 | 10.2 | 0.756 | 13.6 | - | - | - |
@@ -145,7 +145,7 @@ The second server processor is an AMD EPYC 7702P, which is older and has AVX2 bu
 The compiler was the same.
 The times varied more on this computer, but the median of the five is little affected.
 
-| Mapping, on an EPYC 7702P | Forward, 9.6.0 | Now | Times faster | Inverse, 9.6.0 | Now | Times faster |
+| Mapping, on an EPYC 7702P | Forward, 9.6.0 | 9.7.0 | Times faster | Inverse, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | PolyMap, 1 axis, degree 3 | 14.8 | 1.13 | 13.1 | 129 | 27.3 | 4.8 |
 | PolyMap, 2 axes, degree 1 | 20.2 | 1.61 | 12.5 | - | - | - |
@@ -182,7 +182,7 @@ The pattern is the same, which shows that it does not depend on one compiler.
 
 ### Small numbers of points
 
-![Two charts of how many times faster AST is than version 9.6.0, against the number of points in a call. For one point there is little change, except for SplineMaps. The gain grows with the number of points and is nearly complete at 4096.](performance-speedup.svg)
+![Two charts of how many times faster AST 9.7.0 is than 9.6.0, against the number of points in a call. For one point there is little change, except for SplineMaps. The gain grows with the number of points and is nearly complete at 4096.](performance-9.7.0-speedup.svg)
 
 | Times faster | 1 point | 8 | 64 | 512 | 4096 | 65536 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -209,7 +209,7 @@ So for real data the gain with 256 points is a factor of 3.9, not the 1.2 in the
 
 These are whole transformations from pixels to world coordinates and back, for a grid of 256 x 256 pixels that covers the image.
 
-| Image | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
+| Image | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | LSSTCam, with a SplineMap (`lsst2`) | 399 | 68.0 | 5.9 | 1705 | 199 | 8.6 |
 | LSSTCam, with PolyMaps alone (`lsst`) | 183 | 49.1 | 3.8 | 811 | 144 | 5.6 |
@@ -224,7 +224,7 @@ These are whole transformations from pixels to world coordinates and back, for a
 
 The gains are larger on the two server processors.
 
-| Image, on an EPYC 9555 | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
+| Image, on an EPYC 9555 | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | LSSTCam, with a SplineMap (`lsst2`) | 490 | 51.3 | 9.6 | 1890 | 124 | 15.3 |
 | LSSTCam, with PolyMaps alone (`lsst`) | 140 | 34.9 | 4.0 | 472 | 74.7 | 6.3 |
@@ -237,7 +237,7 @@ The gains are larger on the two server processors.
 | Plain TAN projection, rotated (`tan-rotated`) | 72.5 | 31.8 | 2.3 | 91.9 | 51.2 | 1.8 |
 | Whole sky in HEALPix (`hpx-wholesky`) | 9.59 | 9.46 | 1.0 | 16.9 | 17.3 | 1.0 |
 
-| Image, on an EPYC 7702P | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
+| Image, on an EPYC 7702P | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | LSSTCam, with a SplineMap (`lsst2`) | 816 | 114 | 7.1 | 3170 | 267 | 11.8 |
 | LSSTCam, with PolyMaps alone (`lsst`) | 290 | 82.1 | 3.5 | 994 | 162 | 6.1 |
@@ -263,7 +263,7 @@ Two thirds of that is in the projection code, which uses it to recognise angles 
 
 ### Other operations
 
-| Operation | 9.6.0 | Now | Times faster |
+| Operation | 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: |
 | Unlock and lock a FrameSet | 1.28 microseconds | 0.602 microseconds | 2.1 |
 | Moc of a 2-degree Circle, `MaxOrder` 12, `MinOrder` 12 | 16.4 ms | 11.8 ms | 1.4 |
@@ -624,7 +624,7 @@ To see which is better, both must be compared with the exact value.
 For an inverse, the exact answer is found by Newton's method to more than 40 digits.
 There are 16384 positions for each forward transformation and 4096 for each inverse.
 
-| Mapping | Largest value | Largest error, 9.6.0 | Now | RMS error, 9.6.0 | Now |
+| Mapping | Largest value | Largest error, 9.6.0 | 9.7.0 | RMS error, 9.6.0 | 9.7.0 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | PolyMap, degree 1, forward | 2.79e+03 | 3.4E-13 | 3.4E-13 | 7.3E-14 | 7.3E-14 |
 | PolyMap, degree 2, forward | 227 | 5.9E-14 | 5.9E-14 | 1.2E-14 | 1.2E-14 |
@@ -666,7 +666,7 @@ The two versions were given identical FrameSets, made by 9.6.0 from 177 headers 
   For all of the others it is below 5E-10 pixels.
 - The same positions are bad in both versions.
 - One header is left out of these figures.
-  It uses the CSC projection, which has been [corrected](wcslib-validation.md#the-csc-projection) since 9.6.0, so its positions were expected to move.
+  It uses the CSC projection, which has been [corrected](wcslib-validation-9.7.0.md#the-csc-projection) since 9.6.0, so its positions were expected to move.
   They moved by up to 4.3 arcseconds, or 2 per cent of a pixel.
 
 Changes of this size cannot be seen in any real image.
@@ -735,6 +735,6 @@ python3 perf/compare_versions.py --old v9.6.0 --new HEAD --work ../ast-compare b
 
 This needs git, CMake, a C compiler, Python 3.6 or later and the Python package `mpmath`, and takes about 15 minutes.
 It works on Linux and macOS, and changes nothing outside its working directory.
-[`perf/README.md`](../perf/README.md) describes the options and the benchmark programs.
+[`perf/README.md`](../../perf/README.md) describes the options and the benchmark programs.
 
 The design of each change, with the alternatives that were considered and the timings that decided between them, is in `docs/superpowers/specs`: `2026-12-02-polymap-speed-up-design.md`, `2026-12-09-chebymap-speed-up-design.md`, `2026-12-25-sphmap-vectorisation-design.md`, `2026-12-25-polymap-vectorisation-design.md` and `2026-12-27-splinemap-vectorisation-design.md`.

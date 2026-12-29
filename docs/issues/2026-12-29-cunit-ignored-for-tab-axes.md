@@ -53,4 +53,4 @@ The second line should be 3600 times smaller.
 
 Include the factor for the unit when `WcsCelestial` scales the values that come from the table.
 `testtabunits` in `ast_tester/testfitschan.c` records what is done now, and would have to be changed.
-`docs/wcslib-validation.md` lists this as the only difference from WCSLIB that is not deliberate.
+`docs/reports/wcslib-validation-9.7.0.md` lists this as the only difference from WCSLIB that is not deliberate.
