@@ -1975,6 +1975,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        velocity, and include it when writing these encodings. Recognise the
 *        FELO axis type without a standard of rest. Write a linear optical
 *        velocity axis as VELO, since FELO is linear in frequency.
+*     28-DEC-2026 (TIMJ):
+*        Treat a fiducial point as being at a native pole only if it is, within
+*        rounding error. It was if it was within 2 arc-seconds of one. Use
+*        formulae in WcsNatPole that are accurate close to a pole.
 *class--
 */
 
@@ -2709,6 +2713,7 @@ static int FitsSof( AstFitsChan *, int * );
 static int FullForm( const char *, const char *, int, int * );
 static int GetCardType( AstFitsChan *, int * );
 static int FiducialAtPole( double, double );
+static int FiducialAtNativePole( double );
 static int GetFiducialWCS( AstWcsMap *, AstMapping *, int, int, double *, double *, int * );
 static int IgnoreFiducial( AstWcsMap *, int * );
 static int GetFitsCF( AstFitsChan *, const char *, double *, int * );
@@ -6406,7 +6411,7 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
          CheckFiducial( NULL, map2, fits_ilon, s, method, class, status );
          GetFiducialNSC( map2, &phi0, &theta0, status );
          if( astGetWcsType( map2 ) != AST__TPN &&
-             astEQUAL( sin( theta0 ), 1.0 ) && astIsZenithal( map2 ) ) {
+             FiducialAtNativePole( theta0 ) == 1 && astIsZenithal( map2 ) ) {
             astClearPV( map2, astGetWcsAxis( map2, 0 ), 1 );
          }
 
@@ -14971,7 +14976,45 @@ static int FiducialAtPole( double theta0, double delta0 ){
 *     One if the fiducial point is the native south pole, and is at either
 *     celestial pole. Zero otherwise.
 */
-   return astEQUAL( sin( theta0 ), -1.0 ) && fabs( cos( delta0 ) ) <= TOL2;
+   return FiducialAtNativePole( theta0 ) == -1 && fabs( cos( delta0 ) ) <= TOL2;
+}
+
+static int FiducialAtNativePole( double theta0 ){
+/*
+*  Name:
+*     FiducialAtNativePole
+
+*  Purpose:
+*     See if the fiducial point of a projection is at a native pole.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int FiducialAtNativePole( double theta0 )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The equations that give the position of the native pole on the sky are
+*     indeterminate if the fiducial point is at a native pole, so this case
+*     needs its own code. That code is only correct at the pole itself. The
+*     tolerance used here only allows for rounding errors, and corresponds to
+*     2.0E-5 arc-seconds. The cosine is tested because the sine of an angle
+*     changes too slowly near a pole.
+
+*  Parameters:
+*     theta0
+*        The native latitude of the fiducial point, in radians.
+
+*  Returned Value:
+*     One if the fiducial point is the native north pole, minus one if it is
+*     the native south pole, and zero otherwise.
+*/
+   if( fabs( cos( theta0 ) ) > TOL2 ) return 0;
+   return ( sin( theta0 ) > 0.0 ) ? 1 : -1;
 }
 
 static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *status ){
@@ -23292,9 +23335,9 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    double crval;           /* Celestial latitude of the fiducial point */
    double lonpole;         /* Native longitude of the celestial north pole */
    double phi0;            /* Native longitude of the fiducial point */
-   double sin_theta0;      /* Sine of theta0 */
    double theta0;          /* Native latitude of the fiducial point */
    double val;             /* Projection parameter value */
+   int pole;               /* Native pole at the fiducial point, if any */
 
 /* Check the inherited status. */
    if( !astOK ) return 0;
@@ -23336,11 +23379,10 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    meridian on which longitude is zero in the native system, so only one value
    gives a graticule that is not rotated. WcsNatPole uses the same tolerance to
    see if the fiducial point is at a pole. */
-   sin_theta0 = sin( theta0*AST__DD2R );
-   if( astEQUAL( sin_theta0, 1.0 ) ||
-       FiducialAtPole( theta0*AST__DD2R, crval*AST__DD2R ) ) {
+   pole = FiducialAtNativePole( theta0*AST__DD2R );
+   if( pole == 1 || FiducialAtPole( theta0*AST__DD2R, crval*AST__DD2R ) ) {
       return ZEROANG( palDrange( lonpole - AST__DPI ) );
-   } else if( astEQUAL( sin_theta0, -1.0 ) ) {
+   } else if( pole == -1 ) {
       return ZEROANG( palDrange( lonpole ) );
    }
 
@@ -32634,7 +32676,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    lonpole = AST__BAD;
    latpole = AST__BAD;
    GetFiducialNSC( map2, &phi0, &theta0, status );
-   if( astIsZenithal( map2 ) && astEQUAL( sin( theta0 ), 1.0 ) ) {
+   if( astIsZenithal( map2 ) && FiducialAtNativePole( theta0 ) == 1 ) {
       if( astGetWcsType( map2 ) != AST__TPN ) {
          lonpole = astTestPV( map2, axlon, 3 ) ? astGetPV( map2, axlon, 3 )
                                                 : AST__BAD;
@@ -32715,7 +32757,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    so seen from the fiducial point the two are in the same direction if the
    fiducial point is south of the equator, and in opposite directions if it is
    north of the equator. */
-         if( astEQUAL( fabs( sin( theta0 ) ), 1.0 ) &&
+         if( FiducialAtNativePole( theta0 ) &&
              fabs( delta0 ) > 0.5*AST__DPIBY2 ) {
             ptr2[ ilat ][ 0 ] = 0.0;
             ptr2[ ilon ][ 0 ] = alpha0;
@@ -35322,7 +35364,6 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
              dval != 0.0 ) {
             dval *= CardFactor( ret, this, axlat, s, method, class, status );
             refval = dval*AST__DD2R;
-            sinval = sin( refval );
             SetValue( ret, FormatKey( "PV", axlon + 1, 2, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
             dval = 0.0;
@@ -35335,7 +35376,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 /* If the reference point is at a pole, the default value of LONPOLE (zero)
    would rotate the graticule through 180 degrees. WcsNatPole uses the same
    tolerances to see if the reference point is at a pole. */
-            if( ( astEQUAL( sinval, 1.0 ) ||
+            if( ( FiducialAtNativePole( refval ) == 1 ||
                   FiducialAtPole( refval, refval ) ) &&
                 !GetValue2( ret, this, FormatKey( "LONPOLE", -1, -1, s, status ),
                             AST__FLOAT, (void *) &dval, 0, method, class,
@@ -42078,6 +42119,7 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
    double sin_deltap;              /* Sine of deltap */
    double t0, t1, t2, t3, t4;      /* Intermediate values */
    double phi0, theta0;            /* Native coords of fiducial point */
+   int pole;                       /* Native pole at the fiducial point, if any */
 
 /* Check the global status. */
    if ( !astOK ) return 0;
@@ -42104,10 +42146,9 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
 
 /* If the fiducial point is coincident with the Native North Pole, then the
    Native North Pole must have the same coordinates as the fiducial
-   point. Tests for equality include some tolerance to allow for rounding
-   errors. */
-   sin_theta0 = sin( theta0 );
-   if( astEQUAL( sin_theta0, 1.0 ) ){
+   point. */
+   pole = FiducialAtNativePole( theta0 );
+   if( pole == 1 ){
       *alphap = alpha0;
       *deltap = delta0;
 
@@ -42115,14 +42156,19 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
    Native North Pole must have the coordinates of the point diametrically
    opposite the fiducial point. But if this is a celestial pole, it has the
    longitude of the fiducial point. */
-   } else if( astEQUAL( sin_theta0, -1.0 ) ){
+   } else if( pole == -1 ){
       *alphap = FiducialAtPole( theta0, delta0 ) ? alpha0 : alpha0 + AST__DPI;
       *deltap = -delta0;
 
 /* For all other cases, go through the procedure described in the WCS paper
    by Greisen & Calabretta, to find the position of the Native North Pole.
-   First store some useful values. */
+   First store some useful values. The equations in the paper use sines and
+   cosines of angles that may be close to 90 degrees, or their inverses, which
+   would lose half the available precision if the fiducial point is close to a
+   native pole, or the native pole to a celestial pole. The forms used here are
+   equivalent, but do not lose any. */
    } else {
+      sin_theta0 = sin( theta0 );
       cos_theta0 = cos( theta0 );
       cos_delta0 = cos( delta0 );
       cos_phip = cos( *phip - phi0 );
@@ -42153,13 +42199,12 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
             if( fabs( t3 ) > 1.0 + TOL1 ){
                return 0;
             } else {
-               if( t3 < -1.0 ){
-                  t4 = AST__DPI;
-               } else if( t3 > 1.0 ){
-                  t4 = 0.0;
-               } else {
-                  t4 = acos( t3 );
-               }
+
+/* The angle is the inverse cosine of t3. The square of its sine, multiplied by
+   t2, is the difference between the squares of the two cosines below. */
+               t3 = fabs( cos_theta0*sin_phip );
+               t3 = ( fabs( cos_delta0 ) - t3 )*( fabs( cos_delta0 ) + t3 );
+               t4 = atan2( ( t3 > 0.0 ) ? sqrt( t3 ) : 0.0, sin_delta0 );
                deltap_1 = palDrange( t1 + t4 );
                deltap_2 = palDrange( t1 - t4 );
 
@@ -42211,20 +42256,9 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
          if( fabs( cos_delta0) > TOL2 ){
             cos_deltap = cos( *deltap );
             sin_deltap = sin( *deltap );
-            if( fabs( cos_deltap ) > TOL2 ){
-               t1 = sin_phip*cos_theta0/cos_delta0;
-               t2 = ( sin_theta0 - sin_deltap*sin_delta0 )
-                    /( cos_delta0*cos_deltap );
-               if( ( fabs( t1 ) > TOL2 ) || ( fabs( t2 ) > TOL2 ) ){
-                  *alphap = alpha0 - atan2( t1, t2 );
-               } else {
-                  *alphap = alpha0;
-               }
-            } else if( sin_deltap > 0.0 ){
-               *alphap = alpha0 + (*phip - phi0) - AST__DPI;
-            } else {
-               *alphap = alpha0 - (*phip - phi0);
-            }
+            t1 = cos_theta0*sin_phip;
+            t2 = sin_theta0*cos_deltap - cos_theta0*sin_deltap*cos_phip;
+            *alphap = alpha0 - atan2( t1, t2 );
          } else {
             *alphap = alpha0;
          }
