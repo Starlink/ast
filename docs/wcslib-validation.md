@@ -13,6 +13,7 @@ It was written on 28 December 2026 for the release that follows AST 9.6.0.
 - WCSLIB gives the original coordinates for all 1873 headers that AST writes in a test of many kinds of image and spectrum.
 - The comparison found faults in AST, which are now fixed.
   The most serious was that units other than degrees were ignored on celestial axes.
+  The FITS Standard requires degrees, so a header with any other unit does not conform to it, but such headers are common and AST now accepts them.
 - The comparison runs as part of the test suite, so a change that makes the libraries differ again will be noticed.
 
 ## Why compare them
@@ -95,9 +96,11 @@ The size is the largest error that was found in the tests.
 | The CSC projection was calculated in single precision | 3 arcseconds near a pole, 0.03 at latitudes below 75 degrees | `2026-12-01-csc-single-precision.md` |
 | The scale of a non-linear spectral axis was found numerically | 1 part in 1E6 | `2026-12-01-spectral-conversion-precision.md` |
 
-The fault with CUNIT is the only one that is likely to have affected many users.
-Headers for solar images commonly give positions in arcseconds.
-The Standard requires degrees for the coordinate systems that it defines, but WCSLIB accepts any unit of angle.
+The change to CUNIT is the only one that is likely to affect many users.
+It is not strictly the correction of a fault.
+Section 8.2 of the FITS Standard (version 4.0) says that "Units for celestial coordinate systems defined in this Standard must be degrees", so a header with any other unit does not conform to it.
+People do write such headers, though, and those for solar images commonly give positions in arcseconds.
+WCSLIB accepts any unit of angle, and AST now does the same.
 
 ### The inverse of a SIP distortion
 
