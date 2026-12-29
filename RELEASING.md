@@ -1,6 +1,6 @@
 # Making an AST release
 
-This document describes how to cut a release of AST: choosing the version number, assembling the release notes, updating the documentation, and tagging.
+This document describes how to cut a release of AST: reviewing the open issues, choosing the version number, assembling the release notes, updating the documentation, and tagging.
 The build mechanics (bootstrap, configure, `make dist`) are described in `README.md`.
 
 ## Overview
@@ -10,6 +10,8 @@ A release changes three tracked files:
 - `version.number`, the single source of the version number for both CMake and Autotools;
 - `ast.news`, the plain-text release notes that Starlink installs into its news directory;
 - `sun_master.tex`, the master LaTeX source of SUN/210 and SUN/211, which carries a copy of the notes.
+
+It also removes the files in `docs/issues` that describe issues that have been dealt with.
 
 Release notes are not written at release time.
 Each pull request adds a fragment to `newsfragments/` (see `newsfragments/README.md`), and `towncrier` assembles the fragments into `ast.news` when the release is made.
@@ -33,7 +35,33 @@ Preview the section that the fragments will produce:
 uvx towncrier build --draft --version "$(cat version.number)"
 ```
 
-## 2. Choose the version number
+## 2. Review the open issues
+
+`docs/issues` holds only the issues that are still open, each in its own file.
+An issue is not always removed by the pull request that deals with it, so go through every file before a release.
+
+1. Run the reproducer in each file against the version to be released.
+   Do not rely on the status that the file gives, or on its silence: an issue may have been dealt with by a change that was made for another reason.
+   A reproducer that no longer fails is not proof either, since some faults depend on the compiler or the processor, so find the change that dealt with it.
+2. Read the whole of each file that has been dealt with before deleting it, and look for anything that is still open.
+   Such things are often in a single sentence, for instance a case that was left out of the fix, another fault with the same cause, or a limit of a function that was found on the way.
+   Check whether each one is still true, and give it a file of its own, with a reproducer, if no other file describes it.
+3. Move anything that users need to know, such as a deliberate difference from other software, to the documentation.
+4. Delete the file with `git rm`.
+   The history keeps the analysis.
+5. If only part of an issue has been dealt with, cut the file down to what is still open.
+   A list of what has been fixed belongs in the release notes.
+6. Correct everything that refers to a file that has gone, including the other issues:
+
+   ```shell
+   rg -n --hidden -g '!.git' -g '!docs/superpowers' '20[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.md' .
+   ```
+
+   The dated plans and specifications in `docs/superpowers` are records of the time when they were written, and are left as they are.
+
+An issue that is still open does not have to delay the release, but look for any that should, such as a crash or a wrong result in a common case.
+
+## 3. Choose the version number
 
 AST uses `MAJOR.MINOR.PATCH`.
 
@@ -45,7 +73,7 @@ AST uses `MAJOR.MINOR.PATCH`.
 Write the new number to `version.number`.
 It is the only place the version is stored; `src/version.h`, the CMake project version and the Autotools package version are all generated from it.
 
-## 3. Build ast.news
+## 4. Build ast.news
 
 ```shell
 uvx towncrier build --version "$(cat version.number)" --yes
@@ -62,7 +90,7 @@ Conventions for `ast.news`:
 - The preamble above the marker line (`The changes made in each release are listed below, newest first.`) is not touched.
   towncrier looks for that exact line, which is recorded in `towncrier.toml`, and inserts the new section after it.
 
-## 4. Update sun_master.tex
+## 5. Update sun_master.tex
 
 The release-notes section of `sun_master.tex` ends with one `\subsection` per release, followed by a closing paragraph that begins `Programs which are statically linked`.
 That sentence appears three times in the file; the release notes go before the last occurrence.
@@ -89,7 +117,7 @@ LaTeX conventions:
 - If no TeX installation is available, at least check that `\begin` and `\end` pairs and braces balance.
   The documentation build in the Autotools workflow is the real check.
 
-## 5. Verify
+## 6. Verify
 
 ```shell
 cmake -B build-dev -DAST_C_STANDARD=11
@@ -100,12 +128,13 @@ cmake --build build-dev && ctest --test-dir build-dev --output-on-failure
 If `starprolog` and `pdflatex` are installed, build the documentation as described in `README.md` under "Standalone Autotools releases" and check that `sun210.pdf` and `sun211.pdf` contain the new section.
 Otherwise rely on the Autotools workflow, which builds the PDF-only distribution on every push.
 
-## 6. Commit, tag and publish
+## 7. Commit, tag and publish
 
-Make two commits on a release branch, as previous releases did:
+Make these commits on a release branch:
 
-1. `Prepare release notes for VX.Y.Z`, containing `ast.news`, `sun_master.tex` and the deleted fragments.
-2. `This will be X.Y.Z`, containing `version.number`.
+1. `Remove the issues that have been dealt with`, containing the changes to `docs/issues` and to anything that refers to them.
+2. `Prepare release notes for VX.Y.Z`, containing `ast.news`, `sun_master.tex` and the deleted fragments.
+3. `This will be X.Y.Z`, containing `version.number`.
 
 Open a pull request, wait for CI, and merge it.
 Then tag the merge commit on `master` and push the tag:
