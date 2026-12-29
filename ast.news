@@ -256,11 +256,13 @@ Performance
   the same ranges.
 
 - For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet
-  describes the camera of the Vera C. Rubin Observatory with a SplineMap, about
-  3 times (3 to 3.5) if the header has a SIP distortion, and typically 1.2 to
-  1.5 times (1.8 to 2.3) for a plain projection. On the M1 Ultra, images in
-  which half or more of the pixels are outside the map can take up to 1.4 times
-  as long as before to transform to world coordinates.
+  describes a detector of LSSTCam, the camera of the Vera C. Rubin Observatory,
+  with a SplineMap, about 3 times (3 to 3.5) if the header has a SIP
+  distortion, and typically 1.2 to 1.5 times (1.8 to 2.3) for a plain
+  projection. For the Wide Field Instrument of the Roman Space Telescope it is
+  3 times on the M1 Ultra, and 4 times on an AMD EPYC 7713P. On the M1 Ultra,
+  images in which half or more of the pixels are outside the map can take up to
+  1.4 times as long as before to transform to world coordinates.
 
 - An image with a TPV, TPN, TNX or DSS polynomial distortion that has no terms
   above third order is 1.8 times faster to transform from pixels to the sky on
@@ -485,8 +487,8 @@ Bug fixes
   of the native south pole. A position directly above the reference pixel is no
   longer transformed to a pixel on the wrong side of the image.
 
-- The pixel coordinates of a sky position could be wrong, by thousands of pixels
-  and with no error, in an image that has a TPV, TPN or TNX polynomial
+- The pixel coordinates of a sky position could be wrong, by thousands of
+  pixels and with no error, in an image that has a TPV, TPN or TNX polynomial
   distortion and is far from its reference point, as the outer detectors of a
   wide-field camera are. The coordinates could also be bad for a pixel in the
   same row or column as the reference pixel, for any image with one of these

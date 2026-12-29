@@ -6,14 +6,15 @@ A [companion report](wcslib-validation.md) compares the coordinates that AST fin
 
 ## Summary
 
-- Finding the position on the sky of every pixel of a detector takes 1.3 seconds instead of 3.9 for the Roman Space Telescope, and 1.1 seconds instead of 6.4 for the Rubin Observatory, with one thread of an Apple M1 Ultra.
+- Finding the position on the sky of every pixel of a detector takes 1.3 seconds instead of 3.9 for the Wide Field Instrument of the Roman Space Telescope, and 1.1 seconds instead of 6.4 for LSSTCam at the Rubin Observatory, with one thread of an Apple M1 Ultra.
+  On an AMD EPYC 7713P it takes 1.3 seconds instead of 5.4, and 1.6 instead of 13.
   [Two real cameras](#two-real-cameras) gives the details.
 - The classes of Mapping that take most of the time for a modern camera are between 2 and 20 times faster for large numbers of points on an Apple M1 Ultra, between 3 and 37 times faster on an AMD EPYC 9555, and between 3 and 25 times faster on an older EPYC 7702P: PolyMap, ChebyMap, SplineMap, MatrixMap and SphMap.
 - Whole transformations between the pixels of an image and the sky are faster too.
 
   | Times faster | Direction | M1 Ultra | EPYC 9555 | EPYC 7702P |
   | --- | --- | ---: | ---: | ---: |
-  | Camera of the Vera C. Rubin Observatory | To sky | 5.9 | 9.6 | 7.1 |
+  | LSSTCam, at the Vera C. Rubin Observatory | To sky | 5.9 | 9.6 | 7.1 |
   | | To pixels | 8.6 | 15.3 | 11.8 |
   | SIP distortion, from the Spitzer Space Telescope and a mosaic camera | To sky | 2.6 to 3.1 | 3.0 to 3.5 | 2.6 to 3.1 |
   | | To pixels | 2.7 to 2.9 | 3.3 to 3.4 | 3.2 to 3.3 |
@@ -51,25 +52,28 @@ These are the complete transformations between the pixels of one detector and th
 
 - **The Wide Field Instrument of the Roman Space Telescope**: a calibrated image (Level 2) of 4088 x 4088 pixels, whose WCS was written by the Python package `gwcs` and read from the ASDF file by AST.
   Its distortion is a polynomial of degree 5.
-- **The camera of the Rubin Observatory**: an image of 4072 x 4000 pixels, whose distortion is described by a polynomial and a cubic spline.
+- **LSSTCam, the camera of the Vera C. Rubin Observatory**: an image from one of its 189 detectors, with 4072 x 4000 pixels, whose distortion is described by a polynomial and a cubic spline.
   The spline has to be inverted by iteration to go from the sky to pixels.
 
-| Every pixel of one detector | Direction | 9.6.0 | 9.7.0 | Times faster |
-| --- | --- | ---: | ---: | ---: |
-| Roman, 16.7 million pixels | To sky | 3.91 s | 1.27 s | 3.1 |
-| | To pixels | 3.91 s | 1.28 s | 3.1 |
-| Rubin, 16.3 million pixels | To sky | 6.43 s | 1.05 s | 6.1 |
-| | To pixels | 27.1 s | 3.17 s | 8.4 |
+| Every pixel of one detector | Direction | M1 Ultra, 9.6.0 | 9.7.0 | Times faster | EPYC 7713P, 9.6.0 | 9.7.0 | Times faster |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Roman, 16.7 million pixels | To sky | 3.91 s | 1.27 s | 3.1 | 5.40 s | 1.34 s | 4.1 |
+| | To pixels | 3.91 s | 1.28 s | 3.1 | 5.38 s | 1.33 s | 4.1 |
+| LSSTCam, 16.3 million pixels | To sky | 6.43 s | 1.05 s | 6.1 | 13.3 s | 1.65 s | 8.0 |
+| | To pixels | 27.1 s | 3.17 s | 8.4 | 50.5 s | 3.58 s | 14.1 |
 
 These times are for one thread.
+The times for the EPYC 7713P are the medians of three runs, with GCC 11.5 on Linux.
 Different threads can work on different images, or on parts of the same one, if each has its own copy of the FrameSet.
-The times are for the M1 Ultra, and `perf/compare_versions.py --only scale` repeats the measurements of AST on another computer.
+`perf/compare_versions.py --only scale` repeats the measurements of AST on another computer.
+The figure, and the times given below it, are for the M1 Ultra, except where another processor is named.
 The two rows of the figure have different vertical scales.
 
-![Four charts of the millions of points transformed each second by AST 9.6.0 and 9.7.0, against the number of points in a call, for the Roman and Rubin images in each direction. The speed rises with the number of points up to about 4096, and is then constant up to 16 million. There it is 13 against 4.3 for Roman in both directions, 15 against 2.5 for Rubin from pixels to sky, and 5.1 against 0.6 from sky to pixels. The Python package gwcs, shown for Roman alone, is far slower for small calls, passes AST 9.6.0 at about 16 thousand points to the sky and 40 thousand to pixels, and reaches 7.8, which is less than AST 9.7.0.](performance-cameras.svg)
+![Four charts of the millions of points transformed each second by AST 9.6.0 and 9.7.0, against the number of points in a call, for the Roman and LSSTCam images in each direction. The speed rises with the number of points up to about 4096, and is then constant up to 16 million. There it is 13 against 4.3 for Roman in both directions, 15 against 2.5 for LSSTCam from pixels to sky, and 5.1 against 0.6 from sky to pixels. The Python package gwcs, shown for Roman alone, is far slower for small calls, passes AST 9.6.0 at about 16 thousand points to the sky and 40 thousand to pixels, and reaches 7.8, which is less than AST 9.7.0.](performance-cameras.svg)
 
 - **The speed is the same for 16 thousand points as for 16 million.**
   It varies by less than 5 per cent in that range, for both versions.
+  On the EPYC 7713P this is true of the Roman image, but the LSSTCam image needs calls of 65 thousand points to reach full speed: calls of between 4 and 16 thousand take about 45 nanoseconds longer for each point to the sky, in both versions.
   AST passes the points through a chain of Mappings in batches of 8192, so the intermediate values stay in the cache of the processor, however large the call.
   A program does not need to divide an image into pieces to make this efficient.
   The same is true of a PolyMap, SplineMap, SphMap or full MatrixMap used alone.
@@ -86,7 +90,7 @@ The two rows of the figure have different vertical scales.
   Small calls differ much more: 1024 points take 1.6 milliseconds to the sky with `gwcs` and 0.09 with AST, and a single point takes 1.5 milliseconds and 0.018.
   `gwcs` read the same WCS from an ASDF file and used one thread, and its check that points are inside the image was turned off, because AST has no such check.
   For the grid of 65536 positions, AST and `gwcs` agree to 1.5E-10 arcseconds on the sky and 1E-9 pixels on the detector.
-  The Rubin image cannot be compared in this way, because ASDF can only describe splines of one variable.
+  The LSSTCam image cannot be compared in this way, because ASDF can only describe splines of one variable.
 - **The Roman image gains less**, because its polynomial is no longer what takes the time.
   That took more than half of the time in 9.6.0 and takes a tenth of it now.
   More than half is now spent in four conversions between Cartesian and spherical coordinates, although they are faster than before too, and most of the rest in the simple steps between them.
@@ -172,7 +176,7 @@ The pattern is the same, which shows that it does not depend on one compiler.
 | MatrixMap, 2 x 2 | 4.0 | - |
 | MatrixMap, 3 x 3 | 3.0 | - |
 | SphMap | 3.0 | 3.5 |
-| Rubin camera, with a SplineMap | 5.6 | 9.9 |
+| LSSTCam, with a SplineMap | 5.6 | 9.9 |
 | Spitzer IRAC, SIP distortion | 1.9 | 3.0 |
 | Plain TAN projection, rotated | 1.4 | 1.3 |
 
@@ -207,8 +211,8 @@ These are whole transformations from pixels to world coordinates and back, for a
 
 | Image | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rubin camera, with a SplineMap (`lsst2`) | 399 | 68.0 | 5.9 | 1705 | 199 | 8.6 |
-| Rubin camera, with PolyMaps alone (`lsst`) | 183 | 49.1 | 3.8 | 811 | 144 | 5.6 |
+| LSSTCam, with a SplineMap (`lsst2`) | 399 | 68.0 | 5.9 | 1705 | 199 | 8.6 |
+| LSSTCam, with PolyMaps alone (`lsst`) | 183 | 49.1 | 3.8 | 811 | 144 | 5.6 |
 | Spitzer IRAC, SIP distortion (`sip`) | 118 | 45.3 | 2.6 | 312 | 109 | 2.9 |
 | Mosaic camera, SIP distortion (`sip-mosaic`) | 142 | 45.7 | 3.1 | 294 | 108 | 2.7 |
 | KPNO mosaic camera, TNX distortion (`tnx`) | 98.1 | 53.0 | 1.9 | 234 | 179 | 1.3 |
@@ -222,8 +226,8 @@ The gains are larger on the two server processors.
 
 | Image, on an EPYC 9555 | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rubin camera, with a SplineMap (`lsst2`) | 490 | 51.3 | 9.6 | 1890 | 124 | 15.3 |
-| Rubin camera, with PolyMaps alone (`lsst`) | 140 | 34.9 | 4.0 | 472 | 74.7 | 6.3 |
+| LSSTCam, with a SplineMap (`lsst2`) | 490 | 51.3 | 9.6 | 1890 | 124 | 15.3 |
+| LSSTCam, with PolyMaps alone (`lsst`) | 140 | 34.9 | 4.0 | 472 | 74.7 | 6.3 |
 | Spitzer IRAC, SIP distortion (`sip`) | 102 | 33.7 | 3.0 | 185 | 54.4 | 3.4 |
 | Mosaic camera, SIP distortion (`sip-mosaic`) | 118 | 34.1 | 3.5 | 183 | 55.0 | 3.3 |
 | KPNO mosaic camera, TNX distortion (`tnx`) | 98.9 | 58.1 | 1.7 | 236 | 196 | 1.2 |
@@ -235,8 +239,8 @@ The gains are larger on the two server processors.
 
 | Image, on an EPYC 7702P | To world, 9.6.0 | Now | Times faster | To pixels, 9.6.0 | Now | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rubin camera, with a SplineMap (`lsst2`) | 816 | 114 | 7.1 | 3170 | 267 | 11.8 |
-| Rubin camera, with PolyMaps alone (`lsst`) | 290 | 82.1 | 3.5 | 994 | 162 | 6.1 |
+| LSSTCam, with a SplineMap (`lsst2`) | 816 | 114 | 7.1 | 3170 | 267 | 11.8 |
+| LSSTCam, with PolyMaps alone (`lsst`) | 290 | 82.1 | 3.5 | 994 | 162 | 6.1 |
 | Spitzer IRAC, SIP distortion (`sip`) | 206 | 77.6 | 2.6 | 385 | 118 | 3.3 |
 | Mosaic camera, SIP distortion (`sip-mosaic`) | 242 | 79.1 | 3.1 | 381 | 120 | 3.2 |
 | KPNO mosaic camera, TNX distortion (`tnx`) | 195 | 124 | 1.6 | 539 | 488 | 1.1 |
@@ -269,7 +273,7 @@ Two thirds of that is in the projection code, which uses it to recognise angles 
 | Read the header of a Spitzer image with SIP distortion | 6.42 ms | 3.73 ms | 1.8 |
 | Read the header of a mosaic camera with SIP distortion | 4.37 ms | 1.19 ms | 3.6 |
 | Read the header of a plain TAN image | 0.242 ms | 0.253 ms | 0.95 |
-| Read a dump of the Rubin FrameSet with a SplineMap | 1.26 ms | 1.24 ms | 1.03 |
+| Read a dump of the LSSTCam FrameSet with a SplineMap | 1.26 ms | 1.24 ms | 1.03 |
 
 ### What is slower
 
@@ -666,7 +670,7 @@ The two versions were given identical FrameSets, made by 9.6.0 from 177 headers 
   They moved by up to 4.3 arcseconds, or 2 per cent of a pixel.
 
 Changes of this size cannot be seen in any real image.
-A pixel of the Rubin camera is 0.2 arcseconds across, which is more than a thousand million times larger.
+A pixel of LSSTCam is 0.2 arcseconds across, which is more than a thousand million times larger.
 
 ### Consistency between computers
 
