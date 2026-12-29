@@ -1,7 +1,8 @@
 # The SIP replacement inverse misses its 0.01 px target, and misses the image when CRPIX is outside it
 
 Found by `ast_tester/wcsdiff.py` on 2026-12-01; analysed on 2026-12-02 with
-pyast (AST 9.5) and astropy 8.0.
+pyast (AST 9.5) and astropy 8.0.  Fixed on 2026-12-28: see
+[Resolution](#resolution).
 
 ## Symptom
 
@@ -102,5 +103,29 @@ order 7 that is a 14 by 14 grid, 196 samples, for 56 coefficients.
 - Add the CRPIX = 600 case to the C tests: it fails loudly and is the one a
   user would meet first.
 
-The `wcsdiff` expectations file records both rows as `DIFF` with this issue
+The `wcsdiff` expectations file recorded both rows as `DIFF` with this issue
 in the note.
+
+## Resolution
+
+Fixed on 2026-12-28.  `SIPMapping` no longer fits an inverse.  It gives the
+PolyMap an iterative inverse, which finds the position in the image that the
+forward polynomial takes to the given one.  The inverse polynomial in the header
+is still ignored by default, because it is often inaccurate, and is used if
+`SipReplace` is zero.
+
+Round trips inside the image are now within 1.1E-10 px for `sip2.head`.
+`wcsconv/inputs/sip-mosaic.head` was added, with the distortion and reference
+pixel of a real CCD whose CRPIX1 is -3925.  It is also within 1.2E-10 px, and was
+out by up to 0.034 px.  `sip.head` and `sip2.head` are now `AGREE`.
+
+The iteration takes up to a third longer than the fitted polynomial: 0.15 s for a
+million positions, including the projection, rather than 0.11 s.
+
+A header has to hold an inverse polynomial, so `SIPIntWorld` fits one when it
+writes AP/BP.  The fit is now made over the image itself, with a target of 0.01 px,
+and AP/BP are left out if that is not met.
+
+`astPolyTran` still reports half the true RMS residual (point 2 above).  Changing it
+would alter the results of every program that calls it, so it has been left as it
+is.

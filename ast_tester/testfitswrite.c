@@ -297,8 +297,8 @@ static int test_sip( void ) {
    astEnd;
 
 /* Polynomials with no linear terms, whose inverse is undefined at the
-   reference point, so that the CRPIX values cannot be found. The second is
-   read from a header in which the coefficients cancel the linear terms. */
+   reference point. The second is read from a header in which the coefficients
+   cancel the linear terms. */
    astBegin;
    fs = tan_frameset();
    fs2 = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
@@ -307,13 +307,13 @@ static int test_sip( void ) {
    fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
    astPutFits( fc, "NAXIS1  = 100", 0 );
    astPutFits( fc, "NAXIS2  = 200", 0 );
-   nfail += check_write( "a polynomial with no linear terms", fc, fs2, 0 );
+   nfail += check_write( "a polynomial with no linear terms", fc, fs2, 1 );
 
    fs2 = read_cards( cards );
    fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
    astPutFits( fc, "NAXIS1  = 100", 0 );
    astPutFits( fc, "NAXIS2  = 200", 0 );
-   nfail += check_write( "a SIP header with no linear terms", fc, fs2, 0 );
+   nfail += check_write( "a SIP header with no linear terms", fc, fs2, 1 );
    astEnd;
 
 /* A polynomial with linear terms so large that the others are lost when

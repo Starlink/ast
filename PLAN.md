@@ -266,7 +266,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
   It covers a compound Mapping with an Ident, axes that could only be written as look-up tables where a world axis depends on two pixel axes or the Mapping has no inverse, and polynomial distortion beside axes that share a pixel axis.
-  It covers polynomial distortion that has no linear terms, so that the reference pixel cannot be found, or has linear terms so large that the others are lost.
+  It covers polynomial distortion that has no linear terms, or has linear terms so large that the others are lost.
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
@@ -274,8 +274,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   The expected positions are worked out in the test from the definition of the SIP polynomials, which are corrections that are added to the pixel offsets, and from the equations of the TAN projection.
   It covers every combination of the quadratic terms that depend on one axis (A_2_0, A_0_2, B_2_0 and B_0_2), in a primary and in an alternate axis description, and again after the header has been written by astWrite and read back.
   It covers cross terms, terms that are linear in the other axis, and headers that have coefficients for only one of the two axes.
+  It checks that the inverse is accurate wherever the reference pixel is, and that a header which is read and written again has the same reference pixel and gives the same positions.
   It covers every combination of AP_2_0, AP_0_2, BP_2_0 and BP_0_2, used as they are supplied, with and without coefficients for the forward direction, which must be undefined if there are none.
-  It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead fits the forward transformation.
+  It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead finds the forward transformation by iteration.
   It checks that a header written by astWrite has both A_ORDER and B_ORDER if either axis has coefficients, and the same for AP_ORDER and BP_ORDER.
   The values must be at least 2, must allow for the coefficients of every axis description, and must replace those of an old header.
 - testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.

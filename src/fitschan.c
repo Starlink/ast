@@ -1960,6 +1960,15 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        the native pole. Include PVi_1 in the default value of LONPOLE. Do
 *        not add 180 degrees to the longitude of the native pole if the
 *        fiducial point is the native south pole and is at a celestial pole.
+*     28-DEC-2026 (TIMJ):
+*        - SIPMapping: find the inverse of a SIP distortion by iteration. It
+*        was fitted to the forward transformation, over a region that did not
+*        always include the image.
+*        - SIPIntWorld: find the reference pixel from the exact inverse of the
+*        distortion, so that it does not change when a header is read and then
+*        written. Fit inverse polynomials to write to the header if the
+*        PolyMap finds its inverse by iteration. Allow a PolyMap that has no
+*        linear terms.
 *class--
 */
 
@@ -2613,7 +2622,7 @@ static AstMapping *MakeColumnMap( AstFitsTable *, const char *, int, int, const 
 static AstMapping *NonLinSpecWcs( AstFitsChan *, char *, FitsStore *, int, char, AstSpecFrame *, const char *, const char *, int * );
 static AstMapping *OtherAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *SIPIntWorld( AstMapping *, double, int, int, char, FitsStore *, double *, int[2], double[2], double[4], const char *, const char *, int * );
-static AstMapping *SIPMapping( AstFitsChan *, double *, FitsStore *, char, int, const char *, const char *, int * );
+static AstMapping *SIPMapping( AstFitsChan *, FitsStore *, char, int, const char *, const char *, int * );
 static AstMapping *SpectralAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *TabMapping( AstFitsChan *, FitsStore *, char, int **, const char *, const char *, int *);
 static AstMapping *WcsCelestial( AstFitsChan *, FitsStore *, char, AstFrame **, AstFrame *, double *, double *, AstSkyFrame **, AstMapping **, int *, const char *, const char *, int * );
@@ -10890,7 +10899,6 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    char dist[ 4 ];           /* Distortion code extracted from CTYPE */
    char msgbuf[ 250 ];       /* Buffer for warning message */
    char type[ 5 ];           /* Axis type extracted from CTYPE */
-   double *dim;              /* Array holding array dimensions */
    int found_axes[ 2 ];      /* Index of axes with the distortion code */
    int i;                    /* FITS axis index */
    int nc;                   /* No. of characters in CTYPE without "-SIP" */
@@ -10906,16 +10914,6 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 /* Check the global status. */
    if ( !astOK ) return;
 
-/* Allocate memory to hold the image dimensions. */
-   dim = (double *) astMalloc( sizeof(double)*naxes );
-   if( dim ){
-
-/* Note the image dimensions, if known. If not, store AST__BAD values. */
-      for( i = 0; i < naxes; i++ ){
-         if( !astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
-                           dim + i ) ) dim[ i ] = AST__BAD;
-      }
-
 /* First check each known distortion type... */
 
 /* "-SIP": Spitzer (http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf)
@@ -10926,55 +10924,55 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    terminate the ctype string in order to exclude the distortion code (this
    is so that later functions do not need to allow for the possibility of a
    distortion code being present in the CTYPE value). */
-      ctype = GetItemC( &(store->ctype), 0, 0, s, NULL, method, class, status );
-      if( ctype && naxes > 1 ){
-         nc = astChrLen( ctype ) - 4;
-         if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-            ctype[ nc ] = 0;
-            ctype = GetItemC( &(store->ctype), 1, 0, s, NULL, method, class, status );
-            if( ctype ) {
-               nc = astChrLen( ctype ) - 4;
-               if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-                  ctype[ nc ] = 0;
+   ctype = GetItemC( &(store->ctype), 0, 0, s, NULL, method, class, status );
+   if( ctype && naxes > 1 ){
+      nc = astChrLen( ctype ) - 4;
+      if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+         ctype[ nc ] = 0;
+         ctype = GetItemC( &(store->ctype), 1, 0, s, NULL, method, class, status );
+         if( ctype ) {
+            nc = astChrLen( ctype ) - 4;
+            if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+               ctype[ nc ] = 0;
 
 /* Create a Mapping describing the distortion (other axes are passed
    unchanged by this Mapping), and add it in series with the returned map2
    (Spitzer distortion is applied to the translated pixel coordinates). */
-                  tmap1 = SIPMapping( this, dim, store, s, naxes, method, class, status );
-                  if( ! *map2 ) {
-                     *map2 = tmap1;
-                  } else {
-                     tmap2 = (AstMapping *) astCmpMap( *map2, tmap1, 1, "", status );
-                     *map2 = astAnnul( *map2 );
-                     tmap1 = astAnnul( tmap1 );
-                     *map2 = tmap2;
-                  }
+               tmap1 = SIPMapping( this, store, s, naxes, method, class, status );
+               if( ! *map2 ) {
+                  *map2 = tmap1;
+               } else {
+                  tmap2 = (AstMapping *) astCmpMap( *map2, tmap1, 1, "", status );
+                  *map2 = astAnnul( *map2 );
+                  tmap1 = astAnnul( tmap1 );
+                  *map2 = tmap2;
                }
             }
          }
       }
+   }
 
 /* Check that the "-SIP" code is not included in any axes other than axes
    0 and 1. Issue a warning if it is, and remove it. */
-      warned = 0;
-      for( i = 2; i < naxes; i++ ){
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype ){
-            nc = astChrLen( ctype ) - 4;
-            if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-               if( !warned ){
-                  warned = 1;
-                  snprintf( msgbuf, sizeof( msgbuf ),
-                            "The \"-SIP\" distortion code can only be "
-                            "used on axes 1 and 2, but was found in keyword "
-                            "%s (='%s'). The distortion will be ignored.",
-                            FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype );
-                  Warn( this, "distortion", msgbuf, method, class, status );
-               }
-               ctype[ nc ] = 0;
+   warned = 0;
+   for( i = 2; i < naxes; i++ ){
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype ){
+         nc = astChrLen( ctype ) - 4;
+         if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+            if( !warned ){
+               warned = 1;
+               snprintf( msgbuf, sizeof( msgbuf ),
+                         "The \"-SIP\" distortion code can only be "
+                         "used on axes 1 and 2, but was found in keyword "
+                         "%s (='%s'). The distortion will be ignored.",
+                         FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype );
+               Warn( this, "distortion", msgbuf, method, class, status );
             }
+            ctype[ nc ] = 0;
          }
       }
+   }
 
 /* "-ZPX": IRAF (http://iraf.noao.edu/projects/ccdmosaic/zpx.html)
    ============= */
@@ -10990,40 +10988,40 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    ctype strings in order to exclude the distortion code (this is so that
    later functions do not need to allow for the possibility of a distortion
    code  being present in the CTYPE value)*/
-      nfound = 0;
-      for( i = 0; i < naxes; i++ ){
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype && 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
-            if( !strcmp( "ZPX", dist ) ){
-               if( nfound < 2 ) found_axes[ nfound ] = i;
-               nfound++;
-               ctype[ 8 ] = 0;
-            }
+   nfound = 0;
+   for( i = 0; i < naxes; i++ ){
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype && 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
+         if( !strcmp( "ZPX", dist ) ){
+            if( nfound < 2 ) found_axes[ nfound ] = i;
+            nfound++;
+            ctype[ 8 ] = 0;
          }
       }
+   }
 
 /* Issue a warning if more than two ZPX axes were found. */
-      if( nfound > 2 ) {
-         Warn( this, "distortion", "More than two axes were found "
-               "with the \"-ZPX\" projection code. A ZPN projection "
-               "will be used instead.", method, class, status );
+   if( nfound > 2 ) {
+      Warn( this, "distortion", "More than two axes were found "
+            "with the \"-ZPX\" projection code. A ZPN projection "
+            "will be used instead.", method, class, status );
 
 /* Otherwise, create a Mapping describing the distortion (other axes are passed
    unchanged by this Mapping), and add it in series with the returned map4
    (ZPX distortion is applied to the translated, rotated, scaled IWC
    coordinates). */
-      } else if( nfound == 2 ){
-         tmap1 = ZPXMapping( this, store, s, naxes,  found_axes, method,
-                             class, status );
-         if( ! *map4 ) {
-            *map4 = tmap1;
-         } else {
-            tmap2 = (AstMapping *) astCmpMap( *map4, tmap1, 1, "", status );
-            *map4 = astAnnul( *map4 );
-            tmap1 = astAnnul( tmap1 );
-            *map4 = tmap2;
-         }
+   } else if( nfound == 2 ){
+      tmap1 = ZPXMapping( this, store, s, naxes,  found_axes, method,
+                          class, status );
+      if( ! *map4 ) {
+         *map4 = tmap1;
+      } else {
+         tmap2 = (AstMapping *) astCmpMap( *map4, tmap1, 1, "", status );
+         *map4 = astAnnul( *map4 );
+         tmap1 = astAnnul( tmap1 );
+         *map4 = tmap2;
       }
+   }
 
 /* (There are currently no other supported distortion codes.) */
 
@@ -11033,43 +11031,39 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    =================================================================== */
 
 /* Indicate that we have not yet issued a warning. */
-      warned = 0;
+   warned = 0;
 
 /* Do each IWC axis. */
-      for( i = 0; i < naxes; i++ ){
+   for( i = 0; i < naxes; i++ ){
 
 /* Get the CTYPE value for this axis. */
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype ) {
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype ) {
 
 /* See if has the "4-3-3" form described in FITS-WCS paper IV. */
-            if( 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
+         if( 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
 
 /* Add an ASTWARN card to the FitsChan. Only issue one warning (this avoids
    multiple warnings about the same distortion code in multiple CTYPE values). */
-               if( !warned ){
-                  warned = 1;
-                  snprintf( msgbuf, sizeof( msgbuf ),
-                            "The header contains CTYPE values (e.g. "
-                            "%s = '%s') which "
-                            "include a distortion code \"-%s\". AST "
-                            "currently ignores this distortion. The code "
-                            "has been removed from the CTYPE values.",
-                            FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype, dist );
-                  Warn( this, "distortion", msgbuf, method, class, status );
-               }
+            if( !warned ){
+               warned = 1;
+               snprintf( msgbuf, sizeof( msgbuf ),
+                         "The header contains CTYPE values (e.g. "
+                         "%s = '%s') which "
+                         "include a distortion code \"-%s\". AST "
+                         "currently ignores this distortion. The code "
+                         "has been removed from the CTYPE values.",
+                         FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype, dist );
+               Warn( this, "distortion", msgbuf, method, class, status );
+            }
 
 /* Terminate the CTYPE value in the FitsStore in order to exclude the distortion
    code. This means that later functions will not need to take account of
    distortion codes. */
-               ctype[ 8 ] = 0;
-            }
+            ctype[ 8 ] = 0;
          }
       }
    }
-
-/* Free resources. */
-   dim = astFree( dim );
 }
 
 static void DSBSetUp( AstFitsChan *this, FitsStore *store,
@@ -31501,19 +31495,24 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    AstMapping *tmap2;
    AstMapping *tmap1;
    AstPermMap *pm;
+   AstPolyMap *poly[ 2 ];
    AstPolyMap *polymap;
    char buf[30];
    const char *cval;
    double ****item;
    double *coeffs;
+   double *lb;
    double *pc;
+   double *ub;
    double fit[ 6 ];
    double iwcxin;
    double iwcyin;
    double lbnd[ 2 ];
+   double lbnd_in[ 2 ];
    double scales[ 2 ];
    double shift[ 2 ];
    double ubnd[ 2 ];
+   double ubnd_in[ 2 ];
    double upx[ 11 ];
    double upy[ 11 ];
    double uscale;
@@ -31541,6 +31540,7 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    int imap_pm;
    int iout;
    int ioutrem;
+   int is_a;
    int isamp;
    int ix;
    int iy;
@@ -31719,8 +31719,11 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
       unit coefficient for the linear term of the corresponding input),
    3) a MatrixMap that applies any axis scaling.
    If the analysis is successful, combine the Shiftmap with the current
-   lower mapping and the matrixmap with the current upper mnapping. */
-               if( ok && AnalysePoly( polymap, &map1, &map2, &map3, status ) ){
+   lower mapping and the matrixmap with the current upper mnapping. The
+   analysis is of the PolyMap before it was inverted, if it has been, so it
+   cannot be used in that case. */
+               if( ok && !astGetInvert( polymap ) &&
+                   AnalysePoly( polymap, &map1, &map2, &map3, status ) ){
                   tmap = (AstMapping *) astCmpMap( map_lower, map1, 1, " ", status );
                   map_lower = astAnnul( map_lower );
                   map1 = astAnnul( map1 );
@@ -31762,9 +31765,10 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   astTran2( map_lower, 11, upx, upy, 1, uwx, uwy );
                   astTran2( (AstMapping *) polymap, 11, uwx, uwy, 1, upx, upy );
 
-/* Form the bounding box of the transformed image corners. Give up if any
-   of them could not be transformed, since the upper Mapping cannot then be
-   tested over the region in which it is used. */
+/* Form the bounding box of the transformed image corners, and the box that the
+   image covers in the input space of the PolyMap. Give up if any of them could
+   not be transformed, since the upper Mapping cannot then be tested over the
+   region in which it is used. */
                   for( isamp = 0; isamp < 9 && ok; isamp++ ) {
                      if( upx[ isamp ] == AST__BAD ||
                          upy[ isamp ] == AST__BAD ) {
@@ -31773,8 +31777,14 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                      } else if( isamp == 0 ) {
                         lbnd[ 0 ] = ubnd[ 0 ] = upx[ 0 ];
                         lbnd[ 1 ] = ubnd[ 1 ] = upy[ 0 ];
+                        lbnd_in[ 0 ] = ubnd_in[ 0 ] = uwx[ 0 ];
+                        lbnd_in[ 1 ] = ubnd_in[ 1 ] = uwy[ 0 ];
 
                      } else {
+                        lbnd_in[ 0 ] = astMIN( lbnd_in[ 0 ], uwx[ isamp ] );
+                        ubnd_in[ 0 ] = astMAX( ubnd_in[ 0 ], uwx[ isamp ] );
+                        lbnd_in[ 1 ] = astMIN( lbnd_in[ 1 ], uwy[ isamp ] );
+                        ubnd_in[ 1 ] = astMAX( ubnd_in[ 1 ], uwy[ isamp ] );
                         if( upx[ isamp ] < lbnd[ 0 ] ) lbnd[ 0 ] = upx[ isamp ];
                         if( upx[ isamp ] > ubnd[ 0 ] ) ubnd[ 0 ] = upx[ isamp ];
                         if( upy[ isamp ] < lbnd[ 1 ] ) lbnd[ 1 ] = upy[ isamp ];
@@ -31868,17 +31878,42 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   ok = 0;
                }
 
-/* If the above tests were passed, transform the origin of IWC (the total map
-   output space) into grid coords. This gives CRPIX. */
+/* If the above tests were passed, transform the origin of the PolyMap input
+   space into grid coords. This gives CRPIX, since the inputs of the polynomials
+   in a SIP header are offsets from the reference pixel. Do not use the inverse
+   of the PolyMap to find the position at which IWC is zero, since the two
+   transformations of a PolyMap may not be exact inverses of each other. */
                if( ok ) {
                   iwcxin = 0.0;
                   iwcyin = 0.0;
-                  astTran2( smap, 1, &iwcxin, &iwcyin, 0, crpix, crpix + 1 );
+                  astTran2( map_lower, 1, &iwcxin, &iwcyin, 0, crpix, crpix + 1 );
 
-/* The inverse transformation may be undefined at the IWC origin, in which
-   case there is no reference pixel and so the SIP conventions cannot be
-   used to describe the celestial axes. */
+/* The inverse transformation may be undefined, in which case there is no
+   reference pixel and so the SIP conventions cannot be used to describe the
+   celestial axes. */
                   if( crpix[ 0 ] == AST__BAD || crpix[ 1 ] == AST__BAD ) ok = 0;
+               }
+
+/* The header should have polynomials for both directions, since some software
+   needs those for the inverse. A PolyMap has no coefficients for a
+   transformation that it finds by iteration, so fit polynomials to it, over the
+   area of the image. The inverse can be left out of the header if there is no
+   fit to it that is good enough, but the forward transformation cannot. */
+               poly[ 0 ] = NULL;
+               poly[ 1 ] = NULL;
+               for( fwd = 1; fwd >= 0 && ok; fwd-- ) {
+                  astPolyCoeffs( polymap, fwd, 0, NULL, &ncoeff );
+                  if( ncoeff > 0 ) {
+                     poly[ fwd ] = astClone( polymap );
+                  } else {
+                     lb = fwd ? lbnd : lbnd_in;
+                     ub = fwd ? ubnd : ubnd_in;
+                     if( lb[ 0 ] < ub[ 0 ] && lb[ 1 ] < ub[ 1 ] ) {
+                        poly[ fwd ] = astPolyTran( polymap, fwd, 0.0001, 0.01,
+                                                   7, lb, ub );
+                     }
+                     if( fwd && !poly[ 1 ] ) ok = 0;
+                  }
                }
 
 /* If a reference pixel was found... */
@@ -31896,12 +31931,11 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    transformation of the PolyMap in the FitsStore. Note, the axis indices
    returned by astPolyCoeffs are 1-based. */
                   for( fwd = 1; fwd >= 0; fwd-- ) {
-                     if( ( fwd && astGetTranForward( polymap ) ) ||
-                         ( !fwd && astGetTranInverse( polymap ) ) ) {
-                        astPolyCoeffs( polymap, fwd, 0, NULL, &ncoeff );
+                     if( poly[ fwd ] ) {
+                        astPolyCoeffs( poly[ fwd ], fwd, 0, NULL, &ncoeff );
                         coeffs = astMalloc( 4*ncoeff*sizeof(*coeffs) );
                         if( astOK ) {
-                           astPolyCoeffs( polymap, fwd, 4*ncoeff, coeffs, &ncoeff );
+                           astPolyCoeffs( poly[ fwd ], fwd, 4*ncoeff, coeffs, &ncoeff );
 
 /* Find the maximum used power on each input axis. */
                            aimax = 0;
@@ -31951,38 +31985,40 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                               }
                            }
 
-/* Over-write the bad values with real values for the powers that are
-   actually used. Reduce the coefficients of the linear terms by 1.0
-   since the SIP distortion is an additive correction, rather than a direct
-   transformation. */
+/* The SIP distortion is an additive correction, rather than a direct
+   transformation, so the coefficient of the linear term for the axis that is
+   being corrected is 1.0 less than the PolyMap coefficient. It is -1.0 if the
+   PolyMap has no such term. */
+                           SetItem( fwd ? &(store->asip) : &(store->apsip), 1, 0,
+                                    s, -1.0, status );
+                           SetItem( fwd ? &(store->bsip) : &(store->bpsip), 0, 1,
+                                    s, -1.0, status );
+
+/* Over-write these values with real values for the powers that are
+   actually used. */
                            pc = coeffs;
                            for( icoeff = 0; icoeff < ncoeff; icoeff++ ) {
                               if( inaxes[ 0 ] < inaxes [ 1 ] ) {
-                                 if( pc[ 1 ] == 1 ) {
-                                    item = fwd ? &(store->asip) : &(store->apsip);
-                                 } else {
-                                    item = fwd ? &(store->bsip) : &(store->bpsip);
-                                 }
+                                 is_a = ( pc[ 1 ] == 1 );
                                  i = (int) round( pc[ 2 ] );
                                  jm = (int) round( pc[ 3 ] );
                               } else {
-                                 if( pc[ 1 ] == 1 ) {
-                                    item = fwd ? &(store->bsip) : &(store->bpsip);
-                                 } else {
-                                    item = fwd ? &(store->asip) : &(store->apsip);
-                                 }
+                                 is_a = ( pc[ 1 ] != 1 );
                                  i = (int) round( pc[ 3 ] );
                                  jm = (int) round( pc[ 2 ] );
                               }
+                              if( is_a ) {
+                                 item = fwd ? &(store->asip) : &(store->apsip);
+                              } else {
+                                 item = fwd ? &(store->bsip) : &(store->bpsip);
+                              }
 
                               val = pc[ 0 ];
-                              if( ( pc[ 1 ] == 1 && i == 1 && jm == 0 ) ||
-                                  ( pc[ 1 ] == 2 && i == 0 && jm == 1 ) ){
+                              if( val != AST__BAD && i == is_a && jm == !is_a ) {
                                  val -= 1.0;
                               }
-                              if( val != 0.0 && val != AST__BAD ) {
-                                 SetItem( item, i, jm, s, val, status );
-                              }
+                              SetItem( item, i, jm, s,
+                                       val != 0.0 ? val : AST__BAD, status );
                               pc += 4;
                            }
                         }
@@ -32081,6 +32117,8 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   outperm2 = astFree( outperm2 );
                }
 
+               if( poly[ 0 ] ) poly[ 0 ] = astAnnul( poly[ 0 ] );
+               if( poly[ 1 ] ) poly[ 1 ] = astAnnul( poly[ 1 ] );
                inax2 = astFree( inax2 );
                outrem = astFree( outrem );
                if( tmap2 ) tmap2 = astAnnul( tmap2 );
@@ -32107,8 +32145,8 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    return result;
 }
 
-static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store,
-                               char s, int naxes, const char *method,
+static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
+                               int naxes, const char *method,
                                const char *class, int *status ){
 /*
 *  Name:
@@ -32121,8 +32159,8 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 *     Private function.
 
 *  Synopsis:
-*     AstMapping *SIPMapping( AstFitsChan *this, double *dim, FitsStore *store,
-*                             char s, int naxes, const char *method,
+*     AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
+*                             int naxes, const char *method,
 *                             const char *class, int *status )
 
 *  Class Membership:
@@ -32142,9 +32180,6 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 *  Parameters:
 *     this
 *        The FitsChan.
-*     dim
-*        The dimensions of the array in pixels. AST__BAD is stored for
-*        each value if dimensions are not known.
 *     store
 *        A structure containing information about the requested axis
 *        descriptions derived from a FITS header.
@@ -32170,14 +32205,11 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 /* Local Variables: */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
    AstPolyMap *pmap;         /* PolyMap describing the distortion */
-   AstPolyMap *pmap2;        /* New PolyMap describing the distortion */
    double ****item;          /* Address of FitsStore item to use */
    double *c;                /* Pointer to start of coefficient description */
    double *coeff_f;          /* Array of coeffs. for forward transformation */
    double *coeff_i;          /* Array of coeffs. for inverse transformation */
    double cof;               /* Coefficient value */
-   double lbnd[ 2 ];         /* Lower bounds of fitted region */
-   double ubnd[ 2 ];         /* Upper bounds of fitted region */
    int def;                  /* Is transformation defined? */
    int iin;                  /* Input (u or v) index */
    int iout;                 /* Output (U or V) index */
@@ -32363,32 +32395,30 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    if( ncoeff_f == 0 && ncoeff_i == 0 ){
       ret = (AstMapping *) astUnitMap( naxes, "", status );
 
-/* Otherwise, create a PolyMap to describe axes 0 and 1. */
+/* Otherwise, create a PolyMap to describe axes 0 and 1. The inverse
+   transformations supplied within SIP headers are often inaccurate, so ignore
+   them unless this has been disabled using attribute SipReplace. The inverse
+   is then found from the forward transformation by iteration. */
    } else {
-      pmap = astPolyMap( 2, 2, ncoeff_f, coeff_f, ncoeff_i, coeff_i, "", status );
+      if( ncoeff_f > 0 ) {
+         if( astGetSipReplace( this ) ) ncoeff_i = 0;
+         pmap = astPolyMap( 2, 2, ncoeff_f, coeff_f, ncoeff_i, coeff_i, "",
+                            status );
 
-/* The inverse transformations supplied within SIP headers are often
-   inaccurate. So replace any existing inverse by sampling the supplied
-   transformation, and fitting a polynomial to the sampled positions. If
-   the fit fails to reach 0.01 pixel accuracy, forget it and rely on the
-   (slower) iterative inverse provided by the PolyMap class. Do the fit
-   over an area three times the size of the image to provide accurate
-   values outside the image. Only do this if it has not been disabled
-   using attribute SipReplace. */
-      if( astGetSipReplace( this ) ) {
-         lbnd[ 0 ] = ( dim[ 0 ] != AST__BAD ) ? -dim[ 0 ] : -1000.0;
-         lbnd[ 1 ] = ( dim[ 1 ] != AST__BAD ) ? -dim[ 1 ] : -1000.0;
-         ubnd[ 0 ] = ( dim[ 0 ] != AST__BAD ) ? 2*dim[ 0 ] : 2000.0;
-         ubnd[ 1 ] = ( dim[ 1 ] != AST__BAD ) ? 2*dim[ 1 ] : 2000.0;
-         pmap2 = astPolyTran( pmap, (ncoeff_f == 0), 0.0001, 0.01, 7, lbnd,
-                              ubnd );
-         if( pmap2 ) {
-            (void) astAnnul( pmap );
-            pmap = pmap2;
-         } else {
-            astSet( pmap, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
-                    status );
-         }
+/* If the header has only the inverse transformation, create a PolyMap in which
+   it is the forward transformation, if the other one is to be found by
+   iteration. Then invert the PolyMap. */
+      } else if( astGetSipReplace( this ) ) {
+         pmap = astPolyMap( 2, 2, ncoeff_i, coeff_i, 0, NULL, "", status );
+         astInvert( pmap );
+         ncoeff_i = 0;
+      } else {
+         pmap = astPolyMap( 2, 2, 0, NULL, ncoeff_i, coeff_i, "", status );
+      }
+
+      if( ncoeff_i == 0 ) {
+         astSet( pmap, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
+                 status );
       }
 
 /* Add the above Mapping in parallel with a UnitMap which passes any
@@ -41016,6 +41046,8 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    AstMapping   *map0;       /* Pointer to a Mapping */
    AstMapping   *map1;       /* Pointer to a Mapping */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
+   double dim;               /* Image dimension */
+   int i;                    /* FITS axis index */
 
 /* Initialise the pointer to the returned Mapping. */
    ret = NULL;
@@ -41023,7 +41055,15 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
 /* Check the global status. */
    if ( !astOK ) return ret;
 
-/* First of all, check the CTYPE keywords to see if they contain any known
+/* Warnings are added to the FitsChan in front of the current card. Search for
+   the image dimensions, so that the current card is usually one of them and the
+   warnings do not follow the END card. */
+   for( i = 0; i < naxes; i++ ) {
+      (void) astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
+                          &dim );
+   }
+
+/* Check the CTYPE keywords to see if they contain any known
    distortion codes (following the syntax described in FITS-WCS paper IV).
    If so, Mappings are returned which represents the distortions to be
    applied at each point in the chain of Mappings produced by this function.
@@ -46117,12 +46157,13 @@ f     AST_READ
 *     http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf
 *     for more information about SIP headers. If SipReplace is non-zero,
 *     then any SIP keywords describing the inverse transformation (i.e. from
-*     WCS to pixel coordinates) are ignored. Instead a new inverse
-*     transformation is found by performing a fit to the forward
-*     transformation. The SipReplace attribute can be set to zero to prevent
-*     this happening. If SipReplace is zero, any SIP keywords describing the
-*     inverse transformation are used as supplied, rather than being
-*     replaced using a new fit. The default value is 1.
+*     WCS to pixel coordinates) are ignored, since they are often inaccurate.
+*     Instead, the inverse of the forward transformation is found by
+*     iteration. If the header describes only the inverse transformation, the
+*     forward transformation is found from it in the same way. The SipReplace
+*     attribute can be set to zero to prevent this happening. If SipReplace is
+*     zero, any SIP keywords describing the inverse transformation are used as
+*     supplied. The default value is 1.
 
 *  Applicability:
 *     FitsChan
