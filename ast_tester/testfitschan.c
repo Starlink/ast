@@ -3497,6 +3497,184 @@ static void testequator( int errbase, int *status ) {
    }
 }
 
+/* The VELREF keyword of an AIPS header gives the standard of rest of a spectral
+   axis, and whether a velocity follows the radio or the optical definition.
+   Check that it is used, with the same precedence as in WCSLIB (SPECSYS, then
+   VELREF, and then a standard of rest in CTYPE), and that a header written in an
+   AIPS encoding has the VELREF value that other software needs. */
+static void testvelref( int errbase, int *status ) {
+   enum { ABSENT = -99 };
+   static const struct {
+      const char *ctype;          /* CTYPE3 value */
+      int velref;                 /* VELREF value, or ABSENT */
+      const char *specsys;        /* SPECSYS value, or NULL */
+      const char *system;         /* Expected System, NULL if not spectral */
+      const char *sor;            /* Expected StdOfRest, NULL if not set */
+      int written;                /* VELREF in an AIPS header, zero if there is
+                                     no such header */
+   } cases[] = {
+      { "FREQ", ABSENT, NULL, "FREQ", NULL, 0 },
+      { "FREQ", 0, NULL, "FREQ", NULL, 0 },
+      { "FREQ", 1, NULL, "FREQ", "LSRK", 1 },
+      { "FREQ", 257, NULL, "FREQ", "LSRK", 1 },
+      { "FREQ", 2, NULL, "FREQ", "Barycentric", 2 },
+      { "FREQ", 3, NULL, "FREQ", "Topocentric", 0 },
+      { "FREQ", 4, NULL, "FREQ", "LSRD", 4 },
+      { "FREQ", 5, NULL, "FREQ", "Geocentric", 5 },
+      { "FREQ", 6, NULL, "FREQ", "Source", 0 },
+      { "FREQ", 7, NULL, "FREQ", "Galactic", 0 },
+      { "FREQ-HEL", 1, NULL, "FREQ", "LSRK", 1 },
+      { "FREQ-HEL", 0, NULL, "FREQ", "Barycentric", 2 },
+      { "FREQ", 1, "BARYCENT", "FREQ", "Barycentric", 2 },
+      { "FREQ", 1, " ", "FREQ", "LSRK", 1 },
+      { "FREQ-LSR", ABSENT, "BARYCENT", "FREQ", "Barycentric", 2 },
+      { "VELO", ABSENT, NULL, "VELO", NULL, 0 },
+      { "VELO", 256, NULL, "VELO", NULL, 0 },
+      { "VELO", 1, NULL, "VOPT", "LSRK", 1 },
+      { "VELO", 257, NULL, "VRAD", "LSRK", 257 },
+      { "VELO", 257, "LSRK", "VRAD", "LSRK", 257 },
+      { "VELO-HEL", 2, NULL, "VOPT", "Barycentric", 2 },
+      { "VELO-HEL", 0, NULL, "VOPT", "Barycentric", 2 },
+      { "VELO-HEL", 258, NULL, "VRAD", "Barycentric", 258 },
+      { "VELO-HEL", 256, NULL, "VRAD", "Barycentric", 258 },
+      { "VELO-LSR", ABSENT, NULL, "VRAD", "LSRK", 257 },
+      { "FELO", ABSENT, NULL, "VOPT", NULL, 0 },
+      { "FELO", 2, NULL, "VOPT", "Barycentric", 2 },
+      { "FELO", 257, NULL, "VOPT", "LSRK", 1 },
+      { "FELO-HEL", ABSENT, NULL, "VOPT", "Barycentric", 2 },
+
+/* Values that are not defined are ignored. */
+      { "FREQ", 8, NULL, "FREQ", NULL, 0 },
+      { "FREQ", -1, "LSRK", "FREQ", "LSRK", 1 },
+      { "VELO-HEL", 514, NULL, "VRAD", "Barycentric", 258 },
+
+/* Other types of axis are not affected. */
+      { "VRAD", 1, NULL, "VRAD", NULL, 0 },
+      { "WAVE", 1, NULL, "WAVE", NULL, 0 },
+      { "STOKES", 1, NULL, NULL, NULL, 0 } };
+   static const char *const encs[] = { "FITS-AIPS", "FITS-AIPS++" };
+   AstFitsChan *fc;
+   AstFrameSet *fs, *fs2;
+   const char *sor, *system;
+   char text[ 80 ];
+   double a[ 3 ], b[ 3 ];
+   const double pix[ 3 ] = { 20.0, 30.0, 40.0 };
+   int freq, i, j, velref;
+
+   for( i = 0; astOK && i < (int) ( sizeof( cases )/sizeof( *cases ) ); i++ ) {
+      astBegin;
+      snprintf( text, sizeof( text ), "%s, VELREF %d, SPECSYS %s",
+                cases[ i ].ctype, cases[ i ].velref,
+                cases[ i ].specsys ? cases[ i ].specsys : "absent" );
+      freq = !strncmp( cases[ i ].ctype, "FREQ", 4 );
+      fc = astFitsChan( NULL, NULL, " " );
+      astPutFits( fc, "CTYPE1  = 'RA---SIN'", 0 );
+      astPutFits( fc, "CTYPE2  = 'DEC--SIN'", 0 );
+      astSetFitsS( fc, "CTYPE3", cases[ i ].ctype, NULL, 0 );
+      astPutFits( fc, "CRVAL1  = 267.25", 0 );
+      astPutFits( fc, "CRVAL2  = 70.125", 0 );
+      astSetFitsF( fc, "CRVAL3", freq ? 1.42033693682E9 :
+                       !strcmp( cases[ i ].ctype, "WAVE" ) ? 0.21 : 1.5E6,
+                   NULL, 0 );
+      astPutFits( fc, "CRPIX1  = 50.0", 0 );
+      astPutFits( fc, "CRPIX2  = 60.0", 0 );
+      astPutFits( fc, "CRPIX3  = 1.0", 0 );
+      astPutFits( fc, "CDELT1  = -8.0E-4", 0 );
+      astPutFits( fc, "CDELT2  = 8.0E-4", 0 );
+      astSetFitsF( fc, "CDELT3", freq ? 2.44140625E4 :
+                       !strcmp( cases[ i ].ctype, "WAVE" ) ? 1.0E-5 : 5.0E3,
+                   NULL, 0 );
+      astPutFits( fc, "CROTA2  = 0.0", 0 );
+      astPutFits( fc, "RESTFREQ= 1.420405752E9", 0 );
+      astPutFits( fc, "EPOCH   = 2000.0", 0 );
+      if( cases[ i ].velref != ABSENT ) {
+         astSetFitsI( fc, "VELREF", cases[ i ].velref, NULL, 0 );
+      }
+      if( cases[ i ].specsys ) {
+         astSetFitsS( fc, "SPECSYS", cases[ i ].specsys, NULL, 0 );
+      }
+      astClear( fc, "Card" );
+      fs = astRead( fc );
+
+/* Check the properties of the spectral axis. */
+      if( !fs ) {
+         printf( "%s\n", text );
+         stopit( errbase, "AIPS header not read", status );
+      } else if( !cases[ i ].system ) {
+         if( astHasAttribute( fs, "StdOfRest(3)" ) ) {
+            printf( "%s\n", text );
+            stopit( errbase + 1, "axis should not be spectral", status );
+         }
+      } else if( !astHasAttribute( fs, "StdOfRest(3)" ) ) {
+         printf( "%s\n", text );
+         stopit( errbase + 2, "axis should be spectral", status );
+      } else {
+         system = astGetC( fs, "System(3)" );
+         sor = astTest( fs, "StdOfRest(3)" ) ? astGetC( fs, "StdOfRest(3)" )
+                                             : NULL;
+         if( strcmp( system, cases[ i ].system ) || !sor != !cases[ i ].sor ||
+             ( sor && strcmp( sor, cases[ i ].sor ) ) ) {
+            printf( "%s: read as %s, %s, not %s, %s\n", text, system,
+                    sor ? sor : "not set", cases[ i ].system,
+                    cases[ i ].sor ? cases[ i ].sor : "not set" );
+            stopit( errbase + 3, "wrong system or standard of rest", status );
+         }
+
+/* Write the axis in the encodings that use VELREF, over a header that already
+   has another value for it. */
+         astTranN( fs, 1, 3, 1, pix, 1, 3, 1, a );
+         for( j = 0; j < 2 && astOK; j++ ) {
+            fc = astFitsChan( NULL, NULL, "Encoding=%s,FitsDigits=17",
+                              encs[ j ] );
+            astPutFits( fc, "VELREF  = 99", 0 );
+            astPutFits( fc, "NAXIS1  = 100", 0 );
+            velref = 0;
+            if( !astWrite( fc, fs ) ) {
+               if( cases[ i ].written ) {
+                  printf( "%s, %s\n", text, encs[ j ] );
+                  stopit( errbase + 4, "header not written", status );
+               }
+            } else if( !astGetFitsI( fc, "VELREF", &velref ) ||
+                       velref != cases[ i ].written ) {
+               printf( "%s, %s: VELREF is %d, not %d\n", text, encs[ j ],
+                       velref, cases[ i ].written );
+               stopit( errbase + 5, "wrong VELREF written", status );
+            } else {
+               astClear( fc, "Card,Encoding" );
+               fs2 = astRead( fc );
+               b[ 2 ] = AST__BAD;
+               if( fs2 ) astTranN( fs2, 1, 3, 1, pix, 1, 3, 1, b );
+               if( !fs2 || strcmp( astGetC( fs2, "System(3)" ), system ) ||
+                   strcmp( astGetC( fs2, "StdOfRest(3)" ), cases[ i ].sor ) ||
+                   !( fabs( b[ 2 ] - a[ 2 ] ) < 1.0E-9*fabs( a[ 2 ] ) ) ) {
+                  printf( "%s, %s\n", text, encs[ j ] );
+                  stopit( errbase + 6, "written header is different", status );
+               }
+            }
+         }
+      }
+      astEnd;
+   }
+
+/* A VELREF card must be removed with the other WCS cards, since it changes the
+   meaning of a VELO axis. */
+   astBegin;
+   fc = astFitsChan( NULL, NULL, " " );
+   astPutFits( fc, "CTYPE1  = 'VRAD'", 0 );
+   astPutFits( fc, "CRVAL1  = 1.5E6", 0 );
+   astPutFits( fc, "CRPIX1  = 1.0", 0 );
+   astPutFits( fc, "CDELT1  = 5.0E3", 0 );
+   astPutFits( fc, "SPECSYS = 'LSRK'", 0 );
+   astPutFits( fc, "VELREF  = 257", 0 );
+   astPutFits( fc, "OBJECT  = 'M31'", 0 );
+   astPurgeWCS( fc );
+   if( astOK && ( astGetFitsI( fc, "VELREF", &velref ) ||
+                  astGetI( fc, "NCard" ) != 1 ) ) {
+      stopit( errbase + 7, "VELREF not removed", status );
+   }
+   astEnd;
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -3575,6 +3753,10 @@ int main( void ) {
 
    /* The order of the axes in a FITS-CLASS header. */
    testclassaxes( 12510, status );
+   if( *status != 0 ) goto cleanup;
+
+   /* The VELREF keyword in an AIPS header. */
+   testvelref( 12540, status );
    if( *status != 0 ) goto cleanup;
 
    /* Set the fixture source directory from the srcdir environment variable

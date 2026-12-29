@@ -18,4 +18,5 @@ MJD-OBS =             52413.59 / MJD of observation
 EPOCH   =               2000.0 / Epoch of reference equinox                     
 DATE-OBS= '2002-05-19T14:09:36.000' / Date of observation                       
 RESTFREQ=         1.4204058E+9 / [Hz] Rest frequency                            
+VELREF  =                  260 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       
 END                                                                             

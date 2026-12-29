@@ -1969,6 +1969,12 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        written. Fit inverse polynomials to write to the header if the
 *        PolyMap finds its inverse by iteration. Allow a PolyMap that has no
 *        linear terms.
+*     28-DEC-2026 (TIMJ):
+*        Use the VELREF keyword of the FITS-AIPS and FITS-AIPS++ encodings, for
+*        the standard of rest of a spectral axis and the definition of
+*        velocity, and include it when writing these encodings. Recognise the
+*        FELO axis type without a standard of rest. Write a linear optical
+*        velocity axis as VELO, since FELO is linear in frequency.
 *class--
 */
 
@@ -2671,6 +2677,7 @@ static double NearestPix( AstMapping *, double, int, int * );
 static double TDBConv( double, int, int, const char *, const char *, int * );
 static int *CardFlags( AstFitsChan *, int * );
 static int AIPSFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
+static int AIPSSpectral( FitsStore *, int, char, char *, int *, const char *, const char *, int * );
 static int AIPSPPFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int AddEncodingFrame( AstFitsChan *, AstFrameSet *, int, const char *, const char *, int * );
 static int AddVersion( AstFitsChan *, AstFrameSet *, int, int, FitsStore *, double *, char, int, int, const char *, const char *, int * );
@@ -2727,7 +2734,7 @@ static int GoodWarns( const char *, int * );
 static int HasAIPSSpecAxis( AstFitsChan *, const char *, const char *, int * );
 static int HasCard( AstFitsChan *, const char *, const char *, const char *, int * );
 static int IRAFFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
-static int IsAIPSSpectral( const char *, char **, char **, int * );
+static int IsAIPSSpectral( const char *, int, char **, char **, int * );
 static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
 static int IsGLS( FitsStore *, int, int, char, const char *, const char *, int * );
 static int IsMapLinear( AstMapping *, const double [], const double [], int, double, int *, int * );
@@ -4077,6 +4084,114 @@ static AstMapping *AddUnitMaps( AstMapping *map, int iax, int nax, int *status )
    return ret;
 }
 
+static int AIPSSpectral( FitsStore *store, int axspec, char s, char *spectype,
+                         int *velref, const char *method, const char *class,
+                         int *status ){
+/*
+*  Name:
+*     AIPSSpectral
+
+*  Purpose:
+*     Get the keyword values that describe a spectral axis in an AIPS header.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int AIPSSpectral( FitsStore *store, int axspec, char s, char *spectype,
+*                       int *velref, const char *method, const char *class,
+*                       int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function gets the CTYPE and VELREF values that are used in the
+*     FITS-AIPS and FITS-AIPS++ encodings to describe the spectral axis in the
+*     supplied FitsStore. The standard of rest is included in both, since some
+*     software uses only one of them. IsAIPSSpectral does the reverse.
+
+*  Parameters:
+*     store
+*        Pointer to the FitsStore.
+*     axspec
+*        Zero based index of the spectral axis.
+*     s
+*        The co-ordinate version character.
+*     spectype
+*        Pointer to a buffer in which to return the null terminated CTYPE value.
+*        It should have room for at least 9 characters.
+*     velref
+*        Address at which to return the VELREF value.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Zero if the axis cannot be described using the AIPS conventions, and one
+*     otherwise.
+*/
+
+/* Local Variables: */
+   const char *cval;
+   size_t nc;
+
+/* Initialise. */
+   *velref = 0;
+   spectype[ 0 ] = 0;
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Get the type of the axis. A velocity that is linearly sampled is called
+   "VELO", and VELREF says which definition of velocity it uses. "FELO" is an
+   optical velocity that is linearly sampled in frequency. */
+   cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
+   if( !cval ) return 0;
+   nc = astChrLen( cval );
+   if( nc == 4 && !strncmp( cval, "FREQ", nc ) ) {
+      strcpy( spectype, "FREQ" );
+   } else if( nc == 4 && !strncmp( cval, "VRAD", nc ) ) {
+      strcpy( spectype, "VELO" );
+      *velref = 256;
+   } else if( nc == 4 && !strncmp( cval, "VOPT", nc ) ) {
+      strcpy( spectype, "VELO" );
+   } else if( nc == 8 && !strncmp( cval, "VOPT-F2W", nc ) ) {
+      strcpy( spectype, "FELO" );
+   } else {
+      return 0;
+   }
+
+/* Add the standard of rest. */
+   cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
+   if( !cval ) return 0;
+   nc = astChrLen( cval );
+   if( nc == 4 && !strncmp( cval, "LSRK", nc ) ) {
+      strcat( spectype, "-LSR" );
+      *velref += 1;
+   } else if( nc == 8 && !strncmp( cval, "BARYCENT", nc ) ) {
+      strcat( spectype, "-HEL" );
+      *velref += 2;
+   } else if( nc == 4 && !strncmp( cval, "LSRD", nc ) ) {
+      strcat( spectype, "-LSD" );
+      *velref += 4;
+   } else if( nc == 8 && !strncmp( cval, "GEOCENTR", nc ) ) {
+      strcat( spectype, "-GEO" );
+      *velref += 5;
+   } else {
+      return 0;
+   }
+
+/* Return the result. */
+   return astOK ? 1 : 0;
+}
+
 static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
                           const char *method, const char *class, int *status ){
 
@@ -4144,9 +4259,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 *
 *     7) ICRS is not supported.
 *
-*     8) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ"
-*        "VRAD" and "VOPT-F2W" and with standards of rest of LSRK, LSRD,
-*        BARYCENT and GEOCENTR.
+*     8) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ",
+*        "VRAD", "VOPT" and "VOPT-F2W" and with standards of rest of LSRK,
+*        LSRD, BARYCENT and GEOCENTR.
 
 *  Parameters:
 *     this
@@ -4201,6 +4316,7 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
    int j;              /* Axis index */
    int naxis;          /* No. of axes */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
+   int velref;         /* VELREF value */
    int prj;            /* Projection type */
 
 /* Check the inherited status. */
@@ -4324,41 +4440,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 /* If a spectral axis is present ...*/
    if( ok && axspec >= 0 ) {
 
-/* Get the CTYPE values for the axis, and find the AIPS equivalent, if
-   possible. */
-      cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "FREQ", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FREQ" );
-         } else if( !strncmp( cval, "VRAD", astChrLen( cval ) ) ) {
-            strcpy( spectype, "VELO" );
-         } else if( !strncmp( cval, "VOPT-F2W", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FELO" );
-         } else {
-            ok = 0;
-         }
-      }
-
-/* If OK, check the SPECSYS value and add the AIPS equivalent onto the
-   end of the CTYPE value.*/
-      cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else if( ok ) {
-         if( !strncmp( cval, "LSRK", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSR" );
-         } else if( !strncmp( cval, "LSRD", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSD" );
-         } else if( !strncmp( cval, "BARYCENT", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-HEL" );
-         } else if( !strncmp( cval, "GEOCENTR", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-GEO" );
-         } else {
-            ok = 0;
-         }
-      }
+/* Get the AIPS equivalents of the CTYPE and SPECSYS values, if possible. */
+      if( !AIPSSpectral( store, axspec, s, spectype, &velref, method, class,
+                         status ) ) ok = 0;
 
 /* If still OK, ensure the spectral axis units are Hz or m/s. */
       cval = GetItemC( &(store->cunit), axspec, 0, s, NULL, method, class, status );
@@ -4631,6 +4715,10 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
          val = GetItem( &(store->restfrq), 0, 0, s, NULL, method, class, status );
          if( val != AST__BAD ) SetValue( this, FormatKey( "RESTFREQ", -1, -1, s, status ),
                                          &val, AST__FLOAT, "[Hz] Rest frequency", status );
+
+/* Standard of rest, and the definition of velocity */
+         SetValue( this, "VELREF", &velref, AST__INT,
+                   "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio", status );
       }
    }
 
@@ -4690,9 +4778,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 *
 *     5) ICRS is not supported.
 *
-*     6) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ"
-*        "VRAD" and "VOPT-F2W" and with standards of rest of LSRK, LSRD,
-*        BARYCENT and GEOCENTR.
+*     6) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ",
+*        "VRAD", "VOPT" and "VOPT-F2W" and with standards of rest of LSRK,
+*        LSRD, BARYCENT and GEOCENTR.
 
 *  Parameters:
 *     this
@@ -4746,6 +4834,7 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
    int maxm;           /* Max projection parameter index */
    int naxis;          /* No. of axes */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
+   int velref;         /* VELREF value */
    int prj;            /* Projection type */
 
 /* Check the inherited status. */
@@ -4835,41 +4924,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 /* If a spectral axis is present ...*/
    if( axspec >= 0 ) {
 
-/* Get the CTYPE values for the axis, and find the AIPS equivalent, if
-   possible. */
-      cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "FREQ", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FREQ" );
-         } else if( !strncmp( cval, "VRAD", astChrLen( cval ) ) ) {
-            strcpy( spectype, "VELO" );
-         } else if( !strncmp( cval, "VOPT-F2W", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FELO" );
-         } else {
-            ok = 0;
-         }
-      }
-
-/* If OK, check the SPECSYS value and add the AIPS equivalent onto the
-   end of the CTYPE value.*/
-      cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "LSRK", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSR" );
-         } else if( !strncmp( cval, "LSRD", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSD" );
-         } else if( !strncmp( cval, "BARYCENT", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-HEL" );
-         } else if( !strncmp( cval, "GEOCENTR", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-GEO" );
-         } else {
-            ok = 0;
-         }
-      }
+/* Get the AIPS equivalents of the CTYPE and SPECSYS values, if possible. */
+      if( !AIPSSpectral( store, axspec, s, spectype, &velref, method, class,
+                         status ) ) ok = 0;
 
 /* If still OK, ensure the spectral axis units are Hz or m/s. */
       cval = GetItemC( &(store->cunit), axspec, 0, s, NULL, method, class, status );
@@ -5182,6 +5239,10 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
          val = GetItem( &(store->restfrq), 0, 0, s, NULL, method, class, status );
          if( val != AST__BAD ) SetValue( this, FormatKey( "RESTFREQ", -1, -1, s, status ),
                                          &val, AST__FLOAT, "[Hz] Rest frequency", status );
+
+/* Standard of rest, and the definition of velocity */
+         SetValue( this, "VELREF", &velref, AST__INT,
+                   "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio", status );
       }
    }
 
@@ -12837,7 +12898,7 @@ static int FindLonLatSpecAxes( FitsStore *store, char s, int *axlon, int *axlat,
 
 /* First check for spectral axes, either FITS-WCS or AIPS-like. */
          if( IsSpectral( ctype, stype, algcode, status ) ||
-             IsAIPSSpectral( ctype, &astype, &assys, status ) ) {
+             IsAIPSSpectral( ctype, -1, &astype, &assys, status ) ) {
             *axspec = i;
 
 /* Otherwise look for celestial axes. Celestial axes must have a "-" as the
@@ -13026,6 +13087,7 @@ static void FindWcs( AstFitsChan *this, int last, int all, int rewind,
              Match( keyname, "SSYSSRC%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "ZSOURCE%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "VELOSYS%0c", 0, NULL, &nfld, method, class, status ) ||
+             Match( keyname, "VELREF", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "RESTFRQ%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "MJD_AVG%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "OBSGEO-X", 0, NULL, &nfld, method, class, status ) ||
@@ -21023,11 +21085,11 @@ static int HasAIPSSpecAxis( AstFitsChan *this, const char *method,
       for( j = jlo; j <= jhi; j++ ) {
 
 /* Get the next CTYPE value. If found, see if it is an AIPS spectral
-   CTYPE value. */
+   CTYPE value that includes the standard of rest. */
          if( GetValue( this, FormatKey( "CTYPE", j + 1, -1, ' ', status ),
                        AST__STRING, (void *) &cval, 0, 0, method,
                        class, status ) ){
-            if( IsAIPSSpectral( cval, &astype, &assys, status ) ) {
+            if( IsAIPSSpectral( cval, -1, &astype, &assys, status ) && assys ) {
                ret = 1;
                break;
             }
@@ -22979,7 +23041,8 @@ static AstMapping *IsMapTab2D( AstMapping *map, double scale, const char *unit,
    return ret;
 }
 
-static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, int *status ){
+static int IsAIPSSpectral( const char *ctype, int velref, char **wctype,
+                           char **wspecsys, int *status ){
 /*
 *  Name:
 *     IsAIPSSpectral
@@ -22992,7 +23055,8 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 
 *  Synopsis:
 *     #include "fitschan.h"
-*     int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, int *status )
+*     int IsAIPSSpectral( const char *ctype, int velref, char **wctype,
+*                         char **wspecsys, int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -23002,11 +23066,22 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 *     requirements of a spectral axis CTYPE value as specified by
 *     FITS-AIPS encoding. If so, the equivalent FITS-WCS CTYPE and
 *     SPECSYS values are returned.
+*
+*     An AIPS spectral CTYPE value is of the form "AAAA" or "AAAA-BBB", where
+*     "AAAA" is the type of the axis and "BBB" is the standard of rest. The
+*     VELREF keyword also gives the standard of rest, and takes precedence.
+*     It is the sum of one of the codes 1 (LSRK), 2 (BARYCENT), 3 (TOPOCENT),
+*     4 (LSRD), 5 (GEOCENTR), 6 (SOURCE) or 7 (GALACTOC), or zero if it does
+*     not specify a standard of rest, and 256 if a velocity follows the radio
+*     definition rather than the optical one.
 
 *  Parameters:
 *     ctype
 *        Pointer to a null terminated string holding the CTYPE value to
 *        check.
+*     velref
+*        The value of the VELREF keyword. A negative value indicates that there
+*        is none. A value that has no meaning is ignored.
 *     wctype
 *        The address of a location at which to return a pointer to a
 *        static string holding the corresponding FITS-WCS CTYPE value. A
@@ -23016,44 +23091,46 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 *        The address of a location at which to return a pointer to a
 *        static string holding the corresponding FITS-WCS SPECSYS value. A
 *        NULL pointer is returned if the supplied CTYPE string is not an
-*        AIPS spectral CTYPE value.
+*        AIPS spectral CTYPE value, or if the standard of rest is not known.
 *     status
 *        Pointer to the inherited status variable.
 
-*  Retuned Value:
-*     Non-zero fi the supplied CTYPE was an AIPS spectral CTYPE value.
+*  Returned Value:
+*     Non-zero if the supplied CTYPE was an AIPS spectral CTYPE value.
 
-*  Note:
+*  Notes:
 *     - These translations are also used by the FITS-CLASS encoding.
+*     - "FREQ" and "VELO" are also FITS-WCS CTYPE values ("VELO" is then a
+*     relativistic velocity), so they are only taken to be AIPS values if the
+*     standard of rest is specified in one of the AIPS ways. "FELO" is used
+*     only by AIPS.
+*     - A "VELO" axis is taken to be a radio velocity if there is no VELREF
+*     value. WCSLIB takes it to be an optical velocity.
 */
 
+/* Local Constants: */
+   static char *const frames[] = { "LSRK", "BARYCENT", "TOPOCENT", "LSRD",
+                                   "GEOCENTR", "SOURCE", "GALACTOC" };
+
 /* Local Variables: */
-   int ret;
+   int isvelo;
+   size_t nc;
 
 /* Initialise */
-   ret = 0;
    *wctype = NULL;
    *wspecsys = NULL;
 
 /* Check the inherited status. */
-   if( !astOK ) return ret;
+   if( !astOK ) return 0;
 
-/* If the used length of the string is not 8, then it is not an AIPS spectral axis. */
-   if( astChrLen( ctype ) == 8 ) {
+/* If the used length of the string is not 4 or 8, then it is not an AIPS
+   spectral axis. */
+   nc = astChrLen( ctype );
+   if( nc != 4 && nc != 8 ) return 0;
 
-/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents.
-   These are of the form AAAA-BBB, where "AAAA" can be "FREQ", "VELO" (=VRAD!)
-   or "FELO" (=VOPT-F2W), and BBB can be "LSR", "LSD", "HEL" (=*Bary*centric!)
-   or "GEO". */
-      if( !strncmp( ctype, "FREQ", 4 ) ){
-         *wctype = "FREQ    ";
-      } else if( !strncmp( ctype, "VELO", 4 ) ){
-         *wctype = "VRAD    ";
-      } else if( !strncmp( ctype, "FELO", 4 ) ){
-         *wctype = "VOPT-F2W";
-      } else if( !strncmp( ctype, "WAVELENG", 8 ) ){
-         *wctype = "WAVE    ";
-      }
+/* Get any standard of rest from the end of the string. "HEL" is used for the
+   barycentre. */
+   if( nc == 8 ) {
       if( !strncmp( ctype + 4, "-LSR", 4 ) ){
          *wspecsys = "LSRK";
       } else if( !strncmp( ctype + 4, "LSRK", 4 ) ){
@@ -23066,17 +23143,32 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
          *wspecsys = "GEOCENTR";
       } else if( !strncmp( ctype + 4, "-OBS", 4 ) || !strncmp( ctype + 4, "-TOP", 4 ) ){
          *wspecsys = "TOPOCENT";
-      }
-      if( *wctype && *wspecsys ) {
-         ret = 1;
       } else {
-         *wctype = NULL;
-         *wspecsys = NULL;
+         return 0;
       }
    }
 
+/* Replace it with the one from VELREF. Ignore a VELREF value that has no
+   meaning. The definition of velocity is only used by a "VELO" axis. */
+   isvelo = !strncmp( ctype, "VELO", 4 );
+   if( velref % 256 > (int) ( sizeof( frames )/sizeof( *frames ) ) ||
+       ( isvelo && velref >= 512 ) ) velref = -1;
+   if( velref > 0 && velref % 256 ) *wspecsys = frames[ velref % 256 - 1 ];
+
+/* Translate the type of the axis to the FITS-WCS paper III equivalent. */
+   if( !strncmp( ctype, "FREQ", 4 ) ){
+      if( *wspecsys ) *wctype = "FREQ    ";
+   } else if( isvelo ){
+      if( *wspecsys ) {
+         *wctype = ( velref >= 0 && velref < 256 ) ? "VOPT    " : "VRAD    ";
+      }
+   } else if( !strncmp( ctype, "FELO", 4 ) ){
+      *wctype = "VOPT-F2W";
+   }
+
 /* Return the result. */
-   return ret;
+   if( !*wctype ) *wspecsys = NULL;
+   return *wctype != NULL;
 }
 
 static int IgnoreFiducial( AstWcsMap *map, int *status ){
@@ -34341,8 +34433,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 *       early draft of FITS-WCS paper III are translated to the
 *       corresponding modern "-X2P" form.
 *
-*     18) AIPS spectral CTYPE values are translated to FITS-WCS paper III
-*     equivalents.
+*     18) AIPS spectral CTYPE and VELREF values are translated to FITS-WCS
+*     paper III equivalents.
 *
 *     19) AIPS spectral keywords OBSRA and OBSDEC are used to create a
 *     pair of celestial axes with reference point at the specified
@@ -34436,6 +34528,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    int tubnd[ 2 ];                /* Upper index bounds */
    int ubnd[ 2 ];                 /* Upper index bounds */
    int use_projp;                 /* Use PROJP keywors in favour of PV keywords? */
+   int velref;                    /* VELREF keyword value */
    size_t size;                   /* Length of string value */
 
 /* Check the global error status. */
@@ -35477,11 +35570,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
          }
       }
 
-/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents.
-   These are of the form AAAA-BBB, where "AAAA" can be "FREQ", "VELO" (=VRAD!)
-   or "FELO" (=VOPT-F2W), and BBB can be "LSR", "LSD", "HEL" (=*Bary*centric!)
-   or "GEO". Also convert "LAMBDA" to "WAVE". */
-
+/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents (see
+   IsAIPSSpectral). Also convert "LAMBDA" to "WAVE". */
       if( s != ' ' ) {
          sprintf( template, "CTYPE%%d%c", s );
       } else {
@@ -35492,10 +35582,28 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             if( GetValue2( ret, this, FormatKey( "CTYPE", j + 1, -1, s, status ),
                           AST__STRING, (void *) &cval, 0, method,
                           class, status ) ){
-               if( IsAIPSSpectral( cval, &astype, &assys, status ) ) {
+
+/* Get the value of the VELREF keyword if it could affect this axis. It has no
+   form for an alternate axis description. */
+               velref = -1;
+               if( s == ' ' &&
+                   IsAIPSSpectral( cval, 1, &astype, &assys, status ) ) {
+                  GetValue2( ret, this, "VELREF", AST__INT, (void *) &velref, 0,
+                             method, class, status );
+               }
+
+/* A SPECSYS keyword takes precedence over the AIPS standard of rest. */
+               if( IsAIPSSpectral( cval, velref, &astype, &assys, status ) ) {
                   SetValue( ret, FormatKey( "CTYPE", j + 1, -1, s, status ),
                             (void *) &astype, AST__STRING, NULL, status );
-                  SetValue( ret, "SPECSYS", (void *) &assys, AST__STRING, NULL, status );
+                  if( assys &&
+                      ( !GetValue2( ret, this,
+                                    FormatKey( "SPECSYS", -1, -1, s, status ),
+                                    AST__STRING, (void *) &cval, 0, method,
+                                    class, status ) || !astChrLen( cval ) ) ) {
+                     SetValue( ret, FormatKey( "SPECSYS", -1, -1, s, status ),
+                               (void *) &assys, AST__STRING, NULL, status );
+                  }
                   break;
                } else if( !strcmp( cval, "LAMBDA  " ) ) {
                   cval = "WAVE";
@@ -45707,8 +45815,10 @@ f     no data will be written to the FitsChan and AST_WRITE will
 *     are equatorial, galactic and ecliptic,
 *     - Spectral axes can only be represented if they represent
 *     frequency, radio velocity or optical velocity, and are linearly
-*     sampled in frequency. In addition, the standard of rest
-*     must be LSRK, LSRD, barycentric or geocentric.
+*     sampled in frequency or, for a velocity, in velocity. In addition,
+*     the standard of rest must be LSRK, LSRD, barycentric or geocentric.
+*     The VELREF keyword holds the standard of rest and the definition of
+*     velocity.
 *     - Sky projections can be represented only if any associated
 *     projection parameters are set to their default values.
 *     - The AIT and MER projections can only be written if the CRVAL

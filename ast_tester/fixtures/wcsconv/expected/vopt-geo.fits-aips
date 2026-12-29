@@ -18,4 +18,5 @@ MJD-OBS =             52413.59 / MJD of observation
 CROTA2  =                  0.0 / Axis rotation                                  
 EPOCH   =               2000.0 / Epoch of reference equinox                     
 DATE-OBS= '2002-05-19T14:09:36.000' / Date of observation                       
+VELREF  =                    5 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       
 END                                                                             
