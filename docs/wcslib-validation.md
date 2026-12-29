@@ -142,8 +142,8 @@ The values that AST gives for four of those draft codes were compared with those
 ### Not deliberate
 
 - CUNIT is still ignored on celestial axes that use look-up tables (the `-TAB` algorithm).
-- An image with an SFL projection is not written if its fiducial point is the south pole of both coordinate systems and the native longitude of the celestial pole is exactly 180 degrees.
-  See `2026-12-24-fiducial-point-at-native-pole.md`.
+- An image with an SFL projection is not written if its fiducial point is the south pole of both coordinate systems, and CRVAL1 and LONPOLE are both exactly 180 degrees.
+  See `2026-12-28-sphmap-half-turn-not-simplified.md`.
 
 ## Limits of the comparison
 
