@@ -71,7 +71,10 @@ AST uses `MAJOR.MINOR.PATCH`.
   A `breaking` fragment that merely enforces a rule the documentation already stated (as V9.4.0 did for immutable Mappings) is a `MINOR` bump.
 
 Write the new number to `version.number`.
-It is the only place the version is stored; `src/version.h`, the CMake project version and the Autotools package version are all generated from it.
+`src/version.h`, the CMake project version and the Autotools package version are all generated from it.
+
+Write it to the `<version>` element of `component.xml` as well.
+The Starlink build system generates that file from `component.xml.in`, but a copy is kept in the repository and nothing else updates it.
 
 ## 4. Build ast.news
 
@@ -134,7 +137,7 @@ Make these commits on a release branch:
 
 1. `Remove the issues that have been dealt with`, containing the changes to `docs/issues` and to anything that refers to them.
 2. `Prepare release notes for VX.Y.Z`, containing `ast.news`, `sun_master.tex` and the deleted fragments.
-3. `This will be X.Y.Z`, containing `version.number`.
+3. `This will be X.Y.Z`, containing `version.number` and `component.xml`.
 
 Open a pull request, wait for CI, and merge it.
 Then tag the merge commit on `master` and push the tag:
