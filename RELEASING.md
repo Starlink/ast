@@ -85,12 +85,13 @@ uvx towncrier build --version "$(cat version.number)" --yes
 ```
 
 This inserts a `Main Changes in VX.Y.Z` section below the preamble of `ast.news` and deletes the fragments.
-Read the result and edit it as prose: add an overview paragraph if the release has a theme, merge fragments that describe the same thing, and reorder the items within a section so that the most important come first.
+Read the result and edit it as prose: add an overview paragraph if the release has a theme, merge fragments that describe the same thing, shorten those that say more than a user needs to know, and reorder the items within a section so that the most important come first.
 Once built, `ast.news` is the source of truth; the fragments are gone.
 
 Conventions for `ast.news`:
 
-- Headings are underlined with dashes of the same length and text is wrapped at 79 columns.
+- The file is plain text that is also valid Markdown, so that `pandoc` can convert it.
+- The heading of a release is underlined with `=` and the others with `-`, to the length of the heading, and text is wrapped at 79 columns.
 - Items start with `- `, continuation lines are indented by two spaces, and nested items are indented by two more.
 - The preamble above the marker line (`The changes made in each release are listed below, newest first.`) is not touched.
   towncrier looks for that exact line, which is recorded in `towncrier.toml`, and inserts the new section after it.
@@ -110,15 +111,22 @@ That sentence appears three times in the file; the release notes go before the l
    ```
 
 2. Remove `\xlabel{changes}\xlabel{list_of_most_recent_changes}` from the previous release's `\subsection`, and remove `(the current version)` from its introductory sentence, so that each label exists exactly once.
-3. Copy each `ast.news` section as a `\subsubsection` in title case (`Bug Fixes`, `Build and Test Changes`) holding an `enumerate` list with one `\item` per news item.
-   Nested items become an `itemize` list inside the `\item`.
+3. Convert the new section of `ast.news` with `pandoc`, and put the output after the introductory sentence.
+   If `ast.news` is changed later, convert it again and replace the text, rather than editing both files:
+
+   ```shell
+   pandoc -f markdown-raw_html -t latex --wrap=preserve \
+     -M version="$(cat version.number)" \
+     --lua-filter=newsfragments/latex.lua ast.news
+   ```
+
+   The filter writes each heading as a `\subsubsection` in title case and each list as an `enumerate` list, with one sentence per line.
 4. Update `\stardocdate` near the top of the file to the release date.
 
-LaTeX conventions:
+Check the result:
 
-- Write one sentence per line, as the existing release notes do.
-- Escape underscores and percent signs (`AST\_\_MXAXES`, `\%s`) and use ``LaTeX quotes'' rather than straight double quotes.
-- Write generic type suffixes as `astMask$<$X$>$` and configure options as `\texttt{-{}-with-yaml}`.
+- A configure option such as `--with-yaml` has to be in backquotes in `ast.news`, or its dashes become a long one.
+- If the filter reports that a line begins with a number and a full stop, such as the year at the end of a sentence, reword the sentence so that the number falls elsewhere.
 - If no TeX installation is available, at least check that `\begin` and `\end` pairs and braces balance.
   The documentation build in the Autotools workflow is the real check.
 

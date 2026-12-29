@@ -13,7 +13,7 @@ environment-independent.
    The changes made in each release are listed below, newest first.
 
 Main Changes in V9.7.0
-----------------------
+======================
 
 This release concentrates on speed and on agreement with other software. The
 classes of Mapping that take most of the time for a modern camera are between 2
@@ -626,7 +626,7 @@ Build and test changes
   RELEASING.md describes the release procedure.
 
 Main Changes in V9.6.0
-----------------------
+======================
 
 This release concentrates on robustness. A systematic review of the
 library, which included fuzzing the object dumps and FITS headers used by
@@ -902,7 +902,7 @@ Build and test changes
   corpus.
 
 Main Changes in V9.5.0
-----------------------
+======================
 
 *** IMPORTANT - a change in documented behaviour ***
 
@@ -949,7 +949,7 @@ Build system changes
   an earlier autotools build are present in the source tree.
 
 Main Changes in V9.4.1
-----------------------
+======================
 
 This release only makes changes to the new out-of-Starlink build system to fix
 some issues with the distribution tar file noticed during the conda build.
@@ -959,7 +959,7 @@ A linking fix has also been adopted that was a standalone patch for the
 conda feedstock.
 
 Main Changes in V9.4.0
-----------------------
+======================
 
 *** IMPORTANT - a change that may break existing code ***
 
@@ -1260,7 +1260,7 @@ Testing and build changes
   compared against reference files without a graphics library being present.
 
 Main Changes in V9.3.0
-----------------------
+======================
 
 - A new subclass of Mapping, a SplineMap, has been added, which
   represents a 2-in, 2-out Mapping defined by a pair of two-dimensional
@@ -1268,7 +1268,7 @@ Main Changes in V9.3.0
 
 
 Main Changes in V9.2.14
------------------------
+=======================
 
 - A bug that could cause astMapSplit to enter an infinite loop has been
   fixed.
@@ -1289,7 +1289,7 @@ Main Changes in V9.2.14
 
 
 Main Changes in V9.2.13
------------------------
+=======================
 
 - A bug has been fixed in the astRate method of the Mapping class, which
 could cause numerical instability in the algorithm and thus return
@@ -1297,7 +1297,7 @@ incorrect values.
 
 
 Main Changes in V9.2.12
------------------------
+=======================
 
 - A new attribute called IgnoreBadAlt has been added to the FitsChan
 class. If set, it allows unreadable alternate axis descriptions within FITS-WCS
@@ -1327,14 +1327,14 @@ without using astGetBounded.
 
 
 Main Changes in V9.2.11
------------------------
+=======================
 
 - A bug in the flagging of permanent memory blocks when AST is configured
 --with-memdebug has been fixed.
 
 
 Main Changes in V9.2.10
------------------------
+=======================
 
 - A bug has been fixed in the astRebinSeq4 wrapper where lbnd and ubnd
 had dimensions ndim_out rather than ndim_in.  Additionally the dimension
@@ -1345,7 +1345,7 @@ and other recent fixes to astRebinSeq were applied also to astRebin.
 
 
 Main Changes in V9.2.9
-----------------------
+======================
 
 - Further changes were made to accommodate size_t string lengths in
 gfortran V8.
@@ -1355,7 +1355,7 @@ overlapping input and output strings.
 
 
 Main Changes in V9.2.8
-----------------------
+======================
 
 - The Fortran interface has been changed to fix a bug caused by a change
 in the way that gfortran passes character arguments. As of gfortran V8 the
@@ -1375,7 +1375,7 @@ criterion.
 
 
 Main Changes in V9.2.7
-----------------------
+======================
 
 - The FitsChan class has a new attribute called FitsRounding, which
 controls rounding applied when floating point values are formatted as
@@ -1387,7 +1387,7 @@ restore the original behaviour, set FitsRounding to 1.
 
 
 Main Changes in V9.2.6
-----------------------
+======================
 
 - A bug has been fixed in the FitsChan class that caused an error to be
 reported when reading a legal FITS WCS header that uses the "NCP"
@@ -1396,7 +1396,7 @@ description keyword.
 
 
 Main Changes in V9.2.5
-----------------------
+======================
 
 - A new method called astNormPoints has been added to the Frame
 class. This is similar to the existing astNorm method in that it can be
@@ -1426,7 +1426,7 @@ It omits the internal cminpack routines from the built library, and instead
 links with an external cminpack library.
 
 Main Changes in V9.2.4
-----------------------
+======================
 
 - A bug has been fixed that could prevent the astWrite method of the
 FitsChan class producing FITS-WCS headers describing alternate axes for
@@ -1442,7 +1442,7 @@ creation of FITS-WCS alternate axis descriptions by the astWrite method.
 
 
 Main Changes in V9.2.0
-----------------------
+======================
 
 - A new subclass of Channel called YamlChan has been added. It allows AST
 objects to be read and written using YAML. Currently, the ASDF format
@@ -1451,7 +1451,7 @@ supported encoding.
 
 
 Main Changes in V9.1.3
-----------------------
+======================
 
 - The KeyMap class has a new method called astMapCopyEntry that can be used
 to copy a single entry from one KeyMap to another.
@@ -1463,7 +1463,7 @@ diagonal MatrixMaps.
 
 
 Main Changes in V9.1.2
-----------------------
+======================
 
 - A bug in the way in which the FitsChan class reads FITS-WCS headers
 that have more WCS axes than pixel axes has been fixed (i.e. axes for
@@ -1474,7 +1474,7 @@ axes are assigned the value 0.0.
 
 
 Main Changes in V9.1.0
-----------------------
+======================
 
 - The AST source directory has been reorganised to put most of the AST
 source files into a subdirectory named "src".
@@ -1487,7 +1487,7 @@ test a if a single point is inside a Region.
 
 
 Main Changes in V9.0.2
-----------------------
+======================
 
 - The AST sharable libraries now use a non-zero version number.
 
@@ -1497,7 +1497,7 @@ in conjunction with the TabOK attribute to force the use of the
 
 
 Main Changes in V9.0.0
-----------------------
+======================
 
 - Functions such as astResample and astMask that handle grids of data
 values now have alternative interfaces that can handle grids that contain
@@ -1515,7 +1515,7 @@ not intend to use the new 8-byte interfaces.
 
 
 Main Changes in V8.7.2
-----------------------
+======================
 
 - By default, the AST header file "ast.h" is now installed into both
 $STARLINK_DIR/include and $STARLINK_DIR/include/star. The new configure
@@ -1524,7 +1524,7 @@ being installed into $STARLINK_DIR/include.
 
 
 Main Changes in V8.7.1
-----------------------
+======================
 
 - The Moc class now supports version 1.1 of the MOC recommendation.
 This includes new support for string and JSON encoded MOCs. See methods
@@ -1535,7 +1535,7 @@ MocChan class.
 alternate axis descriptions but no primary axis descriptions.
 
 Main Changes in V8.7.0
-----------------------
+======================
 
 -  A new subclass of Region called "Moc" has been added. A Moc
 describes an arbitrary region of the sky in the form of a set of HEALPix
@@ -1552,7 +1552,7 @@ had not been negated. Note, this change only affects Regions defined
 within SkyFrames.
 
 Main Changes in V8.6.3
-----------------------
+======================
 
 - Small memory leaks in Region  and FitsChan classes have been fixed.
 
@@ -1567,7 +1567,7 @@ distortion scheme has been improved.
 weight when pasting each separate input data array into the output mosaic.
 
 Main Changes in V8.6.2
-----------------------
+======================
 
 - The astWrite method of the FitsChan class can now create FITS-WCS headers
 that include keyords describing focal plane distortion using the
@@ -1591,7 +1591,7 @@ array). This initial weight defaults to 1.0 if the AST__PARWGT flag is not
 given.
 
 Main Changes in V8.6.1
-----------------------
+======================
 
 - A new function call astCreatedAt is now available that returns the function
 name, file path and line number at which an AST object was first created.
@@ -1607,7 +1607,7 @@ Previously, the entire FrameSet was stored as the Mapping.
 
 
 Main Changes in V8.5.1
-----------------------
+======================
 
 - A new class of Mapping called ChebyMap has been added. This is a
 Mapping that implements Chebyshev polynomial transformations.
@@ -1640,7 +1640,7 @@ leap seconds contained within AST will be used. The conversions affected
 are those between TAI and UTC, and those between TT and TDB.
 
 Main Changes in V8.3.0
-----------------------
+======================
 
 - The PAL library files included in the AST distribution have been updated
 to PAL version 0.9.7.
@@ -1676,7 +1676,7 @@ affects the accuracy of overlap determination.
 
 
 Main Changes in V8.3.0
-----------------------
+======================
 
 - A new method called astAxNorm has been added to the Frame class that
 normalises an array of axis values. When used with SkyFrames, it allows
@@ -1690,7 +1690,7 @@ cause the wrong bounds to be returned for regions spanning a longitude =
 zero singularity.
 
 Main Changes in V8.2.0
-----------------------
+======================
 
 - A new class of Mapping called UnitNormMap has been added that converts a
 vector to a unit vector relative to a specified centre, plus length. A
@@ -1711,7 +1711,7 @@ affected include: GrismMap, LutMap, PcdMap, SphMap, WcsMap and ZoomMap.
 
 
 Main Changes in V8.1.0
-----------------------
+======================
 
 - The configure script has a new option "--without-fortran" that allows
 AST to be built in situations where no Fortran compiler is available. The
@@ -1720,7 +1720,7 @@ Fortran applications. Also, the link scripts do not attempt to include the
 fortran runtime libraries.
 
 Main Changes in V8.0.7
-----------------------
+======================
 
 - A bug in FitsChan has been fixed which could cause a small shift in
   spectral axis value when writing out a spectral cube to FITS-WCS headers,
@@ -1734,7 +1734,7 @@ FITS keyword value is encountered. See attribute "Warnings" and function
 "astWarnings".
 
 Main Changes in V8.0.6
-----------------------
+======================
 
 - Fix bug in FitsChan that caused SIP headers to be treated as linear
 when creating a FrameSet from the headers.
@@ -1747,7 +1747,7 @@ even if the original LutMap was not monotonic.
 - Avoid some compiler warnings.
 
 Main Changes in V8.0.5
-----------------------
+======================
 
 - The SkyFrame class has a new attribute called SkyTol, which specifies
 the smallest significant distance within the SkyFrame. It is used to
@@ -1764,7 +1764,7 @@ keyword name is encountered that contains any illegal characters. See
 attribute "Warnings" and function "astWarnings".
 
 Main Changes in V8.0.4
-----------------------
+======================
 
 - The behaviour of the astAddFrame method has been changed slightly.
 Previously, astAddFrame modified the FrameSet by storing references to
@@ -1802,7 +1802,7 @@ the LutMap can be simplified to a straight line.
 
 
 Main Changes in V8.0.3
-----------------------
+======================
 
 - Methods astRebin, astRebinSeq, astResample and astTranGrid now report an
 error if an array is specified that has more pixels than can be counted by
@@ -1820,7 +1820,7 @@ form "..., text );".
 
 
 Main Changes in V8.0.2
-----------------------
+======================
 
 - For security reasons, the change introduced to astAppendString in
   V8.0.1 has been moved to a new function called astAppendStringf, and
@@ -1828,7 +1828,7 @@ Main Changes in V8.0.2
 
 
 Main Changes in V8.0.1
-----------------------
+======================
 
 - The macro used to invoke the astAppendString utility function has
   changed to allow printf-style conversions to be included in the
@@ -1846,7 +1846,7 @@ Main Changes in V8.0.1
   can now be controlled using a new attribute called FitsAxisOrder.
 
 Main Changes in V8.0.0
-----------------------
+======================
 
 - AST is now distributed under the Lesser GPL licence.
 
@@ -1859,7 +1859,7 @@ a re-badged copy of SOFA distributed under a less restrictive license. A
 copy of ERFA is included within AST.
 
 Main Changes in V7.3.4
-----------------------
+======================
 
 - By default, the simplification of Polygons no longer checks that the
 edges are not bent by the simplification. A new attribute, SimpVertices,
@@ -1870,7 +1870,7 @@ representing the shortest polygon (i.e. convex hull) enclosing a
 specified set of pixel values within a supplied array.
 
 Main Changes in V7.3.3
-----------------------
+======================
 
 - The FitsChan class has new attributes CardName and CardComm, which hold
 the keyword name and comment of the current card.
@@ -1890,7 +1890,7 @@ with a non-zero value if the header contains a spectral axis.
 specified via the environment variable FITSCHAN_OPTIONS.
 
 Main Changes in V7.3.2
-----------------------
+======================
 
 - Fix support for reading GLS projections from FITS headers.
 
@@ -1904,13 +1904,13 @@ header, if the corresponding CTYPE values included no projection code.
 
 
 Main Changes in V7.3.1
-----------------------
+======================
 
 - Fix bug that could cause a segmentation fault when reading a FITS TNX
 header.
 
 Main Changes in V7.3.0
-----------------------
+======================
 
 - IMPORTANT! The interface for the astRebinSeq<X> (AST_REBINSEQ) family
 of functions has been changed in order to allow a greater number of
@@ -1931,14 +1931,14 @@ FrameSet class.
 are now left unchanged by the astSimplify (AST_SIMPLIFY) function.
 
 Main Changes in V7.2.0
-----------------------
+======================
 
 - A new method call astMapDefined has been added to the KeyMap class.
 It checks if a given key name has a defined value in a given KeyMap.
 
 
 Main Changes in V7.1.1
-----------------------
+======================
 
 - A bug has been fixed in FitsChan that caused inappropriate CTYPE values
 to be generated when writing a FrameSet to FITS-WCS headers if the
@@ -1953,7 +1953,7 @@ original offset SkyFrame is recreated.
 
 
 Main Changes in V7.1.0
-----------------------
+======================
 
 - IMPORTANT! The default behaviour of astRebinSeq is now NOT to conserve
 flux. To conserve flux, the AST__CONSERVEFLUX flag should be supplied
@@ -1972,7 +1972,7 @@ the AST__ALLFRAMES flag is supplied for the "iframe" parameter.
 reliable.
 
 Main Changes in V7.0.6
-----------------------
+======================
 
 - A bug has been fixed in astRebinSeq<X> which could result in
 incorrect normalisation of the final binned data and variance values.
@@ -1981,7 +1981,7 @@ incorrect normalisation of the final binned data and variance values.
 CNPIX2 now default to zero if absent. Previously an error was reported.
 
 Main Changes in V7.0.5
-----------------------
+======================
 
 - The FitsChan class can now read FITS headers that use the SAO
 convention for representing distorted TAN projections, based on the use
@@ -1989,14 +1989,14 @@ of "COi_j" keywords to hold the coefficients of the distortion polynomial.
 
 
 Main Changes in V7.0.4
-----------------------
+======================
 
 - The previously private grf3d.h header file is now installed into
 prefix/include.
 
 
 Main Changes in V7.0.3
-----------------------
+======================
 
 - A bug has been fixed which could cause an incorrect axis to be used when
 accessing axis attributes within CmpFrames. This could happen if axes
@@ -2017,21 +2017,21 @@ violation if the MinTick attribute was set to zero.
 astResampleUK that handles 64 bit integer data.
 
 Main Changes in V7.0.2
-----------------------
+======================
 
 - The libast_pal library is no longer built if the "--with-external_pal"
 option is used when AST is configured.
 
 
 Main Changes in V7.0.1
-----------------------
+======================
 
 - The levmar and wcslib code distributed within AST is now stored in the
 main AST library (libast.so) rather than in separate libraries.
 
 
 Main Changes in V7.0.0
-----------------------
+======================
 
 - Fundamental positional astronomy calculations are now performed
 using the IAU SOFA library where possible, and the Starlink PAL library
@@ -2043,7 +2043,7 @@ copies of SOFA and PAL can be used if necessary by including the
 
 
 Main Changes in V6.0-1
------------------------
+======================
 
 - The Spitzer "-SIP" distortion code is now recognised within FITS
 headers that describe non-celestial axes, as well as celestial axes.
@@ -2055,7 +2055,7 @@ be used when aligning SkyFrames if the AlignSystem attribute is set.
 "<major>.<minor>-<release>" to "<major>.<minor>.<release>".
 
 Main Changes in V6.0
------------------------
+====================
 
 - This version of AST is the first that can be used with the Python
 AST wrapper module, starlink.Ast, available at http://github.com/timj/starlink-pyast.
@@ -2073,7 +2073,7 @@ unequal scales on the X and Y axes.
 can now be changed using the new function astTuneC (AST_TUNEC).
 
 Main Changes in V5.7-2
------------------------
+======================
 
 - The PolyMap class can now use an iterative Newton-Raphson method to
 evaluate the inverse the inverse transformation if no inverse
@@ -2112,7 +2112,7 @@ serialisation.
 
 
 Main Changes in V5.7-1
------------------------
+======================
 
 - All classes of Channel can now read to and write from specified text
 files, without the need to provide source and sink functions when the
@@ -2131,7 +2131,7 @@ inverse polynomial correction.
 
 
 Main Changes in V5.7-0
------------------------
+======================
 
 - The FitsChan class support for the IRAF-specific "TNX" projection has
 been extended to include reading TNX headers that use a Chebyshev
@@ -2158,7 +2158,7 @@ from the resulting output values to the grid of input values.
 
 
 Main Changes in V5.6-1
------------------------
+======================
 
 - Tables can now have any number of parameters describing the global
 properties of the Table.
@@ -2173,7 +2173,7 @@ template SkyFrame to match a target Frame. This no longer happens.
 
 
 Main Changes in V5.6-0
------------------------
+======================
 
 - New functions astBBuf (AST_BBUF) and astEBuf (AST_EBUF) have been added
 to the Plot class. These control the buffering of graphical output
@@ -2194,7 +2194,7 @@ ast_link command for details of these switches.
 positions covering the boundary, or volume, of a supplied Region.
 
 Main Changes in V5.5-0
------------------------
+======================
 
 - The FitsChan "TabOK" attribute is now an integer value rather
 than a boolean value. As in previous versions, it is used to indicate
@@ -2209,7 +2209,7 @@ subsequent -TAB headers.
 
 
 Main Changes in V5.4-0
------------------------
+======================
 
 - The FitsChan class now has an option to support reading and writing
 of FITS-WCS headers that use the -TAB algorithm described in FITS-WCS paper
@@ -2232,7 +2232,7 @@ an existing entry in a KeyMap.
 make the handling of keys case insensitive.
 
 Main Changes in V5.3-2
------------------------
+======================
 
 - A bug has been fixed in the FitsChan class that could cause wavelength
 axes to be assigned the units "m/s" when reading WCS information from a
@@ -2256,7 +2256,7 @@ faster.
 - KeyMaps can now hold word (i.e. "short int" or INTEGER*2) values.
 
 Main Changes in V5.3-1
------------------------
+======================
 
 - The KeyMap class has a new method called astMapCopy/AST_MAPCOPY that
 copies entries from one KeyMap to another KeyMap.
@@ -2315,7 +2315,7 @@ coordinates to offset SkyFrame coordinates.
 
 
 Main Changes in Version 5.3
----------------------------
+===========================
 
 - The details of how a Frame is aligned with another Frame by the
 astFindFrame and astConvert (AST_FINDFRAME and AST_CONVERT) functions
@@ -2336,7 +2336,7 @@ more axes to all Frames in a FrameSet.
 
 
 Main Changes in Version 5.1
----------------------------
+===========================
 
 - A new method called astSetFitsCM (AST_SETFITSCM) has been added to
 the FitsChan class. It stores a pure comment card in a FitsChan (that
@@ -2393,7 +2393,7 @@ controls whether the astMapGet... (AST_MAPGET...) family of functions report
 an error if an entry with the requested key does not exist in the KeyMap.
 
 Main Changes in Version 5.1
----------------------------
+===========================
 
 - The astUnlock function now has an extra parameter that controls whether
 or not an error is reported if the Object is currently locked by another
@@ -2430,7 +2430,7 @@ changed. The changes are meant to improve the labelling of calendar time
 axes that span intervals from a day to a few years.
 
 Main Changes in Version 5.0
----------------------------
+===========================
 
 -  AST is now thread-safe. Many of the macro definitions in the "ast.h"
 header file have changed, and so all source code that include "ast.h"
@@ -2462,7 +2462,7 @@ input items were encountered.
 
 
 Main Changes in Version 4.5
----------------------------
+===========================
 
 - All FITS-CLASS headers are now created with a frequency axis. If the
 FrameSet supplied to astWrite contains a velocity axis (or any other form
@@ -2511,7 +2511,7 @@ a table of axis values to standard output.
 attribute values.
 
 Main Changes in Version 4.4
----------------------------
+===========================
 
 - The astFindFrame (AST_FINDFRAME) method can now be used to search a
 CmpFrame for an instance of a more specialised class of Frame (SkyFrame,
@@ -2552,7 +2552,7 @@ timescales such as UT1 and atomic based timescales such as UTC.
 
 
 Main Changes in Version 4.3
----------------------------
+===========================
 
 - The SpecFrame class has a new attribute called SourceSys that specified
 whether the SourceVel attribute (which specifies the rest frame of the
@@ -2567,7 +2567,7 @@ characters.
 
 
 Main Changes in Version 4.2
----------------------------
+===========================
 
 - The SideBand attribute of the DSBSpecFrame class can now take the
 option "LO" in addition to "USB" and "LSB". The new option causes the
@@ -2625,7 +2625,7 @@ align a SkyFrame with a CmpFrame containing a SkyFrame and a SpecFrame
 axes (i.e. for the SpecFrame axis in the above example).
 
 Main Changes in Version 4.1
----------------------------
+===========================
 
 - A new control flag has been added to the AST_RESAMPLE<X>/astResample<X>
 functions which produces approximate flux conservation.
@@ -2659,7 +2659,7 @@ to assigning the required origin position to the SkyRef attribute.
 
 
 Main Changes in Version 4.0
----------------------------
+===========================
 
 - Experimental support for reading IVOA Space-Time-Coordinates (STC)
 descriptions using the XmlChan class has been added. Support is included
@@ -2671,7 +2671,7 @@ existing AST_RESAMPLE<X>/astResample<X> methods.
 
 
 Main Changes in Version 3.7
----------------------------
+===========================
 
 - Support for time coordinate systems has been introduced through the
 addition of two new classes, TimeFrame and TimeMap. The TimeFrame is a
@@ -2683,7 +2683,7 @@ systems and time scales.
 
 
 Main Changes in Version 3.6
----------------------------
+===========================
 
 - If the Format attribute associated with an axis of a SkyFrame starts
 with a percent character (%), then axis values are now formatted and
@@ -2708,7 +2708,7 @@ external full Fortran SLALIB library.
 
 
 Main Changes in Version 3.5
----------------------------
+===========================
 
 - AST now provides facilities for representing regions of various
 shapes within a coordinate system. The Region class provides general
