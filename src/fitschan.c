@@ -46672,6 +46672,12 @@ f     AST_READ
 *     If the header describes only the inverse transformation, it is always
 *     used, and the forward transformation is found from it by iteration
 *     unless SipReplace is zero, in which case it is undefined.
+*
+*     In each case, the iteration is the one that the PolyMap class provides
+*     by means of its IterInverse attribute. The distortion is described by a
+*     PolyMap in which IterInverse is set to 1, NiterInverse to 6 and
+*     TolInverse to 1.0E-8. These are stricter than the default values of
+*     NiterInverse and TolInverse.
 
 *  Applicability:
 *     FitsChan

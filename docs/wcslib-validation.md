@@ -116,6 +116,7 @@ The SipReplace attribute says what AST does about this.
 
 The errors and times are for the whole transformation from the sky to pixels, for seven headers, most of them for images from Spitzer, the Palomar Transient Factory and the Hubble Space Telescope.
 About 0.1 s of each time is for the rest of that transformation, mostly the projection, so the iteration itself takes five to ten times as long as a polynomial.
+The iteration is the one that the `IterInverse` attribute of a PolyMap provides, with `NiterInverse` set to 6 and `TolInverse` to 1E-8.
 The fit adds between 0.2 and 4 milliseconds to the time taken to read a header.
 
 The fit covers the image and a margin of a tenth of its size on each side.
