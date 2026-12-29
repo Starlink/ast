@@ -89,6 +89,7 @@ The size is the largest error that was found in the tests.
 | The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic | `2026-12-01-sip-replacement-inverse.md` |
 | The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s | `2026-12-24-aips-velref-ignored.md` |
 | A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds | `2026-12-24-fiducial-point-at-native-pole.md` |
+| An image with an SFL projection was not written if its fiducial point was the south pole of both coordinate systems, and CRVAL1 and LONPOLE were both 180 degrees | No header | `2026-12-28-sphmap-half-turn-not-simplified.md` |
 | The default value of LONPOLE did not include PVi_1 | 2.2 degrees | `2026-12-24-lonpole-default.md` |
 | The CSC projection was calculated in single precision | 3 arcseconds near a pole, 0.03 at latitudes below 75 degrees | `2026-12-01-csc-single-precision.md` |
 | The scale of a non-linear spectral axis was found numerically | 1 part in 1E6 | `2026-12-01-spectral-conversion-precision.md` |
@@ -142,8 +143,6 @@ The values that AST gives for four of those draft codes were compared with those
 ### Not deliberate
 
 - CUNIT is still ignored on celestial axes that use look-up tables (the `-TAB` algorithm).
-- An image with an SFL projection is not written if its fiducial point is the south pole of both coordinate systems, and CRVAL1 and LONPOLE are both exactly 180 degrees.
-  See `2026-12-28-sphmap-half-turn-not-simplified.md`.
 
 ## Limits of the comparison
 

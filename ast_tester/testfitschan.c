@@ -2684,10 +2684,13 @@ static void testgls( int errbase, int *status ) {
    }
 
 /* The reference point can be at a pole. */
-   checkglsencs( errbase, glsheader( "GLS", 80.0, 90.0, ' ', status ), 80.0,
-                 90.0, status );
-   checkglsencs( errbase, glsheader( "GLS", 80.0, -90.0, ' ', status ), 80.0,
-                 -90.0, status );
+   for( i = 0; i < 2; i++ ) {
+      lon = lons[ i ];
+      checkglsencs( errbase, glsheader( "GLS", lon, 90.0, ' ', status ), lon,
+                    90.0, status );
+      checkglsencs( errbase, glsheader( "GLS", lon, -90.0, ' ', status ), lon,
+                    -90.0, status );
+   }
 
 /* The reference latitude is that of the description that has the GLS
    projection. */

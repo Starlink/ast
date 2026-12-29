@@ -1,6 +1,6 @@
 # A half turn between two SphMaps is not always simplified
 
-**Status:** open
+**Status:** fixed on 28 December 2026. See [Resolution](#resolution).
 **Date:** 28 December 2026
 **Affects:** `src/sphmap.c` (`MapMerge`), and through it `astWrite` for one kind of FITS-WCS header.
 
@@ -44,6 +44,8 @@ for( int i = 0; i < 4; i++ ) {
 
 All four should give a ShiftMap.
 
+Reflections are affected in the same way, and so are other pairs of values that differ by a whole number of turns, such as 0 and -180.
+
 ## Effect on FITS headers
 
 This header is read correctly, but the FrameSet cannot be written with the FITS-WCS encoding: `astWrite` returns zero.
@@ -73,23 +75,14 @@ Such a header is not likely to be found in practice.
 To write a header, the projection and rotation in the Mapping must cancel with their inverses.
 Without the simplification the projection remains, and most of the pixels in a row close to the pole are outside the map, so the row cannot be seen to be linear.
 
-## Suggested fix
+## Resolution
 
-A shift of -180 degrees is equivalent to one of +180 degrees.
-In `MapMerge`, use -180 instead if that gives the `PolarLong` value of the second SphMap:
+The shift that replaces the MatrixMap can include any whole number of turns.
+`MapMerge` now chooses the number that brings the first `PolarLong` value closest to the second, and makes the replacement if the two are then equal.
 
-```c
-         if( wm->a[ 0 ] != 0.0 &&
-             astEQUAL( wm->b[ 0 ]*polarlong - AST__DPI,
-                       astGetPolarLong( ( *map_list )[ where + 2 ] ) ) ) {
-            wm->a[ 0 ] = -AST__DPI;
-         }
-```
-
-This goes after the call that gets `polarlong` from the first SphMap, and before 180 degrees is added to it.
-
-It is better than comparing the values as angles.
+It is not enough to compare the two values as angles.
 That would leave a shift of 360 degrees between the projection and its inverse, which also stops them from cancelling.
+With the shift chosen as above, the one for a Mapping and the one for its inverse are exact opposites.
 
-This was tried on 28 December 2026.
-All four cases of the reproducer then give a ShiftMap, the header above is written, and the whole test suite passes with no change to any reference file.
+All four cases of the reproducer now give a ShiftMap, and the header above is written.
+`testsphmap` tests every change of sign with many pairs of `PolarLong` values, and `testfitschan` tests AIPS GLS headers that have their reference point at each pole and `CRVAL1 = 180`.

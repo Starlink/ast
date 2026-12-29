@@ -13,7 +13,7 @@ There are two faults, both of which only affect unusual headers:
 1. At -90 degrees the longitudes are 180 degrees from those of wcslib if `CRVAL2` is exactly +90 or -90.
 2. The special code is used for any native latitude within 1.9 arc-seconds of a pole, and the position given by the header is then wrong by up to that amount.
 
-A third fault, which prevents a header of this kind from being written, is described in `2026-12-28-sphmap-half-turn-not-simplified.md`.
+A third fault, which prevented a header of this kind from being written, is described in `2026-12-28-sphmap-half-turn-not-simplified.md`.
 
 ## Reproducer
 

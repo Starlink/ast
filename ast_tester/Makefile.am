@@ -112,6 +112,7 @@ C_TESTS = \
     testvmath \
     testvpoly \
     testvspline \
+    testsphmap \
     testsphmapblock \
     testpolymapblock \
     testmatrixmapblock \
@@ -235,6 +236,8 @@ testvspline_SOURCES = testvspline.c
 testvspline_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 testvspline-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
 testvspline_LDADD = $(LIBM)
+testsphmap_SOURCES = testsphmap.c
+testsphmap_LDADD   = $(CTEST_LDADD)
 testsphmapblock_SOURCES = testsphmapblock.c
 testsphmapblock_LDADD   = $(CTEST_LDADD)
 testpolymapblock_SOURCES = testpolymapblock.c
