@@ -63,6 +63,13 @@ Tens of arcseconds at the edge of a chip that is half a degree from the centre o
 For the 42 arcsecond case the polynomial has `PV1_2 = 0.68`, `PV2_1 = 0.41`, `PV1_6 = -1.84` and `PV1_10 = 1.62`.
 Its linear part says that `xi` changes with `y` at a rate of 0.68 and `eta` at 0.41, but in the chip the rates are 0.0 and 1.0 to within a few per cent.
 
+## WCSLIB gets these right
+
+A `TPV` header with the same distortion is affected in the same way, and WCSLIB can read that.
+The TNX headers with the coefficients multiplied by 0.01, 0.03 and 0.1 were written out as `TPV` headers and read by AST at `9175f378` and by WCSLIB 8.10.
+The two agree from pixels to the sky to 1E-10 arcseconds.
+On the grid of 21 by 21 pixel positions, WCSLIB recovers all 441 in each case, and AST recovers 441, 212 and none.
+
 ## The fixture itself cannot be inverted
 
 The round-trip check of the transform oracle is switched off for `tnx-cheb.head` and its dump `tnx-cheb-head.ast` (`ast_tester/fixtures/oracle/transform_oracle_overrides.txt`), under a comment that says "KNOWN ROUND-TRIP FAILURE -- INVESTIGATE".
@@ -73,9 +80,26 @@ The override should stay, and its comment should say that the header's polynomia
 
 ## Possible fixes
 
-1. Start from the identity, `x = xi` and `y = eta`, and use the present guess only if that does not converge.
-   TNX, TPV and DSS all define the polynomial as the identity with a correction, and `astTPNset` already looks for the coefficients `a[1] = b[1] = 1`.
-   In a simulation of the iteration in September 2026, with the coefficients that AST derives and a grid of 21 by 21:
+1. Evaluate the polynomial at two guesses, the present one and the identity (`x = xi` and `y = eta`), and start from the one that gives the closer position.
+   If that does not converge, start from the other.
+   In a trial at `9175f378` this recovered all 441 positions for each of the three headers above.
+
+   Always starting from the identity is not safe.
+   It suits a polynomial that is the identity with a correction, but loses some positions that the present guess recovers if the cross terms are large, or if the first-order coefficients are much larger than one.
+   The trial used 2000 polynomials of each kind with random coefficients, and 25 positions for each:
+
+   | Polynomial | Present guess | Identity | The closer |
+   | --- | ---: | ---: | ---: |
+   | Chip 0.25 to 0.5 degrees from the reference point | 30 238 | 50 000 | 49 936 |
+   | Like those SCAMP writes | 50 000 | 50 000 | 50 000 |
+   | Cross terms up to 2 | 49 950 | 49 622 | 49 950 |
+   | First-order coefficients of about 0.01 (a DSS header gives about 0.02) | 50 000 | 50 000 | 50 000 |
+   | First-order coefficients of about 67 | 47 100 | 27 319 | 47 106 |
+
+   No position that the present guess recovers was lost by choosing the closer one.
+   The extra evaluations add about 60 ns to the 160 ns that a position takes for an ordinary polynomial.
+
+   For the identity alone, a simulation in September 2026 with the coefficients that AST derives, on a grid of 21 by 21, gave:
 
    | Correction | Present guess | Identity |
    | --- | ---: | ---: |
