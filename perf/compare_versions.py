@@ -43,7 +43,7 @@ SATELLITES = ("ast_err", "ast_grf_2.0", "ast_grf_3.2", "ast_grf_5.6", "ast_grf3d
 # FrameSets that are not described by a header, with the size of the image.
 DUMP_SIZES = {"lsst": "4072,4000", "lsst2": "4072,4000"}
 
-# The "scale" benchmark: images from the Rubin camera and the Roman WFI, and
+# The "scale" benchmark: images from LSSTCam and the Roman WFI, and
 # the sides of the grids, from one point to about one for each pixel.
 SCALE_FILES = ("wcsconv/inputs/lsst2.ast@4072,4000", "programs/testyamlchan/roman_wfi01_l2.ast@4088,4088")
 SCALE_SIDES = [2**i for i in range(13)]
@@ -162,6 +162,13 @@ def time_versions(args):
     """Run the benchmarks, alternating between the versions."""
     out = args.work / "csv"
     out.mkdir(exist_ok=True)
+    # The builds may have been made on another computer, or copied from one.
+    info = json.loads((args.work / "info.json").read_text())
+    before, info["host"] = info["host"], host()
+    if any(out.glob("*.csv")) and before.split(",")[0] != info["host"].split(",")[0]:
+        sys.exit("{} has times for {}, and this is {}: delete it, or use another --work directory".format(
+            out, before.split(",")[0], info["host"].split(",")[0]))
+    (args.work / "info.json").write_text(json.dumps(info, indent=1))
     first = 1 + max([int(p.stem.split("-")[-1]) for p in out.glob("*.csv")] or [0])
     for rnd in range(first, first + args.rounds):
         for name, cmd in commands(args).items():

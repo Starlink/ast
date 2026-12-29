@@ -34,7 +34,7 @@ The steps can be given by name to do only some of them: `build`, `link` (compile
   Both versions are given the same dump of the FrameSet, so that a change in how a header is read is not mistaken for a change in the arithmetic.
 - `--only` selects the benchmarks to time and to report.
   One of them, `scale`, is not run unless it is named.
-  It transforms the pixels of an image from the Rubin camera (`lsst2.ast`) and one from the Roman WFI (`roman_wfi01_l2.ast`) in calls of between 1 and 16.8 million points.
+  It transforms the pixels of an image from one of the 189 detectors of LSSTCam (`lsst2.ast`) and one from the Roman WFI (`roman_wfi01_l2.ast`) in calls of between 1 and 16.8 million points.
   Each round takes two to four minutes, most of it with the old version.
 
   ```shell
