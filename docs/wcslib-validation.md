@@ -19,8 +19,16 @@ It was written on 28 December 2026 for the release that follows AST 9.6.0.
 ## Why compare them
 
 WCSLIB was written by Mark Calabretta, an author of the FITS-WCS papers, and is used by astropy, so it determines what many users expect a header to mean.
-AST contains code from WCSLIB, but from version 2.9 (2002), and much of what a header means is decided by the FitsChan class, which is independent of WCSLIB.
-Agreement between them is therefore a real test of most of the code that reads a header, but a weaker one of those projections in which AST has the same formulae.
+
+AST does not use WCSLIB to interpret a header.
+What the keywords mean is decided by the FitsChan class, which is AST's own code and follows the FITS-WCS papers and the FITS Standard directly.
+The only code that AST has taken from WCSLIB is that for the map projections, which converts between native spherical coordinates and positions on the projection plane.
+
+The projection code is based on that in WCSLIB 2.9, but this does not mean that AST uses old definitions of the projections.
+HPX and XPH were added from later versions, and corrections made in WCSLIB releases up to 8.10 have been applied to the others.
+AST has also made changes of its own, so the two copies can no longer be compared line by line, and the comparison in this report is of the results.
+
+Agreement between the libraries is therefore a real test of the code that interprets a header, but a weaker one of the projections, for which AST has mostly the same formulae.
 
 ## Method
 
