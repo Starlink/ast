@@ -69,8 +69,6 @@ INVERT_A=                    1 / Mapping inverted
 ISA_F   = 'Mapping '           / Mapping between coordinate systems             
 TYPE_A  = 'TAN     '           / Gnomonic projection                            
 PV1_0_A =                  0.0 / Projection parameter 0 for axis 1              
-PV1_1_A =                  0.0 / Projection parameter 1 for axis 1              
-PV1_2_A =                  0.0 / Projection parameter 2 for axis 1              
 PV1_3_A =                180.0 / Projection parameter 3 for axis 1              
 ENDAST_H= 'WcsMap  '           / End of object definition                       
 MAPB_B  = '        '           / Second component Mapping                       
@@ -133,6 +131,10 @@ COMMENT AST ................................................................ AST
 COMMENT AST               End of AST data for FrameSet object                AST
 COMMENT AST ---------------------------------------------------------------- AST
 NAXIS1  =                  512 / length of data axis 1                          
+ASTWARN = '        '                                                            
+ASTWARN = 'PV1_1 and PV1_2 are ignored: they put CRVAL 90 degrees from '        
+ASTWARN = 'the reference pixel.'                                                
+ASTWARN = '        '                                                            
 NAXIS2  =                  512 / length of data axis 2                          
 PROJP0  =                  0.0 / Legacy projection parameter 0                  
 PROJP1  =                  0.0 / Legacy projection parameter 1                  

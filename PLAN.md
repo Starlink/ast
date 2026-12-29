@@ -180,6 +180,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testspecmap — astSpecAdd reads only the arguments the caller supplies:
   TPF2HL's six documented arguments in a six-element array, which
   AddressSanitizer checks.
+  astRate must match a numerical derivative for every conversion, in both directions and for a chain of them, and return AST__BAD where the conversion gives no value.
+  Spectral FITS headers with units that have a prefix, such as km/s, must have the scale that CDELT gives.
 - testwinmap — WinMap simplification with terms smaller than 1e-12, as a spectral axis in joules has: a small shift survives; ShiftMap(-CRPIX), ZoomMap(CDELT), ShiftMap(CRVAL) maps CRPIX to CRVAL; WinMaps whose small shifts differ are neither canceled nor astEqual; and scales of 1e-26 and 3e-26 are not replaced by a ZoomMap, nor are ShiftMaps, ZoomMaps and MatrixMaps with such terms astEqual.
   A shift that cancels to within its rounding error becomes zero where it is formed: on merging, even between terms of 7.7e6, or across a series of ShiftMaps whose larger shifts cancel first; on moving past a full MatrixMap; and in a WinMap built from the corners of two windows that differ only in scale.
   The difference between two large shifts that are four or more units in the last place apart is kept.
@@ -218,8 +220,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   differed from upstream wcslib 8.10: QSC near a face centre, HPX poles, facet
   edges and non-default H and K, the ZPN far side for a degree-2 polynomial,
   PCO near the equator, COP at the poles, MER near the pole (the D2R macro's
-  parentheses), and native coordinates a little past a limit, which wcslib's
-  per-projection tolerance accepts. Wanted values are upstream's output for the
+  parentheses), CSC near the centres of the polar faces, and native coordinates
+  a little past a limit, which wcslib's per-projection tolerance accepts. Wanted values are upstream's output for the
   same projection and parameters.
   It also covers XPH at its poles and just below native longitude 180, where upstream 8.6 gives a NaN or uses the wrong facet.
 - testcorruptinput — corrupt or malicious input must be rejected without a crash, memory corruption, or a run time or memory use out of proportion to its size.
@@ -482,6 +484,7 @@ Key issues:
   rather than specific `AST__IMMUT` code).
 
 - **testfitschan.c**: FITS card padding ignored during assertions to match Fortran string comparison rules. Fixed a `heap-use-after-free` bug in `astStore_` (memory.c) exposed by AddressSanitizer during `astConvert`.  Also carries C-only write cases with no Fortran counterpart.  The last of these use `fixtures/wcsconv/inputs/lsst2.ast`, whose pixel-to-sky Mapping contains a SplineMap, to pin two fitschan.c defects: `MakeIntWorld` applied the SIP CD values to `partmat` rows that the failed linearity test had left NULL, segfaulting whenever NAXIS1/NAXIS2 gave a box of about 1000 pixels or more and FitsTol was tight enough that the fit over it failed; and `SIPIntWorld` accepted a SIP description whose CRPIX values came back AST__BAD, so `astWrite` reported success while emitting SIP coefficients and no primary axis description.  A further case, built in the test rather than read from a fixture, pins a third defect: `SIPIntWorld` tested the Mapping following the SIP polynomial over a box centred on the reference point and with a tolerance in pixels, so a SIP description could be accepted, and its CRPIX and CD values fitted, over a region the image does not occupy.  It also checks the positions given by headers with the AIPS GLS projection, and that a projection with a shifted fiducial point is written correctly, or not at all, in the older encodings.
+  `testfiducialpoint` compares images whose fiducial point is moved by PVi_0, PVi_1 and PVi_2 with positions from WCSLIB 8.10, before and after a round trip, and `testzerofiducial` checks that a native latitude of zero is ignored, with a warning, in zenithal projections.
 
 - **testregions.c**: Translated automatically and then fixed up to cast `astTranN` input arrays to `(const double *)`. Several automatic-translation defects were later corrected against `testregions.f`: the per-section "X tests failed" messages were printed unconditionally (the Fortran `if status != OK` guard had been dropped); `checkBox`/`checkCircle`/`checkEllipse` each used the wrong FITS header (a single unrelated block had been copied into all three); `checkdump` compared dump strings with `strcmp` instead of falling back to `astOverlap()==5` as the Fortran does; and four `frm1 = astFrame(...)` statements had been absorbed into `//` comments. The `astGetRegionDisc` check in `checkCmpRegion` uses tolerances relaxed to `1e-7` (from the Fortran's `1e-9`/`1e-8`) because that disc is fitted to a subsampled boundary mesh and so varies at the `~1e-8` level with build/optimisation settings; the Fortran test built against the autoconf AST passes the tight tolerance on the same machine.
 - **testrebinseq.c**: Translated to use `astRebinSeq[I|F|D]` depending on the types of the in/out pointers.
@@ -601,7 +604,7 @@ work (SIMD kernels, refactors) can be checked for unintended changes.  See
   recover the pixel and are flagged for investigation), and per-row golden
   exceptions for values that sit on a mathematical singularity (currently row
   2 of `neg_unitnormmap_inv_fwd_diffcentre.map`'s inverse section, which
-  depends on whether the compiler contracts a multiply-add).
+  depends on whether the compiler contracts a multiply-add, and one inverse row of each CSC header).
 - The recorded values are build-configuration dependent in the last bit or two.
   Regenerating `framesets.oracle` under a Debug sanitizer build reproduces the
   committed file except for about 60 latitude values differing by one ULP from
@@ -709,7 +712,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   are fixed.  The README lists what the reader still does not do as the
   document says, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1092 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1101 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

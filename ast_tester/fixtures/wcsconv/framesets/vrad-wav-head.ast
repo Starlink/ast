@@ -51,8 +51,8 @@
              Begin WinMap 	# Map one window on to another
                 Nin = 1 	# Number of input coordinates
              IsA Mapping 	# Mapping between coordinate systems
-                Sft1 = 0.2107011813585403 	# Shift for axis 1
-                Scl1 = 7.0402703234316075e-07 	# Scale factor for axis 1
+                Sft1 = 0.21070118135736413 	# Shift for axis 1
+                Scl1 = 7.0402703463813014e-07 	# Scale factor for axis 1
              End WinMap
           MapB = 	# Second component Mapping
              Begin SpecMap 	# Conversion between spectral coordinate systems
