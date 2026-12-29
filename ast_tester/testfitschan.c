@@ -76,16 +76,8 @@ static const char *g_source_cards[] = {
 
 static const char *test_source( void ) {
    const char *card = g_source_cards[ g_source_index ];
-   if( card ) {
-      char *result = astMalloc( 81 );
-      if( result ) {
-         strncpy( result, card, 80 );
-         result[80] = '\0';
-      }
-      g_source_index++;
-      return result;
-   }
-   return NULL;
+   if( card ) g_source_index++;
+   return card;
 }
 
 /* -----------------------------------------------------------------------
@@ -5948,11 +5940,15 @@ int main( void ) {
       AstFitsChan *ufc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
       astPutFits( ufc, "NAXIS   = 1", 0 );
       astPutFits( ufc, "NAXIS1  = 1000", 0 );
+      int ngm = astGetI( ugm, "Nobject" );
       int unw = astWrite( ufc, ufs );
       char *uctype = NULL;
       astClear( ufc, "Card" );
       if( unw != 0 || astGetFitsS( ufc, "CTYPE1", &uctype ) ) {
          stopit( 848, "Undiffracted grism: a header was written", status );
+      }
+      if( astGetI( ugm, "Nobject" ) != ngm ) {
+         stopit( 849, "Undiffracted grism: astWrite left a GrismMap behind", status );
       }
 
       ufc = astAnnul( ufc );

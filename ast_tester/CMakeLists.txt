@@ -1295,6 +1295,16 @@ elseif(HAVE_FYAML)
     target_compile_definitions(testyamlchan PRIVATE FYAML "YAML_BACKEND=\"libfyaml\"")
 endif()
 
+# Run these tests with LeakSanitizer enabled (overriding the suite-wide
+# detect_leaks=0). They do not enable AST's memory cache, so any leak that is
+# reported is a real one, and between them they cover most of the code that
+# writes FITS headers. LeakSanitizer only works on Linux.
+if(AST_ENABLE_SANITIZERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_tests_properties(testcmpmap_c testsphmap testfitschan_c testfitssip
+        testfitswrite testfitsaxes PROPERTIES
+        ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=1")
+endif()
+
 # Run testyamlchan with LeakSanitizer enabled (overriding the suite-wide
 # detect_leaks=0) so real leaks in the YAML read/write path are caught. The
 # libfyaml backend has a known upstream leak on tagged events (in versions

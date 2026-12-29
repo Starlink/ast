@@ -1,0 +1,1 @@
+astSimplify no longer leaks memory when it looks at two parallel CmpMaps in series and finds that merging them would not make them any simpler. astWrite calls it many times for each FITS header, so a program that wrote many headers could use more and more memory. astWrite also no longer leaks a Mapping that has no defined output positions within the image.

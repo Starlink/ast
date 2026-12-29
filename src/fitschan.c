@@ -1969,6 +1969,8 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        image. Find it by iteration if the size of the image is not known or
 *        the fit is not accurate.
 *        - Allow SipReplace to be negative, to always use iteration.
+*        - WorldAxes: annul the simplified Mapping if no basis vectors are
+*        found.
 *        - SIPIntWorld: find the reference pixel from the exact inverse of the
 *        distortion, so that it does not change when a header is read and then
 *        written. Fit inverse polynomials to write to the header if the
@@ -43906,6 +43908,7 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
       } else {
          pset1 = astAnnul( pset1 );
          pset2 = astAnnul( pset2 );
+         map = astAnnul( map );
          return ret;
       }
 
