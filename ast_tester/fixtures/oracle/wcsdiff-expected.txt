@@ -76,6 +76,9 @@ programs/joye_car_headers/car5.head | AGREE | 2.34e-10 | 0 | 1.82e-12 | 0 |
 programs/joye_car_headers/cmap_3years_GP_D2.head | AGREE | 9.14e-11 | 0 | 2.27e-13 | 0 |
 programs/joye_car_headers/total_hi.head | DIFF | 8.08e-11 | 0 | 720 | 0 | forward agrees; the inverse returns a pixel one full turn of longitude away (720 px), both preimages valid
 programs/stcschan-demos/stcs-ex1-field.head | AGREE | 9.83e-11 | 0 | 2.25e-11 | 0 |
+wcsconv/inputs/aips-felo.head | AGREE | 9.32e-11 | 4.89e-14 | 2.7e-11 | 0 |
+wcsconv/inputs/aips-freq.head | AGREE | 9.32e-11 | 0 | 2.7e-11 | 0 |
+wcsconv/inputs/aips-velo.head | AGREE | 9.32e-11 | 0 | 2.7e-11 | 0 |
 wcsconv/inputs/ait-highlatpole.head | AGREE | 1.79e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/ait-wholesky.head | AGREE | 4.16e-10 | 0 | 3.64e-12 | 0 |
 wcsconv/inputs/aitoff.head | AGREE | 3.52e-10 | 0 | 2.84e-14 | 0 |
@@ -134,6 +137,7 @@ wcsconv/inputs/fiducial-defpole180.head | AGREE | 1.12e-10 | 0 | 2.63e-13 | 0 |
 wcsconv/inputs/fiducial-hpx.head | AGREE | 1.54e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/fiducial-latpole.head | AGREE | 8.14e-11 | 0 | 8.53e-14 | 0 |
 wcsconv/inputs/fiducial-lonpole.head | AGREE | 1.28e-10 | 0 | 2.13e-13 | 0 |
+wcsconv/inputs/fiducial-nearpole.head | AGREE | 1.16e-10 | 0 | 2.9e-13 | 0 |
 wcsconv/inputs/fiducial-nopv0-tan.head | AGREE | 9.79e-11 | 0 | 2.84e-13 | 0 |
 wcsconv/inputs/fiducial-nopv0.head | AGREE | 3.1e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/fiducial-sfl.head | AGREE | 9.29e-11 | 0 | 5.68e-14 | 0 |
@@ -198,6 +202,7 @@ wcsconv/inputs/sin-plain.head | AGREE | 7.73e-11 | 0 | 6.5e-12 | 0 |
 wcsconv/inputs/sip-3d-swap.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | as sip-3d.head: three-axis SIP is unsupported by astropy
 wcsconv/inputs/sip-3d.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SIP on a three-axis image: astropy supports SIP only with exactly two celestial axes
 wcsconv/inputs/sip-alt.head | AGREE | 9.65e-11 | 0 | 5.17e-07 | 0 |
+wcsconv/inputs/sip-mosaic.head | AGREE | 1.23e-10 | 0 | 1.37e-07 | 0 |
 wcsconv/inputs/sip.head | AGREE | 4.86e-11 | 0 | 5.91e-08 | 0 |
 wcsconv/inputs/sip2.head | AGREE | 4.86e-11 | 0 | 5.91e-08 | 0 |
 wcsconv/inputs/skyref-alt.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared

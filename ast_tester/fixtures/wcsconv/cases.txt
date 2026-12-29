@@ -35,10 +35,10 @@ dss_fits-dss_ast | wcsconv/inputs/dss.fits-dss | wcsconv/inputs/dss.ast | ast | 
 dss_ast_dss | wcsconv/inputs/dss.ast | wcsconv/expected/dss.dss | dss | FitsDigits=8 |
 dss_ast_fits-wcs | wcsconv/inputs/dss.ast | wcsconv/expected/dss.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=8 |
 degen1_fits-wcs | wcsconv/inputs/degen1.ast | wcsconv/expected/degen1.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=8 |
-# The AP and BP terms written for sip2 and lsst are fitted, and differ between
-# platforms by up to 2 parts in 10^8.  Those rows use FitsDigits=5, at which no
-# term is close enough to a rounding boundary for that to show.  testfitssip
-# checks the positions that such headers give.
+# The AP and BP terms written for sip2, lsst and sip-mosaic are fitted, and
+# differ between platforms by up to 2 parts in 10^8.  Those rows use FitsDigits=5,
+# at which no term is close enough to a rounding boundary for that to show.
+# testfitssip checks the positions that such headers give.
 sip_fits-wcs | wcsconv/inputs/sip.head | wcsconv/expected/sip.fits-wcs | fits-wcs | cdmatrix=1,sipreplace=0,FitsDigits=8 |
 sip2_fits-wcs | wcsconv/inputs/sip2.head | wcsconv/expected/sip2.fits-wcs | fits-wcs | cdmatrix=1,sipreplace=0,FitsDigits=5 |
 sip-3d_fits-wcs | wcsconv/inputs/sip-3d.head | wcsconv/expected/sip-3d.fits-wcs | fits-wcs | cdmatrix=1,sipreplace=0,SipOK=1,FitsDigits=8 |
@@ -92,7 +92,8 @@ tan-pv0_native | wcsconv/inputs/tan-pv0.head | wcsconv/expected/tan-pv0.native |
 # The fiducial-nopv0* headers have no PVi_0, so the reference point of the
 # projection stays at CRPIX, but CRVAL applies to the fiducial point.  In
 # fiducial-southpole the fiducial point is the south pole of the celestial and
-# of the native coordinates.
+# of the native coordinates, and in fiducial-nearpole it is 0.7 arcsec from the
+# native north pole.
 fiducial-ait_native | wcsconv/inputs/fiducial-ait.head | wcsconv/expected/fiducial-ait.native | native |  |
 fiducial-ait_fits-wcs | wcsconv/inputs/fiducial-ait.head | wcsconv/expected/fiducial-ait.fits-wcs | fits-wcs | FitsDigits=8 |
 fiducial-bon_native | wcsconv/inputs/fiducial-bon.head | wcsconv/expected/fiducial-bon.native | native |  |
@@ -115,6 +116,8 @@ fiducial-latpole_native | wcsconv/inputs/fiducial-latpole.head | wcsconv/expecte
 fiducial-latpole_fits-wcs | wcsconv/inputs/fiducial-latpole.head | wcsconv/expected/fiducial-latpole.fits-wcs | fits-wcs | FitsDigits=8 |
 fiducial-lonpole_native | wcsconv/inputs/fiducial-lonpole.head | wcsconv/expected/fiducial-lonpole.native | native |  |
 fiducial-lonpole_fits-wcs | wcsconv/inputs/fiducial-lonpole.head | wcsconv/expected/fiducial-lonpole.fits-wcs | fits-wcs | FitsDigits=8 |
+fiducial-nearpole_native | wcsconv/inputs/fiducial-nearpole.head | wcsconv/expected/fiducial-nearpole.native | native |  |
+fiducial-nearpole_fits-wcs | wcsconv/inputs/fiducial-nearpole.head | wcsconv/expected/fiducial-nearpole.fits-wcs | fits-wcs | FitsDigits=8 |
 fiducial-nopv0_native | wcsconv/inputs/fiducial-nopv0.head | wcsconv/expected/fiducial-nopv0.native | native |  |
 fiducial-nopv0_fits-wcs | wcsconv/inputs/fiducial-nopv0.head | wcsconv/expected/fiducial-nopv0.fits-wcs | fits-wcs | FitsDigits=8 |
 fiducial-nopv0-tan_native | wcsconv/inputs/fiducial-nopv0-tan.head | wcsconv/expected/fiducial-nopv0-tan.native | native |  |
@@ -335,3 +338,20 @@ vrad-v2f-kms_native | wcsconv/inputs/vrad-v2f-kms.head | wcsconv/expected/vrad-v
 vrad-v2f-kms_fits-wcs | wcsconv/inputs/vrad-v2f-kms.head | wcsconv/expected/vrad-v2f-kms.fits-wcs | fits-wcs | FitsDigits=8 |
 vopt-f2w-kms_native | wcsconv/inputs/vopt-f2w-kms.head | wcsconv/expected/vopt-f2w-kms.native | native |  |
 vopt-f2w-kms_fits-wcs | wcsconv/inputs/vopt-f2w-kms.head | wcsconv/expected/vopt-f2w-kms.fits-wcs | fits-wcs | FitsDigits=8 |
+
+# A CCD of the Palomar Transient Factory mosaic, whose reference pixel is far
+# outside the image, with the SIP distortion from the header of a public image.
+sip-mosaic_native | wcsconv/inputs/sip-mosaic.head | wcsconv/expected/sip-mosaic.native | native |  |
+sip-mosaic_fits-wcs | wcsconv/inputs/sip-mosaic.head | wcsconv/expected/sip-mosaic.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=5 |
+
+# AIPS headers in which VELREF gives the standard of rest and the definition of
+# velocity.  In aips-felo it overrides the standard of rest in CTYPE3.
+aips-freq_native | wcsconv/inputs/aips-freq.head | wcsconv/expected/aips-freq.native | native |  |
+aips-freq_fits-wcs | wcsconv/inputs/aips-freq.head | wcsconv/expected/aips-freq.fits-wcs | fits-wcs | FitsDigits=8 |
+aips-freq_fits-aips | wcsconv/inputs/aips-freq.head | wcsconv/expected/aips-freq.fits-aips | fits-aips | FitsDigits=8 |
+aips-velo_native | wcsconv/inputs/aips-velo.head | wcsconv/expected/aips-velo.native | native |  |
+aips-velo_fits-wcs | wcsconv/inputs/aips-velo.head | wcsconv/expected/aips-velo.fits-wcs | fits-wcs | FitsDigits=8 |
+aips-velo_fits-aips | wcsconv/inputs/aips-velo.head | wcsconv/expected/aips-velo.fits-aips | fits-aips | FitsDigits=8 |
+aips-felo_native | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.native | native |  |
+aips-felo_fits-wcs | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.fits-wcs | fits-wcs | FitsDigits=8 |
+aips-felo_fits-aips | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.fits-aips | fits-aips | FitsDigits=8 |

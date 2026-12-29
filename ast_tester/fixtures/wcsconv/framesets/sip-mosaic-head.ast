@@ -1,0 +1,244 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "ICRS coordinates; gnomonic projection" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SKY" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Right ascension" 	# Label for axis 1
+#   Lbl2 = "Declination" 	# Label for axis 2
+#   System = "ICRS" 	# Coordinate system type
+#   Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#   Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+#   Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#   Top2 = 1.5707963267948966 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+    Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+          Title = "Pixel Coordinates" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Pixel axis 1" 	# Label for axis 1
+#         Lbl2 = "Pixel axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 1" 	# Axis Label
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 2" 	# Axis Label
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SkyFrame 	# Description of celestial coordinate system
+          Ident = " " 	# Permanent Object identification string
+       IsA Object 	# AST Object
+#         Title = "ICRS coordinates; gnomonic projection" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+#         Domain = "SKY" 	# Coordinate system domain
+          Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Right ascension" 	# Label for axis 1
+#         Lbl2 = "Declination" 	# Label for axis 2
+          System = "ICRS" 	# Coordinate system type
+#         Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#         Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#         Dir1 = 0 	# Plot axis 1 in reverse direction
+#         Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#         Top2 = 1.5707963267948966 	# Highest legal axis value
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+          Proj = "gnomonic" 	# Description of sky projection
+#         SkyTol = 0.001 	# Smallest significant separation [arc-sec]
+          Eqnox = 2000 	# Julian epoch of mean equinox
+          SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
+          SRef1 = 4.796286009969573 	# Ref. pos. RA 18:19:13.7
+          SRef2 = -0.45334312434668106 	# Ref. pos. Dec -25:58:29
+       End SkyFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin ShiftMap 	# Shift each coordinate axis
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Sft1 = 3925.1599999999999 	# Shift for axis 1
+                Sft2 = -4360.2299999999996 	# Shift for axis 2
+             End ShiftMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin PolyMap 	# Polynomial transformation
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MPF1 = 4 	# Max. power of input 1 in any forward polynomial
+                      MPF2 = 4 	# Max. power of input 2 in any forward polynomial
+                      NCF1 = 13 	# No. of coeff.s for forward polynomial 1
+                      NCF2 = 13 	# No. of coeff.s for forward polynomial 2
+                      CF1 = -6.8832077243634805e-08 	# Coeff 1 of forward polynomial 1
+                      CF2 = -3.9165520771851998e-11 	# Coeff 2 of forward polynomial 1
+                      CF3 = -1.37347903340862e-15 	# Coeff 3 of forward polynomial 1
+                      CF4 = 1 	# Coeff 4 of forward polynomial 1
+                      CF5 = 1.4745130969826801e-06 	# Coeff 5 of forward polynomial 1
+                      CF6 = -5.4789597808432401e-11 	# Coeff 6 of forward polynomial 1
+                      CF7 = 4.3257176022079799e-15 	# Coeff 7 of forward polynomial 1
+                      CF8 = -4.6101438020313101e-06 	# Coeff 8 of forward polynomial 1
+                      CF9 = -3.2570122733975502e-10 	# Coeff 9 of forward polynomial 1
+                      CF10 = 5.8725301231513297e-15 	# Coeff 10 of forward polynomial 1
+                      CF11 = 5.1080179892853795e-10 	# Coeff 11 of forward polynomial 1
+                      CF12 = 2.40245891539354e-14 	# Coeff 12 of forward polynomial 1
+                      CF13 = -2.24100384816689e-14 	# Coeff 13 of forward polynomial 1
+                      CF14 = 1 	# Coeff 1 of forward polynomial 2
+                      CF15 = 2.10619568626298e-07 	# Coeff 2 of forward polynomial 2
+                      CF16 = -5.0622542139077299e-12 	# Coeff 3 of forward polynomial 2
+                      CF17 = 5.1753961684557696e-16 	# Coeff 4 of forward polynomial 2
+                      CF18 = 5.9146560187892401e-08 	# Coeff 5 of forward polynomial 2
+                      CF19 = -5.1237410950671201e-11 	# Coeff 6 of forward polynomial 2
+                      CF20 = -1.8559485838936399e-15 	# Coeff 7 of forward polynomial 2
+                      CF21 = -6.2926490499120097e-06 	# Coeff 8 of forward polynomial 2
+                      CF22 = -6.7715107588365297e-11 	# Coeff 9 of forward polynomial 2
+                      CF23 = 3.33079437463431e-15 	# Coeff 10 of forward polynomial 2
+                      CF24 = 8.6240995389585598e-10 	# Coeff 11 of forward polynomial 2
+                      CF25 = 4.0077335382235597e-15 	# Coeff 12 of forward polynomial 2
+                      CF26 = -4.3853697321470898e-14 	# Coeff 13 of forward polynomial 2
+                      PF2 = 2 	# Power of i/p 2 for coeff 1 of fwd poly 1
+                      PF4 = 3 	# Power of i/p 2 for coeff 2 of fwd poly 1
+                      PF6 = 4 	# Power of i/p 2 for coeff 3 of fwd poly 1
+                      PF7 = 1 	# Power of i/p 1 for coeff 4 of fwd poly 1
+                      PF9 = 1 	# Power of i/p 1 for coeff 5 of fwd poly 1
+                      PF10 = 1 	# Power of i/p 2 for coeff 5 of fwd poly 1
+                      PF11 = 1 	# Power of i/p 1 for coeff 6 of fwd poly 1
+                      PF12 = 2 	# Power of i/p 2 for coeff 6 of fwd poly 1
+                      PF13 = 1 	# Power of i/p 1 for coeff 7 of fwd poly 1
+                      PF14 = 3 	# Power of i/p 2 for coeff 7 of fwd poly 1
+                      PF15 = 2 	# Power of i/p 1 for coeff 8 of fwd poly 1
+                      PF17 = 2 	# Power of i/p 1 for coeff 9 of fwd poly 1
+                      PF18 = 1 	# Power of i/p 2 for coeff 9 of fwd poly 1
+                      PF19 = 2 	# Power of i/p 1 for coeff 10 of fwd poly 1
+                      PF20 = 2 	# Power of i/p 2 for coeff 10 of fwd poly 1
+                      PF21 = 3 	# Power of i/p 1 for coeff 11 of fwd poly 1
+                      PF23 = 3 	# Power of i/p 1 for coeff 12 of fwd poly 1
+                      PF24 = 1 	# Power of i/p 2 for coeff 12 of fwd poly 1
+                      PF25 = 4 	# Power of i/p 1 for coeff 13 of fwd poly 1
+                      PF28 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+                      PF30 = 2 	# Power of i/p 2 for coeff 2 of fwd poly 2
+                      PF32 = 3 	# Power of i/p 2 for coeff 3 of fwd poly 2
+                      PF34 = 4 	# Power of i/p 2 for coeff 4 of fwd poly 2
+                      PF35 = 1 	# Power of i/p 1 for coeff 5 of fwd poly 2
+                      PF36 = 1 	# Power of i/p 2 for coeff 5 of fwd poly 2
+                      PF37 = 1 	# Power of i/p 1 for coeff 6 of fwd poly 2
+                      PF38 = 2 	# Power of i/p 2 for coeff 6 of fwd poly 2
+                      PF39 = 1 	# Power of i/p 1 for coeff 7 of fwd poly 2
+                      PF40 = 3 	# Power of i/p 2 for coeff 7 of fwd poly 2
+                      PF41 = 2 	# Power of i/p 1 for coeff 8 of fwd poly 2
+                      PF43 = 2 	# Power of i/p 1 for coeff 9 of fwd poly 2
+                      PF44 = 1 	# Power of i/p 2 for coeff 9 of fwd poly 2
+                      PF45 = 2 	# Power of i/p 1 for coeff 10 of fwd poly 2
+                      PF46 = 2 	# Power of i/p 2 for coeff 10 of fwd poly 2
+                      PF47 = 3 	# Power of i/p 1 for coeff 11 of fwd poly 2
+                      PF49 = 3 	# Power of i/p 1 for coeff 12 of fwd poly 2
+                      PF50 = 1 	# Power of i/p 2 for coeff 12 of fwd poly 2
+                      PF51 = 4 	# Power of i/p 1 for coeff 13 of fwd poly 2
+                      IterInv = 1 	# Use an iterative inverse
+                      NiterInv = 6 	# Max number of iterations for iterative inverse
+                      TolInv = 1e-08 	# Target relative error for iterative inverse
+                   End PolyMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MapA = 	# First component Mapping
+                         Begin MatrixMap 	# Matrix transformation
+                            Nin = 2 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            M0 = 4.993433391306864e-06 	# Forward matrix value
+                            M1 = -1.0974920555679562e-08 	# Forward matrix value
+                            M2 = -1.0074162931716961e-07 	# Forward matrix value
+                            M3 = -4.9135426477200024e-06 	# Forward matrix value
+                            IM0 = 200253.98579643556 	# Inverse matrix value
+                            IM1 = -447.28859453247657 	# Inverse matrix value
+                            IM2 = -4105.7774914707261 	# Inverse matrix value
+                            IM3 = -203509.97459688562 	# Inverse matrix value
+                            Form = "Full" 	# Matrix storage form
+                         End MatrixMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 2 	# Number of input coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            InvA = 1 	# First Mapping used in inverse direction
+                            MapA = 	# First component Mapping
+                               Begin WcsMap 	# FITS-WCS sky projection
+                                  Nin = 2 	# Number of input coordinates
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Type = "TAN" 	# Gnomonic projection
+                               End WcsMap
+                            MapB = 	# Second component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 2 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  InvA = 1 	# First Mapping used in inverse direction
+                                  MapA = 	# First component Mapping
+                                     Begin SphMap 	# Cartesian to Spherical mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                        Invert = 1 	# Mapping inverted
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        UntRd = 1 	# All input vectors have unit length
+                                        PlrLg = 0 	# Polar longitude (rad.s)
+                                     End SphMap
+                                  MapB = 	# Second component Mapping
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin MatrixMap 	# Matrix transformation
+                                              Nin = 3 	# Number of input coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              M0 = -0.036701576985120707 	# Forward matrix value
+                                              M1 = 0.99648270803999994 	# Forward matrix value
+                                              M2 = 0.075333968593679121 	# Forward matrix value
+                                              M3 = 0.43643292411080131 	# Forward matrix value
+                                              M4 = 0.083798643051472943 	# Forward matrix value
+                                              M5 = -0.89582592626850632 	# Forward matrix value
+                                              M6 = -0.89898792928431515 	# Forward matrix value
+                                              M7 = 0 	# Forward matrix value
+                                              M8 = -0.43797340444494937 	# Forward matrix value
+                                              IM0 = -0.036701576985120707 	# Inverse matrix value
+                                              IM1 = 0.43643292411080131 	# Inverse matrix value
+                                              IM2 = -0.89898792928431515 	# Inverse matrix value
+                                              IM3 = 0.99648270803999994 	# Inverse matrix value
+                                              IM4 = 0.083798643051472943 	# Inverse matrix value
+                                              IM5 = 0 	# Inverse matrix value
+                                              IM6 = 0.075333968593679121 	# Inverse matrix value
+                                              IM7 = -0.89582592626850632 	# Inverse matrix value
+                                              IM8 = -0.43797340444494937 	# Inverse matrix value
+                                              Form = "Full" 	# Matrix storage form
+                                           End MatrixMap
+                                        MapB = 	# Second component Mapping
+                                           Begin SphMap 	# Cartesian to Spherical mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              UntRd = 1 	# All input vectors have unit length
+                                              PlrLg = 4.796286009969573 	# Polar longitude (rad.s)
+                                           End SphMap
+                                     End CmpMap
+                               End CmpMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+ End FrameSet
