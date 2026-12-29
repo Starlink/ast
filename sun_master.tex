@@ -23053,7 +23053,7 @@ occurred in the AST library between versions V9.6.0 and V9.7.0 (the
 current version):
 
 This release concentrates on speed and on agreement with other software.
-The classes of Mapping that take most of the time for a modern camera are between 2 and 20 times faster for large numbers of points, with no loss of accuracy.
+The classes of Mapping that take most of the time for a modern camera are between 2 and 37 times faster for large numbers of points, with no loss of accuracy.
 The way that AST reads and writes FITS-WCS headers has been compared with WCSLIB, and every difference that was not deliberate has been removed, except for the one described under CUNITi below.
 A large number of faults in the reading and writing of ASDF files by a YamlChan have also been fixed.
 Reports on the speed of AST and on the comparison with WCSLIB are in the docs directory of the git repository.
@@ -23158,16 +23158,18 @@ Reports on the speed of AST and on the comparison with WCSLIB are in the docs di
 
 \begin{enumerate}
 \item Transforming large numbers of points is much faster, with no build option and with any recent version of GCC or Clang.
-  For 65536 points on an Apple M1 Ultra, compared with V9.6.0:
+  For 65536 points, compared with V9.6.0 on an Apple M1 Ultra, and with the figures for an AMD EPYC 9555 in brackets:
   \begin{itemize}
-  \item a PolyMap is 10 to 18 times faster, and its iterative inverse 5 to 11 times;
-  \item a ChebyMap is 11 times faster;
-  \item a cubic SplineMap is 12 times faster, and its inverse 20 times, for points in the order of the pixels of an image, and 5 and 11 times for points in random order;
-  \item a MatrixMap with a full matrix is 5 times faster;
-  \item a SphMap is 4.4 times faster from Cartesian to spherical coordinates and 2.5 times in the other direction.
+  \item a PolyMap is 10 to 18 times faster (13 to 21), and its iterative inverse 5 to 11 times (3 to 8);
+  \item a ChebyMap is 11 times faster (11);
+  \item a cubic SplineMap is 12 times faster (25), and its inverse 20 times (37), for points in the order of the pixels of an image;
+  \item for points in random order, a cubic SplineMap is 5 times faster (8), and its inverse 11 times (18);
+  \item a MatrixMap with a full matrix is 5 times faster (3);
+  \item a SphMap is 4.4 times faster (10) from Cartesian to spherical coordinates, and 2.5 times (12) in the other direction.
   \end{itemize}
-\item For complete images the gain is from 2.6 to 8.6 times if the header has a SIP distortion or the FrameSet describes the camera of the Vera C. Rubin Observatory, and is typically 1.2 to 1.5 times for a plain projection.
-  Images in which half or more of the pixels are outside the map can take up to 1.4 times as long as before to transform to world coordinates.
+\item For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet describes the camera of the Vera C. Rubin Observatory with a SplineMap, about 3 times (3 to 3.5) if the header has a SIP distortion, and typically 1.2 to 1.5 times (1.8 to 2.3) for a plain projection.
+  On the M1 Ultra, images in which half or more of the pixels are outside the map can take up to 1.4 times as long as before to transform to world coordinates.
+\item A MathMap is about 10 per cent slower, or up to 25 per cent for short expressions such as those that describe a logarithmic spectral axis, because it now recognises a NaN as a bad value.
 \item Small numbers of points take about the same time as before, except that a SplineMap and the iterative inverse of a PolyMap are faster even for a single point.
   A program with many points to transform should pass them all in one call.
 \item The Mapping that astConvert finds between the pixels of two images with the same projection is now linear, which makes it exact and more than a hundred times faster, if only one of the images has the LONPOLE and LATPOLE keywords (which Astropy writes in every header) or a projection parameter with its default value.
