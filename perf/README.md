@@ -3,6 +3,37 @@
 This directory holds programs that time the library.
 They are built with the tests, so that they keep compiling, but a benchmark is not a test and none of them is run by `ctest` except as a smoke test of the smallest point counts.
 
+| Program | What it times |
+| --- | --- |
+| `bench_transform` | A few classes of Mapping in detail, over a sweep of point counts |
+| `bench_survey` | Nearly every class of Mapping, every projection, and some operations on Regions and images |
+| `bench_frameset` | The transformations of whole FITS headers and FrameSets, and reading them |
+| `bench_lock` | Locking a FrameSet |
+
+`compare_versions.py` uses the first three to compare the speed and the accuracy of two versions of the library.
+`docs/performance.md` reports what it found for the release after AST 9.6.0.
+
+## Comparing two versions
+
+`compare_versions.py` takes two revisions from the git repository, builds them in the same way, and links each with the programs in this directory.
+It needs Python 3.6 or later, CMake and a C compiler, and writes only to its working directory.
+
+```shell
+python3 perf/compare_versions.py --old v9.6.0 --new HEAD --work ../ast-compare
+```
+
+This builds both versions, times them, writes the coordinates that each gives, and prints the results as Markdown tables.
+The steps can be given by name to do only some of them: `build`, `link` (compile the programs again after a change to them), `time`, `values`, `accuracy` and `report`.
+
+- The two versions are run alternately, and the order is reversed in every other round, so that whatever else the computer is doing affects both.
+  Each round takes two or three minutes, and `--rounds` says how many there are.
+  The ratio given is the median of those from the rounds, with its range.
+- `values` also writes a digest of the coordinates from each transform to `digests.json`, which shows if two computers give the same bits.
+- `accuracy` compares the coordinates with values calculated to 60 digits, and needs the `mpmath` package.
+  It also finds the largest difference between the two versions for each FrameSet.
+  Both versions are given the same dump of the FrameSet, so that a change in how a header is read is not mistaken for a change in the arithmetic.
+- `--cmake-arg` passes an option to CMake, such as `--cmake-arg=-DCMAKE_C_COMPILER=gcc`, for both versions.
+
 ## bench_transform
 
 `bench_transform` times `astTranP` over a sweep of point counts from 1 to 4088 x 4088, the Roman WFI science area, for the transforms that dominate a Roman WCS: SphMap both ways, two-dimensional PolyMaps of degree 2, 1 and 5, the iterative inverse of the degree-2 PolyMap, a degree-3 ChebyMap and its iterative inverse, a cubic SplineMap and its iterative inverse (with positions in pixel order and in random order), a diagonal and a full 2x2 MatrixMap, and a full 3x3 MatrixMap.
@@ -16,7 +47,7 @@ The figure reported for each point count is the median over the reps (`-r`, defa
 ```
 bench_transform [-o output.csv] [-r nreps] [-N maxpoints]
                 [-t name[,name...]] [-v default|scalar|simd]
-                [--baseline baseline.csv] [--markdown]
+                [--baseline baseline.csv] [--markdown] [--values file]
 ```
 
 - `-o` writes every measurement as a CSV row `transform,n_points,rep,time_s`.
@@ -53,6 +84,32 @@ Some care is needed for the numbers to mean anything:
   Re-run before believing a small difference, and read a change in a transform the commit did not touch as noise or as a change in code placement.
 - Results are specific to one machine and compiler, so a baseline is not committed to the repository.
   Record the numbers that justify a change in its pull request, with the machine, compiler and build options.
+
+- `--values file` times nothing, and writes the parameters, inputs and outputs of each transform in hexadecimal, for `compare_versions.py`.
+
+## bench_survey
+
+`bench_survey` times one example of nearly every class of Mapping in both directions, for one point and for 65536 points in random order.
+It is for finding the classes whose speed has changed, including any that have become slower.
+It also times each projection, conversions between common celestial, spectral and time systems, `astAddRegion` for a Moc, `astMask`, and the Mapping between two images that have the same projection.
+
+```
+bench_survey [-r nreps] [-N points] [-o output.csv] [-t text]
+```
+
+`-t` runs only the benchmarks whose names contain the text.
+
+## bench_frameset
+
+`bench_frameset` times what a real image needs: reading its header, and transforming a grid of 256 x 256 pixels that covers it to world coordinates and back.
+
+```
+bench_frameset [-n side] [-r nreps] [-o output.csv] [--values file]
+               [--save dir] file[@size1,size2,...] ...
+```
+
+Each file is a FITS header with a card on each line, such as those in `ast_tester/fixtures/wcsconv/inputs`, or the dump of a FrameSet.
+The size of the image comes from the header, or from the numbers after the `@`.
 
 ## `bench_lock.c`: object locking
 

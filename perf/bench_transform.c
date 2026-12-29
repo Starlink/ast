@@ -43,6 +43,14 @@
  *   bench_transform [-o output.csv] [-r nreps] [-N maxpoints]
  *                   [-t name[,name...]] [-v default|scalar|simd]
  *                   [--baseline baseline.csv] [--markdown]
+ *                   [--values file]
+ *
+ * --values times nothing. It writes the values that each transform gives, and
+ * the coefficients that define it, for perf/compare_versions.py to compare
+ * with exact values. See write_values.
+ *
+ * A transform that the library does not provide, such as the iterative
+ * inverse of a ChebyMap in version 9.6.0, is skipped.
  *
  * -v selects the code path through the UseSIMD attribute, where the library
  * has one: "scalar" sets UseSIMD=0 and "simd" sets UseSIMD=1 on every
@@ -228,6 +236,14 @@ static size_t g_nsweep = 0;
 /* The transforms to run, from -t; NULL runs them all. */
 static const char *g_only = NULL;
 
+/* The file for --values, or NULL to time the transforms. */
+static FILE *g_values = NULL;
+
+/* The number of points for which --values writes values, and the smaller
+   number for an inverse, whose exact values take longer to find. */
+#define VALUES_N 16384
+#define VALUES_NINV 4096
+
 static void record_entry( SumEntry *table, int *n, const char *label,
                           size_t N, double median_s ) {
     if( *n >= MAX_SUM_ENTRIES )
@@ -382,7 +398,57 @@ static int apply_variant( AstMapping *map ) {
 }
 
 /*
- * Run the N-sweep for one transform.
+ * Write one array of the numbers that define the transforms that follow it
+ * in the --values file. They are in hexadecimal, and so are exact.
+ */
+static void write_params( const char *name, int n, const double *values ) {
+    if( !g_values )
+        return;
+    fprintf( g_values, "param %s %d", name, n );
+    for( int i = 0; i < n; i++ )
+        fprintf( g_values, " %a", values[i] );
+    fprintf( g_values, "\n" );
+}
+
+/*
+ * Write the inputs and outputs of one transform to the --values file, one
+ * point to a line. The inputs of an inverse come from the forward
+ * transformation, so two versions of the library may give inputs that differ
+ * in the last digit. They are rounded to single precision, so that both
+ * versions are given the same ones. Returns 0 on success.
+ */
+static int write_values( AstMapping *map, const char *label, int forward,
+                         int nin, const double **ptr_in,
+                         int nout, double **ptr_out ) {
+    static double work[3][VALUES_N];
+    const double *in[3];
+    int n = forward ? VALUES_N : VALUES_NINV;
+
+    for( int j = 0; j < nin; j++ ) {
+        for( int i = 0; i < n; i++ )
+            work[j][i] = forward ? ptr_in[j][i] : (double)(float)ptr_in[j][i];
+        in[j] = work[j];
+    }
+
+    astTranP( map, n, nin, in, forward, nout, ptr_out );
+    if( !astOK ) {
+        fprintf( stderr, "error: astTranP failed\n" );
+        return 1;
+    }
+
+    fprintf( g_values, "transform %s %d %d %d\n", label, nin, nout, n );
+    for( int i = 0; i < n; i++ ) {
+        for( int j = 0; j < nin; j++ )
+            fprintf( g_values, "%a ", in[j][i] );
+        for( int j = 0; j < nout; j++ )
+            fprintf( g_values, "%a%c", ptr_out[j][i], j < nout - 1 ? ' ' : '\n' );
+    }
+    return 0;
+}
+
+/*
+ * Run the N-sweep for one transform, or write its values if --values was
+ * given.
  * Records medians in g_sum for the summary table.
  */
 static int run_sweep( FILE *fout, AstMapping *map,
@@ -395,6 +461,14 @@ static int run_sweep( FILE *fout, AstMapping *map,
 
     if( apply_variant( map ) )
         return 1;
+
+    if( !astGetI( map, forward ? "TranForward" : "TranInverse" ) ) {
+        fprintf( stderr, "=== %s: not provided by this library ===\n", label );
+        return 0;
+    }
+
+    if( g_values )
+        return write_values( map, label, forward, nin, ptr_in, nout, ptr_out );
 
     fprintf( stderr, "=== %s ===\n", label );
 
@@ -483,6 +557,7 @@ static int bench_polymap( FILE *fout, const char *fwd_label,
     const double *ptr_in[2] = { in0, in1 };
     double *ptr_out[2] = { out0, out1 };
 
+    write_params( "poly", 4*ncoeff, coeff_f );
     int rc = run_sweep( fout, (AstMapping *)polymap, fwd_label, 1,
                         2, ptr_in, 2, ptr_out, nreps, rep_times );
 
@@ -526,6 +601,9 @@ static int bench_chebymap( FILE *fout,
     const double *ptr_in[2] = { in0, in1 };
     double *ptr_out[2] = { out0, out1 };
 
+    write_params( "cheby", 4*CHEBY3_NCOEFF, CHEBY3_COEFF_F );
+    write_params( "lbnd", 2, CHEBY3_LBND );
+    write_params( "ubnd", 2, CHEBY3_UBND );
     int rc = run_sweep( fout, (AstMapping *)chebymap, "cheby3_fwd", 1,
                         2, ptr_in, 2, ptr_out, nreps, rep_times );
 
@@ -568,7 +646,8 @@ static int bench_splinemap( FILE *fout, const char *fwd_label,
     double g[SPLINE_N];
 
     /* Evenly spaced knots, with those at each end coincident, and the
-       coefficients on one axis that reproduce the position. */
+       coefficients on one axis that reproduce the position. The coefficients
+       are rounded so that they are the same on every platform. */
     for( int i = 0; i < SPLINE_N + SPLINE_K; i++ ) {
         int j = i - SPLINE_K + 1;
         if( j < 0 ) j = 0;
@@ -582,8 +661,8 @@ static int bench_splinemap( FILE *fout, const char *fwd_label,
         for( int j = 0; j < SPLINE_N; j++ ) {
             double a = g[i]/IMAGE_HALF;
             double b = g[j]/IMAGE_HALF;
-            cu[j + SPLINE_N*i] = g[i] + 5.0*sin( 2.0*a + 1.5*b );
-            cv[j + SPLINE_N*i] = g[j] + 5.0*cos( 1.2*a - 2.2*b );
+            cu[j + SPLINE_N*i] = (float)( g[i] + 5.0*sin( 2.0*a + 1.5*b ) );
+            cv[j + SPLINE_N*i] = (float)( g[j] + 5.0*cos( 1.2*a - 2.2*b ) );
         }
     }
 
@@ -597,6 +676,9 @@ static int bench_splinemap( FILE *fout, const char *fwd_label,
     const double *ptr_in[2] = { in0, in1 };
     double *ptr_out[2] = { out0, out1 };
 
+    write_params( "knots", SPLINE_N + SPLINE_K, t );
+    write_params( "cu", SPLINE_N*SPLINE_N, cu );
+    write_params( "cv", SPLINE_N*SPLINE_N, cv );
     int rc = run_sweep( fout, (AstMapping *)splinemap, fwd_label, 1,
                         2, ptr_in, 2, ptr_out, nreps, rep_times );
 
@@ -634,6 +716,7 @@ static int bench_matrixmap( FILE *fout,
         fprintf( stderr, "error: failed to create diagonal MatrixMap\n" );
         return 1;
     }
+    write_params( "matrix", 2, DIAG2X2 );
     rc = run_sweep( fout, (AstMapping *)diag, "matdiag2_fwd", 1,
                     2, ptr_in, 2, ptr_out, nreps, rep_times );
     astAnnul( diag );
@@ -646,6 +729,7 @@ static int bench_matrixmap( FILE *fout,
         fprintf( stderr, "error: failed to create rotation MatrixMap\n" );
         return 1;
     }
+    write_params( "matrix", 4, ROT2X2 );
     rc = run_sweep( fout, (AstMapping *)rot, "matfull2_fwd", 1,
                     2, ptr_in, 2, ptr_out, nreps, rep_times );
     astAnnul( rot );
@@ -658,6 +742,7 @@ static int bench_matrixmap( FILE *fout,
         fprintf( stderr, "error: failed to create 3x3 rotation MatrixMap\n" );
         return 1;
     }
+    write_params( "matrix", 9, ROT3X3 );
     rc = run_sweep( fout, (AstMapping *)rot3, "matfull3_fwd", 1,
                     3, ptr_in, 3, ptr_out, nreps, rep_times );
     astAnnul( rot3 );
@@ -766,12 +851,14 @@ static void usage( const char *prog ) {
     fprintf( stderr,
              "Usage: %s [-o output.csv] [-r nreps] [-N maxpoints]\n"
              "       [-t name[,name...]] [-v default|scalar|simd]\n"
-             "       [--baseline baseline.csv] [--markdown]\n", prog );
+             "       [--baseline baseline.csv] [--markdown]\n"
+             "       [--values file]\n", prog );
 }
 
 int main( int argc, char *argv[] ) {
     const char *outpath = NULL;
     const char *basepath = NULL;
+    const char *valpath = NULL;
     int nreps = DEFAULT_REPS;
     int markdown = 0;
     FILE *fout = stdout;
@@ -817,10 +904,21 @@ int main( int argc, char *argv[] ) {
             basepath = argv[++i];
         } else if( strcmp( argv[i], "--markdown" ) == 0 ) {
             markdown = 1;
+        } else if( strcmp( argv[i], "--values" ) == 0 && i + 1 < argc ) {
+            valpath = argv[++i];
         } else {
             usage( argv[0] );
             return 1;
         }
+    }
+
+    if( valpath ) {
+        g_values = fopen( valpath, "w" );
+        if( !g_values ) {
+            fprintf( stderr, "error: cannot open %s for writing\n", valpath );
+            return 1;
+        }
+        max_n = VALUES_N;
     }
 
     /* The point counts up to -N, and at least the smallest. */
@@ -873,20 +971,24 @@ int main( int argc, char *argv[] ) {
         goto done;
     }
 
-    /* Random unit-sphere Cartesian points and matching spherical coords. */
+    /* Random unit-sphere Cartesian points and matching spherical coords. The
+       former are rounded to single precision, since the sine and cosine that
+       a system gives may differ in the last digit from those of another, and
+       every platform should be given the same positions. */
     srand48( (long)RAND_SEED );
     for( size_t i = 0; i < max_n; i++ ) {
         double lo = drand48() * 2.0 * M_PI;
         double la = (drand48() - 0.5) * M_PI;
         double cp = cos( la );
-        x[i] = cos( lo ) * cp;
-        y[i] = sin( lo ) * cp;
-        z[i] = sin( la );
+        x[i] = (float)( cos( lo ) * cp );
+        y[i] = (float)( sin( lo ) * cp );
+        z[i] = (float)sin( la );
         lon[i] = lo;
         lat[i] = la;
     }
 
-    fprintf( fout, "transform,n_points,rep,time_s\n" );
+    if( !g_values )
+        fprintf( fout, "transform,n_points,rep,time_s\n" );
 
     rc = bench_sphmap( fout, sphmap, x, y, z, lon, lat,
                        out0, out1, out2, nreps, rep_times );
@@ -959,7 +1061,9 @@ done:
     if( outpath )
         fclose( fout );
 
-    if( !rc && !status )
+    if( g_values )
+        fclose( g_values );
+    else if( !rc && !status )
         print_summary( markdown );
 
     return (rc || status) ? 1 : 0;
