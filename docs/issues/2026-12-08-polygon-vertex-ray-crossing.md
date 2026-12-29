@@ -43,7 +43,7 @@ int main( void ) {
 }
 ```
 
-Output with the current library:
+Output on x86-64:
 
 ```
 (60,3) is inside
@@ -52,6 +52,10 @@ Output with the current library:
 (60,3.5) is outside
 (61,3) is outside
 ```
+
+On an ARM processor, where the compiler uses fused multiply-adds, all five are classified correctly.
+Other polygons fail there instead.
+In a test of 10,000 points in each of 3882 random triangles, 6 of the triangles had a point on the wrong side on ARM and 8 on x86-64.
 
 The first three points are outside the triangle but on the line through the vertex; the last two are their neighbours and are classified correctly.
 `astPointInRegion` gives the same answers, since it uses the same Transform method.

@@ -728,7 +728,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   and the whole test in a cut-down distribution, which carries only some
   of the fixtures.
 
-The defects the port found in the C library while porting StcsChan, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
+The defects that the port found in the C library while porting StcsChan and that are still open, each with a reproducer, are in `docs/issues/2026-12-02-stcschan-c-defects.md`.
 It is a verbatim copy of the port's report, so it keeps the port's American spelling and its references to the port's tree.
 - `teststcschan_c` compares the PROPS KeyMap of its third document with
   `programs/teststcschan/stcschan-test1-doc3-props.ast` as dump text, as

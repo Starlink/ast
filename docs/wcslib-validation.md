@@ -88,21 +88,21 @@ The headers for the older AIPS codes GLS and NCP also agree.
 All of these are fixed in this release.
 The size is the largest error that was found in the tests.
 
-| Fault | Size | Issue |
-| --- | --- | --- |
-| Units given by CUNIT were ignored on celestial axes, so a header in arcseconds was read as if it were in degrees | 173 degrees | `2026-12-24-celestial-cunit-ignored.md` |
-| The AIPS GLS projection was read as an oblique SFL projection if its reference latitude was not zero | 84 degrees | `2026-12-01-gls-reference-latitude.md` |
-| PVi_1 and PVi_2, which give the native coordinates of the fiducial point, were ignored unless PVi_0 was also set | 40 degrees | `2026-12-01-tan-zero-fiducial-latitude.md` |
-| Longitudes were wrong by 180 degrees if the fiducial point was the south pole of both coordinate systems | 180 degrees of longitude | `2026-12-24-fiducial-point-at-native-pole.md` |
-| The reference pixel of an image with a SIP distortion moved when its header was written | 5 pixels if the distortion has a constant term of that size, otherwise 0.01 | `2026-12-24-sip-reference-pixel.md` |
-| A SIP header was written with constant and linear terms, which the convention does not allow | None in software that uses such terms, but other software may ignore them | `2026-12-24-sip-reference-pixel.md` |
-| The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic | `2026-12-01-sip-replacement-inverse.md` |
-| The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s | `2026-12-24-aips-velref-ignored.md` |
-| A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds | `2026-12-24-fiducial-point-at-native-pole.md` |
-| An image with an SFL projection was not written if its fiducial point was the south pole of both coordinate systems, and CRVAL1 and LONPOLE were both 180 degrees | No header | `2026-12-28-sphmap-half-turn-not-simplified.md` |
-| The default value of LONPOLE did not include PVi_1 | 2.2 degrees | `2026-12-24-lonpole-default.md` |
-| The CSC projection was calculated in single precision | 3 arcseconds near a pole, 0.03 at latitudes below 75 degrees | `2026-12-01-csc-single-precision.md` |
-| The scale of a non-linear spectral axis was found numerically | 1 part in 1E6 | `2026-12-01-spectral-conversion-precision.md` |
+| Fault | Size |
+| --- | --- |
+| Units given by CUNIT were ignored on celestial axes, so a header in arcseconds was read as if it were in degrees | 173 degrees |
+| The AIPS GLS projection was read as an oblique SFL projection if its reference latitude was not zero | 84 degrees |
+| PVi_1 and PVi_2, which give the native coordinates of the fiducial point, were ignored unless PVi_0 was also set | 40 degrees |
+| Longitudes were wrong by 180 degrees if the fiducial point was the south pole of both coordinate systems | 180 degrees of longitude |
+| The reference pixel of an image with a SIP distortion moved when its header was written | 5 pixels if the distortion has a constant term of that size, otherwise 0.01 |
+| A SIP header was written with constant and linear terms, which the convention does not allow | None in software that uses such terms, but other software may ignore them |
+| The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic |
+| The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s |
+| A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds |
+| An image with an SFL projection was not written if its fiducial point was the south pole of both coordinate systems, and CRVAL1 and LONPOLE were both 180 degrees | No header |
+| The default value of LONPOLE did not include PVi_1 | 2.2 degrees |
+| The CSC projection was calculated in single precision | 3 arcseconds near a pole, 0.03 at latitudes below 75 degrees |
+| The scale of a non-linear spectral axis was found numerically | 1 part in 1E6 |
 
 The change to CUNIT is the only one that is likely to affect many users.
 It is not strictly the correction of a fault.
@@ -159,9 +159,18 @@ The four `MASK` headers are harmless, since each concerns only positions at the 
 AST accepts longitudes from -180 degrees up to, but not including, 180 degrees from the reference point of a CAR image, whereas WCSLIB includes both ends.
 In the two PCO headers a single position on the boundary of the map is accepted by AST and rejected by WCSLIB.
 
-One deliberate difference is not found by the comparison, because it does not change the numbers on the axis.
+Some deliberate differences are not found by the comparison.
+
 An AIPS velocity axis (`VELO`, or a type such as `VELO-LSR`) in a header with no VELREF keyword is a radio velocity in AST and an optical velocity in WCSLIB.
+This does not change the numbers on the axis.
 AST wrote such headers for radio velocities before it included VELREF in them.
+
+None of the headers that were compared has a GLS projection of either of these kinds:
+
+- If a GLS header has a non-zero reference latitude and also has `CDi_j` or `PCiiijjj` keywords, AST reads it as an oblique SFL projection.
+  That is what IRAF means by GLS, and the AIPS convention does not use those keywords.
+  WCSLIB uses the AIPS definition for every GLS header.
+- If the reference latitude of an AIPS GLS header is exactly 90 or -90 degrees, the longitudes given by WCSLIB differ by 180 degrees from those of the AIPS formula, which AST follows.
 
 Most of the 23 headers that cannot be read by WCSLIB use codes that are not in the Standard but that AST supports: TPN, TNX, ZPX, ATF, axes of azimuth and elevation, and the spectral codes of a draft of FITS-WCS paper III.
 The values that AST gives for four of those draft codes were compared with those of WCSLIB for the equivalent codes in the Standard, and agree to within 4E-11.

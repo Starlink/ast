@@ -186,13 +186,13 @@ wcsconv/inputs/pixel-shear.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/polco.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
 wcsconv/inputs/polco2.head | NATIVE | 0 | 0 | 0 | 0 | AST native dump wrapped in FITS cards; no FITS-WCS for wcslib to read
 wcsconv/inputs/projp-nopv0.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
-wcsconv/inputs/projp-pv.head | DIFF | 3.24e+05 | 0 | 5.54e+20 | 13 | PROJP and PV1_m on a TAN, all zero: wcslib applies (phi_0, theta_0)=(0, 0), which puts the image 90 degrees from CRVAL; AST ignores them with a warning, as such values are not meant; deliberate, see docs/issues/2026-12-01-tan-zero-fiducial-latitude.md
+wcsconv/inputs/projp-pv.head | DIFF | 3.24e+05 | 0 | 5.54e+20 | 13 | PROJP and PV1_m on a TAN, all zero: wcslib applies (phi_0, theta_0)=(0, 0), which puts the image 90 degrees from CRVAL; AST ignores them with a warning, as such values are not meant; deliberate, see docs/wcslib-validation.md
 wcsconv/inputs/projp-pv0only.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
 wcsconv/inputs/projp.head | AGREE | 8.01e-11 | 0 | 5.61e-11 | 0 |
 wcsconv/inputs/restfreq-ghz.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/restfreq-mhz.head | AGREE | 0 | 0 | 0 | 0 |
 wcsconv/inputs/rfval.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
-wcsconv/inputs/sao-tan.head | DIFF | 3.16e+05 | 0 | 9.24e+06 | 0 | SAO CO1_n/CO2_n polynomial cards: AST reproduces wcstools' plate model to 1e-5 deg; wcslib ignores the cards; the fixture's CO1_2=1 is one degree per pixel, so the corners wrap the sky; see docs/issues/2026-12-01-sao-polynomial-scale.md
+wcsconv/inputs/sao-tan.head | DIFF | 3.16e+05 | 0 | 9.24e+06 | 0 | SAO CO1_n/CO2_n polynomial cards: AST reproduces wcstools' plate model to 1e-5 deg; wcslib ignores the cards; the fixture's CO1_2=1 is one degree per pixel, so the corners wrap the sky
 wcsconv/inputs/scp.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SuperCOSMOS plate keywords (PLTSCALE, XPIXELSZ, OBJCTRA): wcslib takes them as a DSS distortion and fails for want of AMDX/AMDY coefficients ('Coefficient scale for DSS on axis 1 is zero'); AST reads the CD matrix
 wcsconv/inputs/serpens.head | AGREE | 2.51e-10 | 0 | 3.9e-11 | 0 |
 wcsconv/inputs/sfl-oblique.head | AGREE | 1.31e-10 | 0 | 4.41e-13 | 0 |

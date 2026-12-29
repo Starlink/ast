@@ -39,7 +39,8 @@ Pixel positions transformed to the sky and back, on macOS (aarch64) at `9b6bbab0
 (51, 41)                     -> (23.127961, 49.753463) -> (51, 41)
 ```
 
-The result depends on the last bits of the arithmetic, so the same header may work on another platform.
+The result depends on the last bits of the arithmetic, so the same header may work on another platform or with another version of AST.
+At `591b351c` this one gives a good position, but 258 of 2000 headers with random coefficients (`PVi_0` up to 1, `PVi_2` up to 0.5) do not.
 
 ## How often it happens
 

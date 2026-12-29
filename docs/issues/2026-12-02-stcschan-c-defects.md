@@ -1,18 +1,17 @@
-# Defects found porting StcsChan: the C library and one third-party crate
+# Defects found porting StcsChan
 
-Found 2026-12-02 and 2026-12-03 while designing and porting the Rust StcsChan, in Starlink/ast's `src/stcschan.c`, its test, its demonstration programs and, for one, `src/moc.c`, with one more in the CDS `moc` Rust crate the port's corpus is checked against.
-Defects 1 to 3 were found in the design, at `5112313575156ef5d89c8321a1d48967f06a02c1` (`v9.6.0-31-g51123135`, 2026-11-30), and are fixed upstream by Starlink/ast PR 122 (`564746e2`, `32a08178`, `fa5833a5`), which is in the port's pin `37f52a20`.
-Defects 4 to 15 were found while porting, and 16 to 19 in the final review of the port, at `37f52a20`, and their line numbers are at that commit.
-Three of them are fixed on the submodule branch `u/timj/stcs-corpus`, which is waiting to go upstream (the port's PLAN.md §8 names its head); the rest are open.
-Defects 1 to 3 were not reached by `ast_tester/teststcschan.c` until PR 122 added the documents that reach them, which is why they had gone unnoticed; 14 is in that test, and 15 in the demonstration programs.
-Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a cmake build of the C library on Linux x86_64: Appendix A for 1 to 3, Appendix C for 4 to 14, Appendix E for 15 and Appendix F for 16 to 19, with valgrind's reports in Appendices B, D and F.
+**Status:** open
+**Date:** 3 December 2026
+**Affects:** `src/stcschan.c`, `src/moc.c` (defect 11) and `src/keymap.c` (defect 14).
+
+These defects in the C library were found while designing and porting the Rust StcsChan.
+The numbers are those that the port uses, and the ones that are missing have been fixed.
+The line numbers are at `37f52a20`.
+Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a CMake build of the C library: Appendix C for 5 to 14 and Appendix F for 16 to 19, with valgrind's reports in Appendices D and F.
+The programs were run again on 29 December 2026, at `591b351c`, and every defect in the table was still there.
 
 | | Defect | Effect | Severity | Status |
 |---|---|---|---|---|
-| 1 | `ReadSpaceArgs` stores the PositionInterval upper limits under the lower limits' key | Every document with a PositionInterval fails to read with AST__MPKER; AST cannot read the STC-S it writes for a Box or an Interval | Functional, round trip broken | Fixed upstream, PR 122 (`564746e2`) |
-| 2 | `GetRegionProps` tests `Negated` before its AllSky branch | AllSky is read but can never be written; a negated NullRegion is refused with a warning | Functional, round trip broken | Fixed upstream, PR 122 (`32a08178`) |
-| 3 | `Read` formats an error message from a `WordContext` it never initializes | A document whose spatial unit AST does not support for a spherical frame crashes `astRead` with SIGSEGV | Crash on valid input | Fixed upstream, PR 122 (`fa5833a5`) |
-| 4 | `ReadProps` sets the time identifier for `Time` inside a comment | A description starting with a `Time` sub-phrase crashes `astRead` with SIGSEGV | Crash on valid input | Fixed on `u/timj/stcs-corpus` (`57d97fc0`) |
 | 5 | `StoreTimeProp` formats with a clone of the Region's TimeFrame when Format is set, and clears its TimeOrigin | A time in a TimeFrame with a TimeOrigin and a Format is written as an absolute time: 1858 instead of 1995 | Wrong output | Open |
 | 6 | `Write` returns 1 for an object it refuses | `astWrite` reports one object written for a SkyFrame or an empty KeyMap, though it wrote nothing | Wrong return value | Open |
 | 7 | `Read` averages an Error range with an element of `vals` it never set | The uncertainty of a space sub-phrase with between `naxes` and `2*naxes` Error values depends on the stack | Undefined result | Open |
@@ -22,236 +21,18 @@ Each was found by reading the source or by the corpus comparison, and then confi
 | 11 | `astAddRegion` adds no cells for a Region covering the whole sky (`moc.c`) | The Moc of `AllSky`, and of a Region that simplifies to it, is empty | Wrong output | Open |
 | 12 | `WriteProps` writes a Position's position a second time | `Position ICRS 10 20` is written as `Position ICRS TOPOCENTER 10 20 10 20`, which the reader rejects | Functional, round trip broken | Open |
 | 13 | `GetRegionProps` describes an Interval as a PositionInterval even when its sky bounds are undefined | `AllSky` after a time sub-phrase reads to a Region that writes nothing, with two warnings | Functional, round trip broken | Open |
-| 14 | `teststcschan.c` compares KeyMaps with `astEqual`, which compares their class alone | The test's PROPS check passed for any KeyMap, and its fixture no longer matched what `astRead` returns | Test that cannot fail | Fixed on `u/timj/stcs-corpus` (`f4957c34`) |
-| 15 | `stcschan-demo4.c` and `stcschan-demo5.c` test the `status` pointer, not the status | The demonstration programs never display their warnings | Wrong output | Fixed on `u/timj/stcs-corpus` (`665f1823`) |
+| 14 | KeyMap has no `astEqual` of its own (`keymap.c`) | `astEqual` compares the class of two KeyMaps and not their contents, so any two are equal | Wrong result | Open |
 | 16 | `ReadProps` compares the NULL word at the end of the text after a redshift `unit` or type | `RedshiftInterval 1 2 unit` and `Redshift VELOCITY` crash `astRead` with SIGSEGV | Crash on malformed input | Open |
 | 17 | `Read` frees the words of a units split it never made, counted by an uninitialized `nword` | `SPHER3` and `UNITSPHER` report their error and then crash `astRead` with SIGSEGV on some runs | Crash on unsupported input | Open |
 | 18 | `Read` sets no System for a redshift with no Doppler definition, and `WriteRegion` defaults its type differently | `Redshift TOPOCENTER 0.5` cannot be written; with a Resolution it is written as an optical velocity of −299787 km/s | Functional, round trip broken | Open |
 | 19 | `GetRegionProps` formats every Polygon vertex with the format of the first vertex word | `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`; a Box in ICRS is written as a Polygon whose text is not a fixed point | Wrong output | Open |
 
-The third-party defect is in its own section below ("A defect in the CDS `moc` crate").
-A performance observation, not a defect, follows it ("Performance note: astAddRegion with MinOrder equal to MaxOrder").
-
 ## How they were found
 
-The Rust port is written function by function from the C source, and the design for StcsChan asked for a C-oracle corpus covering every shape and every error path of the reader and writer.
-An independent review of that design against `stcschan.c` reported that three paths could not be covered because the C itself fails on them: defects 1 to 3.
-Each claim was then checked against the source with the line numbers below, and reproduced with a C program linked against the reference library.
-The program, its build line and its complete output are in Appendix A; valgrind's report for defect 3 is in Appendix B.
-
-Defects 4 to 15 were found while porting each C function, by reading it, and while capturing the corpus `crates/starlink-ast/tests/fixtures/stcs/` from the C library, when the port and C disagreed or C failed.
-Defects 16 to 18 were found in the final review of the port, by reading the reader and writer again, and by the corpus documents it asked for, one for each path of the reader; the documents of these three defects are not in the corpus, as C crashes on them or cannot write them back.
-Each is recorded, with what the port does about it, in an entry of `docs/issues/c-library-quirks.md`, which the section names by its heading, except defect 15, which the two examples record in their header comments.
-
-## Defect 1: a PositionInterval cannot be read
-
-### Source
-
-`ReadSpaceArgs` reads the lower limits of a PositionInterval, one per spatial axis, and stores them as the string property `LOLIMIT` and the numeric vector `DLOLIMIT` (`stcschan.c:4914-4915`):
-
-```c
-         astMapPut0C( props, "LOLIMIT", prop, NULL );
-         astMapPut1D( props, "DLOLIMIT", naxes, vals, NULL );
-```
-
-It then reads the upper limits in the same way and stores them as `HILIMIT` and, again, `DLOLIMIT` (`stcschan.c:4936-4937`):
-
-```c
-         astMapPut0C( props, "HILIMIT", prop, NULL );
-         astMapPut1D( props, "DLOLIMIT", naxes, vals, NULL );
-```
-
-So the lower limits are overwritten by the upper limits and no `DHILIMIT` entry is ever made.
-`MakeSpaceRegion` reads both vectors with `KeyError` set so that a missing key is an error (`stcschan.c:2035, 2050-2051`):
-
-```c
-   astSetKeyError( props, 1 );
-   ...
-   if( spaceid == POSITION_INTERVAL_ID ) {
-      astMapGet1D( props, "DLOLIMIT", naxes, &nval, vec1 );
-      astMapGet1D( props, "DHILIMIT", naxes, &nval, vec2 );
-```
-
-The second call fails with AST__MPKER, and `astRead` returns NULL.
-
-### Observed
-
-```
-== Bug 1a: read a PositionInterval (valid STC-S 1.33)
-   ERR (status 233934250): astMapGet1D(KeyMap): No value was found for DHILIMIT in the supplied KeyMap.
-   astRead -> NULL, status 233934250 (AST__MPKER)
-```
-
-The writer is unaffected, and `GetRegionProps` writes a Box or an Interval as a PositionInterval (`stcschan.c:1570`), so AST cannot read its own output for those classes:
-
-```
-== Bug 1b: write a Box as STC-S, then read AST's own output back
-   | PositionInterval ICRS TOPOCENTER 10 20 30 40
-   astWrite -> 1, status 0
-   ERR (status 233934250): astMapGet1D(KeyMap): No value was found for DHILIMIT in the supplied KeyMap.
-   astRead -> NULL, status 233934250 (AST__MPKER)
-```
-
-The error also surfaces as a KeyMap message rather than an `astRead(StcsChan)` one, so a user sees nothing that points at the document.
-
-### Fix
-
-Store the second vector under `DHILIMIT` at `stcschan.c:4937`.
-The property's string form `HILIMIT` is already correct, so written documents do not change.
-
-### Status
-
-Fixed upstream by `564746e2` (Starlink/ast PR 122), as proposed.
-
-## Defect 2: AllSky can never be written
-
-### Source
-
-Reading `AllSky` makes a negated NullRegion (`stcschan.c:2060-2061`):
-
-```c
-    } else if( spaceid == ALLSKY_ID ) {
-       result = (AstRegion *) astNullRegion( frm, NULL, "Negated=1", status );
-```
-
-`GetRegionProps`, which the writer calls for every spatial Region, tests for a negated Region first and only then for a negated NullRegion (`stcschan.c:1506-1522`):
-
-```c
-   if( astGetNegated( spreg ) ) {
-      spaceid = NOT_ID;
-      astNegate( spreg );
-      ...
-      astMapPut0C( spprops, "ID", "Not", NULL );
-      ...
-      astNegate( spreg );
-
-/* Store properties that are specific to AllSky sub-phrases (i.e. none)... */
-   } else if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
-      spaceid = ALLSKY_ID;
-      astMapPut0C( spprops, "ID", "AllSky", NULL );
-```
-
-The second branch requires `Negated` to be true, but every Region with `Negated` true has already taken the first branch, so the AllSky branch is dead code.
-A negated NullRegion is instead written as `Not` around a plain NullRegion, which the writer rejects as unsupported.
-
-### Observed
-
-```
-== Bug 2a: read AllSky (valid STC-S 1.33)
-   astRead -> NullRegion, status 0
-   Class NullRegion, Negated 1, Bounded 1
-== Bug 2b: write what was read straight back
-   astWrite -> 0, status 0
-   warning 1: The supplied NullRegion cannot be written out since STC-S does not support NullRegion regions.
-
-== Bug 2c: write a negated NullRegion (all sky) directly
-   astWrite -> 0, status 0
-   warning 1: The supplied NullRegion cannot be written out since STC-S does not support NullRegion regions.
-```
-
-The class documentation says that any Object returned by `astRead` can be written again with `astWrite`; for `AllSky` it cannot.
-
-### Fix
-
-Test for the negated NullRegion before the general `Negated` test, so that the AllSky branch is reached:
-
-```c
-   if( astIsANullRegion( spreg ) && astGetNegated( spreg ) ) {
-      spaceid = ALLSKY_ID;
-      astMapPut0C( spprops, "ID", "AllSky", NULL );
-   } else if( astGetNegated( spreg ) ) {
-      spaceid = NOT_ID;
-      ...
-```
-
-### Status
-
-Fixed upstream by `32a08178` (Starlink/ast PR 122), as proposed.
-
-## Defect 3: a crash on an unsupported spatial unit
-
-### Source
-
-`Read` declares a word context and never initializes it (`stcschan.c:2581`):
-
-```c
-   WordContext con;          /* Context for finding next source word */
-```
-
-The only initialization of a `WordContext` is in `ReadProps`, on its own local variable (`stcschan.c:3624`), and that context is freed before `ReadProps` returns.
-When the space sub-phrase names a unit that AST does not accept for a spherical frame, `Read` builds its message with `ContextFragment( &con, ... )` (`stcschan.c:2970-2973`):
-
-```c
-         } else if( astOK ) {
-            astError( AST__BADIN, "astRead(StcsChan): Unsupported "
-                      "units (%s) for a spherical co-ordinate system "
-                      "within an STC-S description: '%s'.", status,
-                      cval, ContextFragment( &con, &fbuf, status ) );
-         }
-```
-
-`ContextFragment` walks `con->words[]` from `con->next` and appends each non-NULL pointer as a string, so it dereferences whatever the stack held.
-
-### Observed
-
-```
-== Bug 3: an unsupported unit for a spherical system
-Segmentation fault (core dumped)
-```
-
-valgrind (Appendix B) reports "Use of uninitialised value" and then "Invalid read of size 8" in `ContextFragment`, called from `Read`, with the uninitialized value "created by a stack allocation at astRead_".
-Whether it crashes or prints garbage depends on the stack contents, so the message is undefined even when the process survives.
-
-The document that triggers it, `Circle ICRS 10 20 1 unit m`, is valid STC-S: the grammar allows `m` as a spatial unit (below).
-AST is entitled to refuse it for a spherical frame, but with an error, not a crash.
-
-### Fix
-
-`Read` has no word context at this point: `ReadProps` has consumed the words and freed its context, and the properties are now in the KeyMap.
-Either drop the fragment from this message and quote the `UNIT` property alone, which is what the message already names in `%s`, or have `ReadProps` store the fragment around the unit word in the properties KeyMap for `Read` to quote.
-The same `con` declaration should go.
-
-### Status
-
-Fixed upstream by `fa5833a5` (Starlink/ast PR 122), which drops the fragment and names the unit.
-
-## Defect 4: a description starting with `Time` crashes the reader
-
-### Source
-
-`ReadProps` recognizes the time sub-phrase identifiers and records which one it read in `timeid`, which later decides that a KeyMap is made for the sub-phrase's properties.
-For `Time` the assignment is inside the comment that starts on the line before (`stcschan.c:3714-3716`):
-
-```c
-         } else if( astChrMatch( word, "Time" ) ) {
-            look_for = TIME_SCALE;  /* After "Time", we move on to find the
-            timeid = TIME_ID;          time-scale, not the fill factor */
-```
-
-So after `Time` no time sub-phrase is recorded, no KeyMap is made, and the next property is stored through the KeyMap pointer, which is still NULL.
-
-### Observed
-
-At `37f52a20` (Appendix C, case `time`; valgrind's report is in Appendix D):
-
-```
-$ ./probe time
-== the Time sub-phrase
-Segmentation fault (core dumped)
-[exit 139]
-```
-
-valgrind reports an "Invalid read of size 8" at address `0x10` in `astMapPut0C_`, called from `ReadProps`.
-The same program against a build of `u/timj/stcs-corpus` reads the description (Appendix C, "Defect 4 with the fix").
-
-### Recorded, and the port
-
-`c-library-quirks.md`, "An STC-S description starting with a `Time` sub-phrase crashes the reader".
-The port reads the sub-phrase as the comment intends, and the corpus document `time-identifier.stcs` (`Time TT MJD 50000.0`) holds it; its expectation files are what C gives with the fix applied.
-
-### Status
-
-Fixed on `u/timj/stcs-corpus` by `57d97fc0`, which moves `timeid = TIME_ID;` out of the comment.
+The Rust port is written function by function from the C source, and is tested with a corpus of STC-S documents that covers the shapes and error paths of the reader and writer (`ast_tester/fixtures/stcs`).
+The defects were found by reading each function, and when the port and C disagreed or C failed on a document of the corpus.
+The documents of defects 16 to 18 are not in the corpus, as C crashes on them or cannot write them back.
+Each is recorded, with what the port does about it, in an entry of the port's `docs/issues/c-library-quirks.md`, which the section names by its heading.
 
 ## Defect 5: a time with a Format is written without its TimeOrigin
 
@@ -588,13 +369,11 @@ The port mirrors it; the corpus document `timeinterval-allsky.stcs` holds it, in
 Open.
 A fix: write an Interval whose space axes are all unbounded as `AllSky`.
 
-## Defect 14: the StcsChan test's PROPS check cannot fail
+## Defect 14: astEqual takes any two KeyMaps to be equal
 
 ### Source
 
-`teststcschan.c` `test1` reads `doc3` with StcsProps set and compares the KeyMap with the fixture `stcschan-test1-doc3-props.ast` by `astEqual` (`ast_tester/teststcschan.c:522-525`).
-A KeyMap does not override `astEqual`, and the Object version (`object.c:1926`) compares only the structure size and the class name, so the check passes for any KeyMap.
-Because it could not fail, the fixture had drifted from what `astRead` returns: it lacks the numeric `D*` and `MJD*` entries and the KeyError the space sub-phrase is left with, and its `ID` and `REFPOS` words are normalized where `astRead` keeps them as written.
+KeyMap does not override `astEqual`, and the Object version (`object.c:1926`) compares only the structure size and the class name.
 
 ### Observed
 
@@ -604,39 +383,11 @@ Appendix C, case `equal`, compares a KeyMap holding `ID` with one holding `NREG`
    astEqual -> 1
 ```
 
-### Recorded, and the port
-
-`c-library-quirks.md`, "The StcsChan test compares the PROPS KeyMap with a fixture it does not match".
-The port's test compares the KeyMap's dump text with the fixture, and asserts the entries C returns (`doc3_props_keymap_is_the_keymap_c_reads` in `test_stcschan.rs`).
-
 ### Status
 
-Fixed on `u/timj/stcs-corpus` by `f4957c34`, which regenerates `stcschan-test1-doc3-props.ast` from `astRead` and has `teststcschan.c` compare the dump as text; the port mirrors the regenerated fixture.
-`astEqual` on a KeyMap still compares the class alone, as KeyMap does not override the Object class's `Equal`; giving KeyMap its own would be a separate change.
-
-## Defect 15: two demonstration programs never display their warnings
-
-### Source
-
-`stcschan-demo4.c` and `stcschan-demo5.c` display the warnings of each read only when no error has occurred, but test the `int *` argument `status` rather than the value it points to (`stcschan-demo4.c:238`, `stcschan-demo5.c:270`):
-
-```c
-         if( warnings && !status && astOK ) {
-```
-
-`status` is never NULL there, so the test is always false.
-
-### Observed
-
-Appendix E: with `stcs-ex1.txt` and `stcs-ex2.txt`, `stcschan-demo4` prints only its verdict, and the same program with `!*status` prints the four warnings first; `stcschan-demo5` likewise.
-
-### Recorded, and the port
-
-No quirks entry: the examples `stcschan_demo4.rs` and `stcschan_demo5.rs` record it in their header comments, and display the warnings as the corrected programs do.
-
-### Status
-
-Fixed on `u/timj/stcs-corpus` by `665f1823` (`!status` to `!*status` in both).
+Open.
+A fix: give KeyMap an `Equal` method that compares the entries.
+`teststcschan.c` compares the dumps of two KeyMaps as text, because of this.
 
 ## Defect 16: a redshift sub-phrase ending at `unit` or at its type crashes the reader
 
@@ -819,324 +570,7 @@ The port's `box-icrs` document is read in `tools/oracle_fixtures/stcschan_read_p
 Open.
 A fix: ask `GetFmt` for word `j*nspace + i` inside the loop over vertices, so each value is written with its own digits, together with the fix of defect 10 so that the last word keeps its own format.
 
-## Also observed
-
-A line the writer produces ends in a space when it has room for one (`PositionInterval ICRS TOPOCENTER 10 20 30 40 ` in defect 1b): `AddItem` appends one after each property value if there is room (`stcschan.c:518-521` at `51123135`).
-`teststcschan.c`'s sink strips trailing blanks before comparing, with a comment that this makes the C comparisons behave like the Fortran original's fixed-length string equality, so the behavior is known and is not counted as a defect.
-It is noted because a byte-for-byte consumer of the output has to expect it.
-At `37f52a20` the space is added at `stcschan.c:534-537`, and only when the line has room for it, so with Indent set a line whose last value fills it to StcsLength ends without one (a C probe writing a hand-built properties KeyMap at Indent 1 gave `Circle ICRS TOPOCENTER 10 20 1` at StcsLength 30, and the same with a trailing space at 31).
-The port writes the same, and its module documentation says so.
-
-## Can this be validated against third-party tooling?
-
-Defects 1 and 2 are about the STC-S language, and both the specification and an independent parser confirm the inputs are valid:
-
-- The IVOA STC-S grammar (Working Draft 1.0, 2013-09-17, section 5.2) lists the space sub-phrase identifiers as PositionInterval, AllSky, Circle, Ellipse, Box, Polygon, Convex and Position, with the productions `PositionInterval [fillfactor <fill>] <frame> [<refpos>] [<flavor>] ...` and `AllSky [fillfactor <fill>] <frame> [<refpos>] [<flavor>]`, and gives the spatial units as `deg, arcmin, arcsec, m, mm, km, AU, pc, kpc, Mpc` (Appendix A's EBNF adds `rad`).
-  AST's class documentation cites version 1.30 of the earlier note, whose space sub-phrase has the same identifiers.
-- The CDS `stc-s` Rust crate (<https://github.com/cds-astro/cds-stc-rust>, used by MOCPy's `MOC.from_stcs`) parses PositionInterval case-insensitively with lower and upper limits as a list of floats, its unit test using `PositionInterval ICRS GEOCENTER 170 -20 190 10 Resolution 0.0001`, and parses `AllSky` as the first of its geometries (`AllSkyParams::REGION_NAME`, `src/space/common/region.rs`).
-  So the documents AST rejects (defect 1) and cannot produce (defect 2) are accepted by an independent implementation.
-
-A semantic cross-check is possible once defect 1 is fixed: read a PositionInterval with AST, rasterize the Region into a Moc with `astAddRegion`, and compare with MOCPy's `MOC.from_stcs` of the same string at the same order.
-Aladin also draws STC-S overlays and can show the same strings, which checks the geometry by eye.
-
-Defect 3 is a memory error, not a language question; the tooling that validates it is valgrind or MemorySanitizer, as in Appendix B.
-No STC-S tool bears on it beyond confirming that `unit m` is legal input.
-
-## A defect in the CDS `moc` crate
-
-The port's corpus (`crates/starlink-ast/tests/fixtures/stcs/`) compares the Moc of each document's Region with the MOC the CDS `moc` Rust crate's `stcs2moc` makes from the same text, which is the cross-check proposed above.
-At version 0.19.3, `visit_box` in `src/deser/stcs.rs` reads the first `BSIZE` value for both sizes of a Box, and for its position angle as well:
-
-```rust
-    let mut a_deg = skybox.bsize().first().ok_or_else(|| Stc2MocError::Custom {
-      msg: String::from("Empty bsize on latitude"),
-    })?;
-    let mut b_deg = skybox.bsize().first().ok_or_else(|| Stc2MocError::Custom {
-      msg: String::from("Empty bsize on longitude"),
-    })?;
-    let mut pa_deg = skybox.bsize().first().copied().unwrap_or(90.0);
-```
-
-The semi-minor size then always equals the semi-major one, and the check that follows, `b <= 0.0 || a <= b`, refuses it ("Box semi-minor axis out of bounds"), so `stcs2moc` refuses every Box.
-This was found by reading the crate's source after it refused the corpus documents with a Box.
-The corpus records it in the comments of `corpus.txt`: `adass2010-figure1`, `compound-union` and `nested-intersection-difference` are `moc=-`, each with a comment saying that the crate refuses every Box, and `adass2010-figure1-nobox`, the same figure without its Box, is compared in its place.
-The four documents in `CDS_MOC_EXCLUDED` in `test_stcschan_corpus.rs` are a different matter, defect 11 above: the CDS MOC is right for them and the C library's Moc is empty.
-A fix: take the second `BSIZE` value for the second size; the position angle then needs a value of its own, as an STC-S Box has none (`BoxParams` in `stc-s` 0.1.0 holds only a center and `bsize`).
-Filed on 2026-12-03 as <https://github.com/cds-astro/cds-moc-rust/issues/19>; the `stc-s` crate's Box parser, which accepts any number of values and splits them in half, is filed as <https://github.com/cds-astro/cds-stc-rust/issues/1>.
-
-## Performance note: astAddRegion with MinOrder equal to MaxOrder
-
-This is a performance observation and a suggestion, not a defect: `astAddRegion` gives the right Moc with MinOrder equal to MaxOrder, but slowly.
-It was found while comparing the corpus Mocs with the CDS `moc` crate's by eye, which needs every cell AST would add.
-
-The times below were measured on 2026-12-05 on Linux x86_64: the C library is the reference build at `37f52a20` (AST 9.6.0) compiled by gcc with `-O2`, and CDS is the `moc` crate 0.19.3, calling `moc::deser::stcs::stcs2moc(depth, Some(2), text)` in a release build.
-The documents are the corpus's `adass2010-figure1.stcs`, `adass2010-figure1-nobox.stcs` and `polygon.stcs`; "default" is MinOrder left unset.
-
-| Document | MaxOrder | MinOrder | C `astAddRegion` (s) | MocLength | CDS `stcs2moc` (s) | CDS cells (multi-order list) |
-|---|---|---|---|---|---|---|
-| `adass2010-figure1` | 12 | 12 | 198.6 | 37009 | refused | |
-| `adass2010-figure1` | 12 | default | 1.43 | 36958 | refused | |
-| `adass2010-figure1` | 8 | 8 | 0.84 | 2259 | refused | |
-| `adass2010-figure1` | 8 | default | 0.055 | 2231 | refused | |
-| `adass2010-figure1-nobox` | 12 | 12 | 67.9 | 24929 | 0.064 | 25146 |
-| `adass2010-figure1-nobox` | 12 | default | 0.51 | 24929 | 0.064 | 25146 |
-| `adass2010-figure1-nobox` | 8 | 8 | 0.30 | 1525 | 0.004 | 1583 |
-| `polygon` | 12 | 12 | 2.48 | 3854 | 0.0042 | 4233 |
-| `polygon` | 12 | default | 0.052 | 3852 | 0.0042 | 4233 |
-
-The Rust port, in a release build, takes 186 s for the first row and gives the same 37009 cells, so the cost is the algorithm's, not one implementation's.
-CDS refuses `adass2010-figure1` because it has a Box, which the crate's `visit_box` refuses in every case (the section above, <https://github.com/cds-astro/cds-moc-rust/issues/19>).
-The CDS column is not a same-rule comparison.
-`stcs2moc` rasterizes with cdshealpix's `cone_coverage_approx` at two orders deeper, the overlap rule, which is an upper approximation that admits false positives by design.
-AST's rule is the center rule: it adds the cells whose centers lie inside the Region, which cdshealpix names `cone_coverage_centers`.
-The two sets differ in the cells along the boundary, so the CDS cell counts bound AST's rather than match them, and the thousand-fold factor between the MinOrder = MaxOrder column and the CDS column (67.9 s against 0.064 s for `adass2010-figure1-nobox` at order 12) compared different work.
-
-The same-rule comparison is below.
-Each AST time is the Rust port in a release build (the C library measured within a few percent of the port on the rows of the first table), and the other column is a center-rule search built on cdshealpix: its native `cone_coverage_centers` for a cone, and for the other shapes the overlap cells filtered by a center test.
-Both columns give the same cells, with no differing cell in any row.
-
-| Document or shape | Order | AST, MinOrder = MaxOrder (s) | Center-rule search (s) | Ratio |
-|---|---|---|---|---|
-| `Circle ICRS 10 20 1` | 12 | 0.0156 | 0.00037 | 42 |
-| `polygon` | 10 | 0.1514 | 0.003364 | 45 |
-| `adass2010-figure1-nobox` | 10 | 4.43 | 0.31 | 14 |
-| `adass2010-figure1` | 8 | 0.79 | 0.045 | 18 |
-
-What the measurements show:
-
-1. With MinOrder equal to MaxOrder, `astAddRegion` tests every cell of the Region's bounding box at MaxOrder through the Region's transformation, so its cost grows with the area at full resolution and with the cost of the Region's inside test.
-   A CmpRegion (`adass2010-figure1`) costs several times a Polygon per point.
-   At order 12 this is 50 to 140 times the cost of the default search.
-2. The default search starts from a grid at MinOrder, whose default the attribute's documentation gives as "(MaxOrder-5), with a lower limit of zero" (7 at order 12, 3 at order 8), and it misses cells smaller than one cell of that grid, as the same documentation warns.
-   It misses 51 of 37009 cells for `adass2010-figure1` at order 12, 28 of 2259 at order 8, and 2 of 3854 for `polygon` at order 12.
-   A by-eye comparison with a CDS MOC therefore needs MinOrder equal to MaxOrder, which is the slow path.
-   With the default MinOrder, `Circle ICRS 10 20 1` at MaxOrder 8 gives a Moc of no cells at all, in C and in the port, because no cell center at MinOrder 3 lies inside a circle of radius one degree.
-
-A suggestion for the maintainers: the MinOrder equal to MaxOrder path could classify each coarse cell with `astOverlap` between the cell's boundary, as a Polygon, and the Region, and descend only through the cells that partly overlap it, keeping the center test at MaxOrder for those.
-The exhaustive mode would then cost within a small factor of a hierarchical center-rule search, without missing cells.
-
-## Appendix A: reproducer
-
-Build against a cmake build of the AST source tree in `build/` (the `-last_*` libraries are the build's own; the rpath keeps a conda `libast` from being picked up instead):
-
-```sh
-R=/path/to/ast/build
-gcc stcs_bugs_probe.c -o probe -I "$R" -L "$R" \
-  -Wl,-rpath,"$R" -Wl,--disable-new-dtags \
-  -last -last_pal -last_cminpack -last_err \
-  -last_grf3d -last_grf_5.6 -last_grf_3.2 -last_grf_2.0 -lyaml -lm
-LD_LIBRARY_PATH= stdbuf -o0 ./probe
-```
-
-Output (libast 9.6.0, the status 233934250 is AST__MPKER):
-
-```
-libast version 9006000
-
-== Bug 1a: read a PositionInterval (valid STC-S 1.33)
-   ERR (status 233934250): AST: Error in routine read_doc at line 59 in file stcs_bugs_probe.c.
-   ERR (status 233934250): astMapGet1D(KeyMap): No value was found for DHILIMIT in the supplied KeyMap.
-   astRead -> NULL, status 233934250 (AST__MPKER)
-   warnings: none
-
-== Bug 1b: write a Box as STC-S, then read AST's own output back
-   | PositionInterval ICRS TOPOCENTER 10 20 30 40
-   astWrite -> 1, status 0
-   warnings: none
-   ERR (status 233934250): AST: Error in routine read_doc at line 59 in file stcs_bugs_probe.c.
-   ERR (status 233934250): astMapGet1D(KeyMap): No value was found for DHILIMIT in the supplied KeyMap.
-   astRead -> NULL, status 233934250 (AST__MPKER)
-   warnings: none
-
-== Bug 2a: read AllSky (valid STC-S 1.33)
-   astRead -> NullRegion, status 0
-   warning 1: AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'UNKNOWNRefPos'.
-   Class NullRegion, Negated 1, Bounded 1
-== Bug 2b: write what was read straight back
-   astWrite -> 0, status 0
-   warning 1: The supplied NullRegion cannot be written out since STC-S does not support NullRegion regions.
-
-== Bug 2c: write a negated NullRegion (all sky) directly
-   astWrite -> 0, status 0
-   warning 1: The supplied NullRegion cannot be written out since STC-S does not support NullRegion regions.
-
-== Bug 3: an unsupported unit for a spherical system (message built from an uninitialized WordContext)
-Segmentation fault (core dumped)
-```
-
-`stcs_bugs_probe.c`:
-
-```c
-#include "ast.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#define MAXL 64
-#define LEN 400
-
-static const char **src_lines;
-static int src_i;
-static char stored[ MAXL ][ LEN ];
-static int nstored;
-static const char *stored_ptrs[ MAXL + 1 ];
-
-static const char *source( void ) {
-   const char *l = src_lines[ src_i ];
-   if ( l ) src_i++;
-   return l;
-}
-
-static void sink( const char *line ) {
-   printf( "   | %s\n", line );
-   if ( nstored < MAXL ) {
-      strncpy( stored[ nstored ], line, LEN - 1 );
-      stored[ nstored ][ LEN - 1 ] = 0;
-      nstored++;
-   }
-}
-
-static void my_puterr( int status, const char *m ) {
-   printf( "   ERR (status %d): %s\n", status, m );
-}
-
-static void show_warnings( AstStcsChan *ch ) {
-   AstKeyMap *w = astWarnings( ch );
-   const char *msg;
-   char key[ 20 ];
-   int i;
-   if ( !w ) {
-      printf( "   warnings: none\n" );
-      return;
-   }
-   for ( i = 0; ; i++ ) {
-      sprintf( key, "Warning_%d", i + 1 );
-      if ( !astMapGet0C( w, key, &msg ) ) break;
-      printf( "   warning %d: %s\n", i + 1, msg );
-   }
-   w = astAnnul( w );
-}
-
-static AstObject *read_doc( const char **lines, const char *opts ) {
-   AstStcsChan *ch;
-   AstObject *obj;
-   src_lines = lines;
-   src_i = 0;
-   ch = astStcsChan( source, sink, "%s", opts );
-   obj = astRead( ch );
-   printf( "   astRead -> %s, status %d%s\n", obj ? astGetC( obj, "Class" ) : "NULL",
-           astStatus, astStatus == AST__MPKER ? " (AST__MPKER)" :
-           astStatus == AST__BADIN ? " (AST__BADIN)" : "" );
-   show_warnings( ch );
-   if ( !astOK ) astClearStatus;
-   ch = astAnnul( ch );
-   return obj;
-}
-
-static int write_obj( AstObject *obj, const char *opts ) {
-   AstStcsChan *ch;
-   int n;
-   nstored = 0;
-   ch = astStcsChan( NULL, sink, "%s", opts );
-   n = astWrite( ch, obj );
-   printf( "   astWrite -> %d, status %d\n", n, astStatus );
-   show_warnings( ch );
-   if ( !astOK ) astClearStatus;
-   ch = astAnnul( ch );
-   return n;
-}
-
-int main( void ) {
-   AstSkyFrame *sf;
-   AstBox *box;
-   AstNullRegion *nr;
-   AstObject *obj;
-   double p1[ 2 ], p2[ 2 ];
-   int i;
-
-   astSetPutErr( my_puterr );
-   astBegin;
-   printf( "libast version %d\n", astVersion );
-
-   printf( "\n== Bug 1a: read a PositionInterval (valid STC-S 1.33)\n" );
-   {
-      const char *d[] = { "PositionInterval ICRS 10 20 30 40", NULL };
-      obj = read_doc( d, "ReportLevel=3" );
-      if ( obj ) obj = astAnnul( obj );
-   }
-
-   printf( "\n== Bug 1b: write a Box as STC-S, then read AST's own output back\n" );
-   sf = astSkyFrame( "System=ICRS" );
-   p1[ 0 ] = 10.0 * AST__DD2R; p1[ 1 ] = 20.0 * AST__DD2R;
-   p2[ 0 ] = 30.0 * AST__DD2R; p2[ 1 ] = 40.0 * AST__DD2R;
-   box = astBox( sf, 1, p1, p2, NULL, " " );
-   write_obj( (AstObject *) box, "ReportLevel=3" );
-   for ( i = 0; i < nstored; i++ ) stored_ptrs[ i ] = stored[ i ];
-   stored_ptrs[ nstored ] = NULL;
-   obj = read_doc( stored_ptrs, "ReportLevel=3" );
-   if ( obj ) obj = astAnnul( obj );
-   box = astAnnul( box );
-
-   printf( "\n== Bug 2a: read AllSky (valid STC-S 1.33)\n" );
-   {
-      const char *d[] = { "AllSky ICRS", NULL };
-      obj = read_doc( d, "ReportLevel=3" );
-      if ( obj ) {
-         printf( "   Class %s, Negated %d, Bounded %d\n", astGetC( obj, "Class" ),
-                 astGetI( obj, "Negated" ), astGetI( obj, "Bounded" ) );
-         printf( "== Bug 2b: write what was read straight back\n" );
-         write_obj( obj, "ReportLevel=3" );
-         obj = astAnnul( obj );
-      }
-   }
-
-   printf( "\n== Bug 2c: write a negated NullRegion (all sky) directly\n" );
-   nr = astNullRegion( sf, NULL, "Negated=1" );
-   write_obj( (AstObject *) nr, "ReportLevel=3" );
-   nr = astAnnul( nr );
-
-   printf( "\n== Bug 3: an unsupported unit for a spherical system "
-           "(message built from an uninitialized WordContext)\n" );
-   {
-      const char *d[] = { "Circle ICRS 10 20 1 unit m", NULL };
-      obj = read_doc( d, "ReportLevel=3" );
-      if ( obj ) obj = astAnnul( obj );
-   }
-
-   sf = astAnnul( sf );
-   astEnd;
-   return 0;
-}
-```
-
-## Appendix B: valgrind on defect 3
-
-```
-$ LD_LIBRARY_PATH= valgrind -q --track-origins=yes ./probe
-...
-== Bug 3: an unsupported unit for a spherical system (message built from an uninitialized WordContext)
-==1495035== Use of uninitialised value of size 8
-==1495035==    at 0x4E5E977: ContextFragment (in .../build/libast.so.9.6.0)
-==1495035==    by 0x4E6C23A: Read (in .../build/libast.so.9.6.0)
-==1495035==    by 0x109732: read_doc (in /tmp/stcsbugs/probe)
-==1495035==    by 0x10A17E: main (in /tmp/stcsbugs/probe)
-==1495035==  Uninitialised value was created by a stack allocation
-==1495035==    at 0x492D963: astRead_ (in .../build/libast.so.9.6.0)
-==1495035==
-==1495035== Invalid read of size 8
-==1495035==    at 0x4E5E977: ContextFragment (in .../build/libast.so.9.6.0)
-==1495035==    by 0x4E6C23A: Read (in .../build/libast.so.9.6.0)
-==1495035==    by 0x109732: read_doc (in /tmp/stcsbugs/probe)
-==1495035==    by 0x10A17E: main (in /tmp/stcsbugs/probe)
-==1495035==  Address 0x2028a694f0 is not stack'd, malloc'd or (recently) free'd
-==1495035==
-==1495035== Process terminating with default action of signal 11 (SIGSEGV): dumping core
-==1495035==  Access not within mapped region at address 0x2028A694F0
-==1495035==    at 0x4E5E977: ContextFragment (in .../build/libast.so.9.6.0)
-==1495035==    by 0x4E6C23A: Read (in .../build/libast.so.9.6.0)
-```
-
-## Appendix C: reproducer for defects 4 to 14
+## Appendix C: reproducer for defects 5 to 14
 
 Built against a cmake build of `37f52a20` (`git archive 37f52a20` configured with `-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DAST_BUILD_FORTRAN=OFF`) in `$R`, and run one case per process so that a crash ends only its own case:
 
@@ -1145,7 +579,7 @@ gcc stcs_defects_probe.c -o probe -I "$R" -L "$R" \
   -Wl,-rpath,"$R" -Wl,--disable-new-dtags \
   -last -last_pal -last_cminpack -last_err \
   -last_grf3d -last_grf_5.6 -last_grf_3.2 -last_grf_2.0 -lyaml -lm
-for c in time timeorigin refused errorrange dump keyerror getfmt moc position allsky equal; do
+for c in timeorigin refused errorrange dump keyerror getfmt moc position allsky equal; do
   echo "\$ ./probe $c"; LD_LIBRARY_PATH= ./probe $c; echo "[exit $?]"
 done
 ```
@@ -1153,10 +587,6 @@ done
 Output (status 233933202 is AST__BADIN):
 
 ```
-$ ./probe time
-== the Time sub-phrase
-Segmentation fault (core dumped)
-[exit 139]
 $ ./probe timeorigin
 == a time Interval in a TimeFrame with a TimeOrigin
    [TimeInterval TT TOPOCENTER 1995-10-10T12:00:32.2 1995-10-11T00:00:32.2 ]
@@ -1248,18 +678,6 @@ $ ./probe equal
 [exit 0]
 ```
 
-### Defect 4 with the fix
-
-The `time` case against a cmake build of `u/timj/stcs-corpus` at `f4957c34`, built and run as above:
-
-```
-== the Time sub-phrase
-   read 'Time TT MJD 50000' -> NULL, status 0
-   W: AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'UNKNOWNRefPos'.
-```
-
-NULL is the right result: a single time has no area, and only StcsArea is set.
-
 ### The program
 
 `stcs_defects_probe.c`:
@@ -1341,12 +759,7 @@ int main( int argc, char **argv ) {
    astSetPutErr( puterr );
    astBegin;
 
-   if( !strcmp( c, "time" ) ) {
-      printf( "== the Time sub-phrase\n" );
-      fflush( stdout );
-      obj = read_doc( "Time TT MJD 50000", NULL );
-
-   } else if( !strcmp( c, "timeorigin" ) ) {
+   if( !strcmp( c, "timeorigin" ) ) {
       double lo = 0.5, hi = 1.0;
       AstTimeFrame *tf;
       AstInterval *iv;
@@ -1484,24 +897,7 @@ int main( int argc, char **argv ) {
 }
 ```
 
-## Appendix D: valgrind on defects 4 and 7
-
-Defect 4, `LD_LIBRARY_PATH= valgrind -q ./probe time`:
-
-```
-== the Time sub-phrase
-==3311040== Invalid read of size 8
-==3311040==    at 0x49947A7: astMapPut0C_ (in /lscratch/timj/ast-pin-37f52a20/build/libast.so.9.6.0)
-==3311040==    by 0x4DF7AA1: ReadProps (in /lscratch/timj/ast-pin-37f52a20/build/libast.so.9.6.0)
-==3311040==    by 0x4DFFB28: Read (in /lscratch/timj/ast-pin-37f52a20/build/libast.so.9.6.0)
-==3311040==    by 0x10A922: read_doc (in /lscratch/timj/stcs-probe/probe)
-==3311040==    by 0x10AD06: main (in /lscratch/timj/stcs-probe/probe)
-==3311040==  Address 0x10 is not stack'd, malloc'd or (recently) free'd
-==3311040==
-==3311040==
-==3311040== Process terminating with default action of signal 11 (SIGSEGV): dumping core
-==3311040==  Access not within mapped region at address 0x10
-```
+## Appendix D: valgrind on defect 7
 
 Defect 7, `LD_LIBRARY_PATH= valgrind -q --track-origins=yes ./probe errorrange`, the first of its reports (valgrind gives 210 lines naming uninitialized values as the value spreads through the uncertainty's construction):
 
@@ -1518,64 +914,9 @@ Defect 7, `LD_LIBRARY_PATH= valgrind -q --track-origins=yes ./probe errorrange`,
 ==3311033==
 ```
 
-## Appendix E: the demonstration programs, defect 15
-
-`stcschan-demo4.c` and `stcschan-demo5.c` at `37f52a20`, each built as in Appendix C and also with the one test corrected:
-
-```sh
-sed '238s/!status/!*status/' stcschan-demo4.c > stcschan-demo4-fixed.c
-sed '270s/!status/!*status/' stcschan-demo5.c > stcschan-demo5-fixed.c
-```
-
-and run on `stcs-ex1.txt` and `stcs-ex2.txt` from `crates/starlink-ast/tests/fixtures/programs/stcschan-demos/` (`stcs-ex1.txt` is the C distribution's; `stcs-ex2.txt`, written for the port, is the same with its Circle and Position moved to 179.5).
-The STC-S line `stcschan-demo5` writes ends in a space, which this listing, like the valgrind listings' blank `==pid==` lines, shows without it:
-
-```
-$ ./stcschan-demo4 stcs-ex1.txt stcs-ex2.txt
-
-   There is partial overlap between the two Regions.
-
-[exit 0]
-$ ./stcschan-demo4-fixed stcs-ex1.txt stcs-ex2.txt
-
-The following warnings were issued reading file 'stcs-ex1.txt':
-
-- AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-- AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-The following warnings were issued reading file 'stcs-ex2.txt':
-
-- AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-- AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-   There is partial overlap between the two Regions.
-
-[exit 0]
-$ ./stcschan-demo5 stcs-ex2.txt stcs-ex1.txt
-TimeInterval TT TOPOCENTER 1996-01-01T00:00:00.0 1996-01-01T00:30:00.0 Error 1.2 Circle ICRS TOPOCENTER 179.5 -11.5 0.5 Error 0.000889 0.0008890014 Spectral BARYCENTER 1420.4 unit MHz RedshiftInterval BARYCENTER VELOCITY OPTICAL 200 2300
-[exit 0]
-$ ./stcschan-demo5-fixed stcs-ex2.txt stcs-ex1.txt
-
-The following warnings were issued reading file 'stcs-ex2.txt':
-
-- AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-- AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-The following warnings were issued reading file 'stcs-ex1.txt':
-
-- AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-
-- AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.
-TimeInterval TT TOPOCENTER 1996-01-01T00:00:00.0 1996-01-01T00:30:00.0 Error 1.2 Circle ICRS TOPOCENTER 179.5 -11.5 0.5 Error 0.000889 0.0008890014 Spectral BARYCENTER 1420.4 unit MHz RedshiftInterval BARYCENTER VELOCITY OPTICAL 200 2300
-[exit 0]
-```
-
 ## Appendix F: reproducer for defects 16 to 19
 
-Built against a cmake build of `u/timj/stcs-corpus` at `5fa64ee5` in `$R`, whose `stcschan.c` differs from `37f52a20` only by the fix of defect 4, and run one document per process.
+Built against a cmake build of `u/timj/stcs-corpus` at `5fa64ee5` in `$R` and run one document per process.
 `rw.c` reads the file named on its command line through a StcsChan with StcsArea, StcsCoords and StcsProps set, prints the class read and the warnings, and writes what it read back through a StcsChan at Indent 0 and StcsLength 70:
 
 ```sh
