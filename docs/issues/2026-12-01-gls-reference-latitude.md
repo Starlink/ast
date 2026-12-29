@@ -174,6 +174,8 @@ differ:
 
 Neither case is likely in a real header.  See
 `2026-12-24-fiducial-point-at-native-pole.md` for the reason at -90 degrees.
+The FITS-WCS header that AST writes for either has LONPOLE = 180, with which
+wcslib gives the positions of the AIPS formula.
 
 ### The other meaning of GLS
 

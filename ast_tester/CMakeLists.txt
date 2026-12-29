@@ -406,10 +406,9 @@ endif()
 # that AST reads the original coordinates back.  When the Python found above
 # has astropy the test also saves the headers, and wcsdiff_written then checks
 # that wcslib finds the same coordinates.  Spectral values are allowed to
-# differ by more than in the fixtures, for two reasons.  The two libraries use
-# different formulae for the refractive index of air.  AST finds some of the
-# CDELT values by numerical differentiation, which is accurate to about two parts
-# in 1e8, and one of the spectra has a reference pixel far outside the array.
+# differ by more than in the fixtures because the two libraries use different
+# formulae for the refractive index of air, which changes the values on axes
+# that involve air wavelengths by up to 8.3e-8.
 set(_fitsaxes_dir "")
 if(_wcsdiff_python)
     set(_fitsaxes_dir "${CMAKE_CURRENT_BINARY_DIR}/fitsaxes")
@@ -422,7 +421,7 @@ if(_wcsdiff_python)
              COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/wcsdiff.py"
                      --root "${_fitsaxes_dir}"
                      --oracle "${_fitsaxes_dir}/headers.oracle"
-                     --other-rel 5e-7 --require-agreement)
+                     --other-rel 1e-7 --require-agreement)
     set_tests_properties(testfitsaxes PROPERTIES FIXTURES_SETUP fitsaxes)
     set_tests_properties(wcsdiff_written PROPERTIES FIXTURES_REQUIRED fitsaxes)
     if(AST_ENABLE_SANITIZERS)
@@ -468,6 +467,7 @@ foreach(_test testvmath testvpoly testvspline)
     set_target_properties(${_test} PROPERTIES LINK_LIBRARIES m)
     target_compile_options(${_test} PRIVATE ${AST_VMATH_FLAGS})
 endforeach()
+ast_add_test(testsphmap)
 ast_add_test(testsphmapblock)
 ast_add_test(testpolymapblock)
 ast_add_test(testmatrixmapblock)
@@ -1293,6 +1293,16 @@ if(HAVE_YAML)
     target_compile_definitions(testyamlchan PRIVATE YAML "YAML_BACKEND=\"libyaml\"")
 elseif(HAVE_FYAML)
     target_compile_definitions(testyamlchan PRIVATE FYAML "YAML_BACKEND=\"libfyaml\"")
+endif()
+
+# Run these tests with LeakSanitizer enabled (overriding the suite-wide
+# detect_leaks=0). They do not enable AST's memory cache, so any leak that is
+# reported is a real one, and between them they cover most of the code that
+# writes FITS headers. LeakSanitizer only works on Linux.
+if(AST_ENABLE_SANITIZERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_tests_properties(testcmpmap_c testsphmap testfitschan_c testfitssip
+        testfitswrite testfitsaxes PROPERTIES
+        ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=1")
 endif()
 
 # Run testyamlchan with LeakSanitizer enabled (overriding the suite-wide

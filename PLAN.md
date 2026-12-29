@@ -180,6 +180,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
 - testspecmap — astSpecAdd reads only the arguments the caller supplies:
   TPF2HL's six documented arguments in a six-element array, which
   AddressSanitizer checks.
+  astRate must match a numerical derivative for every conversion, in both directions and for a chain of them, and return AST__BAD where the conversion gives no value.
+  Spectral FITS headers with units that have a prefix, such as km/s, must have the scale that CDELT gives.
 - testwinmap — WinMap simplification with terms smaller than 1e-12, as a spectral axis in joules has: a small shift survives; ShiftMap(-CRPIX), ZoomMap(CDELT), ShiftMap(CRVAL) maps CRPIX to CRVAL; WinMaps whose small shifts differ are neither canceled nor astEqual; and scales of 1e-26 and 3e-26 are not replaced by a ZoomMap, nor are ShiftMaps, ZoomMaps and MatrixMaps with such terms astEqual.
   A shift that cancels to within its rounding error becomes zero where it is formed: on merging, even between terms of 7.7e6, or across a series of ShiftMaps whose larger shifts cancel first; on moving past a full MatrixMap; and in a WinMap built from the corners of two windows that differ only in scale.
   The difference between two large shifts that are four or more units in the last place apart is kept.
@@ -218,8 +220,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   differed from upstream wcslib 8.10: QSC near a face centre, HPX poles, facet
   edges and non-default H and K, the ZPN far side for a degree-2 polynomial,
   PCO near the equator, COP at the poles, MER near the pole (the D2R macro's
-  parentheses), and native coordinates a little past a limit, which wcslib's
-  per-projection tolerance accepts. Wanted values are upstream's output for the
+  parentheses), CSC near the centres of the polar faces, and native coordinates
+  a little past a limit, which wcslib's per-projection tolerance accepts. Wanted values are upstream's output for the
   same projection and parameters.
   It also covers XPH at its poles and just below native longitude 180, where upstream 8.6 gives a NaN or uses the wrong facet.
 - testcorruptinput — corrupt or malicious input must be rejected without a crash, memory corruption, or a run time or memory use out of proportion to its size.
@@ -264,7 +266,7 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   A FrameSet that a foreign encoding cannot describe must simply not be written: astWrite returns zero, reports no error and leaves the FitsChan as it found it.
   Each case is a small FrameSet for which the library used to read or write memory it should not have, call itself without end, report an internal error, or write a header that did not describe the FrameSet.
   It covers a compound Mapping with an Ident, axes that could only be written as look-up tables where a world axis depends on two pixel axes or the Mapping has no inverse, and polynomial distortion beside axes that share a pixel axis.
-  It covers polynomial distortion that has no linear terms, so that the reference pixel cannot be found, or has linear terms so large that the others are lost.
+  It covers polynomial distortion that has no linear terms, or has linear terms so large that the others are lost.
   It covers more Frames than there are version letters, an offset sky coordinate system beside a Frame that claims a letter through its Ident, and FITS-PC secondary axis descriptions that need a reference frame, projection parameters or a number of axes that the primary description does not have.
   It covers a FITS-CLASS cube with a fourth axis, a sky axis Symbol too long for a keyword comment, a Domain that differs from an axis Symbol only in its last character, and a write that fails after it has replaced cards that were already in the FitsChan (which must be put back).
   Run it with the sanitizers enabled, which is how the memory faults are detected.
@@ -272,8 +274,12 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   The expected positions are worked out in the test from the definition of the SIP polynomials, which are corrections that are added to the pixel offsets, and from the equations of the TAN projection.
   It covers every combination of the quadratic terms that depend on one axis (A_2_0, A_0_2, B_2_0 and B_0_2), in a primary and in an alternate axis description, and again after the header has been written by astWrite and read back.
   It covers cross terms, terms that are linear in the other axis, and headers that have coefficients for only one of the two axes.
+  It checks that the inverse is accurate wherever the reference pixel is, for each value of SipReplace, and that a header which is read and written again has the same reference pixel and gives the same positions.
+  It checks that a polynomial is fitted for the inverse by default, and that iteration is used instead if SipReplace is negative, the image is small or of unknown size, or no fit is good enough.
+  It checks that the AP and BP coefficients written for distortions of increasing strength are accurate over the whole image, or are left out.
+  It checks that constant and linear terms are moved into the reference pixel and the matrix by astWrite, with an inverse from the header that must change to match.
   It covers every combination of AP_2_0, AP_0_2, BP_2_0 and BP_0_2, used as they are supplied, with and without coefficients for the forward direction, which must be undefined if there are none.
-  It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead fits the forward transformation.
+  It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead finds the forward transformation by iteration.
   It checks that a header written by astWrite has both A_ORDER and B_ORDER if either axis has coefficients, and the same for AP_ORDER and BP_ORDER.
   The values must be at least 2, must allow for the coefficients of every axis description, and must replace those of an old header.
 - testfitsaxes — a FITS-WCS header must give the right world coordinates, whatever the number, order and units of the axes.
@@ -344,6 +350,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It compares values and derivatives with the definition of a B-spline for all pairs of orders from one to six, with uneven and repeated knots, and requires the same bits from blocks of every size and every build that the processor can run, except that one without a fused multiply-add is checked by itself.
 - testvmath — the vectorisable arctangent, sine and cosine in src/vmath.c.
   It compares them bit for bit with the Rust port's (fixtures/vmath/kernels.txt) and to 1 ULP with double-double references, and checks the limits of the arguments they accept.
+- testsphmap — a rotation or reflection between two SphMaps must be simplified whenever the PolarLong values allow it.
+  It tries every change of sign of the Cartesian axes with many pairs of PolarLong values, including those that differ by a whole number of turns, and checks that simplification does not change the results.
 - testsphmapblock — a SphMap must give the same results however many points it transforms at once.
   It also compares them bit for bit with the Rust port's (fixtures/vmath/sphmap.txt), and checks bad values, poles, signed zeros, infinities, large angles, the PolarLong and Invert attributes, and transformations in place.
 - testpolymapblock — a PolyMap must give the same results however many points it transforms at once.
@@ -481,7 +489,8 @@ Key issues:
 - **testzoommap.c**: Simplified immutability error recovery (checks `!astOK`
   rather than specific `AST__IMMUT` code).
 
-- **testfitschan.c**: FITS card padding ignored during assertions to match Fortran string comparison rules. Fixed a `heap-use-after-free` bug in `astStore_` (memory.c) exposed by AddressSanitizer during `astConvert`.  Also carries C-only write cases with no Fortran counterpart.  The last of these use `fixtures/wcsconv/inputs/lsst2.ast`, whose pixel-to-sky Mapping contains a SplineMap, to pin two fitschan.c defects: `MakeIntWorld` applied the SIP CD values to `partmat` rows that the failed linearity test had left NULL, segfaulting whenever NAXIS1/NAXIS2 gave a box of about 1000 pixels or more and FitsTol was tight enough that the fit over it failed; and `SIPIntWorld` accepted a SIP description whose CRPIX values came back AST__BAD, so `astWrite` reported success while emitting SIP coefficients and no primary axis description.  A further case, built in the test rather than read from a fixture, pins a third defect: `SIPIntWorld` tested the Mapping following the SIP polynomial over a box centred on the reference point and with a tolerance in pixels, so a SIP description could be accepted, and its CRPIX and CD values fitted, over a region the image does not occupy.  It also checks the positions given by headers with the AIPS GLS projection, and that a projection with a shifted fiducial point is written correctly, or not at all, in the older encodings.
+- **testfitschan.c**: FITS card padding ignored during assertions to match Fortran string comparison rules. Fixed a `heap-use-after-free` bug in `astStore_` (memory.c) exposed by AddressSanitizer during `astConvert`.  Also carries C-only write cases with no Fortran counterpart.  The last of these use `fixtures/wcsconv/inputs/lsst2.ast`, whose pixel-to-sky Mapping contains a SplineMap, to pin two fitschan.c defects: `MakeIntWorld` applied the SIP CD values to `partmat` rows that the failed linearity test had left NULL, segfaulting whenever NAXIS1/NAXIS2 gave a box of about 1000 pixels or more and FitsTol was tight enough that the fit over it failed; and `SIPIntWorld` accepted a SIP description whose CRPIX values came back AST__BAD, so `astWrite` reported success while emitting SIP coefficients and no primary axis description.  A further case, built in the test rather than read from a fixture, pins a third defect: `SIPIntWorld` tested the Mapping following the SIP polynomial over a box centred on the reference point and with a tolerance in pixels, so a SIP description could be accepted, and its CRPIX and CD values fitted, over a region the image does not occupy.  It also checks the positions given by headers with the AIPS GLS projection, and that a projection with a shifted fiducial point is written correctly, or not at all, in the older encodings.  It covers a fiducial point that is close to a native pole, with expected values that were calculated to 60 digits, and every value of the VELREF keyword in the AIPS encodings.
+  `testfiducialpoint` compares images whose fiducial point is moved by PVi_0, PVi_1 and PVi_2 with positions from WCSLIB 8.10, before and after a round trip, and `testzerofiducial` checks that a native latitude of zero is ignored, with a warning, in zenithal projections.
 
 - **testregions.c**: Translated automatically and then fixed up to cast `astTranN` input arrays to `(const double *)`. Several automatic-translation defects were later corrected against `testregions.f`: the per-section "X tests failed" messages were printed unconditionally (the Fortran `if status != OK` guard had been dropped); `checkBox`/`checkCircle`/`checkEllipse` each used the wrong FITS header (a single unrelated block had been copied into all three); `checkdump` compared dump strings with `strcmp` instead of falling back to `astOverlap()==5` as the Fortran does; and four `frm1 = astFrame(...)` statements had been absorbed into `//` comments. The `astGetRegionDisc` check in `checkCmpRegion` uses tolerances relaxed to `1e-7` (from the Fortran's `1e-9`/`1e-8`) because that disc is fitted to a subsampled boundary mesh and so varies at the `~1e-8` level with build/optimisation settings; the Fortran test built against the autoconf AST passes the tight tolerance on the same machine.
 - **testrebinseq.c**: Translated to use `astRebinSeq[I|F|D]` depending on the types of the in/out pointers.
@@ -601,7 +610,7 @@ work (SIMD kernels, refactors) can be checked for unintended changes.  See
   recover the pixel and are flagged for investigation), and per-row golden
   exceptions for values that sit on a mathematical singularity (currently row
   2 of `neg_unitnormmap_inv_fwd_diffcentre.map`'s inverse section, which
-  depends on whether the compiler contracts a multiply-add).
+  depends on whether the compiler contracts a multiply-add, and one inverse row of each CSC header).
 - The recorded values are build-configuration dependent in the last bit or two.
   Regenerating `framesets.oracle` under a Debug sanitizer build reproduces the
   committed file except for about 60 latitude values differing by one ULP from
@@ -709,7 +718,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   are fixed.  The README lists what the reader still does not do as the
   document says, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1092 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1106 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

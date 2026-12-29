@@ -18289,7 +18289,11 @@ HEALPix) are supported.}{Determined by the System attribute
 of the SkyFrame and the WcsType attribute of the
 WcsMap within the FrameSet.}
 
-\fitskey{CUNIT\emph{ia}}{Ignored (assumed to be 'degrees').}{Not written.}
+\fitskey{CUNIT\emph{ia}}{Used to convert the CRVAL and CDELT values of
+celestial axes to degrees, unless the axis uses the ``-TAB'' algorithm.
+Assumed to be 'degrees' if absent, or, with a ``BadUnit'' warning, if not
+a unit of angle.}{Not written for celestial axes, whose values are always
+in degrees, except that a card already present is changed to ``deg''.}
 
 \fitskey{PV\emph{i\_ma}}{Used to create the pixel to WCS Mapping (values
 are stored as attributes of a WcsMap within this Mapping).}{Values are
@@ -18407,12 +18411,24 @@ version 4.0 of the FITS Standard.
 When reading a FrameSet from a FitsChan, projection parameters
 PV\emph{i}\_0, PV\emph{i}\_1 and PV\emph{i}\_2 (for longitude axis
 ``\emph{i}'') are used to indicate a user-defined fiducial point as
-described in section 2.5 of paper II. This results in a shift of IWC
-origin being applied \emph{before} the WcsMap which converts
-IWC into
+described in section 2.5 of paper II. PV\emph{i}\_1 and PV\emph{i}\_2 are
+the native longitude and latitude of the point that has the celestial
+coordinates given by the CRVAL\emph{i} keywords, whether or not
+PV\emph{i}\_0 is present. A non-zero value for PV\emph{i}\_0 puts this point
+at the pixel given by the CRPIX\emph{j} keywords, which results in a shift of
+IWC origin being applied \emph{before} the WcsMap which converts IWC into
 native spherical coordinates. The values of these projection parameters,
 if supplied, are stored as the corresponding PVi\_m attributes
-of the WcsMap.
+of the WcsMap. If LONPOLE is not present, its default value includes
+PV\emph{i}\_1, as described in version 4.0 of the FITS Standard.
+
+There is one exception. If the reference point of the projection is the native
+north pole (as it is in all azimuthal projections), PV\emph{i}\_0 is zero or not
+present, and PV\emph{i}\_2 is zero, then PV\emph{i}\_1 and PV\emph{i}\_2 are
+ignored and a ``BadPV'' warning is issued (see the Warnings attribute). Taken
+literally, they would put the image 90 degrees away from the position given by
+CRVAL\emph{i}. Such values are found in headers in which all projection
+parameters have been set to zero, or in which they have another meaning.
 
 When writing a FrameSet to a FitsChan, the PV attributes of the WcsMap
 determine the native coordinates of the fiducial point (the fixed

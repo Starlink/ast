@@ -137,6 +137,14 @@ f     - AST_SPECADD: Add a spectral coordinate conversion to an SpecMap
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        astRate now uses the exact derivative of every conversion, and the
+*        chain rule for a SpecMap with several. Only a single conversion
+*        between frequency and wavelength was exact, and the numerical
+*        estimate used for the others was up to 4 per cent wrong at a
+*        velocity of zero. Return AST__BAD if the output value is undefined,
+*        and zero for one axis of a 3D SpecMap with no conversions with
+*        respect to another.
 *class--
 */
 
@@ -297,7 +305,9 @@ static double LsrdVel( double, double, FrameDef *, int * );
 static double LsrkVel( double, double, FrameDef *, int * );
 static double Rate( AstMapping *, double *, int, int, int * );
 static double Refrac( double, int * );
+static double RefracRate( double, int * );
 static double Rverot( double, double, double, double, double, int * );
+static double SystemRate( int, double, double *, int, int * );
 static double TopoVel( double, double, FrameDef *, int * );
 static double UserVel( double, double, FrameDef *, int * );
 static int CvtCode( const char *, int * );
@@ -2709,21 +2719,29 @@ static double Rate( AstMapping *this, double *at, int ax1, int ax2, int *status 
 *     "ax2", evaluated at "at", or AST__BAD if the value cannot be
 *     calculated.
 
-*  Implementation Deficiencies:
-*     The initial version of this implementation only deals with
-*     frequency->wavelength conversions. This is because the slowness of
-*     the numerical differentiation implemented by the astRate method in
-*     the parent Mapping class is cripples conversion between SpecFluxFrames.
-*     Such conversions only rely on rate of change of wavelength with
-*     respect to frequency. This implementation should be extended when
-*     needed.
-
+*  Notes:
+*     - The rate of change of the spectral axis with respect to itself is
+*     the product of the exact derivatives of the conversions. A value found
+*     numerically would not be accurate enough for the FitsChan class, which
+*     uses it to scale spectral axes, and it would be slow to calculate for a
+*     SpecFluxFrame.
+*     - The rate of change of the spectral axis of a 3D SpecMap with respect
+*     to a sky axis is found numerically, using the astRate method inherited
+*     from the parent Mapping class.
 */
 
 /* Local Variables: */
-   AstSpecMap *map;
-   double result;
-   int cvt;
+   AstSpecMap *map;     /* Pointer to the SpecMap structure */
+   double factor;       /* Rate of change of the current conversion */
+   double result;       /* Returned rate of change */
+   double value;        /* Spectral axis value */
+   double *args;        /* Arguments of the current conversion */
+   double *dec;         /* Pointer to Dec value */
+   double *ra;          /* Pointer to RA value */
+   int cvt;             /* Index of the current conversion */
+   int forward;         /* Is the original transformation being used? */
+   int i;               /* Loop counter for conversions */
+   int map3d;           /* Is the SpecMap 3-dimensional? */
 
 /* Check inherited status */
    if( !astOK ) return AST__BAD;
@@ -2731,28 +2749,52 @@ static double Rate( AstMapping *this, double *at, int ax1, int ax2, int *status 
 /* Get a pointer to the SpecMap structure. */
    map = (AstSpecMap *) this;
 
-/* Return 1.0 if the SpecMap has no conversions. */
-   if( map->ncvt == 0 ) return 1.0;
+/* The RA and Dec axes are not changed. */
+   map3d = ( astGetNin( map ) == 3 );
+   if( ax1 != 0 ) return ( ax1 == ax2 ) ? 1.0 : 0.0;
 
-/* Store the type of the first conversion.*/
-   cvt = map->cvttype[ 0 ];
+/* If there are no conversions, neither is the spectral axis. Otherwise it
+   depends on the sky position. */
+   if( ax2 != 0 ) {
+      return ( map->ncvt == 0 ) ? 0.0
+                                : (*parent_rate)( this, at, ax1, ax2, status );
+   }
 
-/* If this is a 3D SpecMap or if it has more than one component, or if
-   that conversion is not between frequency and wavelength, use the
-   astRate method inherited form the parent Mapping class. */
-   if( astGetNin( map ) != 1 || map->ncvt != 1 ||
-       ( cvt != AST__WVTOFR && cvt != AST__FRTOWV ) ) {
-      result = (*parent_rate)( this, at, ax1, ax2, status );
+/* Store pointers to the sky position at which the frequencies are observed,
+   if known. */
+   ra = map3d ? at + 1 : NULL;
+   dec = map3d ? at + 2 : NULL;
 
-/* Otherwise, evaluate the known analytical expressions for the rate of
-   change of frequency with respect to wavelength or wavelength with
-   respect to frequency. */
-   } else {
-      result = ( *at != AST__BAD ) ? -AST__C/((*at)*(*at)) : AST__BAD;
+/* Loop round the conversions in the order in which they are applied. */
+   forward = !astGetInvert( this );
+   value = at[ 0 ];
+   result = 1.0;
+   for( i = 0; i < map->ncvt && value != AST__BAD; i++ ) {
+      cvt = forward ? i : map->ncvt - 1 - i;
+      args = map->cvtargs[ cvt ];
+
+/* A change of rest frame multiplies the frequency by a factor, so the rate is
+   the value to which a frequency of one is converted. */
+      factor = 1.0;
+      if( FrameChange( map->cvttype[ cvt ], 1, ra, dec, &factor, args, forward,
+                       status ) ) {
+         value = ( factor != AST__BAD ) ? value*factor : AST__BAD;
+
+/* Otherwise, find the rate for the change of system before converting the
+   value. */
+      } else {
+         factor = SystemRate( map->cvttype[ cvt ], value, args, forward,
+                              status );
+         SystemChange( map->cvttype[ cvt ], 1, &value, args, forward, status );
+      }
+
+/* Include it in the total. */
+      if( factor == AST__BAD || value == AST__BAD || !astOK ) return AST__BAD;
+      result *= factor;
    }
 
 /* Return the result. */
-   return result;
+   return ( value != AST__BAD && astISFINITE( result ) ) ? result : AST__BAD;
 }
 
 static double Refrac( double wavelen, int *status ){
@@ -2805,6 +2847,54 @@ static double Refrac( double wavelen, int *status ){
 /* Apply the rest of the algorithm as described in the FITS WCS
    paper III. */
    return 1.0 + 1.0E-6*( 287.6155 + 1.62887*w2 + 0.01360*w2*w2 );
+}
+
+static double RefracRate( double wavelen, int *status ){
+/*
+*  Name:
+*     RefracRate
+
+*  Purpose:
+*     Returns the rate of change of the refractive index of dry air with
+*     wavelength.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "specmap.h"
+*     double RefracRate( double wavelen, int *status )
+
+*  Class Membership:
+*     SpecMap method.
+
+*  Description:
+*     This function returns the derivative, with respect to wavelength, of
+*     the formula used by Refrac.
+
+*  Parameters:
+*     wavelen
+*        The wavelength, in metres, as supplied to Refrac.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The rate of change of the refractive index, per metre. A value of 0.0
+*     is returned if an error occurs, or has already occurred.
+
+*/
+
+/* Local Variables: */
+   double w2;                /* Wavenumber squared */
+
+/* Check the global error status. */
+   if ( !astOK || wavelen == 0.0 ) return 0.0;
+
+/* Find the squared wave number in units of "(per um)**2". */
+   w2 = 1.0E-12/( wavelen * wavelen );
+
+/* Differentiate the expression used by Refrac. */
+   return -1.0E-6*( 2.0*1.62887*w2 + 4.0*0.01360*w2*w2 )/wavelen;
 }
 
 static double Rverot( double phi, double h, double ra, double da,
@@ -3538,6 +3628,228 @@ static int SystemChange( int cvt_code, int np, double *values, double *args,
    }
 
 /* Return the result. */
+   return result;
+}
+
+static double SystemRate( int cvt_code, double value, double *args,
+                          int forward, int *status ){
+/*
+*  Name:
+*     SystemRate
+
+*  Purpose:
+*     Return the rate of change of a conversion between two systems.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     double SystemRate( int cvt_code, double value, double *args, int forward,
+*                     int *status )
+
+*  Class Membership:
+*     SpecMap method.
+
+*  Description:
+*     This function returns the derivative of the conversion that is done by
+*     SystemChange.
+
+*  Parameters:
+*     cvt_code
+*        A code indicating the conversion to be applied. If the code does
+*        not correspond to a change of system, AST__BAD is returned.
+*     value
+*        The value to be converted, measured in the input system. It should
+*        not be AST__BAD.
+*     args
+*        Pointer to an array holding the conversion arguments. The number
+*        of arguments expected depends on the particular conversion being
+*        used.
+*     forward
+*        Should the conversion be applied in the forward or inverse
+*        direction? Non-zero for forward, zero for inverse.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The rate of change of the output value with respect to the input value,
+*     or AST__BAD if it is undefined or infinite.
+
+*/
+
+/* Local Variables: */
+   double airwave;    /* Wavelength in air */
+   double d;          /* Intermediate value */
+   double n;          /* Refractive index */
+   double rate;       /* Rate of change of "airwave" with vacuum wavelength */
+   double result;     /* Returned value */
+   double root;       /* Square root of C**2 - V**2 */
+   double temp;       /* Intermediate value */
+   int iter;          /* Iteration count */
+
+/* Check inherited status. */
+   if( !astOK ) return AST__BAD;
+
+/* For the inverse, use the conversion that SystemChange uses. */
+   if( !forward ) {
+      switch ( cvt_code ) {
+      case AST__FRTOVL: cvt_code = AST__VLTOFR; break;
+      case AST__VLTOFR: cvt_code = AST__FRTOVL; break;
+      case AST__ENTOFR: cvt_code = AST__FRTOEN; break;
+      case AST__FRTOEN: cvt_code = AST__ENTOFR; break;
+      case AST__WNTOFR: cvt_code = AST__FRTOWN; break;
+      case AST__FRTOWN: cvt_code = AST__WNTOFR; break;
+      case AST__WVTOFR: cvt_code = AST__FRTOWV; break;
+      case AST__FRTOWV: cvt_code = AST__WVTOFR; break;
+      case AST__AWTOFR: cvt_code = AST__FRTOAW; break;
+      case AST__FRTOAW: cvt_code = AST__AWTOFR; break;
+      case AST__VRTOVL: cvt_code = AST__VLTOVR; break;
+      case AST__VLTOVR: cvt_code = AST__VRTOVL; break;
+      case AST__VOTOVL: cvt_code = AST__VLTOVO; break;
+      case AST__VLTOVO: cvt_code = AST__VOTOVL; break;
+      case AST__ZOTOVL: cvt_code = AST__VLTOZO; break;
+      case AST__VLTOZO: cvt_code = AST__ZOTOVL; break;
+      case AST__BTTOVL: cvt_code = AST__VLTOBT; break;
+      case AST__VLTOBT: cvt_code = AST__BTTOVL; break;
+      default: break;
+      }
+   }
+
+/* The conversions from relativistic velocity all depend on
+   sqrt( ( C - V )/( C + V ) ), or its inverse, which can be written in terms
+   of this root. It is defined between -C and +C, and is zero, giving an
+   infinite rate, at both. */
+   temp = ( AST__C - value )*( AST__C + value );
+   root = ( temp > 0.0 ) ? sqrt( temp ) : 0.0;
+
+/* Differentiate the expression that SystemChange uses for each code. */
+   result = AST__BAD;
+   switch ( cvt_code ) {
+
+/* Frequency to relativistic velocity. */
+   case AST__FRTOVL:
+      if( args[ 0 ] != AST__BAD ) {
+         temp = args[ 0 ]*args[ 0 ];
+         d = temp + value*value;
+         if( d > 0.0 ) result = -4.0*AST__C*( temp/d )*( value/d );
+      }
+      break;
+
+/* Relativistic velocity to frequency. */
+   case AST__VLTOFR:
+      if( args[ 0 ] != AST__BAD && root > 0.0 ) {
+         result = -args[ 0 ]*AST__C/( ( AST__C + value )*root );
+      }
+      break;
+
+/* Energy to frequency */
+   case AST__ENTOFR:
+      result = 1.0/AST__H;
+      break;
+
+/* Frequency to energy */
+   case AST__FRTOEN:
+      result = AST__H;
+      break;
+
+/* Wave number to frequency */
+   case AST__WNTOFR:
+      result = AST__C;
+      break;
+
+/* Frequency to wave number */
+   case AST__FRTOWN:
+      result = 1.0/AST__C;
+      break;
+
+/* Wavelength to frequency, and frequency to wavelength. */
+   case AST__WVTOFR:
+   case AST__FRTOWV:
+      if( value != 0.0 ) result = -AST__C/( value*value );
+      break;
+
+/* Wavelength in air to frequency. */
+   case AST__AWTOFR:
+      if( value != 0.0 ) {
+         n = Refrac( value, status );
+         d = value*n;
+         result = -AST__C*( n + value*RefracRate( value, status ) )/( d*d );
+      }
+      break;
+
+/* Frequency to wavelength in air. The wavelength is found by iteration, so
+   differentiate each step. "temp" is the vacuum wavelength. */
+   case AST__FRTOAW:
+      if( value != 0.0 ) {
+         temp = AST__C/value;
+         airwave = temp;
+         rate = 1.0;
+         for( iter = 0; iter < 3; iter++ ) {
+            n = Refrac( airwave, status );
+            rate = ( 1.0 - ( temp/n )*RefracRate( airwave, status )*rate )/n;
+            airwave = temp/n;
+         }
+         result = -rate*AST__C/( value*value );
+      }
+      break;
+
+/* Radio velocity to relativistic velocity */
+   case AST__VRTOVL:
+      temp = 1.0 - value/AST__C;
+      d = 1.0 + temp*temp;
+      result = 4.0*temp/( d*d );
+      break;
+
+/* Relativistic velocity to radio velocity. */
+   case AST__VLTOVR:
+      if( root > 0.0 ) {
+         result = AST__C*AST__C/( ( AST__C + value )*root );
+      }
+      break;
+
+/* Optical velocity to relativistic velocity */
+   case AST__VOTOVL:
+      temp = 1.0 + value/AST__C;
+      d = 1.0 + temp*temp;
+      result = 4.0*temp/( d*d );
+      break;
+
+/* Relativistic velocity to optical velocity. */
+   case AST__VLTOVO:
+      if( root > 0.0 ) {
+         result = AST__C*AST__C/( ( AST__C - value )*root );
+      }
+      break;
+
+/* Redshift to relativistic velocity */
+   case AST__ZOTOVL:
+      temp = 1.0 + value;
+      d = 1.0 + temp*temp;
+      result = 4.0*AST__C*temp/( d*d );
+      break;
+
+/* Relativistic velocity to redshift. */
+   case AST__VLTOZO:
+      if( root > 0.0 ) result = AST__C/( ( AST__C - value )*root );
+      break;
+
+/* Beta factor to relativistic velocity */
+   case AST__BTTOVL:
+      result = AST__C;
+      break;
+
+/* Relativistic velocity to beta factor. */
+   case AST__VLTOBT:
+      result = 1.0/AST__C;
+      break;
+
+/* The supplied code does not represent a change of system. */
+   default:
+      break;
+   }
+
+/* Return the result. */
+   if( !astISFINITE( result ) ) result = AST__BAD;
    return result;
 }
 

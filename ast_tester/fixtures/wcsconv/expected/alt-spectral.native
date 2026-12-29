@@ -135,8 +135,6 @@ NIN_D   =                    3 / Number of input coordinates
 INVERT_A=                    1 / Mapping inverted                               
 ISA_J   = 'Mapping '           / Mapping between coordinate systems             
 TYPE_A  = 'TAN     '           / Gnomonic projection                            
-PV2_1_A =                  0.0 / Projection parameter 1 for axis 2              
-PV2_2_A =                  0.0 / Projection parameter 2 for axis 2              
 WCSAX1_A=                    2 / Index of celestial longitude axis              
 WCSAX2_A=                    3 / Index of celestial latitude axis               
 ENDAST_R= 'WcsMap  '           / End of object definition                       
@@ -237,8 +235,6 @@ NIN_O   =                    3 / Number of input coordinates
 INVERT_C=                    1 / Mapping inverted                               
 ISA_U   = 'Mapping '           / Mapping between coordinate systems             
 TYPE_B  = 'TAN     '           / Gnomonic projection                            
-PV2_1_B =                  0.0 / Projection parameter 1 for axis 2              
-PV2_2_B =                  0.0 / Projection parameter 2 for axis 2              
 WCSAX1_B=                    2 / Index of celestial longitude axis              
 WCSAX2_B=                    3 / Index of celestial latitude axis               
 ENDASTAB= 'WcsMap  '           / End of object definition                       
@@ -318,5 +314,13 @@ COMMENT AST               End of AST data for FrameSet object                AST
 COMMENT AST ---------------------------------------------------------------- AST
 NAXIS1  =                  100 / Spectral axis                                  
 NAXIS2  =                  100 / Spatial axis                                   
+ASTWARN = '        '                                                            
+ASTWARN = 'PV2_1 and PV2_2 are ignored: they put CRVAL 90 degrees from '        
+ASTWARN = 'the reference pixel.'                                                
+ASTWARN = '        '                                                            
+ASTWARN = '        '                                                            
+ASTWARN = 'PV2_1A and PV2_2A are ignored: they put CRVAL 90 degrees '           
+ASTWARN = 'from the reference pixel.'                                           
+ASTWARN = '        '                                                            
 NAXIS3  =                  100 / Spatial axis                                   
 END                                                                             

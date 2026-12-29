@@ -57,6 +57,9 @@
 *     -  Use dynamic rather than static memory for the parameter arrays in
 *        the AstPrjPrm structure.Override astGetObjSize. This is to
 *        reduce the in-memory size of a WcsMap.
+*     -  The CSC projection uses single precision only for the COBE
+*        polynomials, and double precision for the spherical geometry around
+*        them, as in WCSLIB 8.10. WCSLIB 2.9 uses single precision for both.
 *     -  HPX and XPH projections included from a more recent version of WCSLIB,
 *        and modified to use scalar instead of vector positions
 *     -  The expressions for xc in astHPXrev and phic in astHPXfwd have
@@ -3543,27 +3546,27 @@ int astCSCfwd(double phi, double theta, struct AstPrjPrm *prj, double *x, double
 
 {
    int   face;
-   float cthe, eta, l, m, n, rho, xi;
-   const float tol = 1.0e-7;
+   double cthe, eta, l, m, n, rho, xi;
+   const double tol = 1.0e-7;
 
    float a, a2, a2b2, a4, ab, b, b2, b4, ca2, cb2, x0, xf, y0, yf;
-   const float gstar  =  1.37484847732;
-   const float mm     =  0.004869491981;
-   const float gamma  = -0.13161671474;
-   const float omega1 = -0.159596235474;
-   const float d0  =  0.0759196200467;
-   const float d1  = -0.0217762490699;
-   const float c00 =  0.141189631152;
-   const float c10 =  0.0809701286525;
-   const float c01 = -0.281528535557;
-   const float c11 =  0.15384112876;
-   const float c20 = -0.178251207466;
-   const float c02 =  0.106959469314;
+   const float gstar  =  1.37484847732f;
+   const float mm     =  0.004869491981f;
+   const float gamma  = -0.13161671474f;
+   const float omega1 = -0.159596235474f;
+   const float d0  =  0.0759196200467f;
+   const float d1  = -0.0217762490699f;
+   const float c00 =  0.141189631152f;
+   const float c10 =  0.0809701286525f;
+   const float c01 = -0.281528535557f;
+   const float c11 =  0.15384112876f;
+   const float c20 = -0.178251207466f;
+   const float c02 =  0.106959469314f;
 
    eta = 0.0;
    xi = 0.0;
-   x0 = 0.0;
-   y0 = 0.0;
+   x0 =  0.0f;
+   y0 =  0.0f;
 
    if (prj->flag != WCS__CSC) {
       if (astCSCset(prj)) return 1;
@@ -3600,48 +3603,48 @@ int astCSCfwd(double phi, double theta, struct AstPrjPrm *prj, double *x, double
    if (face == 0) {
       xi  =  m;
       eta = -l;
-      x0  =  0.0;
-      y0  =  2.0;
+      x0  =  0.0f;
+      y0  =  2.0f;
    } else if (face == 1) {
       xi  =  m;
       eta =  n;
-      x0  =  0.0;
-      y0  =  0.0;
+      x0  =  0.0f;
+      y0  =  0.0f;
    } else if (face == 2) {
       xi  = -l;
       eta =  n;
-      x0  =  2.0;
-      y0  =  0.0;
+      x0  =  2.0f;
+      y0  =  0.0f;
    } else if (face == 3) {
       xi  = -m;
       eta =  n;
-      x0  =  4.0;
-      y0  =  0.0;
+      x0  =  4.0f;
+      y0  =  0.0f;
    } else if (face == 4) {
       xi  =  l;
       eta =  n;
-      x0  =  6.0;
-      y0  =  0.0;
+      x0  =  6.0f;
+      y0  =  0.0f;
    } else if (face == 5) {
       xi  =  m;
       eta =  l;
-      x0  =  0.0;
-      y0  = -2.0;
+      x0  =  0.0f;
+      y0  = -2.0f;
    }
 
-   a =  xi/rho;
-   b = eta/rho;
+   a = (float)( xi/rho);
+   b = (float)(eta/rho);
 
    a2 = a*a;
    b2 = b*b;
-   ca2 = 1.0 - a2;
-   cb2 = 1.0 - b2;
+   ca2 = 1.0f - a2;
+   cb2 = 1.0f - b2;
 
    /* Avoid floating underflows. */
-   ab   = fabs(a*b);
-   a4   = (a2 > 1.0e-16) ? a2*a2 : 0.0;
-   b4   = (b2 > 1.0e-16) ? b2*b2 : 0.0;
-   a2b2 = (ab > 1.0e-16) ? a2*b2 : 0.0;
+   ab   = (float)fabs((double)(a*b));
+   a4   = (a2 > 1.0e-16f) ? a2*a2 : 0.0f;
+   b4   = (b2 > 1.0e-16f) ? b2*b2 : 0.0f;
+   a2b2 = (ab > 1.0e-16f) ? a2*b2 : 0.0f;
 
    xf = a*(a2 + ca2*(gstar + b2*(gamma*ca2 + mm*a2 +
           cb2*(c00 + c10*a2 + c01*b2 + c11*a2b2 + c20*a4 + c02*b4)) +
@@ -3650,17 +3653,17 @@ int astCSCfwd(double phi, double theta, struct AstPrjPrm *prj, double *x, double
           ca2*(c00 + c10*b2 + c01*a2 + c11*a2b2 + c20*b4 + c02*a4)) +
           b2*(omega1 - cb2*(d0 + d1*b2))));
 
-   if (fabs(xf) > 1.0) {
-      if (fabs(xf) > 1.0+tol) {
+   if (fabs((double)xf) > 1.0) {
+      if (fabs((double)xf) > 1.0+tol) {
          return 2;
       }
-      xf = copysign(1.0,xf);
+      xf = (float)copysign(1.0,(double)xf);
    }
-   if (fabs(yf) > 1.0) {
-      if (fabs(yf) > 1.0+tol) {
+   if (fabs((double)yf) > 1.0) {
+      if (fabs((double)yf) > 1.0+tol) {
          return 2;
       }
-      yf = copysign(1.0,yf);
+      yf = (float)copysign(1.0,(double)yf);
    }
 
    *x = prj->w[0]*(x0 + xf);
@@ -3675,37 +3678,37 @@ int astCSCrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
 
 {
    int   face;
-   float l, m, n;
+   double l, m, n, t;
 
    float     a, b, xf, xx, yf, yy, z0, z1, z2, z3, z4, z5, z6;
-   const float p00 = -0.27292696;
-   const float p10 = -0.07629969;
-   const float p20 = -0.22797056;
-   const float p30 =  0.54852384;
-   const float p40 = -0.62930065;
-   const float p50 =  0.25795794;
-   const float p60 =  0.02584375;
-   const float p01 = -0.02819452;
-   const float p11 = -0.01471565;
-   const float p21 =  0.48051509;
-   const float p31 = -1.74114454;
-   const float p41 =  1.71547508;
-   const float p51 = -0.53022337;
-   const float p02 =  0.27058160;
-   const float p12 = -0.56800938;
-   const float p22 =  0.30803317;
-   const float p32 =  0.98938102;
-   const float p42 = -0.83180469;
-   const float p03 = -0.60441560;
-   const float p13 =  1.50880086;
-   const float p23 = -0.93678576;
-   const float p33 =  0.08693841;
-   const float p04 =  0.93412077;
-   const float p14 = -1.41601920;
-   const float p24 =  0.33887446;
-   const float p05 = -0.63915306;
-   const float p15 =  0.52032238;
-   const float p06 =  0.14381585;
+   const float p00 = -0.27292696f;
+   const float p10 = -0.07629969f;
+   const float p20 = -0.22797056f;
+   const float p30 =  0.54852384f;
+   const float p40 = -0.62930065f;
+   const float p50 =  0.25795794f;
+   const float p60 =  0.02584375f;
+   const float p01 = -0.02819452f;
+   const float p11 = -0.01471565f;
+   const float p21 =  0.48051509f;
+   const float p31 = -1.74114454f;
+   const float p41 =  1.71547508f;
+   const float p51 = -0.53022337f;
+   const float p02 =  0.27058160f;
+   const float p12 = -0.56800938f;
+   const float p22 =  0.30803317f;
+   const float p32 =  0.98938102f;
+   const float p42 = -0.83180469f;
+   const float p03 = -0.60441560f;
+   const float p13 =  1.50880086f;
+   const float p23 = -0.93678576f;
+   const float p33 =  0.08693841f;
+   const float p04 =  0.93412077f;
+   const float p14 = -1.41601920f;
+   const float p24 =  0.33887446f;
+   const float p05 = -0.63915306f;
+   const float p15 =  0.52032238f;
+   const float p06 =  0.14381585f;
 
    l = 0.0;
    m = 0.0;
@@ -3715,36 +3718,36 @@ int astCSCrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
       if (astCSCset(prj)) return 1;
    }
 
-   xf = x*prj->w[1];
-   yf = y*prj->w[1];
+   xf = (float)(x*prj->w[1]);
+   yf = (float)(y*prj->w[1]);
 
    /* Check bounds. */
-   if (fabs(xf) <= 1.0) {
-      if (fabs(yf) > 3.0) return 2;
+   if (fabs((double)xf) <= 1.0) {
+      if (fabs((double)yf) > 3.0) return 2;
    } else {
-      if (fabs(xf) > 7.0) return 2;
-      if (fabs(yf) > 1.0) return 2;
+      if (fabs((double)xf) > 7.0) return 2;
+      if (fabs((double)yf) > 1.0) return 2;
    }
 
    /* Map negative faces to the other side. */
-   if (xf < -1.0) xf += 8.0;
+   if (xf < -1.0f) xf += 8.0f;
 
    /* Determine the face. */
-   if (xf > 5.0) {
+   if (xf > 5.0f) {
       face = 4;
-      xf = xf - 6.0;
-   } else if (xf > 3.0) {
+      xf = xf - 6.0f;
+   } else if (xf > 3.0f) {
       face = 3;
-      xf = xf - 4.0;
-   } else if (xf > 1.0) {
+      xf = xf - 4.0f;
+   } else if (xf > 1.0f) {
       face = 2;
-      xf = xf - 2.0;
-   } else if (yf > 1.0) {
+      xf = xf - 2.0f;
+   } else if (yf > 1.0f) {
       face = 0;
-      yf = yf - 2.0;
-   } else if (yf < -1.0) {
+      yf = yf - 2.0f;
+   } else if (yf < -1.0f) {
       face = 5;
-      yf = yf + 2.0;
+      yf = yf + 2.0f;
    } else {
       face = 1;
    }
@@ -3761,7 +3764,7 @@ int astCSCrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
    z6 = p06;
 
    a = z0 + yy*(z1 + yy*(z2 + yy*(z3 + yy*(z4 + yy*(z5 + yy*z6)))));
-   a = xf + xf*(1.0 - xx)*a;
+   a = xf + xf*(1.0f - xx)*a;
 
    z0 = p00 + yy*(p10 + yy*(p20 + yy*(p30 + yy*(p40 + yy*(p50 + yy*(p60))))));
    z1 = p01 + yy*(p11 + yy*(p21 + yy*(p31 + yy*(p41 + yy*(p51)))));
@@ -3772,30 +3775,31 @@ int astCSCrev(double x, double y, struct AstPrjPrm *prj, double *phi, double *th
    z6 = p06;
 
    b = z0 + xx*(z1 + xx*(z2 + xx*(z3 + xx*(z4 + xx*(z5 + xx*z6)))));
-   b = yf + yf*(1.0 - yy)*b;
+   b = yf + yf*(1.0f - yy)*b;
 
+   t = 1.0/sqrt((double)(a*a + b*b) + 1.0);
    if (face == 0) {
-      n =  1.0/sqrt(a*a + b*b + 1.0);
+      n =  t;
       l = -b*n;
       m =  a*n;
    } else if (face == 1) {
-      l =  1.0/sqrt(a*a + b*b + 1.0);
+      l =  t;
       m =  a*l;
       n =  b*l;
    } else if (face == 2) {
-      m =  1.0/sqrt(a*a + b*b + 1.0);
+      m =  t;
       l = -a*m;
       n =  b*m;
    } else if (face == 3) {
-      l = -1.0/sqrt(a*a + b*b + 1.0);
+      l = -t;
       m =  a*l;
       n = -b*l;
    } else if (face == 4) {
-      m = -1.0/sqrt(a*a + b*b + 1.0);
+      m = -t;
       l = -a*m;
       n = -b*m;
    } else if (face == 5) {
-      n = -1.0/sqrt(a*a + b*b + 1.0);
+      n = -t;
       l = -b*n;
       m = -a*n;
    }

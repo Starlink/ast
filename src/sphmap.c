@@ -106,6 +106,10 @@ f     The SphMap class does not define any new routines beyond those
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        In MapMerge, compare the PolarLong values of two SphMaps as angles
+*        when there is a ZoomMap or MatrixMap between them, so that the
+*        three are simplified if the values differ by a whole number of turns.
 *class--
 */
 
@@ -733,7 +737,9 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
    const char *class;            /* Pointer to Mapping class string */
    double absval;                /* Absolute value fo each diagonal element */
    double diag[ 3 ];             /* The diagonal matrix elements */
-   double polarlong;             /* Value of PolarLong attribute */
+   double polarlong;             /* PolarLong attribute of first SphMap */
+   double polarlong2;            /* PolarLong attribute of second SphMap */
+   double turns;                 /* A whole number of turns, in radians */
    int imap1;                    /* Index of first SphMap */
    int imap2;                    /* Index of second SphMap */
    int imap;                     /* Loop counter for Mappings */
@@ -935,13 +941,22 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
    making any changes since the two SphMaps cannot be merged into a
    UnitMap. So get the PolarLong value from the supplied first SphMap. */
          polarlong = astGetPolarLong( ( *map_list )[ where ] );
+         polarlong2 = astGetPolarLong( ( *map_list )[ where + 2 ] );
 
 /* Modified the PolarLong value to take account of the change from
-   (SphMap,MatrixMap) to (WinMap,SphMap). */
+   (SphMap,MatrixMap) to (WinMap,SphMap). The longitude shift can include any
+   whole number of turns, so choose the number that brings the modified value
+   closest to the PolarLong value of the second SphMap. The equivalent shift
+   for the inverse of the three Mappings is then the exact opposite of this
+   one, so the two cancel if they are combined. */
          polarlong =  wm->a[ 0 ] + wm->b[ 0 ]*polarlong;
+         turns = 2*AST__DPI*floor( ( polarlong2 - polarlong )/( 2*AST__DPI )
+                                   + 0.5 );
+         wm->a[ 0 ] += turns;
+         polarlong += turns;
 
 /* Check this is the same as the PolarLong value in the second SphMap. */
-         if( astEQUAL( polarlong, astGetPolarLong( ( *map_list )[ where + 2 ] ) ) ) {
+         if( astEQUAL( polarlong, polarlong2 ) ) {
 
 /* All is good, so we can now change the supplied Mappings list. First
    get a copy of the first SphMap and change its PolarLong value. We use

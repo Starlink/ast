@@ -1,0 +1,13 @@
+SIMPLE  =                    T / VOPT in km/s, linear in frequency              
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    1 / Number of axes                                 
+NAXIS1  =                 1024 / Length of axis                                 
+CTYPE1  = 'VOPT-F2W'           / Axis type                                      
+CRVAL1  =               1502.5 / Value at ref. pixel on axis 1                  
+CRPIX1  =                513.0 / Reference pixel on axis 1                      
+CDELT1  =             5.000083 / Pixel size on axis 1                           
+CUNIT1  = 'km/s    '           / Axis units                                     
+SPECSYS = 'BARYCENT'           / Standard of rest                               
+VELOSYS =            29327.577 / [m/s] Topo. apparent velocity of rest frame    
+RESTWAV =           0.21106114 / [m] Rest wavelength                            
+END                                                                             

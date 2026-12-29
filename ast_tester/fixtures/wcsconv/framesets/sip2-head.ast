@@ -124,6 +124,9 @@
                       PF29 = 2 	# Power of i/p 1 for coeff 7 of fwd poly 2
                       PF30 = 1 	# Power of i/p 2 for coeff 7 of fwd poly 2
                       PF31 = 3 	# Power of i/p 1 for coeff 8 of fwd poly 2
+                      IterInv = 1 	# Use an iterative inverse
+                      NiterInv = 6 	# Max number of iterations for iterative inverse
+                      TolInv = 1e-08 	# Target relative error for iterative inverse
                    End PolyMap
                 MapB = 	# Second component Mapping
                    Begin CmpMap 	# Compound Mapping

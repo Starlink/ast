@@ -388,6 +388,29 @@ int main( void ) {
               -99.29743646562997, -60.262885419193012, AST__BAD, AST__BAD,
               0.0 );
 
+/* CSC: the polynomials which approximate the projection are evaluated in
+   single precision, but the geometry around them needs double precision. In
+   single precision it is wrong by up to 3 arc-seconds close to a pole, where
+   the latitude is the arc-sine of a value close to 1. The tolerance of 0.02
+   arc-seconds allows for the rounding of the polynomials, which depends on
+   whether the compiler uses fused multiply-adds. */
+   check_rev( "csc reverse near the south pole", AST__CSC, "", 0.05, -89.93,
+              35.537556454941594, -89.920364783482313, 5.6E-6 );
+   check_rev( "csc reverse near the north pole", AST__CSC, "", -0.25, 89.95,
+              -78.689784583875991, 89.763981304378987, 5.6E-6 );
+   check_rev( "csc reverse past the north pole", AST__CSC, "", 0.05, 90.4,
+              172.87520974630823, 89.626817533598398, 5.6E-6 );
+   check_rev( "csc reverse face 1", AST__CSC, "", 20.0, -30.0,
+              18.991375293932919, -27.308024113752509, 5.6E-6 );
+   check_rev( "csc reverse face 2", AST__CSC, "", 100.0, 25.0,
+              99.355921211155291, 23.339353809539261, 5.6E-6 );
+   check_fwd( "csc near the north pole", AST__CSC, "", 40.0, 89.9,
+              0.06940846040379256, 89.917280673980713, 5.6E-6 );
+   check_fwd( "csc face 5", AST__CSC, "", 200.0, -70.0,
+              -7.6289373636245728, -110.13409852981567, 5.6E-6 );
+   check_fwd( "csc face 2", AST__CSC, "", 100.0, 20.0,
+              100.72489857673645, 21.587959080934525, 5.6E-6 );
+
    if( !failed && astOK ) {
       printf( " All WcsMap tests passed\n" );
       return 0;

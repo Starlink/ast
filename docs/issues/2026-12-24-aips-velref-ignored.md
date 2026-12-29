@@ -1,6 +1,6 @@
 # VELREF is ignored when an AIPS header is read
 
-**Status:** open
+**Status:** fixed on 28 December 2026. See [Resolution](#resolution).
 **Date:** 24 December 2026
 **Affects:** `src/fitschan.c` (`SpecTrans`, `IsAIPSSpectral`), for headers read with the FITS-AIPS and FITS-AIPS++ encodings.
 
@@ -75,3 +75,23 @@ At 1000 km/s the radio and optical definitions differ by 3.3 km/s, and the radio
 - Recognise `FELO` without a standard of rest.
 - Consider writing `VELREF` with the FITS-AIPS and FITS-AIPS++ encodings.
   AIPS itself writes it, so this would not add a keyword that AIPS does not know.
+
+## Resolution
+
+`SpecTrans` now uses `VELREF` for the primary axis description, in the way that `spcaips` in WCSLIB does.
+`SPECSYS` takes precedence over it, and it takes precedence over the standard of rest in the axis type.
+A value that has no meaning is ignored.
+All the rows of the table above now give the same result as WCSLIB.
+
+`VELREF` is also written with the FITS-AIPS and FITS-AIPS++ encodings, if there is a spectral axis.
+A linear axis of optical velocity is now written as `VELO` with a `VELREF` value below 256.
+It was written as `FELO`, which AIPS uses for an axis that is linear in frequency.
+
+One difference from WCSLIB is deliberate.
+If there is no `VELREF`, WCSLIB takes a type such as `VELO-LSR` to be an optical velocity, because it treats a missing keyword as zero.
+AST takes it to be a radio velocity, as it always has.
+Older headers written by AST rely on this.
+
+The topocentric, source and galactocentric standards of rest can be read, but an axis that has one of them is still not written with these encodings.
+
+`aips-freq.head`, `aips-velo.head` and `aips-felo.head` in `ast_tester/fixtures/wcsconv/inputs` are examples, and `testfitschan` tests every value of `VELREF`.

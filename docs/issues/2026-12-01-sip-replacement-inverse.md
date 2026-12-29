@@ -1,7 +1,8 @@
 # The SIP replacement inverse misses its 0.01 px target, and misses the image when CRPIX is outside it
 
 Found by `ast_tester/wcsdiff.py` on 2026-12-01; analysed on 2026-12-02 with
-pyast (AST 9.5) and astropy 8.0.
+pyast (AST 9.5) and astropy 8.0.  Fixed on 2026-12-28: see
+[Resolution](#resolution).
 
 ## Symptom
 
@@ -102,5 +103,43 @@ order 7 that is a 14 by 14 grid, 196 samples, for 56 coefficients.
 - Add the CRPIX = 600 case to the C tests: it fails loudly and is the one a
   user would meet first.
 
-The `wcsdiff` expectations file records both rows as `DIFF` with this issue
+The `wcsdiff` expectations file recorded both rows as `DIFF` with this issue
 in the note.
+
+## Resolution
+
+Fixed on 2026-12-28.  `SIPInverse` now fits the inverse over the area of the image
+and a margin of a tenth of its size on each side, in the coordinates that the
+PolyMap uses.  It then checks the fit at 441 positions in that area, including the
+edges and corners, and rejects it if any is wrong by more than 0.01 px.
+
+The inverse is found by iteration instead if the fit is rejected, if the header
+does not have the size of the image, or if either dimension is less than 100
+pixels.  A fit to a small image takes longer than it saves, and is of no use if
+the positions wanted are not in that image.
+
+`SipReplace` can now be negative, to use iteration for every image.  The inverse
+polynomial in the header is still ignored by default, because it is often
+inaccurate, and is used if `SipReplace` is zero.
+
+The largest errors in round trips inside the image, in pixels, are:
+
+| Header | Before | Fitted | Iteration | AP/BP in the header |
+| --- | --- | --- | --- | --- |
+| `sip.head` | 0.018 | 1.1E-4 | 1.3E-10 | 0.013 |
+| `sip-mosaic.head` | 0.034 | 9.4E-5 | 1.2E-10 | 0.13 |
+
+`wcsconv/inputs/sip-mosaic.head` was added.  It has the distortion and reference
+pixel of a real CCD whose CRPIX1 is -3925.  Both rows are now `AGREE`.
+
+The iteration takes 0.13 to 0.16 s for a million positions, including the
+projection, and the fitted polynomial takes 0.11 s.  The rest of the
+transformation takes 0.10 s of that.
+
+`SIPIntWorld` writes the fitted polynomial as AP/BP.  If the inverse is found by
+iteration it fits one over the image itself and checks it in the same way, and
+leaves AP/BP out if any position is wrong by more than 0.01 px.
+
+`astPolyTran` still takes the error of a fit to be half the true RMS residual
+(point 2 above).  That is described in
+`2026-12-28-polytran-accuracy-is-half-the-rms.md`.

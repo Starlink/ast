@@ -16,4 +16,5 @@ CDELT3  =                  1.0 / Pixel size
 CUNIT1  = 'HZ      '           / Spectral units                                 
 CROTA2  =                  0.0 / Axis rotation                                  
 RESTFREQ=            1.4204E+9 / [Hz] Rest frequency                            
+VELREF  =                    2 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       
 END                                                                             

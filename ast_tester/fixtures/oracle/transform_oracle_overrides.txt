@@ -110,16 +110,20 @@ simplify/neg_unitnormmap_inv_fwd_diffcentre.map   golden-inv-rows 2
 plot/proj/csc.head   off
 plot/proj/csc-oblique.head   off
 
-# The same single-precision polynomials make one inverse row of each CSC sweep
-# header depend on multiply-add contraction: row 19, axis 0 is
-# 25.971496582031193 px when the polynomial is evaluated without fused
-# multiply-adds (this repo's -march=nocona build, which generated the section)
-# and 25.971472740173311 px when it is fused (both CI hosts, and a
-# -march=haswell -ffp-contract=fast build here), 2.4e-5 px apart, ten times
-# the golden tolerance.  Every other row of both sections agrees in both
-# builds, so only that row is left uncompared.
+# The result of evaluating the same single-precision polynomials depends on
+# whether multiply-adds are fused.  A sky position can change by 0.08 arcsec
+# (WCSLIB, whose code this is, differs from itself by as much), and most rows
+# absorb that because the golden tolerance is relative to the pixel
+# coordinate.  One inverse row of each CSC header has a small coordinate and
+# does not.  In the sweep headers row 19, axis 0 is 25.971472740173311 px with
+# fused multiply-adds (as recorded) and 25.971496582031193 px without.  In
+# csc-pole.head, and so in the dump of the object read from it, row 11, axis 0
+# is 7.2033763974905067 px and 7.2033730447292399 px.  All other rows of these
+# sections agree in both kinds of build, so only these are left uncompared.
 plot/proj/csc.head   golden-inv-rows 19
 plot/proj/csc-oblique.head   golden-inv-rows 19
+wcsconv/inputs/csc-pole.head   golden-inv-rows 11
+wcsconv/framesets/csc-pole-head.ast   golden-inv-rows 11
 
 # Simplify pairs that agree, with a value, at fewer than two sampled inputs
 # whatever the sampling domain.

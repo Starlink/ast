@@ -1936,10 +1936,56 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        a map of the whole sky. Many HPX maps were not written, because
 *        rounding errors moved positions from the edge of one polar facet to
 *        the edge of the next.
+*     24-DEC-2026 (TIMJ):
+*        Allow a card with no value to be over-written.
+*     24-DEC-2026 (TIMJ):
+*        Honour CUNIT on celestial axes, which were assumed to be in
+*        degrees. Add the "BadUnit" warning, and include it in the default
+*        value of Warnings. When writing a celestial axis, change any
+*        existing units card for it to "deg".
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables. Set the length of the largest integer once only.
+*     28-DEC-2026 (TIMJ):
+*        Use the exact rate of change at the reference point to scale a
+*        spectral axis that is not linear, whatever its units, when reading
+*        and writing headers.
+*     28-DEC-2026 (TIMJ):
+*        Follow FITS-WCS paper II and the FITS Standard, and so WCSLIB, in
+*        three ways. Use PVi_1 and PVi_2 for the longitude axis as the native
+*        coordinates of the fiducial point if PVi_0 is not set. They were
+*        only used if it was. The exception is that they are ignored, with a
+*        warning, if PVi_2 is zero in a projection whose reference point is
+*        the native pole. Include PVi_1 in the default value of LONPOLE. Do
+*        not add 180 degrees to the longitude of the native pole if the
+*        fiducial point is the native south pole and is at a celestial pole.
+*     28-DEC-2026 (TIMJ):
+*        - AnalysePoly: support a PolyMap that has coefficients for its inverse
+*        transformation, so that the constant and linear terms of its forward
+*        transformation are not written to a SIP header.
+*        - SIPMapping: fit the inverse of a SIP distortion over the area of the
+*        image. It was fitted over a region that did not always include the
+*        image. Find it by iteration if the size of the image is not known or
+*        the fit is not accurate.
+*        - Allow SipReplace to be negative, to always use iteration.
+*        - WorldAxes: annul the simplified Mapping if no basis vectors are
+*        found.
+*        - SIPIntWorld: find the reference pixel from the exact inverse of the
+*        distortion, so that it does not change when a header is read and then
+*        written. Fit inverse polynomials to write to the header if the
+*        PolyMap finds its inverse by iteration. Allow a PolyMap that has no
+*        linear terms.
+*     28-DEC-2026 (TIMJ):
+*        Use the VELREF keyword of the FITS-AIPS and FITS-AIPS++ encodings, for
+*        the standard of rest of a spectral axis and the definition of
+*        velocity, and include it when writing these encodings. Recognise the
+*        FELO axis type without a standard of rest. Write a linear optical
+*        velocity axis as VELO, since FELO is linear in frequency.
+*     28-DEC-2026 (TIMJ):
+*        Treat a fiducial point as being at a native pole only if it is, within
+*        rounding error. It was if it was within 2 arc-seconds of one. Use
+*        formulae in WcsNatPole that are accurate close to a pole.
 *class--
 */
 
@@ -2052,7 +2098,7 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
    number of axes that the FITS standard allows an array to have, and the
    largest axis number that fits in a keyword such as CTYPEn. */
 #define MXWCSAXES         999
-#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt "
+#define ALLWARNINGS       " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit "
 #define NPFIT             10
 #define SPD               86400.0
 #define FL  1.0/298.257  /*  Reference spheroid flattening factor */
@@ -2569,6 +2615,13 @@ static void SetFitsTol( AstFitsChan *, double, int * );
 
 
 static AstFitsChan *SpecTrans( AstFitsChan *, int, const char *, const char *, int * );
+static double CardFactor( AstFitsChan *, AstFitsChan *, int, char, const char *, const char *, int * );
+static double CelestialFactor( const char *, int * );
+static double ChainRate( AstMapping *, double, int * );
+static int CelestialAxis( const char *, char [ 4 ] );
+static void CelestialUnits( AstFitsChan *, FitsStore *, const char *, const char *, int * );
+static int UnitApplies( const char * );
+static void DegreeUnits( AstFitsChan *, FitsStore *, int, char, const char *, const char *, const char *, int * );
 static AstFitsTable *GetNamedTable( AstFitsChan *, const char *, int, int, int, const char *, int * );
 static AstFrameSet *MakeFitsFrameSet( AstFitsChan *, AstFrameSet *, int, int, int, const char *, const char *, int * );
 static AstGrismMap *ExtractGrismMap( AstMapping *, int, AstMapping **, int * );
@@ -2586,7 +2639,8 @@ static AstMapping *MakeColumnMap( AstFitsTable *, const char *, int, int, const 
 static AstMapping *NonLinSpecWcs( AstFitsChan *, char *, FitsStore *, int, char, AstSpecFrame *, const char *, const char *, int * );
 static AstMapping *OtherAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *SIPIntWorld( AstMapping *, double, int, int, char, FitsStore *, double *, int[2], double[2], double[4], const char *, const char *, int * );
-static AstMapping *SIPMapping( AstFitsChan *, double *, FitsStore *, char, int, const char *, const char *, int * );
+static AstMapping *SIPMapping( AstFitsChan *, const double [2], FitsStore *, char, int, const char *, const char *, int * );
+static AstPolyMap *SIPInverse( AstPolyMap *, const double [2], const double [2], int * );
 static AstMapping *SpectralAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *TabMapping( AstFitsChan *, FitsStore *, char, int **, const char *, const char *, int *);
 static AstMapping *WcsCelestial( AstFitsChan *, FitsStore *, char, AstFrame **, AstFrame *, double *, double *, AstSkyFrame **, AstMapping **, int *, const char *, const char *, int * );
@@ -2626,6 +2680,7 @@ static const char *IsSpectral( const char *, char[5], char[5], int * );
 static double **AddColumns( int, int, double **, int, int, const int *, const double *, const double *, int * );
 static double *Cheb2Poly( double *, int, int, double, double, double, double, int * );
 static double *FitLine( AstMapping *, double *, double *, double *, double, double *, int * );
+static double *MatrixPolyInputs( int, const double *, const double [4], const double [2], int *, int * );
 static double *ReadCrval( AstFitsChan *, AstFrame *, char, const char *, const char *, int * );
 static double AxisError( AstFrame *, int, const char *, double, double, int * );
 static double ChooseEpoch( AstFitsChan *, FitsStore *, char, const char *, const char *, int * );
@@ -2635,6 +2690,7 @@ static double NearestPix( AstMapping *, double, int, int * );
 static double TDBConv( double, int, int, const char *, const char *, int * );
 static int *CardFlags( AstFitsChan *, int * );
 static int AIPSFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
+static int AIPSSpectral( FitsStore *, int, char, char *, int *, const char *, const char *, int * );
 static int AIPSPPFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int AddEncodingFrame( AstFitsChan *, AstFrameSet *, int, const char *, const char *, int * );
 static int AddVersion( AstFitsChan *, AstFrameSet *, int, int, FitsStore *, double *, char, int, int, const char *, const char *, int * );
@@ -2665,7 +2721,10 @@ static int FitsGetCom( AstFitsChan *, const char *, char **, int * );
 static int FitsSof( AstFitsChan *, int * );
 static int FullForm( const char *, const char *, int, int * );
 static int GetCardType( AstFitsChan *, int * );
+static int FiducialAtPole( double, double );
+static int FiducialAtNativePole( double );
 static int GetFiducialWCS( AstWcsMap *, AstMapping *, int, int, double *, double *, int * );
+static int IgnoreFiducial( AstWcsMap *, int * );
 static int GetFitsCF( AstFitsChan *, const char *, double *, int * );
 static int GetFitsCI( AstFitsChan *, const char *, int *, int * );
 static int GetFitsCN( AstFitsChan *, const char *, char **, int * );
@@ -2689,7 +2748,7 @@ static int GoodWarns( const char *, int * );
 static int HasAIPSSpecAxis( AstFitsChan *, const char *, const char *, int * );
 static int HasCard( AstFitsChan *, const char *, const char *, const char *, int * );
 static int IRAFFromStore( AstFitsChan *, FitsStore *, const char *, const char *, int * );
-static int IsAIPSSpectral( const char *, char **, char **, int * );
+static int IsAIPSSpectral( const char *, int, char **, char **, int * );
 static int IsFwdLinear( AstMapping *, const double [], const double [], int, double, int * );
 static int IsGLS( FitsStore *, int, int, char, const char *, const char *, int * );
 static int IsMapLinear( AstMapping *, const double [], const double [], int, double, int *, int * );
@@ -2738,7 +2797,7 @@ static void DSSToStore( AstFitsChan *, FitsStore *, const char *, const char *, 
 static void DelFits( AstFitsChan *, int * );
 static void Delete( AstObject *, int * );
 static void DeleteCard( AstFitsChan *, const char *, const char *, int * );
-static void DistortMaps( AstFitsChan *, FitsStore *, char, int , AstMapping **, AstMapping **, AstMapping **, AstMapping **, const char *, const char *, int * );
+static void DistortMaps( AstFitsChan *, const double [2], FitsStore *, char, int , AstMapping **, AstMapping **, AstMapping **, AstMapping **, const char *, const char *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void EmptyFits( AstFitsChan *, int * );
 static void FindWcs( AstFitsChan *, int, int, int, const char *, const char *, int * );
@@ -2749,6 +2808,7 @@ static void FixUsed( AstFitsChan *, int, int, int, const char *, const char *, i
 static void FormatCard( AstFitsChan *, char *, const char *, int * );
 static void FreeItem( double ****, int * );
 static void FreeItemC( char *****, int * );
+static void CheckFiducial( AstFitsChan *, AstWcsMap *, int, char, const char *, const char *, int * );
 static void GetFiducialNSC( AstWcsMap *, double *, double *, int * );
 static void GetFiducialPPC( AstWcsMap *, double *, double *, int * );
 static void GetNextData( AstChannel *, int, char **, char **, int * );
@@ -4038,6 +4098,114 @@ static AstMapping *AddUnitMaps( AstMapping *map, int iax, int nax, int *status )
    return ret;
 }
 
+static int AIPSSpectral( FitsStore *store, int axspec, char s, char *spectype,
+                         int *velref, const char *method, const char *class,
+                         int *status ){
+/*
+*  Name:
+*     AIPSSpectral
+
+*  Purpose:
+*     Get the keyword values that describe a spectral axis in an AIPS header.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int AIPSSpectral( FitsStore *store, int axspec, char s, char *spectype,
+*                       int *velref, const char *method, const char *class,
+*                       int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function gets the CTYPE and VELREF values that are used in the
+*     FITS-AIPS and FITS-AIPS++ encodings to describe the spectral axis in the
+*     supplied FitsStore. The standard of rest is included in both, since some
+*     software uses only one of them. IsAIPSSpectral does the reverse.
+
+*  Parameters:
+*     store
+*        Pointer to the FitsStore.
+*     axspec
+*        Zero based index of the spectral axis.
+*     s
+*        The co-ordinate version character.
+*     spectype
+*        Pointer to a buffer in which to return the null terminated CTYPE value.
+*        It should have room for at least 9 characters.
+*     velref
+*        Address at which to return the VELREF value.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Zero if the axis cannot be described using the AIPS conventions, and one
+*     otherwise.
+*/
+
+/* Local Variables: */
+   const char *cval;
+   size_t nc;
+
+/* Initialise. */
+   *velref = 0;
+   spectype[ 0 ] = 0;
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Get the type of the axis. A velocity that is linearly sampled is called
+   "VELO", and VELREF says which definition of velocity it uses. "FELO" is an
+   optical velocity that is linearly sampled in frequency. */
+   cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
+   if( !cval ) return 0;
+   nc = astChrLen( cval );
+   if( nc == 4 && !strncmp( cval, "FREQ", nc ) ) {
+      strcpy( spectype, "FREQ" );
+   } else if( nc == 4 && !strncmp( cval, "VRAD", nc ) ) {
+      strcpy( spectype, "VELO" );
+      *velref = 256;
+   } else if( nc == 4 && !strncmp( cval, "VOPT", nc ) ) {
+      strcpy( spectype, "VELO" );
+   } else if( nc == 8 && !strncmp( cval, "VOPT-F2W", nc ) ) {
+      strcpy( spectype, "FELO" );
+   } else {
+      return 0;
+   }
+
+/* Add the standard of rest. */
+   cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
+   if( !cval ) return 0;
+   nc = astChrLen( cval );
+   if( nc == 4 && !strncmp( cval, "LSRK", nc ) ) {
+      strcat( spectype, "-LSR" );
+      *velref += 1;
+   } else if( nc == 8 && !strncmp( cval, "BARYCENT", nc ) ) {
+      strcat( spectype, "-HEL" );
+      *velref += 2;
+   } else if( nc == 4 && !strncmp( cval, "LSRD", nc ) ) {
+      strcat( spectype, "-LSD" );
+      *velref += 4;
+   } else if( nc == 8 && !strncmp( cval, "GEOCENTR", nc ) ) {
+      strcat( spectype, "-GEO" );
+      *velref += 5;
+   } else {
+      return 0;
+   }
+
+/* Return the result. */
+   return astOK ? 1 : 0;
+}
+
 static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
                           const char *method, const char *class, int *status ){
 
@@ -4105,9 +4273,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 *
 *     7) ICRS is not supported.
 *
-*     8) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ"
-*        "VRAD" and "VOPT-F2W" and with standards of rest of LSRK, LSRD,
-*        BARYCENT and GEOCENTR.
+*     8) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ",
+*        "VRAD", "VOPT" and "VOPT-F2W" and with standards of rest of LSRK,
+*        LSRD, BARYCENT and GEOCENTR.
 
 *  Parameters:
 *     this
@@ -4162,6 +4330,7 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
    int j;              /* Axis index */
    int naxis;          /* No. of axes */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
+   int velref;         /* VELREF value */
    int prj;            /* Projection type */
 
 /* Check the inherited status. */
@@ -4285,41 +4454,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
 /* If a spectral axis is present ...*/
    if( ok && axspec >= 0 ) {
 
-/* Get the CTYPE values for the axis, and find the AIPS equivalent, if
-   possible. */
-      cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "FREQ", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FREQ" );
-         } else if( !strncmp( cval, "VRAD", astChrLen( cval ) ) ) {
-            strcpy( spectype, "VELO" );
-         } else if( !strncmp( cval, "VOPT-F2W", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FELO" );
-         } else {
-            ok = 0;
-         }
-      }
-
-/* If OK, check the SPECSYS value and add the AIPS equivalent onto the
-   end of the CTYPE value.*/
-      cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else if( ok ) {
-         if( !strncmp( cval, "LSRK", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSR" );
-         } else if( !strncmp( cval, "LSRD", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSD" );
-         } else if( !strncmp( cval, "BARYCENT", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-HEL" );
-         } else if( !strncmp( cval, "GEOCENTR", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-GEO" );
-         } else {
-            ok = 0;
-         }
-      }
+/* Get the AIPS equivalents of the CTYPE and SPECSYS values, if possible. */
+      if( !AIPSSpectral( store, axspec, s, spectype, &velref, method, class,
+                         status ) ) ok = 0;
 
 /* If still OK, ensure the spectral axis units are Hz or m/s. */
       cval = GetItemC( &(store->cunit), axspec, 0, s, NULL, method, class, status );
@@ -4545,6 +4682,9 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -4589,6 +4729,10 @@ static int AIPSFromStore( AstFitsChan *this, FitsStore *store,
          val = GetItem( &(store->restfrq), 0, 0, s, NULL, method, class, status );
          if( val != AST__BAD ) SetValue( this, FormatKey( "RESTFREQ", -1, -1, s, status ),
                                          &val, AST__FLOAT, "[Hz] Rest frequency", status );
+
+/* Standard of rest, and the definition of velocity */
+         SetValue( this, "VELREF", &velref, AST__INT,
+                   "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio", status );
       }
    }
 
@@ -4648,9 +4792,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 *
 *     5) ICRS is not supported.
 *
-*     6) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ"
-*        "VRAD" and "VOPT-F2W" and with standards of rest of LSRK, LSRD,
-*        BARYCENT and GEOCENTR.
+*     6) Spectral axes can be created only for FITS-WCS CTYPE values of "FREQ",
+*        "VRAD", "VOPT" and "VOPT-F2W" and with standards of rest of LSRK,
+*        LSRD, BARYCENT and GEOCENTR.
 
 *  Parameters:
 *     this
@@ -4704,6 +4848,7 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
    int maxm;           /* Max projection parameter index */
    int naxis;          /* No. of axes */
    int ok;             /* Is FitsSTore OK for IRAF encoding? */
+   int velref;         /* VELREF value */
    int prj;            /* Projection type */
 
 /* Check the inherited status. */
@@ -4793,41 +4938,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
 /* If a spectral axis is present ...*/
    if( axspec >= 0 ) {
 
-/* Get the CTYPE values for the axis, and find the AIPS equivalent, if
-   possible. */
-      cval = GetItemC( &(store->ctype), axspec, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "FREQ", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FREQ" );
-         } else if( !strncmp( cval, "VRAD", astChrLen( cval ) ) ) {
-            strcpy( spectype, "VELO" );
-         } else if( !strncmp( cval, "VOPT-F2W", astChrLen( cval ) ) ) {
-            strcpy( spectype, "FELO" );
-         } else {
-            ok = 0;
-         }
-      }
-
-/* If OK, check the SPECSYS value and add the AIPS equivalent onto the
-   end of the CTYPE value.*/
-      cval = GetItemC( &(store->specsys), 0, 0, s, NULL, method, class, status );
-      if( !cval ) {
-         ok = 0;
-      } else {
-         if( !strncmp( cval, "LSRK", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSR" );
-         } else if( !strncmp( cval, "LSRD", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-LSD" );
-         } else if( !strncmp( cval, "BARYCENT", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-HEL" );
-         } else if( !strncmp( cval, "GEOCENTR", astChrLen( cval ) ) ) {
-            strcpy( spectype+4, "-GEO" );
-         } else {
-            ok = 0;
-         }
-      }
+/* Get the AIPS equivalents of the CTYPE and SPECSYS values, if possible. */
+      if( !AIPSSpectral( store, axspec, s, spectype, &velref, method, class,
+                         status ) ) ok = 0;
 
 /* If still OK, ensure the spectral axis units are Hz or m/s. */
       cval = GetItemC( &(store->cunit), axspec, 0, s, NULL, method, class, status );
@@ -5056,6 +5169,9 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -5137,6 +5253,10 @@ static int AIPSPPFromStore( AstFitsChan *this, FitsStore *store,
          val = GetItem( &(store->restfrq), 0, 0, s, NULL, method, class, status );
          if( val != AST__BAD ) SetValue( this, FormatKey( "RESTFREQ", -1, -1, s, status ),
                                          &val, AST__FLOAT, "[Hz] Rest frequency", status );
+
+/* Standard of rest, and the definition of velocity */
+         SetValue( this, "VELREF", &velref, AST__INT,
+                   "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio", status );
       }
    }
 
@@ -5216,6 +5336,8 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    AstPolyMap *pm1;
    double *coeffs_f;
    double *coeffs_f_new;
+   double *coeffs_i;
+   double *coeffs_i_new;
    double *pv;
    double *pw;
    double a;
@@ -5233,8 +5355,11 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    int d_ico;
    int ico;
    int inverted;
+   int iter;
    int ncoeff_f;
    int ncoeff_f_new;
+   int ncoeff_i;
+   int ncoeff_i_new;
    int nhigh;
    int ret;
 
@@ -5246,15 +5371,6 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
 
 /* Check the inherited status. */
    if( !astOK ) return ret;
-
-/* If the inverse Ttransformation of the supplied PolyMap is defined by a
-   fixed set of coefficients (rather than being an iterative inverse)
-   then we cannot analyse the PolyMap. It may be possible to analyse it
-   with more work but I've run out of time at the moment. It would
-   require a PolyMap method astMergeMatrix to be written. modelled on
-   astMergeShift but applying a MatrixMap to the PolyMap rather than a
-   ShiftMap. */
-   if( !astGetIterInverse( polymap ) ) return ret;
 
 /* Check that the supplied PolyMap has 2 inputs and 2 outputs. */
    if( astGetNin( polymap ) != 2 || astGetNout( polymap ) != 2 ){
@@ -5274,11 +5390,34 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
       inverted = 0;
    }
 
-/* Use the iteratove inverse transformation of the supplied PolyMap to
-   transform the origin in the output system into the input system. */
+/* See if the inverse transformation is found by iteration. If not, it is
+   defined by a second set of coefficients. The PolyMap cannot be analysed if
+   there are none. */
+   iter = astGetIterInverse( polymap );
+   astPolyCoeffs( polymap, 0, 0, NULL, &ncoeff_i );
+   if( !iter && ncoeff_i == 0 ) {
+      if( inverted ) astSetInvert( polymap, 1 );
+      return ret;
+   }
+
+/* Find the input position that is transformed to the origin of the output
+   system. This is the origin of the input system if there are no constant
+   terms. Otherwise, use the iterative inverse transformation. Any coefficients
+   for the inverse are not suitable, since they may be only an approximation. */
    xo = 0.0;
    yo = 0.0;
-   astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
+   astTran2( polymap, 1, &xo, &yo, 1, shift, shift + 1 );
+   if( shift[ 0 ] != 0.0 || shift[ 1 ] != 0.0 ) {
+      if( iter ) {
+         astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
+      } else {
+         pm1 = astCopy( polymap );
+         astSet( pm1, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
+                 status );
+         astTran2( pm1, 1, &xo, &yo, 0, shift, shift + 1 );
+         pm1 = astAnnul( pm1 );
+      }
+   }
 
 /* The PolyMap cannot be analysed if its inverse is undefined at the origin
    of the output system. */
@@ -5292,8 +5431,8 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    supplied PolyMap transforms the input position to (0,0). This means we
    are guaranteed that the returned PolyMap must transform (0,0) to (0,0) -
    i.e. have zero constant terms. Create the ShiftMap. */
-   shift[ 0 ] *= -1.0;
-   shift[ 1 ] *= -1.0;
+   shift[ 0 ] = 0.0 - shift[ 0 ];
+   shift[ 1 ] = 0.0 - shift[ 1 ];
    *map1 = (AstMapping *) astShiftMap( 2, shift, " ", status );
 
 /* We create an interim PolyMap "pm1" such that the supplied PolyMap is
@@ -5399,10 +5538,14 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
 /* See if the supplied PolyMap introduces any axis scaling or rotation.
    If not, we do not need to make any modifications to the existing
    PolyMap (pm1) and we can return a UnitMap as the third returned
-   Mapping. */
-      if( a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 ){
+   Mapping. The inverse coefficients in pm1 do not include any constant terms,
+   which may be needed. So if the inverse is defined by coefficients, pm1 can
+   only be used if there was no shift, in which case it is the same as the
+   supplied PolyMap apart from such terms. */
+      if( a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 &&
+          ( iter || ( shift[ 0 ] == 0.0 && shift[ 1 ] == 0.0 ) ) ){
          *map3 = (AstMapping *) astUnitMap( 2, " ", status );
-         *map2 = astClone( pm1 );
+         *map2 = astClone( iter ? pm1 : polymap );
 
 /* If PolyMap pm1 introduces axis scaling or rotation, we need to return
    a MatrixMap representing the scaling and rotation of the outputs, and
@@ -5533,19 +5676,39 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
             }
          }
 
-/* Create the returned PolyMap. */
-         tmap = (AstMapping *) astPolyMap( 2, 2, ncoeff_f_new, coeffs_f_new,
-                                           0, NULL, " ", status );
+/* If the inverse of the supplied PolyMap is defined by coefficients, get those
+   for the inverse of the returned PolyMap. This is equivalent to the matrix,
+   then the inverse of the supplied PolyMap, and then the shift. */
+         ncoeff_i_new = 0;
+         coeffs_i_new = NULL;
+         if( !iter ) {
+            coeffs_i = astMalloc( ncoeff_i*4*sizeof( *coeffs_i ) );
+            if( coeffs_i ) {
+               astPolyCoeffs( polymap, 0, ncoeff_i*4, coeffs_i, &ncoeff_i );
+               coeffs_i_new = MatrixPolyInputs( ncoeff_i, coeffs_i, matrix,
+                                                shift, &ncoeff_i_new, status );
+            }
+            coeffs_i = astFree( coeffs_i );
+         }
+
+/* Create the returned PolyMap, unless there should be coefficients for its
+   inverse but they could not be found. */
+         if( iter || ncoeff_i_new > 0 ) {
+            tmap = (AstMapping *) astPolyMap( 2, 2, ncoeff_f_new, coeffs_f_new,
+                                              ncoeff_i_new, coeffs_i_new, " ",
+                                              status );
 
 /* Simplify it. This amalgamates coefficients that relate to the same set
    of input powers. */
-         *map2 = astSimplify( tmap );
-         tmap = astAnnul( tmap );
+            *map2 = astSimplify( tmap );
+            tmap = astAnnul( tmap );
+         }
+         coeffs_i_new = astFree( coeffs_i_new );
 
 /* If the linear terms are so large that the scaled coefficients of all the
    higher order terms are zero, the simplified Mapping is linear and is not
    a PolyMap. The supplied PolyMap cannot then be analysed. */
-         if( !astIsAPolyMap( *map2 ) ) {
+         if( !*map2 || !astIsAPolyMap( *map2 ) ) {
             if( *map2 ) *map2 = astAnnul( *map2 );
 
 /* Otherwise, copy other attribute values from the supplied PolyMap to the
@@ -5809,6 +5972,82 @@ static void *CardData( AstFitsChan *this, size_t *size, int *status ){
    } else {
       ret =  NULL;
       if( size ) *size = 0;
+   }
+
+/* Return the answer. */
+   return ret;
+}
+
+static double CardFactor( AstFitsChan *this1, AstFitsChan *this2, int iaxis,
+                          char s, const char *method, const char *class,
+                          int *status ){
+/*
+*  Name:
+*     CardFactor
+
+*  Purpose:
+*     Find the number of degrees in the unit of a celestial axis keyword.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double CardFactor( AstFitsChan *this1, AstFitsChan *this2, int iaxis,
+*                        char s, const char *method, const char *class,
+*                        int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the factor which converts the CRVALi and CDELTi
+*     values of a celestial axis into degrees, as indicated by the CUNITi
+*     card for the axis (see UnitApplies). It is for use while the header is
+*     being translated, before the values are stored in a FitsStore.
+
+*  Parameters:
+*     this1
+*        The first FitsChan to search for the CUNITi card.
+*     this2
+*        The FitsChan to search if the card is not in "this1".
+*     iaxis
+*        The zero based index of the axis.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The factor, or 1.0 if there is no CUNITi card, the unit does not
+*     apply to the axis, or its value is not a unit of angle.
+*/
+
+/* Local Variables: */
+   char *ctype;          /* CTYPE value */
+   char *cunit;          /* CUNIT value */
+   double ret;           /* Returned factor */
+
+/* Initialise */
+   ret = 1.0;
+
+/* Check the inherited status. */
+   if( !astOK ) return ret;
+
+/* The CUNITi value may not describe the CRVALi and CDELTi values. */
+   if( GetValue2( this1, this2, FormatKey( "CTYPE", iaxis + 1, -1, s, status ),
+                  AST__STRING, (void *) &ctype, 0, method, class, status ) &&
+       UnitApplies( ctype ) &&
+       GetValue2( this1, this2, FormatKey( "CUNIT", iaxis + 1, -1, s, status ),
+                  AST__STRING, (void *) &cunit, 0, method, class, status ) ){
+      ret = CelestialFactor( cunit, status );
+      if( ret == AST__BAD ) ret = 1.0;
    }
 
 /* Return the answer. */
@@ -6094,8 +6333,10 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    double *ppcfid;         /* Pointer to array holding PPC at fiducial point */
    double con;             /* Constant value for unassigned axes */
    double crval[ 2 ];      /* Psi coords of reference point */
+   double phi0;            /* Native longitude at fiducial point */
    double pv;              /* Projection parameter value */
    double skyfid[ 2 ];     /* Sky coords of fiducial point */
+   double theta0;          /* Native latitude at fiducial point */
    double val;             /* Keyword value */
    int *inperm;            /* Input axis permutation array */
    int *outperm;           /* Output axis permutation array */
@@ -6210,6 +6451,21 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    (not necessarily (1,0) because they may have been permuted). */
          skylataxis = astGetLatAxis( skyfrm );
          skylonaxis = astGetLonAxis( skyfrm );
+
+/* Do not write any coordinates of the fiducial point that would be ignored
+   when the header is read, since other software would use them. If the
+   fiducial point is the native north pole, its native longitude only affects
+   the default value of LONPOLE, so do not write that either. This means that
+   LONPOLE has the same default value for all software. */
+         tmap0 = (AstMapping *) map2;
+         map2 = astCopy( map2 );
+         tmap0 = astAnnul( tmap0 );
+         CheckFiducial( NULL, map2, fits_ilon, s, method, class, status );
+         GetFiducialNSC( map2, &phi0, &theta0, status );
+         if( astGetWcsType( map2 ) != AST__TPN &&
+             FiducialAtNativePole( theta0 ) == 1 && astIsZenithal( map2 ) ) {
+            astClearPV( map2, astGetWcsAxis( map2, 0 ), 1 );
+         }
 
 /* The reference point in the celestial coordinate system is found by
    transforming the fiducial point in native spherical co-ordinates
@@ -6932,6 +7188,439 @@ static double *Cheb2Poly( double *c, int nx, int ny, double xmin, double xmax,
 
 /* Return the result. */
    return d;
+}
+
+static int CelestialAxis( const char *ctype, char type[ 4 ] ){
+/*
+*  Name:
+*     CelestialAxis
+
+*  Purpose:
+*     See if a CTYPE value describes a celestial longitude or latitude axis.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int CelestialAxis( const char *ctype, char type[ 4 ] )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     A longitude axis is one whose CTYPE value starts "RA--", "AZ--",
+*     "xLON" or "yzLN". A latitude axis is one whose CTYPE value starts
+*     "DEC-", "EL--", "xLAT" or "yzLT". The part before any algorithm code
+*     may also be given alone (e.g. "RA" or "GLON").
+
+*  Parameters:
+*     ctype
+*        The CTYPE value.
+*     type
+*        Returned holding a string which identifies the celestial system:
+*        "EQU" for equatorial co-ordinates, "AZL" for azimuth and elevation,
+*        and otherwise the "x" or "yz" characters. It is left unchanged if
+*        the axis is not a celestial axis.
+
+*  Returned Value:
+*     1 for a longitude axis, 2 for a latitude axis, and 0 otherwise.
+*/
+
+/* Local Variables: */
+   int nc;               /* Length of CTYPE string */
+   int ret;              /* Returned value */
+
+/* Initialise */
+   ret = 0;
+   nc = strlen( ctype );
+
+/* Equatorial and horizontal axes have their own names. */
+   if( !strcmp( ctype, "RA" ) || !strncmp( ctype, "RA--", 4 ) ){
+      strcpy( type, "EQU" );
+      ret = 1;
+   } else if( !strcmp( ctype, "DEC" ) || !strncmp( ctype, "DEC-", 4 ) ){
+      strcpy( type, "EQU" );
+      ret = 2;
+   } else if( !strcmp( ctype, "AZ" ) || !strncmp( ctype, "AZ--", 4 ) ){
+      strcpy( type, "AZL" );
+      ret = 1;
+   } else if( !strcmp( ctype, "EL" ) || !strncmp( ctype, "EL--", 4 ) ){
+      strcpy( type, "AZL" );
+      ret = 2;
+
+/* Other systems are identified by one or two characters ahead of the
+   axis name. */
+   } else if( nc > 1 && ( !strcmp( ctype + 1, "LON" ) ||
+                          !strncmp( ctype + 1, "LON-", 4 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = 0;
+      ret = 1;
+   } else if( nc > 1 && ( !strcmp( ctype + 1, "LAT" ) ||
+                          !strncmp( ctype + 1, "LAT-", 4 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = 0;
+      ret = 2;
+   } else if( nc > 2 && ( !strcmp( ctype + 2, "LN" ) ||
+                          !strncmp( ctype + 2, "LN-", 3 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = ctype[ 1 ];
+      type[ 2 ] = 0;
+      ret = 1;
+   } else if( nc > 2 && ( !strcmp( ctype + 2, "LT" ) ||
+                          !strncmp( ctype + 2, "LT-", 3 ) ) ){
+      type[ 0 ] = ctype[ 0 ];
+      type[ 1 ] = ctype[ 1 ];
+      type[ 2 ] = 0;
+      ret = 2;
+   }
+
+/* Return the answer. */
+   return ret;
+}
+
+static double CelestialFactor( const char *cunit, int *status ){
+/*
+*  Name:
+*     CelestialFactor
+
+*  Purpose:
+*     Find the number of degrees in a unit of angle.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double CelestialFactor( const char *cunit, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the factor which converts a value in the given
+*     units into degrees. No error is reported if the string does not
+*     describe a unit of angle.
+
+*  Parameters:
+*     cunit
+*        The units string, as used in a CUNITi keyword.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The factor, 1.0 if the string is blank, or AST__BAD if the string does
+*     not describe a unit of angle.
+*/
+
+/* Local Variables: */
+   AstMapping *map;      /* Mapping from "cunit" to degrees */
+   double in[ 3 ];       /* Input values */
+   double out[ 3 ];      /* Output values */
+   double ret;           /* Returned factor */
+   int report;           /* Original error reporting flag */
+
+/* Initialise */
+   ret = AST__BAD;
+
+/* Check the inherited status. */
+   if( !astOK ) return ret;
+
+/* A blank string gives the default units. */
+   if( astChrLen( cunit ) == 0 ) return 1.0;
+
+/* Parse the units string without reporting any errors. */
+   report = astReporting( 0 );
+   map = astUnitMapper( cunit, "deg", NULL, NULL );
+
+/* A unit of angle is a simple multiple of a degree, so that zero maps to
+   zero and the Mapping is linear. This excludes values such as "log(deg)". */
+   if( map ) {
+      in[ 0 ] = 0.0;
+      in[ 1 ] = 1.0;
+      in[ 2 ] = 2.0;
+      astTran1( map, 3, in, 1, out );
+      if( astOK && out[ 0 ] == 0.0 && out[ 1 ] != AST__BAD &&
+          out[ 2 ] != AST__BAD &&
+          fabs( out[ 2 ] - 2.0*out[ 1 ] ) <= 1.0E-10*fabs( out[ 2 ] ) ) {
+         ret = out[ 1 ];
+      }
+      map = astAnnul( map );
+   }
+
+/* Clear any error caused by the units string. */
+   if( !astOK ) {
+      astClearStatus;
+      ret = AST__BAD;
+   }
+   astReporting( report );
+
+/* Return the answer. */
+   return ret;
+}
+
+static void CelestialUnits( AstFitsChan *this, FitsStore *store,
+                            const char *method, const char *class,
+                            int *status ){
+/*
+*  Name:
+*     CelestialUnits
+
+*  Purpose:
+*     Convert the celestial axis values in a FitsStore into degrees.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void CelestialUnits( AstFitsChan *this, FitsStore *store,
+*                          const char *method, const char *class,
+*                          int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     For each celestial axis with a CUNITi value, in every co-ordinate
+*     description, the CRVALi and CDELTi values in the FitsStore are scaled
+*     from the CUNITi units into degrees. An absent CDELTi is taken to be 1.
+*     Axes which use the -TAB algorithm are left alone (see UnitApplies).
+*     A "BadUnit" warning is issued for a CUNITi
+*     value which is not a unit of angle, and the axis values are then taken
+*     to be in degrees.
+*
+*     The CUNITi values in the FitsStore are not changed.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan.
+*     store
+*        Pointer to the FitsStore structure.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char buf[ 300 ];      /* Buffer for warning message */
+   char *ctype;          /* CTYPE value */
+   char *cunit;          /* CUNIT value */
+   char s;               /* Co-ordinate version character */
+   double factor;        /* Number of degrees in the CUNIT units */
+   double val;           /* CRVAL or CDELT value */
+   int i;                /* Axis index */
+   int naxis;            /* Number of axes with CUNIT values */
+   int nver;             /* Number of versions with CUNIT values */
+   int si;               /* Integer co-ordinate version index */
+
+/* Check the inherited status. */
+   if( !astOK || !store->cunit ) return;
+
+/* Loop round the co-ordinate versions which have any CUNIT values. */
+   nver = astSizeOf( (void *) store->cunit )/sizeof( *store->cunit );
+   for( si = 0; si < nver && astOK; si++ ) {
+      if( !store->cunit[ si ] ) continue;
+      s = si ? 'A' + si - 1 : ' ';
+
+/* Loop round the axes, looking for celestial axes with units. */
+      naxis = astSizeOf( (void *) store->cunit[ si ] )/sizeof( **store->cunit );
+      for( i = 0; i < naxis && astOK; i++ ) {
+         cunit = GetItemC( &(store->cunit), i, 0, s, NULL, method, class, status );
+         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+         if( !cunit || !ctype || !UnitApplies( ctype ) ) continue;
+
+         factor = CelestialFactor( cunit, status );
+         if( factor == AST__BAD ) {
+/* The text is short enough for one ASTWARN card with most values. */
+            snprintf( buf, sizeof( buf ), "%s='%s' is not an angle: degrees "
+                      "assumed", FormatKey( "CUNIT", i + 1, -1, s, status ),
+                      cunit );
+            Warn( this, "badunit", buf, method, class, status );
+
+         } else if( factor != 1.0 ) {
+            val = GetItem( &(store->crval), i, 0, s, NULL, method, class, status );
+            if( val != AST__BAD ) {
+               SetItem( &(store->crval), i, 0, s, val*factor, status );
+            }
+            val = GetItem( &(store->cdelt), i, 0, s, NULL, method, class, status );
+            if( val == AST__BAD ) val = 1.0;
+            SetItem( &(store->cdelt), i, 0, s, val*factor, status );
+         }
+      }
+   }
+}
+
+static double ChainRate( AstMapping *map, double at, int *status ){
+/*
+*  Name:
+*     ChainRate
+
+*  Purpose:
+*     Find the rate of change of a one-dimensional Mapping.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double ChainRate( AstMapping *map, double at, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the rate of change of the output of the supplied
+*     Mapping with respect to its input. If the Mapping is made of several
+*     Mappings in series, it is the product of their individual rates.
+*
+*     astRate differentiates a CmpMap numerically, but the classes that
+*     describe spectral axes and changes of units provide exact rates. So the
+*     value returned by this function for a Mapping made from them, such as a
+*     SpecMap followed by a change of units, is exact.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping. It should have one input and one output.
+*     at
+*        The input value at which the rate is required.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The rate of change, or AST__BAD if it is undefined, or if an error
+*     occurs.
+*/
+
+/* Local Variables: */
+   AstMapping **map_list; /* The Mappings that are applied in series */
+   double rate;           /* Rate of change of one Mapping */
+   double ret;            /* Returned rate */
+   int *invert_list;      /* The Invert value to use for each Mapping */
+   int imap;              /* Index of the current Mapping */
+   int nmap;              /* Number of Mappings */
+   int old_invert;        /* Original Invert value for the Mapping */
+   int one_d;             /* Do all Mappings have one input and one output? */
+
+/* Check the inherited status. */
+   if( !astOK ) return AST__BAD;
+
+/* Split the Mapping into a list of Mappings that are applied in series. */
+   map_list = NULL;
+   invert_list = NULL;
+   nmap = 0;
+   (void) astMapList( map, 1, astGetInvert( map ), &nmap, &map_list,
+                      &invert_list );
+
+/* The rates can only be multiplied if a single value is passed from each
+   Mapping to the next. */
+   one_d = 1;
+   for( imap = 0; imap < nmap && astOK; imap++ ) {
+      if( astGetNin( map_list[ imap ] ) != 1 ||
+          astGetNout( map_list[ imap ] ) != 1 ) one_d = 0;
+   }
+   ret = one_d ? 1.0 : astRate( map, &at, 0, 0 );
+
+/* Multiply the rates, finding the input value for each Mapping as we go. */
+   for( imap = 0; imap < nmap; imap++ ) {
+      if( astOK && one_d && ret != AST__BAD ) {
+         old_invert = astGetInvert( map_list[ imap ] );
+         astSetInvert( map_list[ imap ], invert_list[ imap ] );
+         rate = astRate( map_list[ imap ], &at, 0, 0 );
+         astTran1( map_list[ imap ], 1, &at, 1, &at );
+         astSetInvert( map_list[ imap ], old_invert );
+         ret = ( rate != AST__BAD && at != AST__BAD ) ? ret*rate : AST__BAD;
+      }
+      map_list[ imap ] = astAnnul( map_list[ imap ] );
+   }
+
+/* Free resources. */
+   map_list = astFree( map_list );
+   invert_list = astFree( invert_list );
+
+/* Return the answer. */
+   return astOK ? ret : AST__BAD;
+}
+
+static void CheckFiducial( AstFitsChan *this, AstWcsMap *map, int axlon,
+                           char s, const char *method, const char *class,
+                           int *status ){
+/*
+*  Name:
+*     CheckFiducial
+
+*  Purpose:
+*     Remove meaningless coordinates of the fiducial point from a WcsMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void CheckFiducial( AstFitsChan *this, AstWcsMap *map, int axlon,
+*                         char s, const char *method, const char *class,
+*                         int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function clears projection parameters 1 and 2 of the longitude
+*     axis if they are ignored when finding the native coordinates of the
+*     fiducial point (see IgnoreFiducial), and issues a warning. If they were
+*     kept they would be included in any header written later, and other
+*     software would use them.
+*
+*     Nothing is done for a TPN projection, which uses these parameters for
+*     something else.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan, or NULL if no warning is needed.
+*     map
+*        Pointer to the WcsMap, which may be modified.
+*     axlon
+*        The zero based index of the longitude axis in the FITS header.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char alt[ 2 ];            /* The co-ordinate version, or a null string */
+   char buf[ 200 ];          /* Buffer for warning message */
+   int iax;                  /* Index of longitude axis in the WcsMap */
+
+/* Check the inherited status. */
+   if( !astOK || astGetWcsType( map ) == AST__TPN ||
+       !IgnoreFiducial( map, status ) ) return;
+
+/* Issue a warning. */
+   if( this ) {
+      alt[ 0 ] = ( s == ' ' ) ? 0 : s;
+      alt[ 1 ] = 0;
+      snprintf( buf, sizeof( buf ), "PV%d_1%s and PV%d_2%s are ignored: they "
+                "put CRVAL 90 degrees from the reference pixel.", axlon + 1,
+                alt, axlon + 1, alt );
+      Warn( this, "badpv", buf, method, class, status );
+   }
+
+/* Clear the parameters. */
+   iax = astGetWcsAxis( map, 0 );
+   astClearPV( map, iax, 1 );
+   astClearPV( map, iax, 2 );
 }
 
 static int CheckFitsName( AstFitsChan *this, const char *name,
@@ -7909,6 +8598,12 @@ static int CLASSFromStore( AstFitsChan *this, FitsStore *store,
       for( i = 0; i < naxis; i++ ){
          SetValue( this, FormatKey( "CDELT", i + 1, -1, s, status ), cdelt + i,
                    AST__FLOAT, "Pixel size", status );
+      }
+
+/* Any existing units of the celestial axes must agree with the values. */
+      for( i = 0; i < naxis; i++ ){
+         DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                      status ), method, class, status );
       }
 
 /* Reference equinox */
@@ -10093,6 +10788,93 @@ static void DeleteCard( AstFitsChan *this, const char *method,
    return;
 }
 
+static void DegreeUnits( AstFitsChan *this, FitsStore *store, int iaxis,
+                         char s, const char *keyname, const char *method,
+                         const char *class, int *status ){
+/*
+*  Name:
+*     DegreeUnits
+
+*  Purpose:
+*     Change an existing units card of a celestial axis to "deg".
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void DegreeUnits( AstFitsChan *this, FitsStore *store, int iaxis,
+*                       char s, const char *keyname, const char *method,
+*                       const char *class, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The values written for a celestial axis are in degrees, for which no
+*     units card is needed. If the FitsChan already holds a units card for
+*     the axis, with or without a value, this function changes its value to
+*     "deg" so that it agrees with the new values. Cards which have been
+*     read are no longer part of the header, and are left alone. Nothing is
+*     done for other axes, and no card is added.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan.
+*     store
+*        Pointer to the FitsStore being written.
+*     iaxis
+*        The zero based index of the axis.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     keyname
+*        The name of the units keyword.
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   astDECLARE_GLOBALS      /* Declare the thread specific global data */
+   FitsCard *card;         /* Pointer to original current card */
+   char *ctype;            /* CTYPE value */
+   char type[ 4 ];         /* Celestial system */
+   const char *deg;        /* The new units */
+   int unread;             /* Is there a units card which has not been read? */
+   int old_ignore_used;    /* Original setting of ignore_used */
+
+/* Check the inherited status. */
+   if( !astOK ) return;
+
+/* Ignore axes which are not celestial. */
+   ctype = GetItemC( &(store->ctype), iaxis, 0, s, NULL, method, class, status );
+   if( !ctype || !CelestialAxis( ctype, type ) ) return;
+
+/* Get a pointer to the structure holding thread-specific global data. */
+   astGET_GLOBALS(this);
+
+/* Find the card which SetValue would over-write, without moving the current
+   card. Leave it alone if it has been read. */
+   card = (FitsCard *) this->card;
+   old_ignore_used = ignore_used;
+   ignore_used = 0;
+   unread = SearchCard( this, keyname, method, class, status ) &&
+            !( *CardFlags( this, status ) & USED );
+   this->card = (void *) card;
+   ignore_used = old_ignore_used;
+
+   if( unread ) {
+      deg = "deg";
+      SetValue( this, keyname, &deg, AST__STRING, "Units for celestial axis",
+                status );
+   }
+}
+
 static void DelFits( AstFitsChan *this, int *status ){
 
 /*
@@ -10153,8 +10935,9 @@ f        The global status.
    DeleteCard( this, "astDelFits", astGetClass( this ), status );
 }
 
-static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
-                         int naxes, AstMapping **map1, AstMapping **map2,
+static void DistortMaps( AstFitsChan *this, const double dim[2],
+                         FitsStore *store, char s, int naxes,
+                         AstMapping **map1, AstMapping **map2,
                          AstMapping **map3, AstMapping **map4,
                          const char *method, const char *class, int *status ){
 /*
@@ -10168,8 +10951,9 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 *     Private function.
 
 *  Synopsis:
-*     void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
-*                       int naxes, AstMapping **map1, AstMapping **map2,
+*     void DistortMaps( AstFitsChan *this, const double dim[2],
+*                       FitsStore *store, char s, int naxes,
+*                       AstMapping **map1, AstMapping **map2,
 *                       AstMapping **map3, AstMapping **map4,
 *                       const char *method, const char *class )
 
@@ -10190,6 +10974,9 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 *     this
 *        The FitsChan. ASTWARN cards may be added to this FitsChan if any
 *        anomalies are found in the keyword values in the FitsStore.
+*     dim
+*        The dimensions in pixels of the first two axes of the image, or
+*        AST__BAD if they are not known.
 *     store
 *        A structure containing information about the requested axis
 *        descriptions derived from a FITS header.
@@ -10235,7 +11022,6 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    char dist[ 4 ];           /* Distortion code extracted from CTYPE */
    char msgbuf[ 250 ];       /* Buffer for warning message */
    char type[ 5 ];           /* Axis type extracted from CTYPE */
-   double *dim;              /* Array holding array dimensions */
    int found_axes[ 2 ];      /* Index of axes with the distortion code */
    int i;                    /* FITS axis index */
    int nc;                   /* No. of characters in CTYPE without "-SIP" */
@@ -10251,16 +11037,6 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 /* Check the global status. */
    if ( !astOK ) return;
 
-/* Allocate memory to hold the image dimensions. */
-   dim = (double *) astMalloc( sizeof(double)*naxes );
-   if( dim ){
-
-/* Note the image dimensions, if known. If not, store AST__BAD values. */
-      for( i = 0; i < naxes; i++ ){
-         if( !astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
-                           dim + i ) ) dim[ i ] = AST__BAD;
-      }
-
 /* First check each known distortion type... */
 
 /* "-SIP": Spitzer (http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf)
@@ -10271,55 +11047,56 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    terminate the ctype string in order to exclude the distortion code (this
    is so that later functions do not need to allow for the possibility of a
    distortion code being present in the CTYPE value). */
-      ctype = GetItemC( &(store->ctype), 0, 0, s, NULL, method, class, status );
-      if( ctype && naxes > 1 ){
-         nc = astChrLen( ctype ) - 4;
-         if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-            ctype[ nc ] = 0;
-            ctype = GetItemC( &(store->ctype), 1, 0, s, NULL, method, class, status );
-            if( ctype ) {
-               nc = astChrLen( ctype ) - 4;
-               if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-                  ctype[ nc ] = 0;
+   ctype = GetItemC( &(store->ctype), 0, 0, s, NULL, method, class, status );
+   if( ctype && naxes > 1 ){
+      nc = astChrLen( ctype ) - 4;
+      if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+         ctype[ nc ] = 0;
+         ctype = GetItemC( &(store->ctype), 1, 0, s, NULL, method, class, status );
+         if( ctype ) {
+            nc = astChrLen( ctype ) - 4;
+            if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+               ctype[ nc ] = 0;
 
 /* Create a Mapping describing the distortion (other axes are passed
    unchanged by this Mapping), and add it in series with the returned map2
    (Spitzer distortion is applied to the translated pixel coordinates). */
-                  tmap1 = SIPMapping( this, dim, store, s, naxes, method, class, status );
-                  if( ! *map2 ) {
-                     *map2 = tmap1;
-                  } else {
-                     tmap2 = (AstMapping *) astCmpMap( *map2, tmap1, 1, "", status );
-                     *map2 = astAnnul( *map2 );
-                     tmap1 = astAnnul( tmap1 );
-                     *map2 = tmap2;
-                  }
+               tmap1 = SIPMapping( this, dim, store, s, naxes, method, class,
+                                   status );
+               if( ! *map2 ) {
+                  *map2 = tmap1;
+               } else {
+                  tmap2 = (AstMapping *) astCmpMap( *map2, tmap1, 1, "", status );
+                  *map2 = astAnnul( *map2 );
+                  tmap1 = astAnnul( tmap1 );
+                  *map2 = tmap2;
                }
             }
          }
       }
+   }
 
 /* Check that the "-SIP" code is not included in any axes other than axes
    0 and 1. Issue a warning if it is, and remove it. */
-      warned = 0;
-      for( i = 2; i < naxes; i++ ){
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype ){
-            nc = astChrLen( ctype ) - 4;
-            if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
-               if( !warned ){
-                  warned = 1;
-                  snprintf( msgbuf, sizeof( msgbuf ),
-                            "The \"-SIP\" distortion code can only be "
-                            "used on axes 1 and 2, but was found in keyword "
-                            "%s (='%s'). The distortion will be ignored.",
-                            FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype );
-                  Warn( this, "distortion", msgbuf, method, class, status );
-               }
-               ctype[ nc ] = 0;
+   warned = 0;
+   for( i = 2; i < naxes; i++ ){
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype ){
+         nc = astChrLen( ctype ) - 4;
+         if( nc >= 0 && !strcmp( ctype + nc, "-SIP" ) ) {
+            if( !warned ){
+               warned = 1;
+               snprintf( msgbuf, sizeof( msgbuf ),
+                         "The \"-SIP\" distortion code can only be "
+                         "used on axes 1 and 2, but was found in keyword "
+                         "%s (='%s'). The distortion will be ignored.",
+                         FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype );
+               Warn( this, "distortion", msgbuf, method, class, status );
             }
+            ctype[ nc ] = 0;
          }
       }
+   }
 
 /* "-ZPX": IRAF (http://iraf.noao.edu/projects/ccdmosaic/zpx.html)
    ============= */
@@ -10335,40 +11112,40 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    ctype strings in order to exclude the distortion code (this is so that
    later functions do not need to allow for the possibility of a distortion
    code  being present in the CTYPE value)*/
-      nfound = 0;
-      for( i = 0; i < naxes; i++ ){
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype && 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
-            if( !strcmp( "ZPX", dist ) ){
-               if( nfound < 2 ) found_axes[ nfound ] = i;
-               nfound++;
-               ctype[ 8 ] = 0;
-            }
+   nfound = 0;
+   for( i = 0; i < naxes; i++ ){
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype && 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
+         if( !strcmp( "ZPX", dist ) ){
+            if( nfound < 2 ) found_axes[ nfound ] = i;
+            nfound++;
+            ctype[ 8 ] = 0;
          }
       }
+   }
 
 /* Issue a warning if more than two ZPX axes were found. */
-      if( nfound > 2 ) {
-         Warn( this, "distortion", "More than two axes were found "
-               "with the \"-ZPX\" projection code. A ZPN projection "
-               "will be used instead.", method, class, status );
+   if( nfound > 2 ) {
+      Warn( this, "distortion", "More than two axes were found "
+            "with the \"-ZPX\" projection code. A ZPN projection "
+            "will be used instead.", method, class, status );
 
 /* Otherwise, create a Mapping describing the distortion (other axes are passed
    unchanged by this Mapping), and add it in series with the returned map4
    (ZPX distortion is applied to the translated, rotated, scaled IWC
    coordinates). */
-      } else if( nfound == 2 ){
-         tmap1 = ZPXMapping( this, store, s, naxes,  found_axes, method,
-                             class, status );
-         if( ! *map4 ) {
-            *map4 = tmap1;
-         } else {
-            tmap2 = (AstMapping *) astCmpMap( *map4, tmap1, 1, "", status );
-            *map4 = astAnnul( *map4 );
-            tmap1 = astAnnul( tmap1 );
-            *map4 = tmap2;
-         }
+   } else if( nfound == 2 ){
+      tmap1 = ZPXMapping( this, store, s, naxes,  found_axes, method,
+                          class, status );
+      if( ! *map4 ) {
+         *map4 = tmap1;
+      } else {
+         tmap2 = (AstMapping *) astCmpMap( *map4, tmap1, 1, "", status );
+         *map4 = astAnnul( *map4 );
+         tmap1 = astAnnul( tmap1 );
+         *map4 = tmap2;
       }
+   }
 
 /* (There are currently no other supported distortion codes.) */
 
@@ -10378,43 +11155,39 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
    =================================================================== */
 
 /* Indicate that we have not yet issued a warning. */
-      warned = 0;
+   warned = 0;
 
 /* Do each IWC axis. */
-      for( i = 0; i < naxes; i++ ){
+   for( i = 0; i < naxes; i++ ){
 
 /* Get the CTYPE value for this axis. */
-         ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
-         if( ctype ) {
+      ctype = GetItemC( &(store->ctype), i, 0, s, NULL, method, class, status );
+      if( ctype ) {
 
 /* See if has the "4-3-3" form described in FITS-WCS paper IV. */
-            if( 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
+         if( 3 == astSscanf( ctype, "%4s-%3s-%3s", type, code, dist ) ){
 
 /* Add an ASTWARN card to the FitsChan. Only issue one warning (this avoids
    multiple warnings about the same distortion code in multiple CTYPE values). */
-               if( !warned ){
-                  warned = 1;
-                  snprintf( msgbuf, sizeof( msgbuf ),
-                            "The header contains CTYPE values (e.g. "
-                            "%s = '%s') which "
-                            "include a distortion code \"-%s\". AST "
-                            "currently ignores this distortion. The code "
-                            "has been removed from the CTYPE values.",
-                            FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype, dist );
-                  Warn( this, "distortion", msgbuf, method, class, status );
-               }
+            if( !warned ){
+               warned = 1;
+               snprintf( msgbuf, sizeof( msgbuf ),
+                         "The header contains CTYPE values (e.g. "
+                         "%s = '%s') which "
+                         "include a distortion code \"-%s\". AST "
+                         "currently ignores this distortion. The code "
+                         "has been removed from the CTYPE values.",
+                         FormatKey( "CTYPE", i + 1, -1, ' ', status ),  ctype, dist );
+               Warn( this, "distortion", msgbuf, method, class, status );
+            }
 
 /* Terminate the CTYPE value in the FitsStore in order to exclude the distortion
    code. This means that later functions will not need to take account of
    distortion codes. */
-               ctype[ 8 ] = 0;
-            }
+            ctype[ 8 ] = 0;
          }
       }
    }
-
-/* Free resources. */
-   dim = astFree( dim );
 }
 
 static void DSBSetUp( AstFitsChan *this, FitsStore *store,
@@ -12188,7 +12961,7 @@ static int FindLonLatSpecAxes( FitsStore *store, char s, int *axlon, int *axlat,
 
 /* First check for spectral axes, either FITS-WCS or AIPS-like. */
          if( IsSpectral( ctype, stype, algcode, status ) ||
-             IsAIPSSpectral( ctype, &astype, &assys, status ) ) {
+             IsAIPSSpectral( ctype, -1, &astype, &assys, status ) ) {
             *axspec = i;
 
 /* Otherwise look for celestial axes. Celestial axes must have a "-" as the
@@ -12377,6 +13150,7 @@ static void FindWcs( AstFitsChan *this, int last, int all, int rewind,
              Match( keyname, "SSYSSRC%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "ZSOURCE%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "VELOSYS%0c", 0, NULL, &nfld, method, class, status ) ||
+             Match( keyname, "VELREF", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "RESTFRQ%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "MJD_AVG%0c", 0, NULL, &nfld, method, class, status ) ||
              Match( keyname, "OBSGEO-X", 0, NULL, &nfld, method, class, status ) ||
@@ -12963,6 +13737,9 @@ static FitsStore *FitsToStore( AstFitsChan *this, int encoding,
          naxis = GetMaxJM( &(ret->crpix), s, status ) + 1;
          if( naxis > ret->naxis ) ret->naxis = naxis;
       }
+
+/* The rest of the library requires celestial values in degrees. */
+      CelestialUnits( this, ret, method, class, status );
    }
 
 /* If an error has occurred, free the returned FitsStore, and return a null
@@ -14220,6 +14997,84 @@ static int GetEncoding( AstFitsChan *this, int *status ){
    return astOK ? ret : UNKNOWN_ENCODING;
 }
 
+static int FiducialAtPole( double theta0, double delta0 ){
+/*
+*  Name:
+*     FiducialAtPole
+
+*  Purpose:
+*     See if the native south pole is at a celestial pole, and is the
+*     fiducial point.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int FiducialAtPole( double theta0, double delta0 )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     If the fiducial point is the native south pole, the native north pole is
+*     at the opposite point on the sky, and so its celestial longitude differs
+*     from that of the fiducial point by 180 degrees. But if both are also at
+*     celestial poles their longitudes are arbitrary, and note 1 in section
+*     2.4 of FITS-WCS paper II gives the native north pole the longitude of the
+*     fiducial point. This function tests for that case.
+
+*  Parameters:
+*     theta0
+*        The native latitude of the fiducial point, in radians.
+*     delta0
+*        The celestial latitude of the fiducial point, in radians.
+
+*  Returned Value:
+*     One if the fiducial point is the native south pole, and is at either
+*     celestial pole. Zero otherwise.
+*/
+   return FiducialAtNativePole( theta0 ) == -1 && fabs( cos( delta0 ) ) <= TOL2;
+}
+
+static int FiducialAtNativePole( double theta0 ){
+/*
+*  Name:
+*     FiducialAtNativePole
+
+*  Purpose:
+*     See if the fiducial point of a projection is at a native pole.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int FiducialAtNativePole( double theta0 )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The equations that give the position of the native pole on the sky are
+*     indeterminate if the fiducial point is at a native pole, so this case
+*     needs its own code. That code is only correct at the pole itself. The
+*     tolerance used here only allows for rounding errors, and corresponds to
+*     2.0E-5 arc-seconds. The cosine is tested because the sine of an angle
+*     changes too slowly near a pole.
+
+*  Parameters:
+*     theta0
+*        The native latitude of the fiducial point, in radians.
+
+*  Returned Value:
+*     One if the fiducial point is the native north pole, minus one if it is
+*     the native south pole, and zero otherwise.
+*/
+   if( fabs( cos( theta0 ) ) > TOL2 ) return 0;
+   return ( sin( theta0 ) > 0.0 ) ? 1 : -1;
+}
+
 static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *status ){
 /*
 *  Name:
@@ -14245,11 +15100,14 @@ static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *sta
 *
 *     The values of parameters 1 and 2 on the longitude axis of the WcsMap
 *     are usually used as the native spherical coordinates of the
-*     fiducial point. The default values for these parameters are equal
-*     to the native spherical coordinates of the projection reference point.
-*     The exception is that a TPN projection always uses the default
-*     values, since the projection parameters are used to store polynomial
-*     coefficients.
+*     fiducial point, whether or not parameter 0 is set. The default values
+*     for these parameters are equal to the native spherical coordinates of
+*     the projection reference point. The exceptions, which always use the
+*     default values, are described in IgnoreFiducial.
+*
+*     Note, parameter 0 does not affect the native spherical coordinates of
+*     the fiducial point. It says if the fiducial point, rather than the
+*     projection reference point, is at the pixel given by CRPIX.
 
 *  Parameters:
 *     map
@@ -14274,24 +15132,18 @@ static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *sta
 /* Check the inherited status. */
    if( !astOK ) return;
 
-/* If this is not a TPN projection get he value of the required
-   projection parameters (the default values for these are equal to the
-   fixed native shperical coordinates at the projection reference point). */
-   if( astGetWcsType( map ) != AST__TPN ) {
-      axlon = astGetWcsAxis( map, 0 );
-      if( astGetPV( map, axlon, 0 ) != 0.0 ) {
-         *phi = AST__DD2R*astGetPV( map, axlon, 1 );
-         *theta = AST__DD2R*astGetPV( map, axlon, 2 );
-      } else {
-         *phi = astGetNatLon( map );
-         *theta = astGetNatLat( map );
-      }
-
-/* If this is a TPN projection, the returned values are always the fixed
-   native shperical coordinates at the projection reference point). */
-   } else {
+/* Use the fixed native spherical coordinates at the projection reference
+   point if the projection parameters do not describe the fiducial point. */
+   if( IgnoreFiducial( map, status ) ) {
       *phi = astGetNatLon( map );
       *theta = astGetNatLat( map );
+
+/* Otherwise get the values of the projection parameters. The default values
+   for these are equal to the above values. */
+   } else {
+      axlon = astGetWcsAxis( map, 0 );
+      *phi = AST__DD2R*astGetPV( map, axlon, 1 );
+      *theta = AST__DD2R*astGetPV( map, axlon, 2 );
    }
 }
 
@@ -15849,10 +16701,9 @@ static double GrismRate( AstMapping *gmap, AstMapping *smap, double sref,
 *     They are found separately because astRate differentiates a CmpMap
 *     numerically, which for a GrismMap is accurate only to about 1E-9,
 *     whereas the GrismMap provides its own rate analytically (eq. (81) at
-*     the reference wavelength). S may be any spectral system, so the
-*     Mapping from S to wavelength may itself be differentiated
-*     numerically. When S is the wavelength system used by the grism, it
-*     is linear.
+*     the reference wavelength). S may be any spectral system, and so the
+*     Mapping from S to wavelength may be a CmpMap that includes a change of
+*     units (see ChainRate).
 
 *  Parameters:
 *     gmap
@@ -15883,7 +16734,7 @@ static double GrismRate( AstMapping *gmap, AstMapping *smap, double sref,
 /* Find the two rates at the reference point. */
    waver = astGetGrismWaveR( (AstGrismMap *) gmap );
    dgdwave = astRate( gmap, &waver, 0, 0 );
-   dwaveds = astRate( smap, &sref, 0, 0 );
+   dwaveds = ChainRate( smap, sref, status );
 
 /* Return their product. */
    if( astOK && dgdwave != AST__BAD && dwaveds != AST__BAD ) {
@@ -17353,6 +18204,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
 /* Local Variables: */
    const char *cval;
    const char *ecval;
+   int compare;
    double dval;
    double ecdval[ 2 ];
    double edval;
@@ -17370,6 +18222,11 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
    stored. */
    ret = 1;
 
+/* The comment on a card being over-written may be retained if the value is
+   unchanged. A card with no value has nothing to compare with, and cannot
+   be converted to the new type. */
+   compare = overwrite && CardType( this, status ) != AST__UNDEF;
+
 /* Check each data type in turn. */
    if( type == AST__FLOAT ){
       dval = *( (double *) value );
@@ -17378,7 +18235,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
 /* If the data value has not changed, and the card has a coment,
    set the comment pointer NULL so that the existing comment will be
    retained. */
-         if( overwrite && CnvValue( this, type, 0, &edval, "SetFits",
+         if( compare && CnvValue( this, type, 0, &edval, "SetFits",
                                     status ) &&
              CardComm( this, status ) ) {
             if( astEQUAL( edval, dval ) ) comment = NULL;
@@ -17392,7 +18249,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
       if( cval ){
 
 /* If the data value has not changed, retain the original comment. */
-         if( overwrite && CnvValue( this, type, 0, &ecval, "SetFits",
+         if( compare && CnvValue( this, type, 0, &ecval, "SetFits",
                                     status ) &&
              CardComm( this, status ) ) {
             if( Similar( ecval, cval, status ) ) comment = NULL;
@@ -17418,7 +18275,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
       ival = *( (int *) value );
 
 /* If the data value has not changed, retain the original comment. */
-      if( overwrite && CnvValue( this, type, 0, &eival, "SetFits",
+      if( compare && CnvValue( this, type, 0, &eival, "SetFits",
                                  status ) &&
          CardComm( this, status ) ) {
          if( eival == ival ) comment = NULL;
@@ -17429,7 +18286,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
       kval = *( (int64_t *) value );
 
 /* If the data value has not changed, retain the original comment. */
-      if( overwrite && CnvValue( this, type, 0, &ekval, "SetFits",
+      if( compare && CnvValue( this, type, 0, &ekval, "SetFits",
                                  status ) &&
          CardComm( this, status ) ) {
          if( ekval == kval ) comment = NULL;
@@ -17440,7 +18297,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
           ( (double *) value )[1] != AST__BAD ) {
 
 /* If the data value has not changed, retain the original comment. */
-         if( overwrite && CnvValue( this, type, 0, ecdval, "SetFits",
+         if( compare && CnvValue( this, type, 0, ecdval, "SetFits",
                                     status ) &&
              CardComm( this, status ) ) {
             if( astEQUAL( ecdval[ 0 ], ( (double *) value )[ 0 ] ) &&
@@ -17453,7 +18310,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
    } else if( type == AST__COMPLEXI ){
 
 /* If the data value has not changed, retain the original comment. */
-      if( overwrite && CnvValue( this, type, 0, ecival, "SetFits",
+      if( compare && CnvValue( this, type, 0, ecival, "SetFits",
                                  status ) &&
           CardComm( this, status ) ) {
          if( ecival[ 0 ] == ( (int *) value )[ 0 ] &&
@@ -17464,7 +18321,7 @@ static int SetFits( AstFitsChan *this, const char *keyname, void *value,
       ival = ( *( (int *) value ) != 0 );
 
 /* If the data value has not changed, retain the original comment. */
-      if( overwrite && CnvValue( this, type, 0, &eival, "SetFits",
+      if( compare && CnvValue( this, type, 0, &eival, "SetFits",
                                  status ) &&
           CardComm( this, status ) ) {
          if( eival == ival ) comment = NULL;
@@ -20329,11 +21186,11 @@ static int HasAIPSSpecAxis( AstFitsChan *this, const char *method,
       for( j = jlo; j <= jhi; j++ ) {
 
 /* Get the next CTYPE value. If found, see if it is an AIPS spectral
-   CTYPE value. */
+   CTYPE value that includes the standard of rest. */
          if( GetValue( this, FormatKey( "CTYPE", j + 1, -1, ' ', status ),
                        AST__STRING, (void *) &cval, 0, 0, method,
                        class, status ) ){
-            if( IsAIPSSpectral( cval, &astype, &assys, status ) ) {
+            if( IsAIPSSpectral( cval, -1, &astype, &assys, status ) && assys ) {
                ret = 1;
                break;
             }
@@ -20998,6 +21855,9 @@ static int IRAFFromStore( AstFitsChan *this, FitsStore *store,
          sprintf( combuf, "Units for axis %d", i + 1 );
          SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                    combuf, status );
+      } else {
+         DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                      status ), method, class, status );
       }
    }
 
@@ -22282,7 +23142,8 @@ static AstMapping *IsMapTab2D( AstMapping *map, double scale, const char *unit,
    return ret;
 }
 
-static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, int *status ){
+static int IsAIPSSpectral( const char *ctype, int velref, char **wctype,
+                           char **wspecsys, int *status ){
 /*
 *  Name:
 *     IsAIPSSpectral
@@ -22295,7 +23156,8 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 
 *  Synopsis:
 *     #include "fitschan.h"
-*     int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, int *status )
+*     int IsAIPSSpectral( const char *ctype, int velref, char **wctype,
+*                         char **wspecsys, int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -22305,11 +23167,22 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 *     requirements of a spectral axis CTYPE value as specified by
 *     FITS-AIPS encoding. If so, the equivalent FITS-WCS CTYPE and
 *     SPECSYS values are returned.
+*
+*     An AIPS spectral CTYPE value is of the form "AAAA" or "AAAA-BBB", where
+*     "AAAA" is the type of the axis and "BBB" is the standard of rest. The
+*     VELREF keyword also gives the standard of rest, and takes precedence.
+*     It is the sum of one of the codes 1 (LSRK), 2 (BARYCENT), 3 (TOPOCENT),
+*     4 (LSRD), 5 (GEOCENTR), 6 (SOURCE) or 7 (GALACTOC), or zero if it does
+*     not specify a standard of rest, and 256 if a velocity follows the radio
+*     definition rather than the optical one.
 
 *  Parameters:
 *     ctype
 *        Pointer to a null terminated string holding the CTYPE value to
 *        check.
+*     velref
+*        The value of the VELREF keyword. A negative value indicates that there
+*        is none. A value that has no meaning is ignored.
 *     wctype
 *        The address of a location at which to return a pointer to a
 *        static string holding the corresponding FITS-WCS CTYPE value. A
@@ -22319,44 +23192,46 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
 *        The address of a location at which to return a pointer to a
 *        static string holding the corresponding FITS-WCS SPECSYS value. A
 *        NULL pointer is returned if the supplied CTYPE string is not an
-*        AIPS spectral CTYPE value.
+*        AIPS spectral CTYPE value, or if the standard of rest is not known.
 *     status
 *        Pointer to the inherited status variable.
 
-*  Retuned Value:
-*     Non-zero fi the supplied CTYPE was an AIPS spectral CTYPE value.
+*  Returned Value:
+*     Non-zero if the supplied CTYPE was an AIPS spectral CTYPE value.
 
-*  Note:
+*  Notes:
 *     - These translations are also used by the FITS-CLASS encoding.
+*     - "FREQ" and "VELO" are also FITS-WCS CTYPE values ("VELO" is then a
+*     relativistic velocity), so they are only taken to be AIPS values if the
+*     standard of rest is specified in one of the AIPS ways. "FELO" is used
+*     only by AIPS.
+*     - A "VELO" axis is taken to be a radio velocity if there is no VELREF
+*     value. WCSLIB takes it to be an optical velocity.
 */
 
+/* Local Constants: */
+   static char *const frames[] = { "LSRK", "BARYCENT", "TOPOCENT", "LSRD",
+                                   "GEOCENTR", "SOURCE", "GALACTOC" };
+
 /* Local Variables: */
-   int ret;
+   int isvelo;
+   size_t nc;
 
 /* Initialise */
-   ret = 0;
    *wctype = NULL;
    *wspecsys = NULL;
 
 /* Check the inherited status. */
-   if( !astOK ) return ret;
+   if( !astOK ) return 0;
 
-/* If the used length of the string is not 8, then it is not an AIPS spectral axis. */
-   if( astChrLen( ctype ) == 8 ) {
+/* If the used length of the string is not 4 or 8, then it is not an AIPS
+   spectral axis. */
+   nc = astChrLen( ctype );
+   if( nc != 4 && nc != 8 ) return 0;
 
-/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents.
-   These are of the form AAAA-BBB, where "AAAA" can be "FREQ", "VELO" (=VRAD!)
-   or "FELO" (=VOPT-F2W), and BBB can be "LSR", "LSD", "HEL" (=*Bary*centric!)
-   or "GEO". */
-      if( !strncmp( ctype, "FREQ", 4 ) ){
-         *wctype = "FREQ    ";
-      } else if( !strncmp( ctype, "VELO", 4 ) ){
-         *wctype = "VRAD    ";
-      } else if( !strncmp( ctype, "FELO", 4 ) ){
-         *wctype = "VOPT-F2W";
-      } else if( !strncmp( ctype, "WAVELENG", 8 ) ){
-         *wctype = "WAVE    ";
-      }
+/* Get any standard of rest from the end of the string. "HEL" is used for the
+   barycentre. */
+   if( nc == 8 ) {
       if( !strncmp( ctype + 4, "-LSR", 4 ) ){
          *wspecsys = "LSRK";
       } else if( !strncmp( ctype + 4, "LSRK", 4 ) ){
@@ -22369,17 +23244,96 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
          *wspecsys = "GEOCENTR";
       } else if( !strncmp( ctype + 4, "-OBS", 4 ) || !strncmp( ctype + 4, "-TOP", 4 ) ){
          *wspecsys = "TOPOCENT";
-      }
-      if( *wctype && *wspecsys ) {
-         ret = 1;
       } else {
-         *wctype = NULL;
-         *wspecsys = NULL;
+         return 0;
       }
    }
 
+/* Replace it with the one from VELREF. Ignore a VELREF value that has no
+   meaning. The definition of velocity is only used by a "VELO" axis. */
+   isvelo = !strncmp( ctype, "VELO", 4 );
+   if( velref % 256 > (int) ( sizeof( frames )/sizeof( *frames ) ) ||
+       ( isvelo && velref >= 512 ) ) velref = -1;
+   if( velref > 0 && velref % 256 ) *wspecsys = frames[ velref % 256 - 1 ];
+
+/* Translate the type of the axis to the FITS-WCS paper III equivalent. */
+   if( !strncmp( ctype, "FREQ", 4 ) ){
+      if( *wspecsys ) *wctype = "FREQ    ";
+   } else if( isvelo ){
+      if( *wspecsys ) {
+         *wctype = ( velref >= 0 && velref < 256 ) ? "VOPT    " : "VRAD    ";
+      }
+   } else if( !strncmp( ctype, "FELO", 4 ) ){
+      *wctype = "VOPT-F2W";
+   }
+
 /* Return the result. */
-   return ret;
+   if( !*wctype ) *wspecsys = NULL;
+   return *wctype != NULL;
+}
+
+static int IgnoreFiducial( AstWcsMap *map, int *status ){
+/*
+*  Name:
+*     IgnoreFiducial
+
+*  Purpose:
+*     See if the projection parameters that give the native coordinates of the
+*     fiducial point should be ignored.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int IgnoreFiducial( AstWcsMap *map, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     In FITS-WCS paper II, projection parameters 1 and 2 of the longitude
+*     axis are the native longitude and latitude of the fiducial point, the
+*     point which has the celestial coordinates given by CRVAL. This function
+*     returns a non-zero value if they have another meaning:
+*
+*     - A TPN projection uses them to hold polynomial coefficients.
+*
+*     - If the reference point of the projection is the native north pole, a
+*     latitude of zero is 90 degrees from it, where some projections, such as
+*     TAN, are not defined. If parameter 0 is also zero, the pixel given by
+*     CRPIX, and so usually the whole image, would be 90 degrees from the
+*     position given by CRVAL. No useful header describes this, but headers in
+*     which all projection parameters were given the value zero exist, as do
+*     ones in which the parameters of a TAN projection are the coefficients of
+*     a polynomial, for which 1 and 0 represent no distortion. If parameter 0
+*     is not zero the fiducial point is at the pixel given by CRPIX, and the
+*     latitude is used.
+
+*  Parameters:
+*     map
+*        Pointer to the WcsMap.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the parameters should be ignored, and zero otherwise.
+*/
+
+/* Local Variables: */
+   int axlon;                /* Index of longitude axis */
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Check for a TPN projection. */
+   if( astGetWcsType( map ) == AST__TPN ) return 1;
+
+/* Check for a latitude of zero if the reference point is the north pole. */
+   axlon = astGetWcsAxis( map, 0 );
+   return EQUALANG( astGetNatLat( map ), AST__DPIBY2 ) &&
+          astGetPV( map, axlon, 0 ) == 0.0 &&
+          astGetPV( map, axlon, 2 ) == 0.0;
 }
 
 static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
@@ -22439,9 +23393,9 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    double crval;           /* Celestial latitude of the fiducial point */
    double lonpole;         /* Native longitude of the celestial north pole */
    double phi0;            /* Native longitude of the fiducial point */
-   double sin_theta0;      /* Sine of theta0 */
    double theta0;          /* Native latitude of the fiducial point */
    double val;             /* Projection parameter value */
+   int pole;               /* Native pole at the fiducial point, if any */
 
 /* Check the inherited status. */
    if( !astOK ) return 0;
@@ -22451,16 +23405,20 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    if( crval == AST__BAD ) return 0;
 
 /* Get the native coordinates of the fiducial point, in degrees. This is the
-   reference point of the projection, (0,0), unless projection parameter 0
-   for the longitude axis is non-zero. */
+   reference point of the projection, (0,0), unless projection parameters 1
+   and 2 for the longitude axis have other values. */
    phi0 = 0.0;
    theta0 = 0.0;
+   val = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+   if( val != AST__BAD ) phi0 = val;
+   val = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
+   if( val != AST__BAD ) theta0 = val;
+
+/* The fiducial point of a GLS projection is at the pixel given by CRPIX. This
+   needs projection parameter 0, unless it is the reference point. */
    val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
-   if( val != AST__BAD && val != 0.0 ) {
-      val = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
-      if( val != AST__BAD ) phi0 = val;
-      val = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
-      if( val != AST__BAD ) theta0 = val;
+   if( ( val == AST__BAD || val == 0.0 ) && !ZEROANG( theta0*AST__DD2R ) ) {
+      return 0;
    }
 
    if( !ZEROANG( phi0*AST__DD2R ) ||
@@ -22479,10 +23437,10 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    meridian on which longitude is zero in the native system, so only one value
    gives a graticule that is not rotated. WcsNatPole uses the same tolerance to
    see if the fiducial point is at a pole. */
-   sin_theta0 = sin( theta0*AST__DD2R );
-   if( astEQUAL( sin_theta0, 1.0 ) ) {
+   pole = FiducialAtNativePole( theta0*AST__DD2R );
+   if( pole == 1 || FiducialAtPole( theta0*AST__DD2R, crval*AST__DD2R ) ) {
       return ZEROANG( palDrange( lonpole - AST__DPI ) );
-   } else if( astEQUAL( sin_theta0, -1.0 ) ) {
+   } else if( pole == -1 ) {
       return ZEROANG( palDrange( lonpole ) );
    }
 
@@ -22514,7 +23472,7 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 *  Description:
 *     The CRVAL keywords give the celestial coordinates of the fiducial point
 *     of a projection. It is usually the reference point of the projection, but
-*     in FITS-WCS headers it can be moved by projection parameters 0, 1 and 2
+*     in FITS-WCS headers it can be moved by projection parameters 1 and 2
 *     for the longitude axis (see FITS-WCS paper II section 2.5). This function
 *     tests if this is true of the projection described by the supplied
 *     FitsStore. If so, the projection cannot be described by an encoding that
@@ -22555,9 +23513,10 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 /* Check the inherited status. */
    if( !astOK ) return 0;
 
-/* Parameters 1 and 2 have no effect if parameter 0 is zero. */
-   val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
-   if( val == AST__BAD || val == 0.0 ) return 0;
+/* Nothing to do if neither parameter is present. */
+   phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+   theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
+   if( phi0 == AST__BAD && theta0 == AST__BAD ) return 0;
 
 /* Get the projection type. The parameters of a TPN projection are polynomial
    coefficients. */
@@ -22574,8 +23533,6 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 
 /* Compare it with the fiducial point. That of a zenithal projection is a native
    pole, which has no definite longitude. */
-   phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
-   theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
    result = ( phi0 != AST__BAD && !astIsZenithal( map ) &&
               !EQUALANG( phi0*AST__DD2R, astGetNatLon( map ) ) ) ||
             ( theta0 != AST__BAD &&
@@ -25208,6 +26165,138 @@ static int MatchFront( const char *test, const char *temp, char *type,
    return match;
 }
 
+static double *MatrixPolyInputs( int ncoeff, const double *coeffs,
+                                 const double matrix[4], const double shift[2],
+                                 int *ncoeff_new, int *status ){
+/*
+*  Name:
+*     MatrixPolyInputs
+
+*  Purpose:
+*     Include a preceding matrix and a following shift in a 2-dimensional
+*     polynomial transformation.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     double *MatrixPolyInputs( int ncoeff, const double *coeffs,
+*                               const double matrix[4], const double shift[2],
+*                               int *ncoeff_new, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the coefficients of a polynomial transformation
+*     that is equivalent to multiplying the two inputs by a matrix, applying
+*     the supplied polynomial transformation, and adding a constant to each of
+*     the two outputs. The new coefficients are found algebraically and so the
+*     two are equivalent for all inputs.
+
+*  Parameters:
+*     ncoeff
+*        The number of coefficients in the supplied transformation.
+*     coeffs
+*        The coefficients, in the form returned by astPolyCoeffs: groups of
+*        four values that hold the coefficient, the one-based index of the
+*        output, and the powers of the two inputs.
+*     matrix
+*        The matrix by which to multiply the inputs, stored by rows.
+*     shift
+*        The constant to add to each output.
+*     ncoeff_new
+*        Returned holding the number of coefficients in the new transformation.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A dynamically allocated array holding the new coefficients in the same
+*     form as "coeffs". It should be freed using astFree when no longer needed.
+*     NULL is returned if an error occurs, or if the sum of the two powers is
+*     more than 9 for any coefficient. The names of the keywords in a SIP header
+*     do not allow for larger powers.
+*/
+
+/* Local Constants: */
+#define MXPOW 9
+
+/* Local Variables: */
+   const double *pc;         /* Pointer to next supplied coefficient */
+   double *pr;               /* Pointer to next returned coefficient */
+   double *result;           /* Returned array */
+   double prod[ MXPOW + 1 ]; /* Coefs of a homogeneous polynomial */
+   double sum[ 2 ][ MXPOW + 1 ][ MXPOW + 1 ];  /* New coefficients */
+   const double *row;        /* Matrix row for the next factor */
+   int i;                    /* Power of first input */
+   int icoeff;               /* Index of supplied coefficient */
+   int ifac;                 /* Index of next factor */
+   int iout;                 /* Zero-based index of output */
+   int j;                    /* Power of second input */
+   int k;                    /* Power of first input in the product */
+   int npow;                 /* Sum of the two powers */
+
+/* Initialise. */
+   *ncoeff_new = 0;
+
+/* Check the global status. */
+   if( !astOK ) return NULL;
+
+/* The new coefficients are summed in an array that is indexed by the output,
+   and by the powers of the first and second inputs. Start with the shifts. */
+   memset( sum, 0, sizeof( sum ) );
+   sum[ 0 ][ 0 ][ 0 ] = shift[ 0 ];
+   sum[ 1 ][ 0 ][ 0 ] = shift[ 1 ];
+
+/* Loop round the supplied coefficients. */
+   for( icoeff = 0, pc = coeffs; icoeff < ncoeff; icoeff++, pc += 4 ) {
+      iout = (int) round( pc[ 1 ] ) - 1;
+      i = (int) round( pc[ 2 ] );
+      j = (int) round( pc[ 3 ] );
+      if( i > MXPOW || j > MXPOW || i + j > MXPOW ) return NULL;
+      npow = i + j;
+
+/* This term is the coefficient times "i" factors that are each the first row
+   of the matrix times the new inputs, and "j" factors that are each the second
+   row times the new inputs. All the terms of the product have powers that add
+   up to "npow". Multiply by one factor at a time. "prod[ k ]" is the
+   coefficient for power "k" of the first new input. */
+      prod[ 0 ] = pc[ 0 ];
+      for( ifac = 0; ifac < npow; ifac++ ) {
+         row = matrix + ( ifac < i ? 0 : 2 );
+         prod[ ifac + 1 ] = prod[ ifac ]*row[ 0 ];
+         for( k = ifac; k > 0; k-- ) {
+            prod[ k ] = prod[ k ]*row[ 1 ] + prod[ k - 1 ]*row[ 0 ];
+         }
+         prod[ 0 ] *= row[ 1 ];
+      }
+      for( k = 0; k <= npow; k++ ) sum[ iout ][ k ][ npow - k ] += prod[ k ];
+   }
+
+/* Return the non-zero coefficients. */
+   result = astMalloc( 8*( MXPOW + 1 )*( MXPOW + 1 )*sizeof( *result ) );
+   if( result ) {
+      pr = result;
+      for( iout = 0; iout < 2; iout++ ) {
+         for( i = 0; i <= MXPOW; i++ ) {
+            for( j = 0; j <= MXPOW - i; j++ ) {
+               if( sum[ iout ][ i ][ j ] != 0.0 ) {
+                  *(pr++) = sum[ iout ][ i ][ j ];
+                  *(pr++) = iout + 1;
+                  *(pr++) = i;
+                  *(pr++) = j;
+                  (*ncoeff_new)++;
+               }
+            }
+         }
+      }
+   }
+   return result;
+
+/* Undefine local constants. */
+#undef MXPOW
+}
+
 static void MarkCard( AstFitsChan *this, int *status ){
 
 /*
@@ -25997,7 +27086,7 @@ static AstMapping *NonLinSpecWcs( AstFitsChan *this, char *algcode,
 
 /* Find the rate of change of S with respect to X (dS/dX) at the reference
    point (x = crv). */
-      ds = astRate( map1, &crv, 0, 0 );
+      ds = ChainRate( map1, crv, status );
       if( ds != AST__BAD && ds != 0.0 ) {
 
 /* FITS-WCS paper III says that dS/dw must be 1.0 at the reference point.
@@ -26739,6 +27828,17 @@ static int PCFromStore( AstFitsChan *this, FitsStore *store,
                sprintf( keyname, "C%dNIT%d", is, i + 1 );
             }
             SetValue( this, keyname, &cval, AST__STRING, combuf, status );
+
+/* A celestial axis of an alternate description may have its units in
+   either of the names, both of which are read. */
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
+            if( s != ' ' ) {
+               snprintf( keyname, sizeof( keyname ), "C%dNIT%d", is, i + 1 );
+               DegreeUnits( this, store, i, s, keyname, method, class,
+                            status );
+            }
          }
       }
 
@@ -30597,6 +31697,104 @@ static void SinkWrap( void (* sink)( const char * ), const char *line, int *stat
    ( *sink )( line );
 }
 
+static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double lbnd[2],
+                               const double ubnd[2], int *status ){
+/*
+*  Name:
+*     SIPInverse
+
+*  Purpose:
+*     Fit a polynomial to the inverse of a SIP distortion.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     AstPolyMap *SIPInverse( AstPolyMap *pmap, const double lbnd[2],
+*                             const double ubnd[2], int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns a copy of the supplied PolyMap that has a
+*     polynomial for its inverse transformation. This is fitted to the forward
+*     transformation over the given area. It should not be used a long way from
+*     that area, since the error of a fitted polynomial increases rapidly
+*     outside the area over which it was fitted.
+*
+*     The fit is checked, at many more positions than were used to make it, and
+*     rejected if it is wrong by more than 0.01 of a pixel at any of them.
+
+*  Parameters:
+*     pmap
+*        A PolyMap with two inputs and two outputs, for which the forward
+*        transformation is defined. Its inputs are offsets in pixels from the
+*        reference pixel.
+*     lbnd
+*        The lower bounds of the area on each input axis.
+*     ubnd
+*        The upper bounds of the area on each input axis.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A pointer to the new PolyMap, or NULL if there is no good fit or if an
+*     error occurs.
+*/
+
+/* Local Constants: */
+#define MAXERR 0.01          /* Largest acceptable error in pixels */
+#define NTEST 21             /* Number of test positions on each axis */
+
+/* Local Variables: */
+   AstPolyMap *ret;          /* Pointer to the returned PolyMap */
+   double xin[ NTEST*NTEST ];     /* Test positions on first input axis */
+   double xnew[ NTEST*NTEST ];    /* Positions given by the fit */
+   double xout[ NTEST*NTEST ];    /* Transformed test positions */
+   double yin[ NTEST*NTEST ];     /* Test positions on second input axis */
+   double ynew[ NTEST*NTEST ];    /* Positions given by the fit */
+   double yout[ NTEST*NTEST ];    /* Transformed test positions */
+   int i;                    /* Loop count */
+   int ok;                   /* Is the fit good enough? */
+
+/* Check the global status. */
+   if( !astOK ) return NULL;
+
+/* Do the fit. */
+   ret = astPolyTran( pmap, 0, 0.0001, MAXERR, 7, lbnd, ubnd );
+   if( !ret ) return NULL;
+
+/* The accuracy of the fit found by astPolyTran is an average over the positions
+   that were used to make the fit. Check the error at the points of a finer grid
+   that includes the edges and corners, where the error is largest. */
+   for( i = 0; i < NTEST*NTEST; i++ ) {
+      xin[ i ] = lbnd[ 0 ] + ( i % NTEST )*( ubnd[ 0 ] - lbnd[ 0 ] )/
+                             ( NTEST - 1 );
+      yin[ i ] = lbnd[ 1 ] + ( i / NTEST )*( ubnd[ 1 ] - lbnd[ 1 ] )/
+                             ( NTEST - 1 );
+   }
+   astTran2( pmap, NTEST*NTEST, xin, yin, 1, xout, yout );
+   astTran2( ret, NTEST*NTEST, xout, yout, 0, xnew, ynew );
+
+   ok = astOK;
+   for( i = 0; i < NTEST*NTEST && ok; i++ ) {
+      if( xnew[ i ] == AST__BAD || ynew[ i ] == AST__BAD ||
+          !( hypot( xnew[ i ] - xin[ i ], ynew[ i ] - yin[ i ] ) <= MAXERR ) ) {
+         ok = 0;
+      }
+   }
+   if( !ok ) ret = astAnnul( ret );
+
+/* Return the result. */
+   return ret;
+
+/* Undefine local constants. */
+#undef MAXERR
+#undef NTEST
+}
+
 static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                                 int latax, char s, FitsStore *store, double *dim,
                                 int inaxes[2], double crpix[2], double cd[4],
@@ -30719,19 +31917,24 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    AstMapping *tmap2;
    AstMapping *tmap1;
    AstPermMap *pm;
+   AstPolyMap *poly[ 2 ];
    AstPolyMap *polymap;
    char buf[30];
    const char *cval;
    double ****item;
    double *coeffs;
+   double *lb;
    double *pc;
+   double *ub;
    double fit[ 6 ];
    double iwcxin;
    double iwcyin;
    double lbnd[ 2 ];
+   double lbnd_in[ 2 ];
    double scales[ 2 ];
    double shift[ 2 ];
    double ubnd[ 2 ];
+   double ubnd_in[ 2 ];
    double upx[ 11 ];
    double upy[ 11 ];
    double uscale;
@@ -30759,6 +31962,7 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    int imap_pm;
    int iout;
    int ioutrem;
+   int is_a;
    int isamp;
    int ix;
    int iy;
@@ -30937,8 +32141,11 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
       unit coefficient for the linear term of the corresponding input),
    3) a MatrixMap that applies any axis scaling.
    If the analysis is successful, combine the Shiftmap with the current
-   lower mapping and the matrixmap with the current upper mnapping. */
-               if( ok && AnalysePoly( polymap, &map1, &map2, &map3, status ) ){
+   lower mapping and the matrixmap with the current upper mnapping. The
+   analysis is of the PolyMap before it was inverted, if it has been, so it
+   cannot be used in that case. */
+               if( ok && !astGetInvert( polymap ) &&
+                   AnalysePoly( polymap, &map1, &map2, &map3, status ) ){
                   tmap = (AstMapping *) astCmpMap( map_lower, map1, 1, " ", status );
                   map_lower = astAnnul( map_lower );
                   map1 = astAnnul( map1 );
@@ -30980,9 +32187,10 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   astTran2( map_lower, 11, upx, upy, 1, uwx, uwy );
                   astTran2( (AstMapping *) polymap, 11, uwx, uwy, 1, upx, upy );
 
-/* Form the bounding box of the transformed image corners. Give up if any
-   of them could not be transformed, since the upper Mapping cannot then be
-   tested over the region in which it is used. */
+/* Form the bounding box of the transformed image corners, and the box that the
+   image covers in the input space of the PolyMap. Give up if any of them could
+   not be transformed, since the upper Mapping cannot then be tested over the
+   region in which it is used. */
                   for( isamp = 0; isamp < 9 && ok; isamp++ ) {
                      if( upx[ isamp ] == AST__BAD ||
                          upy[ isamp ] == AST__BAD ) {
@@ -30991,8 +32199,14 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                      } else if( isamp == 0 ) {
                         lbnd[ 0 ] = ubnd[ 0 ] = upx[ 0 ];
                         lbnd[ 1 ] = ubnd[ 1 ] = upy[ 0 ];
+                        lbnd_in[ 0 ] = ubnd_in[ 0 ] = uwx[ 0 ];
+                        lbnd_in[ 1 ] = ubnd_in[ 1 ] = uwy[ 0 ];
 
                      } else {
+                        lbnd_in[ 0 ] = astMIN( lbnd_in[ 0 ], uwx[ isamp ] );
+                        ubnd_in[ 0 ] = astMAX( ubnd_in[ 0 ], uwx[ isamp ] );
+                        lbnd_in[ 1 ] = astMIN( lbnd_in[ 1 ], uwy[ isamp ] );
+                        ubnd_in[ 1 ] = astMAX( ubnd_in[ 1 ], uwy[ isamp ] );
                         if( upx[ isamp ] < lbnd[ 0 ] ) lbnd[ 0 ] = upx[ isamp ];
                         if( upx[ isamp ] > ubnd[ 0 ] ) ubnd[ 0 ] = upx[ isamp ];
                         if( upy[ isamp ] < lbnd[ 1 ] ) lbnd[ 1 ] = upy[ isamp ];
@@ -31086,17 +32300,47 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   ok = 0;
                }
 
-/* If the above tests were passed, transform the origin of IWC (the total map
-   output space) into grid coords. This gives CRPIX. */
+/* If the above tests were passed, transform the origin of the PolyMap input
+   space into grid coords. This gives CRPIX, since the inputs of the polynomials
+   in a SIP header are offsets from the reference pixel. Do not use the inverse
+   of the PolyMap to find the position at which IWC is zero, since the two
+   transformations of a PolyMap may not be exact inverses of each other. */
                if( ok ) {
                   iwcxin = 0.0;
                   iwcyin = 0.0;
-                  astTran2( smap, 1, &iwcxin, &iwcyin, 0, crpix, crpix + 1 );
+                  astTran2( map_lower, 1, &iwcxin, &iwcyin, 0, crpix, crpix + 1 );
 
-/* The inverse transformation may be undefined at the IWC origin, in which
-   case there is no reference pixel and so the SIP conventions cannot be
-   used to describe the celestial axes. */
+/* The inverse transformation may be undefined, in which case there is no
+   reference pixel and so the SIP conventions cannot be used to describe the
+   celestial axes. */
                   if( crpix[ 0 ] == AST__BAD || crpix[ 1 ] == AST__BAD ) ok = 0;
+               }
+
+/* The header should have polynomials for both directions, since some software
+   needs those for the inverse. A PolyMap has no coefficients for a
+   transformation that it finds by iteration, so fit polynomials to it, over the
+   area of the image. The inverse is checked at many positions and left out of
+   the header if the fit is not good enough at any of them. The forward
+   transformation cannot be left out. */
+               poly[ 0 ] = NULL;
+               poly[ 1 ] = NULL;
+               for( fwd = 1; fwd >= 0 && ok; fwd-- ) {
+                  astPolyCoeffs( polymap, fwd, 0, NULL, &ncoeff );
+                  if( ncoeff > 0 ) {
+                     poly[ fwd ] = astClone( polymap );
+                  } else {
+                     lb = fwd ? lbnd : lbnd_in;
+                     ub = fwd ? ubnd : ubnd_in;
+                     if( lb[ 0 ] < ub[ 0 ] && lb[ 1 ] < ub[ 1 ] ) {
+                        if( fwd ) {
+                           poly[ 1 ] = astPolyTran( polymap, 1, 0.0001, 0.01,
+                                                    7, lb, ub );
+                        } else {
+                           poly[ 0 ] = SIPInverse( polymap, lb, ub, status );
+                        }
+                     }
+                     if( fwd && !poly[ 1 ] ) ok = 0;
+                  }
                }
 
 /* If a reference pixel was found... */
@@ -31114,12 +32358,11 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    transformation of the PolyMap in the FitsStore. Note, the axis indices
    returned by astPolyCoeffs are 1-based. */
                   for( fwd = 1; fwd >= 0; fwd-- ) {
-                     if( ( fwd && astGetTranForward( polymap ) ) ||
-                         ( !fwd && astGetTranInverse( polymap ) ) ) {
-                        astPolyCoeffs( polymap, fwd, 0, NULL, &ncoeff );
+                     if( poly[ fwd ] ) {
+                        astPolyCoeffs( poly[ fwd ], fwd, 0, NULL, &ncoeff );
                         coeffs = astMalloc( 4*ncoeff*sizeof(*coeffs) );
                         if( astOK ) {
-                           astPolyCoeffs( polymap, fwd, 4*ncoeff, coeffs, &ncoeff );
+                           astPolyCoeffs( poly[ fwd ], fwd, 4*ncoeff, coeffs, &ncoeff );
 
 /* Find the maximum used power on each input axis. */
                            aimax = 0;
@@ -31169,38 +32412,40 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                               }
                            }
 
-/* Over-write the bad values with real values for the powers that are
-   actually used. Reduce the coefficients of the linear terms by 1.0
-   since the SIP distortion is an additive correction, rather than a direct
-   transformation. */
+/* The SIP distortion is an additive correction, rather than a direct
+   transformation, so the coefficient of the linear term for the axis that is
+   being corrected is 1.0 less than the PolyMap coefficient. It is -1.0 if the
+   PolyMap has no such term. */
+                           SetItem( fwd ? &(store->asip) : &(store->apsip), 1, 0,
+                                    s, -1.0, status );
+                           SetItem( fwd ? &(store->bsip) : &(store->bpsip), 0, 1,
+                                    s, -1.0, status );
+
+/* Over-write these values with real values for the powers that are
+   actually used. */
                            pc = coeffs;
                            for( icoeff = 0; icoeff < ncoeff; icoeff++ ) {
                               if( inaxes[ 0 ] < inaxes [ 1 ] ) {
-                                 if( pc[ 1 ] == 1 ) {
-                                    item = fwd ? &(store->asip) : &(store->apsip);
-                                 } else {
-                                    item = fwd ? &(store->bsip) : &(store->bpsip);
-                                 }
+                                 is_a = ( pc[ 1 ] == 1 );
                                  i = (int) round( pc[ 2 ] );
                                  jm = (int) round( pc[ 3 ] );
                               } else {
-                                 if( pc[ 1 ] == 1 ) {
-                                    item = fwd ? &(store->bsip) : &(store->bpsip);
-                                 } else {
-                                    item = fwd ? &(store->asip) : &(store->apsip);
-                                 }
+                                 is_a = ( pc[ 1 ] != 1 );
                                  i = (int) round( pc[ 3 ] );
                                  jm = (int) round( pc[ 2 ] );
                               }
+                              if( is_a ) {
+                                 item = fwd ? &(store->asip) : &(store->apsip);
+                              } else {
+                                 item = fwd ? &(store->bsip) : &(store->bpsip);
+                              }
 
                               val = pc[ 0 ];
-                              if( ( pc[ 1 ] == 1 && i == 1 && jm == 0 ) ||
-                                  ( pc[ 1 ] == 2 && i == 0 && jm == 1 ) ){
+                              if( val != AST__BAD && i == is_a && jm == !is_a ) {
                                  val -= 1.0;
                               }
-                              if( val != 0.0 && val != AST__BAD ) {
-                                 SetItem( item, i, jm, s, val, status );
-                              }
+                              SetItem( item, i, jm, s,
+                                       val != 0.0 ? val : AST__BAD, status );
                               pc += 4;
                            }
                         }
@@ -31299,6 +32544,8 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                   outperm2 = astFree( outperm2 );
                }
 
+               if( poly[ 0 ] ) poly[ 0 ] = astAnnul( poly[ 0 ] );
+               if( poly[ 1 ] ) poly[ 1 ] = astAnnul( poly[ 1 ] );
                inax2 = astFree( inax2 );
                outrem = astFree( outrem );
                if( tmap2 ) tmap2 = astAnnul( tmap2 );
@@ -31325,8 +32572,9 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    return result;
 }
 
-static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store,
-                               char s, int naxes, const char *method,
+static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
+                               FitsStore *store, char s, int naxes,
+                               const char *method,
                                const char *class, int *status ){
 /*
 *  Name:
@@ -31339,8 +32587,9 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 *     Private function.
 
 *  Synopsis:
-*     AstMapping *SIPMapping( AstFitsChan *this, double *dim, FitsStore *store,
-*                             char s, int naxes, const char *method,
+*     AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
+*                             FitsStore *store, char s, int naxes,
+*                             const char *method,
 *                             const char *class, int *status )
 
 *  Class Membership:
@@ -31361,8 +32610,8 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 *     this
 *        The FitsChan.
 *     dim
-*        The dimensions of the array in pixels. AST__BAD is stored for
-*        each value if dimensions are not known.
+*        The dimensions in pixels of the first two axes of the image, or
+*        AST__BAD if they are not known.
 *     store
 *        A structure containing information about the requested axis
 *        descriptions derived from a FITS header.
@@ -31385,17 +32634,22 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 *     A pointer to the Mapping.
 */
 
+/* Local Constants: */
+#define MARGIN 0.1           /* Size of margin as a fraction of the image */
+#define MINDIM 100.0         /* Smallest image dimension for a fit */
+
 /* Local Variables: */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
    AstPolyMap *pmap;         /* PolyMap describing the distortion */
-   AstPolyMap *pmap2;        /* New PolyMap describing the distortion */
+   AstPolyMap *pmap2;        /* PolyMap with a new inverse transformation */
    double ****item;          /* Address of FitsStore item to use */
    double *c;                /* Pointer to start of coefficient description */
    double *coeff_f;          /* Array of coeffs. for forward transformation */
    double *coeff_i;          /* Array of coeffs. for inverse transformation */
    double cof;               /* Coefficient value */
-   double lbnd[ 2 ];         /* Lower bounds of fitted region */
-   double ubnd[ 2 ];         /* Upper bounds of fitted region */
+   double crpix;             /* Reference pixel on one axis */
+   double lbnd[ 2 ];         /* Lower bounds of area for fit */
+   double ubnd[ 2 ];         /* Upper bounds of area for fit */
    int def;                  /* Is transformation defined? */
    int iin;                  /* Input (u or v) index */
    int iout;                 /* Output (U or V) index */
@@ -31581,25 +32835,52 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
    if( ncoeff_f == 0 && ncoeff_i == 0 ){
       ret = (AstMapping *) astUnitMap( naxes, "", status );
 
-/* Otherwise, create a PolyMap to describe axes 0 and 1. */
+/* Otherwise, create a PolyMap to describe axes 0 and 1. The inverse
+   transformations supplied within SIP headers are often inaccurate, so ignore
+   them unless this has been disabled using attribute SipReplace. */
    } else {
-      pmap = astPolyMap( 2, 2, ncoeff_f, coeff_f, ncoeff_i, coeff_i, "", status );
+      if( ncoeff_f > 0 ) {
+         if( astGetSipReplace( this ) ) ncoeff_i = 0;
+         pmap = astPolyMap( 2, 2, ncoeff_f, coeff_f, ncoeff_i, coeff_i, "",
+                            status );
 
-/* The inverse transformations supplied within SIP headers are often
-   inaccurate. So replace any existing inverse by sampling the supplied
-   transformation, and fitting a polynomial to the sampled positions. If
-   the fit fails to reach 0.01 pixel accuracy, forget it and rely on the
-   (slower) iterative inverse provided by the PolyMap class. Do the fit
-   over an area three times the size of the image to provide accurate
-   values outside the image. Only do this if it has not been disabled
-   using attribute SipReplace. */
-      if( astGetSipReplace( this ) ) {
-         lbnd[ 0 ] = ( dim[ 0 ] != AST__BAD ) ? -dim[ 0 ] : -1000.0;
-         lbnd[ 1 ] = ( dim[ 1 ] != AST__BAD ) ? -dim[ 1 ] : -1000.0;
-         ubnd[ 0 ] = ( dim[ 0 ] != AST__BAD ) ? 2*dim[ 0 ] : 2000.0;
-         ubnd[ 1 ] = ( dim[ 1 ] != AST__BAD ) ? 2*dim[ 1 ] : 2000.0;
-         pmap2 = astPolyTran( pmap, (ncoeff_f == 0), 0.0001, 0.01, 7, lbnd,
-                              ubnd );
+/* If the header has only the inverse transformation, create a PolyMap in which
+   it is the forward transformation, if the other one is to be found by
+   iteration. Then invert the PolyMap. */
+      } else if( astGetSipReplace( this ) ) {
+         pmap = astPolyMap( 2, 2, ncoeff_i, coeff_i, 0, NULL, "", status );
+         astInvert( pmap );
+         ncoeff_i = 0;
+      } else {
+         pmap = astPolyMap( 2, 2, 0, NULL, ncoeff_i, coeff_i, "", status );
+      }
+
+/* If there is now no polynomial for the inverse, find it by iteration. This is
+   accurate everywhere but slower than a polynomial, so use one that is fitted to
+   the forward transformation instead, if there is one that is good enough. Fit
+   it over the area of the image, and a margin of a tenth of its size on each
+   side so that positions just outside the image are accurate too. The inputs of
+   the PolyMap are offsets from the reference pixel.
+
+   Do not do this for a small image. The fit would take longer than finding the
+   inverse of every pixel by iteration. Also, a very small value is often not
+   the true size of the image to which the coordinates refer (for instance, if
+   the header has been separated from its data). */
+      if( ncoeff_i == 0 ) {
+         pmap2 = NULL;
+         if( ncoeff_f > 0 && astGetSipReplace( this ) > 0 &&
+             dim[ 0 ] != AST__BAD && dim[ 0 ] >= MINDIM &&
+             dim[ 1 ] != AST__BAD && dim[ 1 ] >= MINDIM ) {
+            for( iin = 0; iin < 2; iin++ ) {
+               crpix = GetItem( &(store->crpix), 0, iin, s, NULL, method, class,
+                                status );
+               if( crpix == AST__BAD ) crpix = 0.0;
+               lbnd[ iin ] = 0.5 - MARGIN*dim[ iin ] - crpix;
+               ubnd[ iin ] = 0.5 + ( 1.0 + MARGIN )*dim[ iin ] - crpix;
+            }
+            pmap2 = SIPInverse( pmap, lbnd, ubnd, status );
+         }
+
          if( pmap2 ) {
             (void) astAnnul( pmap );
             pmap = pmap2;
@@ -31621,6 +32902,10 @@ static AstMapping *SIPMapping( AstFitsChan *this, double *dim,  FitsStore *store
 
 /* Return the result. */
    return ret;
+
+/* Undefine local constants. */
+#undef MARGIN
+#undef MINDIM
 }
 
 static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
@@ -31730,7 +33015,7 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    lonpole = AST__BAD;
    latpole = AST__BAD;
    GetFiducialNSC( map2, &phi0, &theta0, status );
-   if( astIsZenithal( map2 ) && astEQUAL( sin( theta0 ), 1.0 ) ) {
+   if( astIsZenithal( map2 ) && FiducialAtNativePole( theta0 ) == 1 ) {
       if( astGetWcsType( map2 ) != AST__TPN ) {
          lonpole = astTestPV( map2, axlon, 3 ) ? astGetPV( map2, axlon, 3 )
                                                 : AST__BAD;
@@ -31766,19 +33051,20 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
          if( alpha0 == AST__BAD ) alpha0 = 0.0;
          alpha0 *= AST__DD2R;
 
-/* The default LONPOLE value is zero if the celestial latitude at the
-   fiducial point is greater than or equal to the native latitude at the
-   fiducial point. Otherwise, the default is (+ or -) 180 degrees. */
-         deflonpole = ( delta0 >= theta0 ) ? 0.0 : AST__DPI;
+/* The default LONPOLE value is the native longitude of the fiducial point if
+   the celestial latitude at the fiducial point is greater than or equal to
+   the native latitude at the fiducial point. Otherwise, the default differs
+   from this by 180 degrees. */
+         deflonpole = phi0 + ( ( delta0 >= theta0 ) ? 0.0 : AST__DPI );
 
 /* If the celestial pole is at a native pole, its native longitude found above
    is arbitrary, and (unless the fiducial point is also at a native pole, see
-   below) LONPOLE has no effect. So use the default value, relative to the
-   native longitude of the fiducial point. Any value that differs from that
-   longitude by 90 degrees should be avoided, since LATPOLE may then be needed.
-   The test for a pole is the one that a SphMap uses. */
+   below) LONPOLE has no effect. So use the default value. Any value that
+   differs from the native longitude of the fiducial point by 90 degrees should
+   be avoided, since LATPOLE may then be needed. The test for a pole is the one
+   that a SphMap uses. */
          if( fabs( cos( ptr1[ axlat ][ 0 ] ) ) < 1000.0*DBL_EPSILON ) {
-            ptr1[ axlon ][ 0 ] = phi0 + deflonpole;
+            ptr1[ axlon ][ 0 ] = deflonpole;
          }
 
 /* The default value of the LATPOLE is defined by equation 8 of FITS-WCS
@@ -31810,23 +33096,27 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
    so seen from the fiducial point the two are in the same direction if the
    fiducial point is south of the equator, and in opposite directions if it is
    north of the equator. */
-         if( astEQUAL( fabs( sin( theta0 ) ), 1.0 ) &&
+         if( FiducialAtNativePole( theta0 ) &&
              fabs( delta0 ) > 0.5*AST__DPIBY2 ) {
             ptr2[ ilat ][ 0 ] = 0.0;
             ptr2[ ilon ][ 0 ] = alpha0;
             (void) astTransform( map3, pset2, 0, pset1 );
             if( delta0 > 0.0 ) ptr1[ axlon ][ 0 ] += AST__DPI;
+
+/* WcsNatPole uses a longitude for the native north pole that differs by 180
+   degrees in this case. */
+            if( FiducialAtPole( theta0, delta0 ) ) ptr1[ axlon ][ 0 ] += AST__DPI;
          }
          lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
 
 /* If LONPOLE takes the default value, replace it with AST__BAD to prevent an
    explicit keyword being stored in the FitsChan. A rounding error may give a
    value just below 360 degrees where the default is zero, so compare them as
-   angles. The FITS Standard adds the native longitude of the fiducial point to
-   the default values used above, but FITS-WCS paper II does not, so always
-   store a value if it is not zero. */
+   angles. The FITS Standard includes the native longitude of the fiducial point
+   in the default, but FITS-WCS paper II does not, and some software follows
+   that. So always store a value if the native longitude is not zero. */
          if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) {
-            lonpole = ZEROANG( phi0 ) ? AST__BAD : deflonpole;
+            lonpole = ZEROANG( phi0 ) ? AST__BAD : palDranrm( deflonpole );
          }
       }
 
@@ -32794,7 +34084,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 
 /* Also use it to get the rate of change of S with respect to X at the
    reference point. */
-                        dsbydx = astRate( tmap5, &xval, 0, 0 );
+                        dsbydx = ChainRate( tmap5, xval, status );
 
 /* Create the Mapping which defines the spectral IWC axis. This is the
    Mapping from WCS to IWC - it first converts from S to X, then subtracts
@@ -33323,6 +34613,9 @@ static void ShiftCAR( AstFitsChan *this, AstFitsChan *ret, int axlon,
          GetValue2( ret, this, FormatKey( "CDELT", i + 1, -1, ' ', status ),
                     AST__FLOAT, (void *) &cdelt, ( i == axlon ), method, class,
                     status );
+         if( i == axlon || i == axlat ) {
+            cdelt *= CardFactor( ret, this, i, ' ', method, class, status );
+         }
          for( j = 0; j < naxis; j++ ) {
             mat[ i*naxis + j ] = ( i == j ) ? 1.0 : 0.0;
             GetValue2( ret, this, FormatKey( "PC", i + 1, j + 1, ' ', status ),
@@ -33521,8 +34814,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 *       early draft of FITS-WCS paper III are translated to the
 *       corresponding modern "-X2P" form.
 *
-*     18) AIPS spectral CTYPE values are translated to FITS-WCS paper III
-*     equivalents.
+*     18) AIPS spectral CTYPE and VELREF values are translated to FITS-WCS
+*     paper III equivalents.
 *
 *     19) AIPS spectral keywords OBSRA and OBSDEC are used to create a
 *     pair of celestial axes with reference point at the specified
@@ -33590,6 +34883,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    double dval;                   /* General floating value */
    double lambda;                 /* Ratio of CDELTs */
    double projp;                  /* Projection parameter value */
+   double refval;                 /* Reference latitude in radians */
    double rowsum2;                /* Sum of squared CDi_j row elements */
    double sinrota;                /* Sin( CROTA ) */
    double sinval;                 /* Sin( dec ref ) */
@@ -33615,6 +34909,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    int tubnd[ 2 ];                /* Upper index bounds */
    int ubnd[ 2 ];                 /* Upper index bounds */
    int use_projp;                 /* Use PROJP keywors in favour of PV keywords? */
+   int velref;                    /* VELREF keyword value */
    size_t size;                   /* Length of string value */
 
 /* Check the global error status. */
@@ -33963,7 +35258,10 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                              class, status ) ){
 
 /* Save the ratio, needed below. */
-                  lambda = cdeltj/cdelti;
+                  lambda = ( cdeltj*CardFactor( ret, this, axlat, ' ', method,
+                                               class, status ) )/
+                           ( cdelti*CardFactor( ret, this, axlon, ' ', method,
+                                               class, status ) );
 
 /* Save a corresponding set of PCi_j keywords in the FitsChan. First do
    the diagonal terms. */
@@ -34321,6 +35619,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
 /* Get the latitude reference value, and take is cot. */
          GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                    AST__FLOAT, (void *) &dval, 1, method, class, status );
+         dval *= CardFactor( ret, this, axlat, s, method, class, status );
          sinval = sin( dval*AST__DD2R );
          if( sinval != 0.0 ) {
             dval = cos( dval*AST__DD2R )/sinval;
@@ -34402,7 +35701,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
              GetValue2( ret, this, FormatKey( "CRVAL", axlat + 1, -1, s, status ),
                         AST__FLOAT, (void *) &dval, 0, method, class, status ) &&
              dval != 0.0 ) {
-            sinval = sin( dval*AST__DD2R );
+            dval *= CardFactor( ret, this, axlat, s, method, class, status );
+            refval = dval*AST__DD2R;
             SetValue( ret, FormatKey( "PV", axlon + 1, 2, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
             dval = 0.0;
@@ -34412,10 +35712,11 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             SetValue( ret, FormatKey( "PV", axlon + 1, 0, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
 
-/* If the reference point is at the north pole, the default value of LONPOLE
-   (zero) would rotate the graticule through 180 degrees. WcsNatPole uses the
-   same tolerance to see if the reference point is at a pole. */
-            if( astEQUAL( sinval, 1.0 ) &&
+/* If the reference point is at a pole, the default value of LONPOLE (zero)
+   would rotate the graticule through 180 degrees. WcsNatPole uses the same
+   tolerances to see if the reference point is at a pole. */
+            if( ( FiducialAtNativePole( refval ) == 1 ||
+                  FiducialAtPole( refval, refval ) ) &&
                 !GetValue2( ret, this, FormatKey( "LONPOLE", -1, -1, s, status ),
                             AST__FLOAT, (void *) &dval, 0, method, class,
                             status ) ) {
@@ -34649,11 +35950,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
          }
       }
 
-/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents.
-   These are of the form AAAA-BBB, where "AAAA" can be "FREQ", "VELO" (=VRAD!)
-   or "FELO" (=VOPT-F2W), and BBB can be "LSR", "LSD", "HEL" (=*Bary*centric!)
-   or "GEO". Also convert "LAMBDA" to "WAVE". */
-
+/* Translate AIPS spectral CTYPE values to FITS-WCS paper III equivalents (see
+   IsAIPSSpectral). Also convert "LAMBDA" to "WAVE". */
       if( s != ' ' ) {
          sprintf( template, "CTYPE%%d%c", s );
       } else {
@@ -34664,10 +35962,28 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             if( GetValue2( ret, this, FormatKey( "CTYPE", j + 1, -1, s, status ),
                           AST__STRING, (void *) &cval, 0, method,
                           class, status ) ){
-               if( IsAIPSSpectral( cval, &astype, &assys, status ) ) {
+
+/* Get the value of the VELREF keyword if it could affect this axis. It has no
+   form for an alternate axis description. */
+               velref = -1;
+               if( s == ' ' &&
+                   IsAIPSSpectral( cval, 1, &astype, &assys, status ) ) {
+                  GetValue2( ret, this, "VELREF", AST__INT, (void *) &velref, 0,
+                             method, class, status );
+               }
+
+/* A SPECSYS keyword takes precedence over the AIPS standard of rest. */
+               if( IsAIPSSpectral( cval, velref, &astype, &assys, status ) ) {
                   SetValue( ret, FormatKey( "CTYPE", j + 1, -1, s, status ),
                             (void *) &astype, AST__STRING, NULL, status );
-                  SetValue( ret, "SPECSYS", (void *) &assys, AST__STRING, NULL, status );
+                  if( assys &&
+                      ( !GetValue2( ret, this,
+                                    FormatKey( "SPECSYS", -1, -1, s, status ),
+                                    AST__STRING, (void *) &cval, 0, method,
+                                    class, status ) || !astChrLen( cval ) ) ) {
+                     SetValue( ret, FormatKey( "SPECSYS", -1, -1, s, status ),
+                               (void *) &assys, AST__STRING, NULL, status );
+                  }
                   break;
                } else if( !strcmp( cval, "LAMBDA  " ) ) {
                   cval = "WAVE";
@@ -37327,6 +38643,45 @@ static char *UnPreQuote( const char *string, int *status ) {
    return result;
 }
 
+static int UnitApplies( const char *ctype ){
+/*
+*  Name:
+*     UnitApplies
+
+*  Purpose:
+*     See if the units of an axis apply to its CRVAL and CDELT values.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int UnitApplies( const char *ctype )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     The CUNITi value of a celestial axis gives the units of its CRVALi
+*     and CDELTi values, unless the axis uses the -TAB algorithm, in which
+*     case it describes the look-up table.
+
+*  Parameters:
+*     ctype
+*        The CTYPE value.
+
+*  Returned Value:
+*     Non-zero if the axis is a celestial axis which does not use the -TAB
+*     algorithm.
+*/
+
+/* Local Variables: */
+   char type[ 4 ];       /* Celestial system */
+
+   return CelestialAxis( ctype, type ) &&
+          !( strlen( ctype ) > 4 && !strcmp( ctype + 4, "-TAB" ) );
+}
+
 static int Use( AstFitsChan *this, int set, int helpful, int *status ) {
 
 /*
@@ -38220,9 +39575,9 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
    int *axes;                /* Point to a list of axis indices */
    int axlat;                /* Index of latitude physical axis */
    int axlon;                /* Index of longitude physical axis */
+   int axtype;               /* 1 for longitude, 2 for latitude, else 0 */
    int carlin;               /* Assume native and WCS axes are the same? */
    int ctlen;                /* Length of CTYPE string */
-   int gotax;                /* Celestial axis found? */
    int i;                    /* Loop count */
    int j;                    /* Axis index */
    int latprj;               /* Latitude projection type identifier */
@@ -38231,7 +39586,6 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
    int mxpar_lat;            /* Max. projection parameter index on lat axis */
    int mxpar_lon;            /* Max. projection parameter index on lon axis */
    int naxes;                /* Number of axes */
-   int nc;                   /* String length */
    int np;                   /* Max parameter index */
    int prj;                  /* Projection type identifier */
 
@@ -38285,33 +39639,13 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
          Warn( this, "noctype", buf, method, class, status );
       } else {
 
-/* See if this is a longitude axis (e.g. if the first 4 characters of CTYPE
-   are "RA--" or "xLON" or "yzLN" ). If so, store the value of "x" or "yz"
-   (or "EQU" for equatorial coordinates) in variable "type" to indicate which
-   coordinate system is being used. */
-         nc = strlen( ctype );
-         gotax = 0;
-         if( !strcmp( ctype, "RA" ) || !strncmp( ctype, "RA--", 4 ) ){
-            strcpy( wcscelestial_type, "EQU" );
-            gotax = 1;
-         } else if( !strcmp( ctype, "AZ" ) || !strncmp( ctype, "AZ--", 4 ) ){
-            strcpy( wcscelestial_type, "AZL" );
-            gotax = 1;
-         } else if( nc > 1 && ( !strcmp( ctype + 1, "LON" ) ||
-                                !strncmp( ctype + 1, "LON-", 4 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = 0;
-            gotax = 1;
-         } else if( nc > 2 && ( !strcmp( ctype + 2, "LN" ) ||
-                                !strncmp( ctype + 2, "LN-", 3 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = ctype[ 1 ];
-            wcscelestial_type[ 2 ] = 0;
-            gotax = 1;
-         }
+/* See if this is a longitude or latitude axis. If so, variable
+   "wcscelestial_type" is set to indicate which coordinate system is being
+   used. */
+         axtype = CelestialAxis( ctype, wcscelestial_type );
 
 /* If this is a longitude axis... */
-         if( gotax ){
+         if( axtype == 1 ){
 
 /* Check that this is the first longitude axis to be found. */
             if( axlon == -1 ){
@@ -38355,28 +39689,8 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
             }
          }
 
-/* Do the same for the latitude axis, checking for "DEC-" and "xLAT" and
-  "yzLT". */
-         gotax = 0;
-         if( !strcmp( ctype, "DEC" ) || !strncmp( ctype, "DEC-", 4 ) ){
-            strcpy( wcscelestial_type, "EQU" );
-            gotax = 1;
-         } else if( !strcmp( ctype, "EL" ) || !strncmp( ctype, "EL--", 4 ) ){
-            strcpy( wcscelestial_type, "AZL" );
-            gotax = 1;
-         } else if( nc > 1 && ( !strcmp( ctype + 1, "LAT" ) ||
-                                !strncmp( ctype + 1, "LAT-", 4 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = 0;
-            gotax = 1;
-         } else if( nc > 2 && ( !strcmp( ctype + 2, "LT" ) ||
-                                !strncmp( ctype + 2, "LT-", 3 ) ) ){
-            wcscelestial_type[ 0 ] = ctype[ 0 ];
-            wcscelestial_type[ 1 ] = ctype[ 1 ];
-            wcscelestial_type[ 2 ] = 0;
-            gotax = 1;
-         }
-         if( gotax ){
+/* Do the same for the latitude axis. */
+         if( axtype == 2 ){
             if( axlat == -1 ){
                ctlen = strlen( ctype );
                if( ctlen > 4 ) {
@@ -38579,6 +39893,10 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
                }
             }
          }
+
+/* Remove any coordinates of the fiducial point that are ignored. */
+         CheckFiducial( this, (AstWcsMap *) map2, axlon, s, method, class,
+                        status );
 
 /* Invert the WcsMap to get a DEprojection. */
          astInvert( map2 );
@@ -39817,6 +41135,9 @@ static int WcsFromStore( AstFitsChan *this, FitsStore *store,
             sprintf( combuf, "Units for axis %d", i + 1 );
             SetValue( this, FormatKey( "CUNIT", i + 1, -1, s, status ), &cval, AST__STRING,
                       combuf, status );
+         } else {
+            DegreeUnits( this, store, i, s, FormatKey( "CUNIT", i + 1, -1, s,
+                         status ), method, class, status );
          }
       }
 
@@ -40213,6 +41534,9 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    AstMapping   *map0;       /* Pointer to a Mapping */
    AstMapping   *map1;       /* Pointer to a Mapping */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
+   double dim[ 2 ];          /* Dimensions of the first two pixel axes */
+   double val;               /* Dimension of a pixel axis */
+   int i;                    /* FITS axis index */
 
 /* Initialise the pointer to the returned Mapping. */
    ret = NULL;
@@ -40220,13 +41544,31 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
 /* Check the global status. */
    if ( !astOK ) return ret;
 
-/* First of all, check the CTYPE keywords to see if they contain any known
+/* Get the dimensions of the first two pixel axes, or AST__BAD if they are not
+   known. If the header is that of a compressed image, the NAXISi values describe
+   the table that holds it. */
+   dim[ 0 ] = AST__BAD;
+   dim[ 1 ] = AST__BAD;
+   for( i = 0; i < 2 && i < naxes; i++ ) {
+      if( astGetFitsF( this, FormatKey( "ZNAXIS", i + 1, -1, ' ', status ),
+                       &val ) ) dim[ i ] = val;
+   }
+
+/* Warnings are added to the FitsChan in front of the current card. Search for
+   all the NAXISi cards, so that the current card is usually one of them and the
+   warnings do not follow the END card. */
+   for( i = 0; i < naxes; i++ ) {
+      if( astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
+                       &val ) && i < 2 && dim[ i ] == AST__BAD ) dim[ i ] = val;
+   }
+
+/* Check the CTYPE keywords to see if they contain any known
    distortion codes (following the syntax described in FITS-WCS paper IV).
    If so, Mappings are returned which represents the distortions to be
    applied at each point in the chain of Mappings produced by this function.
    Any distortion codes are removed from the CTYPE values in the FitsStore. */
-   DistortMaps( this, store, s, naxes, &mapd1, &mapd2, &mapd3, &mapd4, method,
-                class, status );
+   DistortMaps( this, dim, store, s, naxes, &mapd1, &mapd2, &mapd3, &mapd4,
+                method, class, status );
 
 /* If distortion is to be applied now, initialise the returned Mapping to
    be the distortion. */
@@ -41127,6 +42469,7 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
    double sin_deltap;              /* Sine of deltap */
    double t0, t1, t2, t3, t4;      /* Intermediate values */
    double phi0, theta0;            /* Native coords of fiducial point */
+   int pole;                       /* Native pole at the fiducial point, if any */
 
 /* Check the global status. */
    if ( !astOK ) return 0;
@@ -41137,13 +42480,12 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
 
 /* If no value was supplied for the FITS keyword LONPOLE, set up a default
    value such that the celestial latitude increases in the same direction
-   as the native latitude at the fiducial; point. */
+   as the native latitude at the fiducial point. The FITS Standard (version
+   4.0, section 8.3) adds the native longitude of the fiducial point to the
+   values of 0 and 180 degrees given by FITS-WCS paper II, which does not
+   consider the case in which it is not zero. */
    if( *phip == AST__BAD ){
-      if( delta0 >= theta0 ){
-         *phip = 0.0;
-      } else {
-         *phip = AST__DPI;
-      }
+      *phip = palDrange( phi0 + ( ( delta0 >= theta0 ) ? 0.0 : AST__DPI ) );
 
 /* Issue a warning that a default lonpole value has been adopted. */
       sprintf( buf, "The original FITS header did not specify the "
@@ -41154,24 +42496,29 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
 
 /* If the fiducial point is coincident with the Native North Pole, then the
    Native North Pole must have the same coordinates as the fiducial
-   point. Tests for equality include some tolerance to allow for rounding
-   errors. */
-   sin_theta0 = sin( theta0 );
-   if( astEQUAL( sin_theta0, 1.0 ) ){
+   point. */
+   pole = FiducialAtNativePole( theta0 );
+   if( pole == 1 ){
       *alphap = alpha0;
       *deltap = delta0;
 
 /* If the fiducial point is concident with the Native South Pole, then the
    Native North Pole must have the coordinates of the point diametrically
-   opposite the fiducial point. */
-   } else if( astEQUAL( sin_theta0, -1.0 ) ){
-      *alphap = alpha0 + AST__DPI;
+   opposite the fiducial point. But if this is a celestial pole, it has the
+   longitude of the fiducial point. */
+   } else if( pole == -1 ){
+      *alphap = FiducialAtPole( theta0, delta0 ) ? alpha0 : alpha0 + AST__DPI;
       *deltap = -delta0;
 
 /* For all other cases, go through the procedure described in the WCS paper
    by Greisen & Calabretta, to find the position of the Native North Pole.
-   First store some useful values. */
+   First store some useful values. The equations in the paper use sines and
+   cosines of angles that may be close to 90 degrees, or their inverses, which
+   would lose half the available precision if the fiducial point is close to a
+   native pole, or the native pole to a celestial pole. The forms used here are
+   equivalent, but do not lose any. */
    } else {
+      sin_theta0 = sin( theta0 );
       cos_theta0 = cos( theta0 );
       cos_delta0 = cos( delta0 );
       cos_phip = cos( *phip - phi0 );
@@ -41202,13 +42549,12 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
             if( fabs( t3 ) > 1.0 + TOL1 ){
                return 0;
             } else {
-               if( t3 < -1.0 ){
-                  t4 = AST__DPI;
-               } else if( t3 > 1.0 ){
-                  t4 = 0.0;
-               } else {
-                  t4 = acos( t3 );
-               }
+
+/* The angle is the inverse cosine of t3. The square of its sine, multiplied by
+   t2, is the difference between the squares of the two cosines below. */
+               t3 = fabs( cos_theta0*sin_phip );
+               t3 = ( fabs( cos_delta0 ) - t3 )*( fabs( cos_delta0 ) + t3 );
+               t4 = atan2( ( t3 > 0.0 ) ? sqrt( t3 ) : 0.0, sin_delta0 );
                deltap_1 = palDrange( t1 + t4 );
                deltap_2 = palDrange( t1 - t4 );
 
@@ -41260,20 +42606,9 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
          if( fabs( cos_delta0) > TOL2 ){
             cos_deltap = cos( *deltap );
             sin_deltap = sin( *deltap );
-            if( fabs( cos_deltap ) > TOL2 ){
-               t1 = sin_phip*cos_theta0/cos_delta0;
-               t2 = ( sin_theta0 - sin_deltap*sin_delta0 )
-                    /( cos_delta0*cos_deltap );
-               if( ( fabs( t1 ) > TOL2 ) || ( fabs( t2 ) > TOL2 ) ){
-                  *alphap = alpha0 - atan2( t1, t2 );
-               } else {
-                  *alphap = alpha0;
-               }
-            } else if( sin_deltap > 0.0 ){
-               *alphap = alpha0 + (*phip - phi0) - AST__DPI;
-            } else {
-               *alphap = alpha0 - (*phip - phi0);
-            }
+            t1 = cos_theta0*sin_phip;
+            t2 = sin_theta0*cos_deltap - cos_theta0*sin_deltap*cos_phip;
+            *alphap = alpha0 - atan2( t1, t2 );
          } else {
             *alphap = alpha0;
          }
@@ -42576,6 +43911,7 @@ static int WorldAxes( AstFitsChan *this, AstMapping *cmap, double *dim, int *per
       } else {
          pset1 = astAnnul( pset1 );
          pset2 = astAnnul( pset2 );
+         map = astAnnul( map );
          return ret;
       }
 
@@ -44864,8 +46200,10 @@ f     no data will be written to the FitsChan and AST_WRITE will
 *     are equatorial, galactic and ecliptic,
 *     - Spectral axes can only be represented if they represent
 *     frequency, radio velocity or optical velocity, and are linearly
-*     sampled in frequency. In addition, the standard of rest
-*     must be LSRK, LSRD, barycentric or geocentric.
+*     sampled in frequency or, for a velocity, in velocity. In addition,
+*     the standard of rest must be LSRK, LSRD, barycentric or geocentric.
+*     The VELREF keyword holds the standard of rest and the definition of
+*     velocity.
 *     - Sky projections can be represented only if any associated
 *     projection parameters are set to their default values.
 *     - The AIT and MER projections can only be written if the CRVAL
@@ -45303,33 +46641,53 @@ astMAKE_TEST(FitsChan,CarLin,( this->carlin != -1 ))
 *     Public attribute.
 
 *  Synopsis:
-*     Integer (boolean).
+*     Integer.
 
 *  Description:
-*     This attribute is a boolean value which specifies how SIP keywords
-*     should be handled when reading a FITS-WCS encoded header using the
+*     This attribute specifies how the inverse transformation of a SIP
+*     distortion (i.e. from WCS to pixel coordinates) is found when reading
+*     a FITS-WCS encoded header using the
 c     astRead
 f     AST_READ
 *     function. See
 *     http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf
-*     for more information about SIP headers. If SipReplace is non-zero,
-*     then any SIP keywords describing the inverse transformation (i.e. from
-*     WCS to pixel coordinates) are ignored. Instead a new inverse
-*     transformation is found by performing a fit to the forward
-*     transformation. The SipReplace attribute can be set to zero to prevent
-*     this happening. If SipReplace is zero, any SIP keywords describing the
-*     inverse transformation are used as supplied, rather than being
-*     replaced using a new fit. The default value is 1.
+*     for more information about SIP headers. The value may be:
+*
+*     - Positive (the default): Any SIP keywords describing the inverse
+*     transformation are ignored, since they are often inaccurate. Instead, a
+*     polynomial is fitted to the forward transformation when the header is
+*     read. It covers the image and a margin of a tenth of its width and
+*     height on each side, within which it is accurate to 0.01 pixels, and
+*     usually to better than 0.001 pixels. It is less accurate further from
+*     the image. Iteration is used, as if SipReplace was negative, if there
+*     is no such polynomial, if the header does not give the size of the
+*     image, or if either dimension is less than 100 pixels.
+*     - Zero: Any SIP keywords describing the inverse transformation are used
+*     as supplied. Iteration is used if there are none.
+*     - Negative: Any SIP keywords describing the inverse transformation are
+*     ignored. The inverse of the forward transformation is found by
+*     iteration for each position. This is accurate at any distance from the
+*     image, but takes longer to transform each position.
+*
+*     If the header describes only the inverse transformation, it is always
+*     used, and the forward transformation is found from it by iteration
+*     unless SipReplace is zero, in which case it is undefined.
+*
+*     In each case, the iteration is the one that the PolyMap class provides
+*     by means of its IterInverse attribute. The distortion is described by a
+*     PolyMap in which IterInverse is set to 1, NiterInverse to 6 and
+*     TolInverse to 1.0E-8. These are stricter than the default values of
+*     NiterInverse and TolInverse.
 
 *  Applicability:
 *     FitsChan
 *        All FitsChans have this attribute.
 *att--
 */
-astMAKE_CLEAR(FitsChan,SipReplace,sipreplace,-1)
-astMAKE_GET(FitsChan,SipReplace,int,1,(this->sipreplace == -1 ? 1 : this->sipreplace))
-astMAKE_SET(FitsChan,SipReplace,int,sipreplace,( value ? 1 : 0 ))
-astMAKE_TEST(FitsChan,SipReplace,( this->sipreplace != -1 ))
+astMAKE_CLEAR(FitsChan,SipReplace,sipreplace,-INT_MAX)
+astMAKE_GET(FitsChan,SipReplace,int,1,(this->sipreplace == -INT_MAX ? 1 : this->sipreplace))
+astMAKE_SET(FitsChan,SipReplace,int,sipreplace,( value > 0 ? 1 : ( value < 0 ? -1 : 0 ) ))
+astMAKE_TEST(FitsChan,SipReplace,( this->sipreplace != -INT_MAX ))
 
 /* PolyTan */
 /* ======= */
@@ -45984,7 +47342,7 @@ astMAKE_TEST(FitsChan,AltAxes,( this->altaxes != INT_MAX ))
 *     AllWarnings attribute for a list of the currently defined names).
 *     Each name indicates a condition which should be reported. The default
 *     value for Warnings is the string "BadKeyName BadKeyValue Tnx Zpx
-*     BadCel BadMat BadPV BadCTYPE".
+*     BadCel BadMat BadPV BadCTYPE BadUnit".
 *
 *     The text of any warning will be stored within the FitsChan in the
 *     form of one or more new header cards with keyword ASTWARN. If
@@ -46017,9 +47375,10 @@ f     AST_WARNINGS
 astMAKE_CLEAR(FitsChan,Warnings,warnings,astFree( this->warnings ))
 
 /* If the Warnings value is not set, supply a default in the form of a
-   pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadCel BadMat BadCTYPE". */
+   pointer to the constant string "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
+   BadCTYPE BadUnit". */
 astMAKE_GET(FitsChan,Warnings,const char *,NULL,( this->warnings ? this->warnings :
-                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE" ))
+                                                            "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit" ))
 
 /* Set a Warnings value by freeing any previously allocated memory, allocating
    new memory, storing the string and saving the pointer to the copy.
@@ -46101,6 +47460,11 @@ astMAKE_TEST(FitsChan,Warnings,( this->warnings != NULL ))
 *     that refers to a projection parameter that is not used by the
 *     projection type specified by CTYPE, or the PV values are otherwise
 *     inappropriate for the projection type.
+*
+*     - "BadUnit": This condition arises when reading a FrameSet from a
+*     non-Native encoded FitsChan if the CUNITi value of a celestial axis
+*     is not a unit of angle. The values on the axis are assumed to be in
+*     degrees.
 *
 *     - "BadVal": This condition arises when reading a FrameSet from a
 *     non-Native encoded FitsChan if it is not possible to convert the
@@ -47346,7 +48710,7 @@ AstFitsChan *astInitFitsChan_( void *mem, size_t size, int init,
       new->ignorebadalt = -INT_MAX;
       new->cdmatrix = -1;
       new->carlin = -1;
-      new->sipreplace = -1;
+      new->sipreplace = -INT_MAX;
       new->fitstol = -1.0;
       new->polytan = -INT_MAX;
       new->sipok = -INT_MAX;
@@ -47604,7 +48968,7 @@ AstFitsChan *astLoadFitsChan_( void *mem, size_t size,
 
 /* SipReplace */
 /* ---------- */
-      new->sipreplace = astReadInt( channel, "siprpl", -1 );
+      new->sipreplace = astReadInt( channel, "siprpl", -INT_MAX );
       if ( TestSipReplace( new, status ) ) SetSipReplace( new, new->sipreplace, status );
 
 /* FitsTol */

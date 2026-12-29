@@ -1,6 +1,8 @@
 # A zero fiducial latitude on a TAN is honoured by wcslib and ignored by AST
 
-Found by `ast_tester/wcsdiff.py` on 2026-12-01.
+Found by `ast_tester/wcsdiff.py` on 2026-12-01.  Fixed on 2026-12-28, except that
+AST deliberately ignores a theta_0 of zero in the cases described here: see
+[Resolution](#resolution).
 
 ## Symptom
 
@@ -102,3 +104,27 @@ that convention.  Make `WcsMap`'s `NatLat` and the FitsChan prologue agree
 with the decision, and add these two headers' values to a C test.  The
 `wcsdiff` expectations file records both rows as `DIFF` with this issue in
 the note.
+
+## Resolution
+
+Decided and fixed on 2026-12-28.  `GetFiducialNSC` now uses PV(lon)_1 and
+PV(lon)_2 whenever they are set, as the paper says and wcslib does, and PV(lon)_0
+only controls the offset.
+
+`IgnoreFiducial` describes the one exception.  Both parameters are ignored if
+theta_0 is zero, PV(lon)_0 is zero or not set, and the reference point of the
+projection is the native pole.  Such a header, taken literally, has CRPIX 90
+degrees from the position given by CRVAL.  That is not useful, whereas headers do
+exist in which every projection parameter is zero, or in which PV(lon)_1 = 1 and
+PV(lon)_2 = 0 are the coefficients of a polynomial with no distortion.
+`CheckFiducial` issues a `BadPV` warning and clears the parameters, so that they are
+not written to another header that wcslib would then read differently.
+
+The exception does not depend on the type of projection beyond its reference
+point, so it includes all the zenithal projections.  If theta_0 is zero in any
+other projection the parameters are used.
+
+`projp-pv.head` and `alt-spectral.head` therefore remain `DIFF`, by design.
+`fiducial-nopv0.head` (SFL) and `fiducial-nopv0-tan.head` (TAN) were added, with
+values that are used, and are `AGREE`.  Before the change they were 40 and 30
+degrees from the positions given by wcslib.

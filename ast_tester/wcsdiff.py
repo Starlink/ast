@@ -48,6 +48,12 @@ SKY_ARCSEC = 1e-6
 OTHER_REL = 1e-9
 INV_PX = 1e-3
 
+# The CSC projection is defined by polynomials that wcslib, and so AST,
+# evaluates in single precision.  The result depends on whether the compiler
+# uses fused multiply-adds: wcslib then differs from itself by up to 0.016
+# arcseconds when it transforms pixels to the sky.
+CSC_ARCSEC = 0.02
+
 # Classes in order of precedence: the first that applies is the header's.
 CLASSES = (
     "MISSING",
@@ -95,6 +101,7 @@ class Result:
     other_rel: float = 0.0
     inv_px: float = 0.0
     mask_diff: int = 0
+    sky_limit: float = SKY_ARCSEC
     note: str = ""
     worst: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -206,16 +213,25 @@ def classify(r: Result, flags: set[str], other_rel: float = OTHER_REL) -> str:
 
     ``flags`` holds the non-metric classes already established while
     comparing; the metric classes follow from the thresholds, of which the
-    one for axes that are not celestial is ``other_rel``.
+    one for axes that are not celestial is ``other_rel`` and the one for the
+    sky is held by the result.
     """
     for cls in CLASSES:
         if cls in flags:
             return cls
-    if r.sky_arcsec > SKY_ARCSEC or r.other_rel > other_rel or r.inv_px > INV_PX:
+    if r.sky_arcsec > r.sky_limit or r.other_rel > other_rel or r.inv_px > INV_PX:
         return "DIFF"
     if r.mask_diff > 0:
         return "MASK"
     return "AGREE"
+
+
+def sky_limit(ctypes: list[str]) -> float:
+    """The largest separation, in arcseconds, that is agreement on the sky.
+
+    ``ctypes`` holds the CTYPE values of the header's axes.
+    """
+    return CSC_ARCSEC if any(ctype[4:8] == "-CSC" for ctype in ctypes) else SKY_ARCSEC
 
 
 SKY_KINDS = ("lon", "lat")
@@ -540,6 +556,7 @@ def compare_fixture(fixture: Fixture, root: Path, other_rel: float = OTHER_REL) 
         compare_forward(r, fixture, fixture.forward.outputs, wcs_out)
         if fixture.inverse is not None:
             compare_inverse(r, fixture, wcs, cunits)
+    r.sky_limit = sky_limit(list(wcs.wcs.ctype))
     r.cls = classify(r, flags, other_rel)
     return r
 
@@ -658,7 +675,6 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
     oracle = args.oracle or args.root / "oracle" / "headers.oracle"
-    thresholds = (SKY_ARCSEC, args.other_rel, INV_PX)
 
     fixtures = parse_oracle(oracle.read_text())
     results = [compare_fixture(fixtures[k], args.root, args.other_rel) for k in sorted(fixtures)]
@@ -684,6 +700,7 @@ def main(argv: list[str]) -> int:
         for r in results:
             row = rows.get(r.relpath)
             if row and row[1] == r.cls:
+                thresholds = (r.sky_limit, args.other_rel, INV_PX)
                 stored = row[2:6]
                 current = format_row(r).split(" | ")[2:6]
                 moved = any(metric_moved(o, n, t) for o, n, t in zip(stored[:3], current[:3], thresholds, strict=True))

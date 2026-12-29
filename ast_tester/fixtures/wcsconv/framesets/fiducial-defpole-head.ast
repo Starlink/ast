@@ -113,24 +113,24 @@
                                Begin MatrixMap 	# Matrix transformation
                                   Nin = 3 	# Number of input coordinates
                                IsA Mapping 	# Mapping between coordinate systems
-                                  M0 = 0.92360144846833159 	# Forward matrix value
-                                  M1 = 0.27295424923363909 	# Forward matrix value
-                                  M2 = -0.26917715767222944 	# Forward matrix value
-                                  M3 = -0.26205183014086336 	# Forward matrix value
-                                  M4 = 0.96202701512239275 	# Forward matrix value
-                                  M5 = 0.076373166063242778 	# Forward matrix value
-                                  M6 = 0.27980207773893301 	# Forward matrix value
-                                  M7 = 0 	# Forward matrix value
-                                  M8 = 0.96005770518910793 	# Forward matrix value
-                                  IM0 = 0.92360144846833159 	# Inverse matrix value
-                                  IM1 = -0.26205183014086336 	# Inverse matrix value
-                                  IM2 = 0.27980207773893301 	# Inverse matrix value
-                                  IM3 = 0.27295424923363909 	# Inverse matrix value
-                                  IM4 = 0.96202701512239275 	# Inverse matrix value
-                                  IM5 = 0 	# Inverse matrix value
-                                  IM6 = -0.26917715767222944 	# Inverse matrix value
-                                  IM7 = 0.076373166063242778 	# Inverse matrix value
-                                  IM8 = 0.96005770518910793 	# Inverse matrix value
+                                  M0 = 0.95327494776488753 	# Forward matrix value
+                                  M1 = 0.16217117515399276 	# Forward matrix value
+                                  M2 = -0.25488700224417898 	# Forward matrix value
+                                  M3 = -0.17920826200945864 	# Forward matrix value
+                                  M4 = 0.98278404781151829 	# Forward matrix value
+                                  M5 = -0.044943455527547756 	# Forward matrix value
+                                  M6 = 0.24321034680169409 	# Forward matrix value
+                                  M7 = 0.088521326901376915 	# Forward matrix value
+                                  M8 = 0.9659258262890682 	# Forward matrix value
+                                  IM0 = 0.95327494776488753 	# Inverse matrix value
+                                  IM1 = -0.17920826200945864 	# Inverse matrix value
+                                  IM2 = 0.24321034680169409 	# Inverse matrix value
+                                  IM3 = 0.16217117515399276 	# Inverse matrix value
+                                  IM4 = 0.98278404781151829 	# Inverse matrix value
+                                  IM5 = 0.088521326901376915 	# Inverse matrix value
+                                  IM6 = -0.25488700224417898 	# Inverse matrix value
+                                  IM7 = -0.044943455527547756 	# Inverse matrix value
+                                  IM8 = 0.9659258262890682 	# Inverse matrix value
                                   Form = "Full" 	# Matrix storage form
                                End MatrixMap
                             MapB = 	# Second component Mapping

@@ -20,4 +20,5 @@ CUNIT3  = 'HZ      '           / Frequency units
 EPOCH   =               2000.0 / Epoch of reference equinox                     
 DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       
 RESTFREQ=            1.4204E+9 / [Hz] Rest frequency                            
+VELREF  =                    2 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       
 END                                                                             

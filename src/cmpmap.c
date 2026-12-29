@@ -212,6 +212,9 @@ f     The CmpMap class does not define any new routines beyond those
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        In MapMerge, annul the Mapping formed by merging two adjacent
+*        parallel CmpMaps if it is not used because it is no simpler.
 *class--
 */
 
@@ -2043,6 +2046,11 @@ static int MapMerge( AstMapping *this, int where, int series, int *nmap,
    modified element. */
                ( *nmap )--;
                result = imap1;
+
+/* The merged Mapping is not needed if it is no simpler than the original
+   CmpMaps. */
+            } else if( new ) {
+               new = astAnnul( new );
             }
          }
       }

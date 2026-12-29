@@ -167,8 +167,6 @@
                       Invert = 1 	# Mapping inverted
                    IsA Mapping 	# Mapping between coordinate systems
                       Type = "TAN" 	# Gnomonic projection
-                      PV2_1 = 0 	# Projection parameter 1 for axis 2
-                      PV2_2 = 0 	# Projection parameter 2 for axis 2
                       WcsAx1 = 2 	# Index of celestial longitude axis
                       WcsAx2 = 3 	# Index of celestial latitude axis
                    End WcsMap
@@ -269,8 +267,6 @@
                       Invert = 1 	# Mapping inverted
                    IsA Mapping 	# Mapping between coordinate systems
                       Type = "TAN" 	# Gnomonic projection
-                      PV2_1 = 0 	# Projection parameter 1 for axis 2
-                      PV2_2 = 0 	# Projection parameter 2 for axis 2
                       WcsAx1 = 2 	# Index of celestial longitude axis
                       WcsAx2 = 3 	# Index of celestial latitude axis
                    End WcsMap

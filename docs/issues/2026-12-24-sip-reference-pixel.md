@@ -1,6 +1,6 @@
 # The reference pixel of a SIP header moves when it is written
 
-**Status:** open
+**Status:** fixed on 28 December 2026. See [Resolution](#resolution).
 **Date:** 24 December 2026
 **Affects:** `src/fitschan.c` (`SIPIntWorld`).
 
@@ -39,3 +39,16 @@ A better fit would reduce this error but not remove it.
 
 Use the position given by the inverse only as a first estimate, and correct it with the forward transformation until it maps to the origin.
 The forward transformation is exact, so a few steps of Newton's method are enough.
+
+## Resolution
+
+`SIPIntWorld` now finds `CRPIXi` without using the inverse of the distortion.
+A header is therefore written with the reference pixel that it was read with: 128 for `sip.head` and `sip2.head`, and 50 for the example with `A_0_0 = 5`.
+Sky positions given by the new headers differ from the original ones by less than 1E-9 of a pixel.
+
+A distortion that has no linear terms was not written at all, because its inverse could not be found at the reference point.
+It is now written, and `testfitssip` has cases for it.
+
+The constant and linear terms of a distortion are moved into `CRPIXi` and the CD matrix when a header is written, since the SIP convention does not allow them.
+This used to be done only if the inverse was found by iteration.
+`AnalysePoly` now also does it for a distortion that has an inverse polynomial, which it changes to match.

@@ -19,4 +19,5 @@ CROTA2  =                  0.0 / Axis rotation
 EPOCH   =               2000.0 / Epoch of reference equinox                     
 DATE-OBS= '2002-05-19T14:09:36.000' / Date of observation                       
 RESTFREQ=        1.1020135E+11 / [Hz] Rest frequency                            
+VELREF  =                    2 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       
 END                                                                             

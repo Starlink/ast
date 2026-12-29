@@ -1,0 +1,13 @@
+SIMPLE  =                    T / VRAD in km/s, linear in VELO                   
+BITPIX  =                  -32 / IEEE single precision                          
+NAXIS   =                    1 / Number of axes                                 
+NAXIS1  =                 1024 / Length of axis                                 
+CTYPE1  = 'VRAD-V2F'           / Axis type                                      
+CRVAL1  =           0.99999833 / Value at ref. pixel on axis 1                  
+CRPIX1  =                513.0 / Reference pixel on axis 1                      
+CDELT1  =            1.9999933 / Pixel size on axis 1                           
+CUNIT1  = 'km/s    '           / Axis units                                     
+RESTFRQ =         1.4204058E+9 / [Hz] Rest frequency                            
+SPECSYS = 'BARYCENT'           / Standard of rest                               
+VELOSYS =            29327.577 / [m/s] Topo. apparent velocity of rest frame    
+END                                                                             

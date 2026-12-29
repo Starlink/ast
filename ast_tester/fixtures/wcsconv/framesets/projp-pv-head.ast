@@ -88,8 +88,6 @@
                    IsA Mapping 	# Mapping between coordinate systems
                       Type = "TAN" 	# Gnomonic projection
                       PV1_0 = 0 	# Projection parameter 0 for axis 1
-                      PV1_1 = 0 	# Projection parameter 1 for axis 1
-                      PV1_2 = 0 	# Projection parameter 2 for axis 1
                       PV1_3 = 180 	# Projection parameter 3 for axis 1
                    End WcsMap
                 MapB = 	# Second component Mapping
