@@ -7,10 +7,9 @@ It was written on 28 December 2026 for the release that follows AST 9.6.0.
 
 - AST and WCSLIB agree on every FITS-WCS projection that both support, to better than 1E-7 arcseconds.
   The CSC projection can differ by up to 0.02 arcseconds on the sky between two computers, but WCSLIB differs from itself in the same way.
-- Of the 236 FITS headers in the test suite, 179 give the same coordinates in both libraries.
-  The other 57 are all accounted for: 34 cannot be compared, 19 differ and 4 have pixels at the very edge of a map that only one library accepts.
-- Of the 19 that differ, 17 do so by design, usually because the header follows a convention that WCSLIB does not support or reads differently.
-  The other two are caused by the approximate inverse that AST uses for a SIP distortion.
+- Of the 241 FITS headers in the test suite, 186 give the same coordinates in both libraries.
+  The other 55 are all accounted for: 34 cannot be compared, 17 differ and 4 have pixels at the very edge of a map that only one library accepts.
+- The 17 that differ all do so by design, usually because the header follows a convention that WCSLIB does not support or reads differently.
 - WCSLIB gives the original coordinates for all 1873 headers that AST writes in a test of many kinds of image and spectrum.
 - The comparison found faults in AST, which are now fixed.
   The most serious was that units other than degrees were ignored on celestial axes.
@@ -32,7 +31,7 @@ Agreement between them is therefore a real test of most of the code that reads a
 - The WCSLIB values are found by astropy when the test is run.
   Those in this report are from astropy 8.1.0rc1, which contains WCSLIB 8.10.
 - Each header is tested at 24 pixel positions, which are transformed to world coordinates, and those world coordinates are transformed back to pixels.
-  This gives 5664 positions in each direction.
+  This gives 5784 positions in each direction.
 - The libraries agree if celestial positions are within 1E-6 arcseconds, other coordinates are within 1 part in 1E9, and pixel positions are within 0.001 pixels.
   They must also agree about which positions are valid.
 - The limit for the CSC projection is 0.02 arcseconds, for the reason given [below](#the-csc-projection).
@@ -51,21 +50,24 @@ The limits are the same, except that values on spectral axes may differ by 1 par
 
 - `testwcsmap` compares the projections with values from WCSLIB 8.10 at positions where AST's copy of the code has differed from it, such as the edges of HPX facets and the centres of the faces of the cube in CSC and QSC.
 - `testfitschan` compares images with a displaced fiducial point with values from WCSLIB 8.10.
+  For a fiducial point close to a native pole it uses values that were calculated to 60 digits, with which WCSLIB agrees to 4E-6 arcseconds.
+- `testfitschan` also compares the standard of rest and the type of velocity given by each value of the AIPS keyword VELREF with those from WCSLIB.
+- `testfitssip` compares positions in images that have a SIP distortion with values calculated from the definition of the polynomials.
 - The grism headers were compared with a separate implementation of the equations in FITS-WCS paper III, and agree to 2E-11 pixels.
 
 ## Results
 
 | Result | Headers | Meaning |
 | --- | --- | --- |
-| `AGREE` | 179 | The same coordinates in both directions |
-| `DIFF` | 19 | Different coordinates |
+| `AGREE` | 186 | The same coordinates in both directions |
+| `DIFF` | 17 | Different coordinates |
 | `MASK` | 4 | The same coordinates, but a position is valid in only one library |
 | `WCSLIB_REJECT` | 23 | WCSLIB or astropy cannot read the header |
 | `OFFSET` | 7 | AST gives offsets from a reference position, as the header asks, and WCSLIB gives absolute positions |
 | `AXES` | 2 | The libraries find different numbers of axes |
 | `NATIVE` | 2 | The header holds an AST object, not FITS-WCS keywords |
 
-In the 179 headers that agree, 178 have celestial positions within 1E-9 arcseconds, and the other is within 6E-8.
+In the 186 headers that agree, 185 have celestial positions within 1E-9 arcseconds, and the other is within 6E-8.
 The largest difference on any other axis is 1.2E-13 of the value.
 
 AST and WCSLIB have 28 projections in common: AIR, AIT, ARC, AZP, BON, CAR, CEA, COD, COE, COO, COP, CSC, CYP, HPX, MER, MOL, PAR, PCO, QSC, SFL, SIN, STG, SZP, TAN, TSC, XPH, ZEA and ZPN.
@@ -83,6 +85,10 @@ The size is the largest error that was found in the tests.
 | The AIPS GLS projection was read as an oblique SFL projection if its reference latitude was not zero | 84 degrees | `2026-12-01-gls-reference-latitude.md` |
 | PVi_1 and PVi_2, which give the native coordinates of the fiducial point, were ignored unless PVi_0 was also set | 40 degrees | `2026-12-01-tan-zero-fiducial-latitude.md` |
 | Longitudes were wrong by 180 degrees if the fiducial point was the south pole of both coordinate systems | 180 degrees of longitude | `2026-12-24-fiducial-point-at-native-pole.md` |
+| The reference pixel of an image with a SIP distortion moved when its header was written | 5 pixels if the distortion has a constant term of that size, otherwise 0.01 | `2026-12-24-sip-reference-pixel.md` |
+| The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic | `2026-12-01-sip-replacement-inverse.md` |
+| The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s | `2026-12-24-aips-velref-ignored.md` |
+| A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds | `2026-12-24-fiducial-point-at-native-pole.md` |
 | The default value of LONPOLE did not include PVi_1 | 2.2 degrees | `2026-12-24-lonpole-default.md` |
 | The CSC projection was calculated in single precision | 3 arcseconds near a pole, 0.03 at latitudes below 75 degrees | `2026-12-01-csc-single-precision.md` |
 | The scale of a non-linear spectral axis was found numerically | 1 part in 1E6 | `2026-12-01-spectral-conversion-precision.md` |
@@ -90,6 +96,17 @@ The size is the largest error that was found in the tests.
 The fault with CUNIT is the only one that is likely to have affected many users.
 Headers for solar images commonly give positions in arcseconds.
 The Standard requires degrees for the coordinate systems that it defines, but WCSLIB accepts any unit of angle.
+
+### The inverse of a SIP distortion
+
+A SIP header gives a polynomial that takes pixel positions towards the sky, and can also give one for the other direction.
+The second is often inaccurate, so AST ignores it unless the SipReplace attribute is set to zero.
+AST now finds the inverse by iteration, as the `all_world2pix` method of astropy does, instead of fitting a polynomial of its own.
+Positions that are transformed to the sky and back return to within 1E-6 pixels.
+The iteration takes up to a third longer than the fitted polynomial.
+
+AST still writes an inverse polynomial to a header, for software that needs one.
+It is fitted over the area of the image, and is left out if it is not accurate to about 0.01 pixels.
 
 ### The CSC projection
 
@@ -115,22 +132,17 @@ The four `MASK` headers are harmless, since each concerns only positions at the 
 AST accepts longitudes from -180 degrees up to, but not including, 180 degrees from the reference point of a CAR image, whereas WCSLIB includes both ends.
 In the two PCO headers a single position on the boundary of the map is accepted by AST and rejected by WCSLIB.
 
+One deliberate difference is not found by the comparison, because it does not change the numbers on the axis.
+An AIPS velocity axis (`VELO`, or a type such as `VELO-LSR`) in a header with no VELREF keyword is a radio velocity in AST and an optical velocity in WCSLIB.
+AST wrote such headers for radio velocities before it included VELREF in them.
+
 Most of the 23 headers that cannot be read by WCSLIB use codes that are not in the Standard but that AST supports: TPN, TNX, ZPX, ATF, axes of azimuth and elevation, and the spectral codes of a draft of FITS-WCS paper III.
 The values that AST gives for four of those draft codes were compared with those of WCSLIB for the equivalent codes in the Standard, and agree to within 4E-11.
 
 ### Not deliberate
 
-- The inverse of a SIP distortion is approximate.
-  AST replaces the inverse polynomial in the header with its own fit, which is wrong by up to 0.018 pixels in the two headers that differ (`sip` and `sip2`).
-  Positions on the sky agree.
-  Setting the SipReplace attribute to zero avoids it.
-  See `2026-12-01-sip-replacement-inverse.md`.
 - CUNIT is still ignored on celestial axes that use look-up tables (the `-TAB` algorithm).
-- The AIPS keyword VELREF, which gives the standard of rest of a spectral axis, and whether a velocity follows the radio or the optical definition, is ignored.
-  WCSLIB can interpret it.
-  The comparison of coordinates does not show this.
-  See `2026-12-24-aips-velref-ignored.md`.
-- A fiducial point that is within 2 arcseconds of a native pole, but not at it, is treated as if it were at the pole.
+- An image with an SFL projection is not written if its fiducial point is the south pole of both coordinate systems and the native longitude of the celestial pole is exactly 180 degrees.
   See `2026-12-24-fiducial-point-at-native-pole.md`.
 
 ## Limits of the comparison
