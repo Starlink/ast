@@ -1,0 +1,1 @@
+astResample<X> no longer reports an error if the AST__CONSERVEFLUX flag is used with a small output region, such as 8 by 8 pixels, and the Mapping is linear or nearly so.

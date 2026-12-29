@@ -518,6 +518,13 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        Add the AST__LANCZOS scheme to astResample<X>, astRebin<X> and
 *        astRebinSeq<X>. Correct the description of AST__SINCSINC, which
 *        said that it could give the Lanczos kernel.
+*        astResample<X>: always look for a linear approximation if flux is
+*        to be conserved. This was not done for output regions of less than
+*        68 pixels (in two dimensions), so an error was reported for them
+*        even if the Mapping was linear.
+*        astRebinSeq<X>: when flux is to be conserved, divide the input
+*        region into sections no larger than "maxpix" before looking for a
+*        linear approximation, as is done otherwise.
 *class--
 */
 
@@ -10789,19 +10796,17 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
    user-supplied scale factor. */
    toobig = ( maxpix < mxdim );
 
-/* Indicate we do not yet have a linear fit. */
+/* Indicate we do not yet have a linear fit, and do not need one. */
    linear_fit = NULL;
-
-/* Initialise a flag indicating if we need to perform a linear fit. This
-   is always the case if flux conservation was requested. */
-   need_fit = ( flags & AST__CONSERVEFLUX );
+   need_fit = 0;
 
 /* If the output section is too small to be worth obtaining a linear
    fit, or if the accuracy tolerance is zero, we will not
    sub-divide. This means that the Mapping will be used to transform
    each pixel's coordinates and no linear approximation will be
-   used. */
+   used, unless it is needed in order to conserve flux. */
    if ( toosmall || ( tol == 0.0 ) ) {
+      need_fit = ( flags & AST__CONSERVEFLUX );
       divide = 0;
 
 /* Otherwise, if the largest input section dimension exceeds the
@@ -10812,8 +10817,7 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
    } else if ( toobig ) {
       divide = 1;
 
-/* If neither of the above apply, we need to do a fit regardless of
-   whether flux conservation was requested or not. Whether we divide or
+/* If neither of the above apply, we need to do a fit. Whether we divide or
    not will depend on whether the Mapping is linear or not. Assume for
    the moment that the Mapping is not linear and so we will divide. */
    } else {
@@ -10869,8 +10873,8 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
 
 /* If a linear fit was obtained, we will use it and therefore do not
    wish to sub-divide further. Otherwise, we sub-divide (unless the
-   section is too small or too big as determined earlier) in the hope
-   that this may result in a linear fit next time. */
+   section is too small) in the hope that this may result in a linear fit
+   next time. */
       if( linear_fit ) divide = 0;
    }
 
@@ -14993,6 +14997,7 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
    int divide;                   /* Sub-divide the output section? */
    int i;                        /* Loop count */
    int isLinear;                 /* Is the transformation linear? */
+   int need_fit;                 /* Do we need to perform a linear fit? */
    int npoint;                   /* Number of points for obtaining a fit */
    int nvertex;                  /* Number of vertices of output section */
    int result;                   /* Result value to return */
@@ -15047,16 +15052,17 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
    user-supplied scale factor. */
    toobig = ( maxpix < mxdim );
 
-/* Assume the Mapping is significantly non-linear before deciding
-   whether to sub-divide the output section. */
+/* Indicate we do not yet have a linear fit, and do not need one. */
    linear_fit = NULL;
+   need_fit = 0;
 
 /* If the output section is too small to be worth obtaining a linear
    fit, or if the accuracy tolerance is zero, we will not
    sub-divide. This means that the Mapping will be used to transform
    each pixel's coordinates and no linear approximation will be
-   used. */
+   used, unless it is needed in order to conserve flux. */
    if ( toosmall || ( tol == 0.0 ) ) {
+      need_fit = ( flags & AST__CONSERVEFLUX );
       divide = 0;
 
 /* Otherwise, if the largest output section dimension exceeds the
@@ -15067,12 +15073,19 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
    } else if ( toobig ) {
       divide = 1;
 
-/* If neither of the above apply, then attempt to fit a linear
-   approximation to the Mapping's inverse transformation over the
-   range of coordinates covered by the output section. We need to
-   temporarily copy the integer bounds into floating point arrays to
-   use astLinearApprox. */
+/* If neither of the above apply, we need to do a fit. Whether we divide or
+   not will depend on whether the Mapping is linear or not. Assume for
+   the moment that the Mapping is not linear and so we will divide. */
    } else {
+      need_fit = 1;
+      divide = 1;
+   }
+
+/* If required, attempt to fit a linear approximation to the Mapping's
+   inverse transformation over the range of coordinates covered by the
+   output section. We need to temporarily copy the integer bounds into
+   floating point arrays to use astLinearApprox. */
+   if( need_fit ) {
 
 /* Allocate memory for floating point bounds and for the coefficient array */
       flbnd = astMalloc( sizeof( double )*(size_t) ndim_out );
@@ -15119,9 +15132,10 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
       fubnd = astFree( fubnd );
 
 /* If a linear fit was obtained, we will use it and therefore do not
-   wish to sub-divide further. Otherwise, we sub-divide in the hope
-   that this may result in a linear fit next time. */
-      divide = !linear_fit;
+   wish to sub-divide further. Otherwise, we sub-divide (unless the
+   section is too small) in the hope that this may result in a linear fit
+   next time. */
+      if( linear_fit ) divide = 0;
    }
 
 /* If no sub-division is required, perform resampling (in a

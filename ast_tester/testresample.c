@@ -801,6 +801,118 @@ static void test11( int *status ) {
    }
 }
 
+/* ------------------------------------------------------------------ */
+/* Test 12: Flux conservation with a linear Mapping and output regions */
+/*          of any size                                               */
+/* ------------------------------------------------------------------ */
+static void test12( int *status ) {
+   double in[ 40*40 ], out[ 20*20 ];
+   const int lbnd[ 2 ] = { 1, 1 };
+   const int ubnd_in[ 2 ] = { 40, 40 };
+   AstMapping *map;
+   int i, n;
+
+   if( *status != 0 ) return;
+
+   for( i = 0; i < 40*40; i++ ) in[ i ] = 1.0;
+
+/* Each output pixel covers four input pixels, all of them within the
+   input array. */
+   map = (AstMapping *) astZoomMap( 2, 0.5, " " );
+   for( n = 1; n <= 20; n++ ) {
+      int ubnd[ 2 ];
+      ubnd[ 0 ] = n;
+      ubnd[ 1 ] = n;
+      (void) astResampleD( map, 2, lbnd, ubnd_in, in, NULL, AST__NEAREST,
+                           NULL, NULL, AST__CONSERVEFLUX, 0.1, 100,
+                           AST__BAD, 2, lbnd, ubnd, lbnd, ubnd, out, NULL );
+      if( !astOK ) {
+         char buf[ 128 ];
+         snprintf( buf, sizeof( buf ), "Test 12: AST error for an output "
+                   "region of %d by %d pixels", n, n );
+         fail( buf );
+         astClearStatus;
+         continue;
+      }
+      for( i = 0; i < n*n; i++ ) {
+         if( !( fabs( out[ i ] - 4.0 ) <= 1.0E-10 ) ) {
+            char buf[ 128 ];
+            snprintf( buf, sizeof( buf ), "Test 12: %d by %d pixels: pixel "
+                      "%d is %.15g, not 4", n, n, i, out[ i ] );
+            fail( buf );
+            break;
+         }
+      }
+   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Test 13: Small irregularities are found if "maxpix" is small, with  */
+/*          and without flux conservation                             */
+/* ------------------------------------------------------------------ */
+#define T13_N 1024
+static void test13( int *status ) {
+   double lut[ T13_N ], in[ T13_N ], out[ T13_N ], weights[ T13_N ];
+   const int lbnd[ 1 ] = { 1 };
+   const int ubnd[ 1 ] = { T13_N };
+   AstMapping *map;
+   int64_t nused;
+   int conserve, i, rebin;
+
+   if( *status != 0 ) return;
+
+/* The Mapping is linear, except that it is wrong by 5 pixels around pixel
+   600. The linear approximation to the whole range does not notice. */
+   for( i = 0; i < T13_N; i++ ) {
+      lut[ i ] = i + 1.0 + ( ( i >= 595 && i < 605 ) ? 5.0 : 0.0 );
+      in[ i ] = 1.0;
+   }
+   map = (AstMapping *) astLutMap( T13_N, lut, 1.0, 1.0, " " );
+
+   for( rebin = 0; rebin < 2; rebin++ ) {
+/* astResample uses the inverse transformation and astRebinSeq the forward one,
+   but only the forward transformation of the LutMap is defined. */
+      astInvert( map );
+      for( conserve = 0; conserve < 2; conserve++ ) {
+         int flags = conserve ? AST__CONSERVEFLUX : 0;
+         int ok;
+         if( rebin ) {
+            astRebinSeqD( map, 0.0, 1, lbnd, ubnd, in, NULL, AST__NEAREST,
+                          NULL, flags | AST__REBININIT | AST__REBINEND, 0.1,
+                          16, AST__BAD, 1, lbnd, ubnd, lbnd, ubnd, out, NULL,
+                          weights, &nused );
+         } else {
+            for( i = 0; i < T13_N; i++ ) in[ i ] = i + 1.0;
+            (void) astResampleD( map, 1, lbnd, ubnd, in, NULL, AST__NEAREST,
+                                 NULL, NULL, flags, 0.1, 16, AST__BAD, 1,
+                                 lbnd, ubnd, lbnd, ubnd, out, NULL );
+            for( i = 0; i < T13_N; i++ ) in[ i ] = 1.0;
+         }
+
+/* No input pixel is binned at output pixel 598 if the irregularity is found.
+   astResample cannot conserve flux around the irregularity, and reports an
+   error. */
+         if( rebin ) {
+            ok = ( astOK && out[ 597 ] != 1.0 );
+         } else if( conserve ) {
+            ok = ( astStatus == AST__CNFLX );
+            astClearStatus;
+         } else {
+            ok = ( astOK && out[ 599 ] == 605.0 );
+         }
+         if( !ok ) {
+            char buf[ 128 ];
+            snprintf( buf, sizeof( buf ), "Test 13: %s, %s flux conservation:"
+                      " the irregularity was not found",
+                      rebin ? "astRebinSeqD" : "astResampleD",
+                      conserve ? "with" : "without" );
+            fail( buf );
+         }
+         if( !astOK ) astClearStatus;
+      }
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -819,6 +931,8 @@ int main( void ) {
    test9( status );
    test10( status );
    test11( status );
+   test12( status );
+   test13( status );
 
    astEnd;
 
