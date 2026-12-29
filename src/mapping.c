@@ -514,6 +514,10 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        the same variables. Use constants for pi and pi/2 in the interpolation
 *        kernels. They were calculated on first use without a lock, so another
 *        thread could use them before they were set.
+*     29-DEC-2026 (TIMJ):
+*        Add the AST__LANCZOS scheme to astResample<X>, astRebin<X> and
+*        astRebinSeq<X>. Correct the description of AST__SINCSINC, which
+*        said that it could give the Lanczos kernel.
 *class--
 */
 
@@ -836,6 +840,7 @@ static void Dump( AstObject *, AstChannel *, int * );
 static void Gauss( double, const double [], int, double *, int * );
 static void GlobalBounds( MapData *, double *, double *, double [], double [], int * );
 static void Invert( AstMapping *, int * );
+static void Lanczos( double, const double [], int, double *, int * );
 static void MapBox( AstMapping *, const double [], const double [], int, int, double *, double *, double [], double [], int * );
 static void RateFun( AstMapping *, double *, int, int, int, double *, double *, int * );
 static void RebinSection( AstMapping *, const double *, int, const AstDim *, const AstDim *, const void *, const void *, double, DataType, int, const double *, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, AstDim, void *, void *, double *, int64_t *, int * );
@@ -6533,6 +6538,72 @@ static double J1Bessel( double x, int *status ) {
 
 }
 
+static void Lanczos( double offset, const double params[], int flags,
+                     double *value, int *status ) {
+/*
+*  Name:
+*     Lanczos
+
+*  Purpose:
+*     1-dimensional Lanczos interpolation kernel.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "mapping.h"
+*     void Lanczos( double offset, const double params[], int flags,
+*                   double *value, int *status )
+
+*  Class Membership:
+*     Mapping member function.
+
+*  Description:
+*     This function calculates the value of a 1-dimensional sub-pixel
+*     interpolation kernel. The function used is sinc(pi*x)*sinc(pi*x/a),
+*     for offsets smaller than "a", and zero beyond. Here,
+*     sinc(z)=sin(z)/z.
+
+*  Parameters:
+*     offset
+*        The offset of a pixel from the interpolation point, measured
+*        in pixels.
+*     params
+*        The first element of this array should give the reciprocal of the
+*        order, "a", of the kernel.
+*     flags
+*        Not used.
+*     value
+*        Pointer to a double to receive the calculated kernel value.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Notes:
+*     - This function does not perform error checking and does not
+*     generate errors.
+*/
+
+/* Local Variables: */
+   double offset_a;              /* Offset as a fraction of the order */
+
+/* Remove the sign of the offset and find it as a fraction of the order. */
+   offset = fabs( offset );
+   offset_a = offset * params[ 0 ];
+
+/* If the sinc(pi*x/a) term has not reached zero, calculate the
+   result. */
+   if ( offset_a < 1.0 ) {
+      offset *= AST__DPI;
+      offset_a *= AST__DPI;
+      *value = ( ( offset != 0.0 ) ? ( sin( offset ) / offset ) : 1.0 ) *
+               ( ( offset_a != 0.0 ) ? ( sin( offset_a ) / offset_a ) : 1.0 );
+
+/* Otherwise, the result is zero. */
+   } else {
+      *value = 0.0;
+   }
+}
+
 static int LinearApprox( AstMapping *this, const double *lbnd,
                          const double *ubnd, double tol, double *fit, int *status ) {
 /*
@@ -10003,6 +10074,7 @@ f     FSPREAD and PARAMS arguments:
 *     - AST__SINCCOS
 *     - AST__SINCGAUSS
 *     - AST__SOMBCOS
+*     - AST__LANCZOS
 *
 *     In addition, the following schemes can be used with
 f     AST_REBIN<X> but not with AST_RESAMPLE<X>:
@@ -11561,6 +11633,7 @@ static void RebinSection( AstMapping *this, const double *linear_fit,
          case AST__SINCSINC:
          case AST__SOMB:
          case AST__SOMBCOS:
+         case AST__LANCZOS:
 
 /* Obtain a pointer to the appropriate 1-d kernel function (either
    internal or user-defined) and set up any parameters it may
@@ -11697,6 +11770,28 @@ static void RebinSection( AstMapping *this, const double *linear_fit,
 /* Store the required value of "k" in a local parameter array and pass
    this array to the kernel function. */
                   lpar[ 0 ] = 0.5 / MaxD( 1.0, params[ 1 ], status );
+                  par = lpar;
+
+/* Obtain the number of neighbouring pixels to use. If this is zero or
+   less, the number will be calculated automatically below. */
+                  neighb = (int) floor( params[ 0 ] + 0.5 );
+                  if ( neighb <= 0 ) neighb = INT_MAX;
+
+/* Calculate the maximum number of neighbouring pixels required by the
+   width of the kernel, and use this value if preferable. */
+                  neighb = MinI( neighb,
+                                 (int) ceil( MaxD( 1.0, params[ 1 ], status ) ), status );
+                  break;
+
+/* sinc(pi*x)*sinc(pi*x/a) */
+/* ----------------------- */
+/* Assign the kernel function. */
+               case AST__LANCZOS:
+                  kernel = Lanczos;
+
+/* Store the reciprocal of the order, "a", in a local parameter array and
+   pass this array to the kernel function. */
+                  lpar[ 0 ] = 1.0 / MaxD( 1.0, params[ 1 ], status );
                   par = lpar;
 
 /* Obtain the number of neighbouring pixels to use. If this is zero or
@@ -14089,18 +14184,20 @@ f     improves performance and may reduce ringing (if PARAMS(1) is set to
 *     convince yourself not to use it!
 *     - AST__SINCSINC: This scheme uses an improved kernel, of the form
 *     sinc(pi*x).sinc(k*pi*x), with k a constant, out to the point where
-*     sinc(k*pi*x) goes to zero, and zero beyond. The second sinc() factor
+*     k*x is 0.5, and zero beyond. The second sinc() factor
 *     provides an "envelope" which gradually rolls off the normal sinc(pi*x)
-*     kernel at large offsets. The width of this envelope is specified by
-*     giving the number of pixels offset at which it goes to zero by means
+*     kernel at large offsets, to 2/pi of its central value at the
+*     point where the kernel is truncated. The width of this envelope is
+*     specified by giving the number of pixels offset at that point by means
 c     of the "params[1]" value, which should be at least 1.0 (in addition,
 c     setting "params[0]" to zero will select the number of contributing
 f     of the PARAMS(2) value, which should be at least 1.0 (in addition,
 f     setting PARAMS(1) to zero will select the number of contributing
 *     pixels so as to utilise the full width of the kernel, out to where it
-c     reaches zero). The case given by "params[0]=2, params[1]=2" is typically
-f     reaches zero). The case given by PARAMS(1)=2, PARAMS(2)=2 is typically
-*     a good choice and is sometimes known as the Lanczos kernel. This is a
+c     is truncated). The case given by "params[0]=2, params[1]=2" is typically
+f     is truncated). The case given by PARAMS(1)=2, PARAMS(2)=2 is typically
+*     a good choice. This is not the Lanczos kernel, for which see
+*     AST__LANCZOS, because its envelope is twice as wide. This is a
 *     valuable general-purpose interpolation scheme, intermediate in its
 *     visual effect on images between the AST__NEAREST and AST__LINEAR
 *     schemes. Although the kernel is slightly oscillatory, ringing is
@@ -14142,6 +14239,17 @@ f     envelope function, given by PARAMS(2), to the point spread function
 *     somb(pi*x).cos(k*pi*x), with k a constant, out to the point where
 *     cos(k*pi*x) goes to zero, and zero beyond. It is similar to the
 *     AST__SINCCOS kernel, and has the same parameter usage.
+*     - AST__LANCZOS: This scheme uses the Lanczos kernel, which has the form
+*     sinc(pi*x).sinc(pi*x/a) out to an offset of "a" pixels, where the
+*     second sinc() factor first goes to zero, and is zero beyond. Both the
+*     kernel and its gradient are zero at that point if "a" is an
+*     integer. The order of the kernel, "a", is specified by means
+c     of the "params[1]" value, which should be at least 1.0 (in addition,
+c     setting "params[0]" to zero will select the number of contributing
+f     of the PARAMS(2) value, which should be at least 1.0 (in addition,
+f     setting PARAMS(1) to zero will select the number of contributing
+*     pixels so as to utilise the full width of the kernel). An order of 3
+*     is a common choice for well sampled images.
 *
 *     In addition, the following schemes are provided which are not based
 *     on a 1-dimensional kernel:
@@ -15784,6 +15892,7 @@ static AstDim ResampleSection( AstMapping *this, const double *linear_fit,
          case AST__SINCSINC:
          case AST__SOMB:
          case AST__SOMBCOS:
+         case AST__LANCZOS:
          case AST__UKERN1:       /* User-supplied 1-d kernel function */
 
 /* Obtain a pointer to the appropriate 1-d kernel function (either
@@ -15921,6 +16030,28 @@ static AstDim ResampleSection( AstMapping *this, const double *linear_fit,
 /* Store the required value of "k" in a local parameter array and pass
    this array to the kernel function. */
                   lpar[ 0 ] = 0.5 / MaxD( 1.0, params[ 1 ], status );
+                  par = lpar;
+
+/* Obtain the number of neighbouring pixels to use. If this is zero or
+   less, the number will be calculated automatically below. */
+                  neighb = (int) floor( params[ 0 ] + 0.5 );
+                  if ( neighb <= 0 ) neighb = INT_MAX;
+
+/* Calculate the maximum number of neighbouring pixels required by the
+   width of the kernel, and use this value if preferable. */
+                  neighb = MinI( neighb,
+                                 (int) ceil( MaxD( 1.0, params[ 1 ], status ) ), status );
+                  break;
+
+/* sinc(pi*x)*sinc(pi*x/a) interpolation. */
+/* -------------------------------------- */
+/* Assign the kernel function. */
+               case AST__LANCZOS:
+                  kernel = Lanczos;
+
+/* Store the reciprocal of the order, "a", in a local parameter array and
+   pass this array to the kernel function. */
+                  lpar[ 0 ] = 1.0 / MaxD( 1.0, params[ 1 ], status );
                   par = lpar;
 
 /* Obtain the number of neighbouring pixels to use. If this is zero or
@@ -16838,8 +16969,9 @@ static void SincSinc( double offset, const double params[], int flags,
 *  Description:
 *     This function calculates the value of a 1-dimensional sub-pixel
 *     interpolation kernel. The function used is sinc(pi*x)*sinc(k*pi*x),
-*     out to the point where sinc(k*pi*x)=0, and zero beyond. Here,
-*     sinc(z)=sin(z)/z.
+*     out to the point where k*x=0.5, and zero beyond. Here,
+*     sinc(z)=sin(z)/z. Note that sinc(k*pi*x) is 2/pi at that point, not
+*     zero, so this is not the Lanczos kernel.
 
 *  Parameters:
 *     offset
@@ -16869,8 +17001,7 @@ static void SincSinc( double offset, const double params[], int flags,
 /* Find the offset scaled by the "k" factor. */
    offset_k = offset * params[ 0 ];
 
-/* If the sinc(k*pi*x) term has not reached zero, calculate the
-   result. */
+/* If the kernel is not truncated at this offset, calculate the result. */
    if ( offset_k < AST__DPIBY2 ) {
       *value = ( ( offset != 0.0 ) ? ( sin( offset ) / offset ) : 1.0 ) *
                ( ( offset_k != 0.0 ) ? ( sin( offset_k ) / offset_k ) : 1.0 );

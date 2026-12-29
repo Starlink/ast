@@ -211,7 +211,8 @@ static void use_channels( Results *results ) {
    constants. */
 static void use_kernels( Results *results ) {
    const int kernels[] = { AST__SINC, AST__SINCCOS, AST__SINCGAUSS,
-                           AST__SINCSINC, AST__SOMB, AST__SOMBCOS };
+                           AST__SINCSINC, AST__SOMB, AST__SOMBCOS,
+                           AST__LANCZOS };
    const int lbnd[] = { 1 };
    const int ubnd[] = { NPIX };
    const double params[] = { 2.0, 2.0 };

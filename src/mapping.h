@@ -191,6 +191,8 @@
 *           Block averaging interpolation.
 *        AST__GAUSS
 *           Use exp(-k*x*x) spreading.
+*        AST__LANCZOS
+*           Use sinc(pi*x)*sinc(pi*x/a) interpolation.
 *        AST__LINEAR
 *           Simple linear interpolation.
 *        AST__NEAREST
@@ -398,6 +400,7 @@
 #define AST__GAUSS (11)          /* exp(-k*x*x) spreading */
 #define AST__SOMB (12)           /* somp(pi*x) interpolation */
 #define AST__SOMBCOS (13)        /* somp(pi*x)*cos(k*pi*x) interpolation */
+#define AST__LANCZOS (14)        /* sinc(pi*x)*sinc(pi*x/a) interpolation */
 
 /* 64 bit types */
 #if HAVE_INT64_T && HAVE_UINT64_T

@@ -209,6 +209,7 @@ static const char *spread_name( int spread ) {
    if( spread == AST__LINEAR ) return "LINEAR";
    if( spread == AST__SINCSINC ) return "SINCSINC";
    if( spread == AST__SINCCOS ) return "SINCCOS";
+   if( spread == AST__LANCZOS ) return "LANCZOS";
    if( spread == AST__SINCGAUSS ) return "SINCGAUSS";
    return "UNKNOWN";
 }
@@ -226,9 +227,9 @@ static const char *spread_name( int spread ) {
  * --------------------------------------------------------------- */
 
 static void tester( TestFunc testfun, int *status ) {
-   static const int spreads[6] = {
+   static const int spreads[7] = {
       AST__SINC, AST__NEAREST, AST__LINEAR,
-      AST__SINCSINC, AST__SINCCOS, AST__SINCGAUSS
+      AST__SINCSINC, AST__SINCCOS, AST__SINCGAUSS, AST__LANCZOS
    };
    static const DataType types[3] = { TYPE_DOUBLE, TYPE_FLOAT, TYPE_INT };
 
@@ -273,7 +274,7 @@ static void tester( TestFunc testfun, int *status ) {
       if( !astOK ) { *status = 1; goto done; }
 
       /* Loop over spread functions. */
-      for( j = 0; j < 6; j++ ) {
+      for( j = 0; j < 7; j++ ) {
          int spread = spreads[j];
 
          /* Phase 0: setup (may change mapping depending on spread). */

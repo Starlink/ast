@@ -4,7 +4,7 @@
  *  These functions had zero test coverage. The tests exercise
  *  astResampleD, astResampleF, astResampleI across multiple
  *  interpolation schemes (NEAREST, LINEAR, SINC, SINCSINC, SINCCOS,
- *  SINCGAUSS, GAUSS, SOMB, SOMBCOS, BLOCKAVE), plus bad-pixel
+ *  SINCGAUSS, GAUSS, SOMB, SOMBCOS, BLOCKAVE, LANCZOS), plus bad-pixel
  *  handling, variance propagation, the AST__NOBAD flag, and
  *  astQuadApprox.
  *
@@ -14,6 +14,7 @@
  *  - Half-pixel shift + LINEAR on linear data: exact (bilinear interp
  *    reproduces linear functions exactly).
  *  - Constant input + any kernel: weighted average of constant == constant.
+ *  - Single non-zero pixel + LANCZOS: the definition of the kernel.
  *  - QuadApprox: recover known polynomial coefficients.
  *
  *  Inspired by testhuge.c (which tests astResample8F on huge arrays);
@@ -44,6 +45,7 @@ static const char *interp_name( int interp ) {
       case AST__GAUSS:    return "GAUSS";
       case AST__SOMB:     return "SOMB";
       case AST__SOMBCOS:  return "SOMBCOS";
+      case AST__LANCZOS:  return "LANCZOS";
       case AST__BLOCKAVE: return "BLOCKAVE";
       default:            return "UNKNOWN";
    }
@@ -56,7 +58,8 @@ static const char *interp_name( int interp ) {
 /* ------------------------------------------------------------------ */
 static void test1( int *status ) {
    int interps[] = { AST__NEAREST, AST__LINEAR, AST__SINC, AST__SINCSINC,
-                     AST__SINCCOS, AST__SINCGAUSS, AST__SOMBCOS };
+                     AST__SINCCOS, AST__SINCGAUSS, AST__SOMBCOS,
+                     AST__LANCZOS };
    int ninterps = (int)( sizeof(interps) / sizeof(interps[0]) );
    double in[30], out[30];
    double params[2];
@@ -273,7 +276,7 @@ static void test3( int *status ) {
 static void test4( int *status ) {
    int interps[] = { AST__SINC, AST__SINCSINC, AST__SINCCOS,
                      AST__SINCGAUSS, AST__GAUSS, AST__SOMB,
-                     AST__SOMBCOS, AST__BLOCKAVE };
+                     AST__SOMBCOS, AST__BLOCKAVE, AST__LANCZOS };
    int ninterps = (int)( sizeof(interps) / sizeof(interps[0]) );
    int nx = 20, ny = 20;
    double in[20*20], out[16*16];
@@ -729,6 +732,75 @@ static void test10( int *status ) {
 /* ------------------------------------------------------------------ */
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Test 11: AST__LANCZOS against the definition of the kernel, using   */
+/*          the response to a single non-zero pixel, for astResample   */
+/*          and astRebin                                               */
+/* ------------------------------------------------------------------ */
+static double lanczos( double x, double a ) {
+   double p = 3.14159265358979323846*x;
+   if( fabs( x ) >= a ) return 0.0;
+   return ( x == 0.0 ) ? 1.0 : a*sin( p )*sin( p/a )/( p*p );
+}
+
+static void test11( int *status ) {
+   const double shifts[] = { 0.5, 0.25, -0.3, 0.0 };
+   const double orders[] = { 1.0, 2.0, 2.5, 3.0, 4.0, 5.0 };
+   double in[ 41 ], out[ 41 ];
+   int lbnd[ 1 ] = { 1 }, ubnd[ 1 ] = { 41 };
+   size_t i, j;
+   int k, rebin;
+
+   if( *status != 0 ) return;
+
+   memset( in, 0, sizeof( in ) );
+   in[ 20 ] = 1.0;
+
+   for( rebin = 0; rebin < 2; rebin++ ) {
+      for( i = 0; i < sizeof( shifts )/sizeof( shifts[ 0 ] ); i++ ) {
+         AstMapping *map = (AstMapping *) astShiftMap( 1, shifts + i, " " );
+         for( j = 0; j < sizeof( orders )/sizeof( orders[ 0 ] ); j++ ) {
+            double a = orders[ j ];
+            double params[ 2 ] = { 0.0, a };
+            double sum = 0.0;
+
+            memset( out, 0, sizeof( out ) );
+            if( rebin ) {
+               astRebinD( map, 0.0, 1, lbnd, ubnd, in, NULL, AST__LANCZOS,
+                          params, 0, 0.0, 100, AST__BAD, 1, lbnd, ubnd,
+                          lbnd, ubnd, out, NULL );
+            } else {
+               (void) astResampleD( map, 1, lbnd, ubnd, in, NULL,
+                                    AST__LANCZOS, NULL, params, 0, 0.0, 100,
+                                    AST__BAD, 1, lbnd, ubnd, lbnd, ubnd,
+                                    out, NULL );
+            }
+            if( !astOK ) {
+               fail( "Test 11: AST error with LANCZOS" );
+               astClearStatus;
+               return;
+            }
+
+/* The kernel is normalised to a sum of one over the pixels it covers.
+   Stay clear of the ends, where the input has no pixels to cover. */
+            for( k = -6; k <= 6; k++ ) sum += lanczos( k - shifts[ i ], a );
+            for( k = 10; k < 31; k++ ) {
+               double expect = lanczos( k - 20 - shifts[ i ], a )/sum;
+               if( !( fabs( out[ k ] - expect ) <= 1.0E-12 ) ) {
+                  char buf[ 128 ];
+                  snprintf( buf, sizeof( buf ), "Test 11: %s order %g shift "
+                            "%g pixel %d: got %.15g, expected %.15g",
+                            rebin ? "astRebinD" : "astResampleD", a,
+                            shifts[ i ], k, out[ k ], expect );
+                  fail( buf );
+                  return;
+               }
+            }
+         }
+      }
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -746,6 +818,7 @@ int main( void ) {
    test8( status );
    test9( status );
    test10( status );
+   test11( status );
 
    astEnd;
 
