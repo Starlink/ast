@@ -1,0 +1,1 @@
+astRead no longer writes beyond the end of a buffer when a Channel reads a line that it cannot interpret and that is 51 or 52 characters long.

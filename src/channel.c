@@ -152,6 +152,9 @@ f     - AST_WRITE: Write an Object to a Channel
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     29-DEC-2026 (TIMJ):
+*        GetNextData: Do not write the dots that show that a line has been
+*        shortened into the line itself, which may not have room for them.
 *class--
 */
 
@@ -1320,10 +1323,10 @@ static void GetNextData( AstChannel *this, int skip, char **name,
 /* If the input line didn't match any of the above and the "skip" flag
    is not set, then report an error. Truncate long lines for display. */
       } else if ( !skip ) {
-         if( len > 50 ) strcpy( line + 50, "..." );
          astError( AST__BADIN,
-                   "astRead(%s): Cannot interpret the input data: \"%s\".", status,
-                   astGetClass( this ), line );
+                   "astRead(%s): Cannot interpret the input data: \"%.50s%s\".",
+                   status, astGetClass( this ), line,
+                   ( len > 50 ) ? "..." : "" );
       }
 
 /* Free the memory holding the input data as text. */
