@@ -7,19 +7,19 @@ A [companion report](wcslib-validation-9.7.0.md) compares the coordinates that A
 ## Summary
 
 - Finding the position on the sky of every pixel of a detector takes 1.3 seconds instead of 3.9 for the Wide Field Instrument of the Roman Space Telescope, and 1.1 seconds instead of 6.4 for LSSTCam at the Rubin Observatory, with one thread of an Apple M1 Ultra.
-  On an AMD EPYC 7713P it takes 1.3 seconds instead of 5.4, and 1.6 instead of 13.
+  On an AMD EPYC 7713 it takes 1.3 seconds instead of 5.4, and 1.6 instead of 13.
   [Two real cameras](#two-real-cameras) gives the details.
-- The classes of Mapping that take most of the time for a modern camera are between 2 and 20 times faster for large numbers of points on an Apple M1 Ultra, between 3 and 37 times faster on an AMD EPYC 9555, and between 3 and 25 times faster on an older EPYC 7702P: PolyMap, ChebyMap, SplineMap, MatrixMap and SphMap.
+- The classes of Mapping that take most of the time for a modern camera are between 2 and 20 times faster for large numbers of points on an Apple M1 Ultra, between 3 and 37 times faster on an AMD EPYC 9555, between 3 and 31 times faster on an EPYC 7713, and between 3 and 25 times faster on an older EPYC 7702P: PolyMap, ChebyMap, SplineMap, MatrixMap and SphMap.
 - Whole transformations between the pixels of an image and the sky are faster too.
 
-  | Times faster | Direction | M1 Ultra | EPYC 9555 | EPYC 7702P |
-  | --- | --- | ---: | ---: | ---: |
-  | LSSTCam, at the Vera C. Rubin Observatory | To sky | 5.9 | 9.6 | 7.1 |
-  | | To pixels | 8.6 | 15.3 | 11.8 |
-  | SIP distortion, from the Spitzer Space Telescope and a mosaic camera | To sky | 2.6 to 3.1 | 3.0 to 3.5 | 2.6 to 3.1 |
-  | | To pixels | 2.7 to 2.9 | 3.3 to 3.4 | 3.2 to 3.3 |
-  | A plain projection, typically | To sky | 1.5 | 2.3 | 1.9 |
-  | | To pixels | 1.2 | 1.8 | 1.6 |
+  | Times faster | Direction | M1 Ultra | EPYC 9555 | EPYC 7713 | EPYC 7702P |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | LSSTCam, at the Vera C. Rubin Observatory | To sky | 5.9 | 9.6 | 7.8 | 7.1 |
+  | | To pixels | 8.6 | 15.3 | 13.6 | 11.8 |
+  | SIP distortion, from the Spitzer Space Telescope and a mosaic camera | To sky | 2.6 to 3.1 | 3.0 to 3.5 | 2.7 to 3.1 | 2.6 to 3.1 |
+  | | To pixels | 2.7 to 2.9 | 3.3 to 3.4 | 3.4 to 3.5 | 3.2 to 3.3 |
+  | A plain projection, typically | To sky | 1.5 | 2.3 | 2.0 | 1.9 |
+  | | To pixels | 1.2 | 1.8 | 1.8 | 1.6 |
 
 - No build option, special compiler or particular processor is needed.
 - There has been no loss of accuracy.
@@ -34,7 +34,7 @@ A [companion report](wcslib-validation-9.7.0.md) compares the coordinates that A
 
 `perf/compare_versions.py` builds two versions of AST in the same way, and runs the same benchmark programs with each.
 
-- The versions are AST 9.6.0 and the development version of 28 December 2026, which became 9.7.0.
+- The versions are AST 9.6.0 and the development versions of 28 and 29 December 2026, which became 9.7.0.
 - The computer is an Apple M1 Ultra, except where another is named.
   Both versions were built with Apple Clang 21 and the options of a normal release build (`-O3`).
 - The two versions were run alternately, five times each, because other programs were also using the computer.
@@ -55,7 +55,7 @@ These are the complete transformations between the pixels of one detector and th
 - **LSSTCam, the camera of the Vera C. Rubin Observatory**: an image from one of its 189 detectors, with 4072 x 4000 pixels, whose distortion is described by a polynomial and a cubic spline.
   The spline has to be inverted by iteration to go from the sky to pixels.
 
-| Every pixel of one detector | Direction | M1 Ultra, 9.6.0 | 9.7.0 | Times faster | EPYC 7713P, 9.6.0 | 9.7.0 | Times faster |
+| Every pixel of one detector | Direction | M1 Ultra, 9.6.0 | 9.7.0 | Times faster | EPYC 7713, 9.6.0 | 9.7.0 | Times faster |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Roman, 16.7 million pixels | To sky | 3.91 s | 1.27 s | 3.1 | 5.40 s | 1.34 s | 4.1 |
 | | To pixels | 3.91 s | 1.28 s | 3.1 | 5.38 s | 1.33 s | 4.1 |
@@ -63,7 +63,7 @@ These are the complete transformations between the pixels of one detector and th
 | | To pixels | 27.1 s | 3.17 s | 8.4 | 50.5 s | 3.58 s | 14.1 |
 
 These times are for one thread.
-The times for the EPYC 7713P are the medians of three runs, with GCC 11.5 on Linux.
+The times for the EPYC 7713 are the medians of three runs, with GCC 11.5 on Linux.
 Different threads can work on different images, or on parts of the same one, if each has its own copy of the FrameSet.
 `perf/compare_versions.py --only scale` repeats the measurements of AST on another computer.
 The figure, and the times given below it, are for the M1 Ultra, except where another processor is named.
@@ -73,7 +73,7 @@ The two rows of the figure have different vertical scales.
 
 - **The speed is the same for 16 thousand points as for 16 million.**
   It varies by less than 5 per cent in that range, for both versions.
-  On the EPYC 7713P this is true of the Roman image, but the LSSTCam image needs calls of 65 thousand points to reach full speed: calls of between 4 and 16 thousand take about 45 nanoseconds longer for each point to the sky, in both versions.
+  On the EPYC 7713 this is true of the Roman image, but the LSSTCam image needs calls of 65 thousand points to reach full speed: calls of between 4 and 16 thousand take about 45 nanoseconds longer for each point to the sky, in both versions.
   AST passes the points through a chain of Mappings in batches of 8192, so the intermediate values stay in the cache of the processor, however large the call.
   A program does not need to divide an image into pieces to make this efficient.
   The same is true of a PolyMap, SplineMap, SphMap or full MatrixMap used alone.
@@ -118,7 +118,7 @@ The iterative inverse of a ChebyMap is new, so it has no earlier time.
 
 ### Other processors
 
-The same comparison was made on two server processors.
+The same comparison was made on three server processors.
 The first is an AMD EPYC 9555, which has AVX-512, with GCC 11.5 on Linux.
 Nothing else was using the computer.
 
@@ -141,8 +141,27 @@ Nothing else was using the computer.
 The SphMap gains more than on the M1 Ultra because its loops use vectors of eight numbers on this processor, where those of the M1 Ultra hold two.
 The SplineMap gains more because the old code was slower here than on the M1 Ultra, but the new code is faster.
 
-The second server processor is an AMD EPYC 7702P, which is older and has AVX2 but not AVX-512.
+The second is an AMD EPYC 7713, which has AVX2 but not AVX-512.
 The compiler was the same.
+
+| Mapping, on an EPYC 7713 | Forward, 9.6.0 | 9.7.0 | Times faster | Inverse, 9.6.0 | 9.7.0 | Times faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PolyMap, 1 axis, degree 3 | 13.9 | 1.02 | 13.5 | 124 | 25.9 | 4.8 |
+| PolyMap, 2 axes, degree 1 | 20.9 | 1.40 | 14.9 | - | - | - |
+| PolyMap, 2 axes, degree 2 | 39.4 | 2.43 | 16.2 | 280 | 32.0 | 8.7 |
+| PolyMap, 2 axes, degree 5 | 136 | 7.39 | 18.5 | - | - | - |
+| PolyMap, 3 axes, degree 2 | 37.3 | 2.38 | 15.7 | 505 | 134 | 3.8 |
+| ChebyMap, 2 axes, degree 3 | 51.2 | 4.28 | 11.9 | - | 77.5 | - |
+| SplineMap, cubic, 30 x 30 coefficients, pixel order | 543 | 25.2 | 20.9 | 3700 | 120 | 30.8 |
+| SplineMap, the same, random order | 601 | 73.9 | 8.1 | 4220 | 248 | 16.9 |
+| MatrixMap, 2 x 2 | 6.41 | 1.31 | 4.8 | 6.22 | 1.32 | 4.7 |
+| MatrixMap, 3 x 3 | 11.2 | 2.65 | 4.2 | 11.2 | 2.57 | 4.2 |
+| SphMap | 54.1 | 10.5 | 5.2 | 49.3 | 7.58 | 6.5 |
+| RateMap of a PolyMap | 2620 | 1700 | 1.5 | - | - | - |
+| Pixels of one image to those of another with the same projection, if only one header has `LONPOLE` | 130 | 1.32 | 98.4 | 130 | 1.32 | 98.7 |
+
+The third is an AMD EPYC 7702P, which is older and also has only AVX2.
+The compiler was again the same.
 The times varied more on this computer, but the median of the five is little affected.
 
 | Mapping, on an EPYC 7702P | Forward, 9.6.0 | 9.7.0 | Times faster | Inverse, 9.6.0 | 9.7.0 | Times faster |
@@ -161,7 +180,7 @@ The times varied more on this computer, but the median of the five is little aff
 | RateMap of a PolyMap | 2830 | 2340 | 1.2 | - | - | - |
 | Pixels of one image to those of another with the same projection, if only one header has `LONPOLE` | 150 | 1.28 | 118 | 150 | 1.28 | 117 |
 
-AVX2 has vectors of four numbers, and the gains for the SphMap lie between those of the other two processors.
+AVX2 has vectors of four numbers, so on both of these processors the gains for the SphMap lie between those of the M1 Ultra and the EPYC 9555.
 
 The complete change since 9.6.0 was also measured with GCC 15 on Linux, in a virtual machine on the M1 Ultra.
 The pattern is the same, which shows that it does not depend on one compiler.
@@ -222,7 +241,7 @@ These are whole transformations from pixels to world coordinates and back, for a
 | Plain TAN projection, rotated (`tan-rotated`) | 58.8 | 41.4 | 1.5 | 119 | 100 | 1.2 |
 | Whole sky in HEALPix (`hpx-wholesky`) | 10.8 | 10.5 | 1.0 | 34.9 | 34.4 | 1.0 |
 
-The gains are larger on the two server processors.
+The gains are mostly larger on the three server processors.
 
 | Image, on an EPYC 9555 | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -236,6 +255,19 @@ The gains are larger on the two server processors.
 | Digitised Sky Survey plate (`dss`) | 96.8 | 57.7 | 1.7 | 232 | 192 | 1.2 |
 | Plain TAN projection, rotated (`tan-rotated`) | 72.5 | 31.8 | 2.3 | 91.9 | 51.2 | 1.8 |
 | Whole sky in HEALPix (`hpx-wholesky`) | 9.59 | 9.46 | 1.0 | 16.9 | 17.3 | 1.0 |
+
+| Image, on an EPYC 7713 | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LSSTCam, with a SplineMap (`lsst2`) | 832 | 106 | 7.8 | 3150 | 231 | 13.6 |
+| LSSTCam, with PolyMaps alone (`lsst`) | 273 | 76.5 | 3.6 | 905 | 144 | 6.3 |
+| Spitzer IRAC, SIP distortion (`sip`) | 195 | 72.4 | 2.7 | 349 | 99.2 | 3.5 |
+| Mosaic camera, SIP distortion (`sip-mosaic`) | 231 | 74.5 | 3.1 | 342 | 99.7 | 3.4 |
+| KPNO mosaic camera, TNX distortion (`tnx`) | 191 | 119 | 1.6 | 513 | 433 | 1.2 |
+| Mosaic camera, ZPX distortion (`zpx`) | 309 | 244 | 1.3 | 135 | 64.9 | 2.1 |
+| JCMT spectral cube (`a20070718_00010_02_cube`) | 154 | 91.1 | 1.7 | 180 | 120 | 1.5 |
+| Digitised Sky Survey plate (`dss`) | 184 | 119 | 1.6 | 513 | 422 | 1.2 |
+| Plain TAN projection, rotated (`tan-rotated`) | 135 | 69.0 | 2.0 | 160 | 92.0 | 1.8 |
+| Whole sky in HEALPix (`hpx-wholesky`) | 19.0 | 18.7 | 1.0 | 31.5 | 31.9 | 1.0 |
 
 | Image, on an EPYC 7702P | To world, 9.6.0 | 9.7.0 | Times faster | To pixels, 9.6.0 | 9.7.0 | Times faster |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -251,7 +283,7 @@ The gains are larger on the two server processors.
 | Whole sky in HEALPix (`hpx-wholesky`) | 20.0 | 19.8 | 1.0 | 38.7 | 38.5 | 1.0 |
 
 `perf/bench_frameset` timed all 177 of the headers and FrameSets that the test suite uses for this.
-The median gain is 1.34 from pixels to world coordinates and 1.14 in the other direction on the M1 Ultra, 2.2 and 1.8 on the EPYC 9555, and 1.8 and 1.6 on the EPYC 7702P.
+The median gain is 1.34 from pixels to world coordinates and 1.14 in the other direction on the M1 Ultra, 2.2 and 1.8 on the EPYC 9555, 1.9 and 1.7 on the EPYC 7713, and 1.8 and 1.6 on the EPYC 7702P.
 Most of these are simple images with a projection such as TAN, where the gain comes from the SphMap alone.
 
 The projections themselves (the WcsMap class) are as fast as they were in 9.6.0, to within a few per cent, with one exception.
@@ -284,7 +316,7 @@ Two thirds of that is in the projection code, which uses it to recognise angles 
   The worst is a small image with a ZPN projection, at 35 nanoseconds for each pixel instead of 25.
   The old SphMap skipped a bad position almost for nothing.
   The new one does the arithmetic for a whole block of 256 if any position in it is good.
-  On both EPYC processors the new arithmetic is quick enough to make up for this, and none of these images is slower.
+  On the EPYC processors the new arithmetic is quick enough to make up for this, and none of these images is slower.
 - **Making a Moc from a simple Region** takes up to about twice as long as before with the default `MinOrder`, or 1.5 times on the EPYC processors.
   The old method was quicker because it could miss cells.
   For example, a Circle of radius 0.2 degrees gave an empty Moc if `MaxOrder` was 8 or 10.
@@ -292,9 +324,10 @@ Two thirds of that is in the projection code, which uses it to recognise angles 
 - **`astMask`** takes 1 to 3 nanoseconds more for each pixel within the bounds of a Circle.
   It needs half as much memory for a large image, and it now treats pixels on the boundary as the `Closed` attribute says.
 - **A call for a single point** typically takes about 10 nanoseconds longer on macOS, out of 500, 15 to 30 on the EPYC 9555, out of 300 to 500, and 10 to 40 on the EPYC 7702P, out of 900 or more.
+  There was no clear difference on the EPYC 7713, where such a call takes 600 or more.
   This comes from a correction to the data that AST keeps for each thread, which used to leak.
-  The largest difference is for a conversion between ICRS and ecliptic coordinates, which takes 12 per cent longer on both EPYC processors.
-- **Reading a header** takes about 2 per cent longer, though not on the EPYC 7702P.
+  The largest difference is for a conversion between ICRS and ecliptic coordinates, which takes about 10 per cent longer on the EPYC processors.
+- **Reading a header** takes about 2 per cent longer, though not on the EPYC 7713 or 7702P.
   It takes 6 to 10 per cent longer if the celestial axes have units other than degrees or a CAR projection, and up to 16 per cent longer for a GLS projection, because AST now does more to interpret these correctly.
   A header with SIP distortions is read in less time than before.
 
@@ -715,14 +748,14 @@ Comparing a large call with small ones finds that at once, and needs no knowledg
 
 - The times are for particular computers, and other programs were running on the M1 Ultra.
   The ratios are more reliable than the times.
-- The total gain since 9.6.0 has been measured on ARM processors, and on two x86-64 processors made by AMD, one with AVX-512 and one with only AVX2.
+- The total gain since 9.6.0 has been measured on ARM processors, and on three x86-64 processors made by AMD, one with AVX-512 and two with only AVX2.
   It has not been measured on a processor made by Intel.
 - On the EPYC 9555 the time for a MatrixMap with a diagonal matrix is not repeatable.
   AST 9.6.0 nearly always took 0.92 nanoseconds for each point.
   The new version took between 0.64 and 0.92 in most runs, but between 2.4 and 3.7 in 4 runs out of 15, and in one of those the time changed part of the way through.
   The code for a diagonal matrix has not changed.
   It is a short loop with a branch for each value, which GCC does not turn into vector instructions, so the likely cause is how the processor predicts those branches, but this has not been proved.
-  This was not seen on the EPYC 7702P, where both versions took about 1.3 nanoseconds and did not differ by more than 6 per cent in any round.
+  This was not seen on the EPYC 7713 or 7702P, where both versions took about 1.3 nanoseconds and did not differ by more than 11 per cent in any round.
   The effect is small compared with the time for a projection, which is typically 30 nanoseconds or more.
 - The accuracy figures are for examples of each class with realistic coefficients.
   A polynomial whose terms cancel more strongly has larger errors, in both versions alike.

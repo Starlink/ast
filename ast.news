@@ -252,15 +252,15 @@ Performance
   - a SphMap is 4.4 times faster (10) from Cartesian to spherical coordinates,
     and 2.5 times (12) in the other direction.
 
-  The gains on an older EPYC 7702P, which has AVX2 but not AVX-512, are within
-  the same ranges.
+  The gains on an EPYC 7713 and an older EPYC 7702P, which have AVX2 but not
+  AVX-512, are within about the same ranges.
 
 - For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet
   describes a detector of LSSTCam, the camera of the Vera C. Rubin Observatory,
   with a SplineMap, about 3 times (3 to 3.5) if the header has a SIP
   distortion, and typically 1.2 to 1.5 times (1.8 to 2.3) for a plain
   projection. For the Wide Field Instrument of the Roman Space Telescope it is
-  3 times on the M1 Ultra, and 4 times on an AMD EPYC 7713P. On the M1 Ultra,
+  3 times on the M1 Ultra, and 4 times on an AMD EPYC 7713. On the M1 Ultra,
   images in which half or more of the pixels are outside the map can take up to
   1.4 times as long as before to transform to world coordinates.
 
@@ -278,10 +278,10 @@ Performance
   call.
 
 - The Mapping that astConvert finds between the pixels of two images with the
-  same projection is now linear, which makes it exact and more than a hundred
-  times faster, if only one of the images has the LONPOLE and LATPOLE keywords
-  (which Astropy writes in every header) or a projection parameter with its
-  default value.
+  same projection is now linear, which makes it exact and about a hundred times
+  faster, or more, if only one of the images has the LONPOLE and LATPOLE
+  keywords (which Astropy writes in every header) or a projection parameter
+  with its default value.
 
 - astAddRegion is faster for complicated Regions and for high values of
   MinOrder: a compound STC-S figure of five Circles and a Box at MaxOrder 12
