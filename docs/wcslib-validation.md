@@ -86,6 +86,7 @@ The size is the largest error that was found in the tests.
 | PVi_1 and PVi_2, which give the native coordinates of the fiducial point, were ignored unless PVi_0 was also set | 40 degrees | `2026-12-01-tan-zero-fiducial-latitude.md` |
 | Longitudes were wrong by 180 degrees if the fiducial point was the south pole of both coordinate systems | 180 degrees of longitude | `2026-12-24-fiducial-point-at-native-pole.md` |
 | The reference pixel of an image with a SIP distortion moved when its header was written | 5 pixels if the distortion has a constant term of that size, otherwise 0.01 | `2026-12-24-sip-reference-pixel.md` |
+| A SIP header was written with constant and linear terms, which the convention does not allow | Positions are right in software that uses such terms | `2026-12-24-sip-reference-pixel.md` |
 | The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic | `2026-12-01-sip-replacement-inverse.md` |
 | The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s | `2026-12-24-aips-velref-ignored.md` |
 | A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds | `2026-12-24-fiducial-point-at-native-pole.md` |

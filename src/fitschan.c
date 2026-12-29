@@ -1961,6 +1961,9 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        not add 180 degrees to the longitude of the native pole if the
 *        fiducial point is the native south pole and is at a celestial pole.
 *     28-DEC-2026 (TIMJ):
+*        - AnalysePoly: support a PolyMap that has coefficients for its inverse
+*        transformation, so that the constant and linear terms of its forward
+*        transformation are not written to a SIP header.
 *        - SIPMapping: find the inverse of a SIP distortion by iteration. It
 *        was fitted to the forward transformation, over a region that did not
 *        always include the image.
@@ -2672,6 +2675,7 @@ static const char *IsSpectral( const char *, char[5], char[5], int * );
 static double **AddColumns( int, int, double **, int, int, const int *, const double *, const double *, int * );
 static double *Cheb2Poly( double *, int, int, double, double, double, double, int * );
 static double *FitLine( AstMapping *, double *, double *, double *, double, double *, int * );
+static double *MatrixPolyInputs( int, const double *, const double [4], const double [2], int *, int * );
 static double *ReadCrval( AstFitsChan *, AstFrame *, char, const char *, const char *, int * );
 static double AxisError( AstFrame *, int, const char *, double, double, int * );
 static double ChooseEpoch( AstFitsChan *, FitsStore *, char, const char *, const char *, int * );
@@ -5327,6 +5331,8 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    AstPolyMap *pm1;
    double *coeffs_f;
    double *coeffs_f_new;
+   double *coeffs_i;
+   double *coeffs_i_new;
    double *pv;
    double *pw;
    double a;
@@ -5344,8 +5350,11 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    int d_ico;
    int ico;
    int inverted;
+   int iter;
    int ncoeff_f;
    int ncoeff_f_new;
+   int ncoeff_i;
+   int ncoeff_i_new;
    int nhigh;
    int ret;
 
@@ -5357,15 +5366,6 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
 
 /* Check the inherited status. */
    if( !astOK ) return ret;
-
-/* If the inverse Ttransformation of the supplied PolyMap is defined by a
-   fixed set of coefficients (rather than being an iterative inverse)
-   then we cannot analyse the PolyMap. It may be possible to analyse it
-   with more work but I've run out of time at the moment. It would
-   require a PolyMap method astMergeMatrix to be written. modelled on
-   astMergeShift but applying a MatrixMap to the PolyMap rather than a
-   ShiftMap. */
-   if( !astGetIterInverse( polymap ) ) return ret;
 
 /* Check that the supplied PolyMap has 2 inputs and 2 outputs. */
    if( astGetNin( polymap ) != 2 || astGetNout( polymap ) != 2 ){
@@ -5385,11 +5385,34 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
       inverted = 0;
    }
 
-/* Use the iteratove inverse transformation of the supplied PolyMap to
-   transform the origin in the output system into the input system. */
+/* See if the inverse transformation is found by iteration. If not, it is
+   defined by a second set of coefficients. The PolyMap cannot be analysed if
+   there are none. */
+   iter = astGetIterInverse( polymap );
+   astPolyCoeffs( polymap, 0, 0, NULL, &ncoeff_i );
+   if( !iter && ncoeff_i == 0 ) {
+      if( inverted ) astSetInvert( polymap, 1 );
+      return ret;
+   }
+
+/* Find the input position that is transformed to the origin of the output
+   system. This is the origin of the input system if there are no constant
+   terms. Otherwise, use the iterative inverse transformation. Any coefficients
+   for the inverse are not suitable, since they may be only an approximation. */
    xo = 0.0;
    yo = 0.0;
-   astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
+   astTran2( polymap, 1, &xo, &yo, 1, shift, shift + 1 );
+   if( shift[ 0 ] != 0.0 || shift[ 1 ] != 0.0 ) {
+      if( iter ) {
+         astTran2( polymap, 1, &xo, &yo, 0, shift, shift + 1 );
+      } else {
+         pm1 = astCopy( polymap );
+         astSet( pm1, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
+                 status );
+         astTran2( pm1, 1, &xo, &yo, 0, shift, shift + 1 );
+         pm1 = astAnnul( pm1 );
+      }
+   }
 
 /* The PolyMap cannot be analysed if its inverse is undefined at the origin
    of the output system. */
@@ -5403,8 +5426,8 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
    supplied PolyMap transforms the input position to (0,0). This means we
    are guaranteed that the returned PolyMap must transform (0,0) to (0,0) -
    i.e. have zero constant terms. Create the ShiftMap. */
-   shift[ 0 ] *= -1.0;
-   shift[ 1 ] *= -1.0;
+   shift[ 0 ] = 0.0 - shift[ 0 ];
+   shift[ 1 ] = 0.0 - shift[ 1 ];
    *map1 = (AstMapping *) astShiftMap( 2, shift, " ", status );
 
 /* We create an interim PolyMap "pm1" such that the supplied PolyMap is
@@ -5510,10 +5533,14 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
 /* See if the supplied PolyMap introduces any axis scaling or rotation.
    If not, we do not need to make any modifications to the existing
    PolyMap (pm1) and we can return a UnitMap as the third returned
-   Mapping. */
-      if( a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 ){
+   Mapping. The inverse coefficients in pm1 do not include any constant terms,
+   which may be needed. So if the inverse is defined by coefficients, pm1 can
+   only be used if there was no shift, in which case it is the same as the
+   supplied PolyMap apart from such terms. */
+      if( a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 &&
+          ( iter || ( shift[ 0 ] == 0.0 && shift[ 1 ] == 0.0 ) ) ){
          *map3 = (AstMapping *) astUnitMap( 2, " ", status );
-         *map2 = astClone( pm1 );
+         *map2 = astClone( iter ? pm1 : polymap );
 
 /* If PolyMap pm1 introduces axis scaling or rotation, we need to return
    a MatrixMap representing the scaling and rotation of the outputs, and
@@ -5644,19 +5671,39 @@ static int AnalysePoly( AstPolyMap *polymap, AstMapping **map1,
             }
          }
 
-/* Create the returned PolyMap. */
-         tmap = (AstMapping *) astPolyMap( 2, 2, ncoeff_f_new, coeffs_f_new,
-                                           0, NULL, " ", status );
+/* If the inverse of the supplied PolyMap is defined by coefficients, get those
+   for the inverse of the returned PolyMap. This is equivalent to the matrix,
+   then the inverse of the supplied PolyMap, and then the shift. */
+         ncoeff_i_new = 0;
+         coeffs_i_new = NULL;
+         if( !iter ) {
+            coeffs_i = astMalloc( ncoeff_i*4*sizeof( *coeffs_i ) );
+            if( coeffs_i ) {
+               astPolyCoeffs( polymap, 0, ncoeff_i*4, coeffs_i, &ncoeff_i );
+               coeffs_i_new = MatrixPolyInputs( ncoeff_i, coeffs_i, matrix,
+                                                shift, &ncoeff_i_new, status );
+            }
+            coeffs_i = astFree( coeffs_i );
+         }
+
+/* Create the returned PolyMap, unless there should be coefficients for its
+   inverse but they could not be found. */
+         if( iter || ncoeff_i_new > 0 ) {
+            tmap = (AstMapping *) astPolyMap( 2, 2, ncoeff_f_new, coeffs_f_new,
+                                              ncoeff_i_new, coeffs_i_new, " ",
+                                              status );
 
 /* Simplify it. This amalgamates coefficients that relate to the same set
    of input powers. */
-         *map2 = astSimplify( tmap );
-         tmap = astAnnul( tmap );
+            *map2 = astSimplify( tmap );
+            tmap = astAnnul( tmap );
+         }
+         coeffs_i_new = astFree( coeffs_i_new );
 
 /* If the linear terms are so large that the scaled coefficients of all the
    higher order terms are zero, the simplified Mapping is linear and is not
    a PolyMap. The supplied PolyMap cannot then be analysed. */
-         if( !astIsAPolyMap( *map2 ) ) {
+         if( !*map2 || !astIsAPolyMap( *map2 ) ) {
             if( *map2 ) *map2 = astAnnul( *map2 );
 
 /* Otherwise, copy other attribute values from the supplied PolyMap to the
@@ -26105,6 +26152,138 @@ static int MatchFront( const char *test, const char *temp, char *type,
 
 /* Return the answer. */
    return match;
+}
+
+static double *MatrixPolyInputs( int ncoeff, const double *coeffs,
+                                 const double matrix[4], const double shift[2],
+                                 int *ncoeff_new, int *status ){
+/*
+*  Name:
+*     MatrixPolyInputs
+
+*  Purpose:
+*     Include a preceding matrix and a following shift in a 2-dimensional
+*     polynomial transformation.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     double *MatrixPolyInputs( int ncoeff, const double *coeffs,
+*                               const double matrix[4], const double shift[2],
+*                               int *ncoeff_new, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the coefficients of a polynomial transformation
+*     that is equivalent to multiplying the two inputs by a matrix, applying
+*     the supplied polynomial transformation, and adding a constant to each of
+*     the two outputs. The new coefficients are found algebraically and so the
+*     two are equivalent for all inputs.
+
+*  Parameters:
+*     ncoeff
+*        The number of coefficients in the supplied transformation.
+*     coeffs
+*        The coefficients, in the form returned by astPolyCoeffs: groups of
+*        four values that hold the coefficient, the one-based index of the
+*        output, and the powers of the two inputs.
+*     matrix
+*        The matrix by which to multiply the inputs, stored by rows.
+*     shift
+*        The constant to add to each output.
+*     ncoeff_new
+*        Returned holding the number of coefficients in the new transformation.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A dynamically allocated array holding the new coefficients in the same
+*     form as "coeffs". It should be freed using astFree when no longer needed.
+*     NULL is returned if an error occurs, or if the sum of the two powers is
+*     more than 9 for any coefficient. The names of the keywords in a SIP header
+*     do not allow for larger powers.
+*/
+
+/* Local Constants: */
+#define MXPOW 9
+
+/* Local Variables: */
+   const double *pc;         /* Pointer to next supplied coefficient */
+   double *pr;               /* Pointer to next returned coefficient */
+   double *result;           /* Returned array */
+   double prod[ MXPOW + 1 ]; /* Coefs of a homogeneous polynomial */
+   double sum[ 2 ][ MXPOW + 1 ][ MXPOW + 1 ];  /* New coefficients */
+   const double *row;        /* Matrix row for the next factor */
+   int i;                    /* Power of first input */
+   int icoeff;               /* Index of supplied coefficient */
+   int ifac;                 /* Index of next factor */
+   int iout;                 /* Zero-based index of output */
+   int j;                    /* Power of second input */
+   int k;                    /* Power of first input in the product */
+   int npow;                 /* Sum of the two powers */
+
+/* Initialise. */
+   *ncoeff_new = 0;
+
+/* Check the global status. */
+   if( !astOK ) return NULL;
+
+/* The new coefficients are summed in an array that is indexed by the output,
+   and by the powers of the first and second inputs. Start with the shifts. */
+   memset( sum, 0, sizeof( sum ) );
+   sum[ 0 ][ 0 ][ 0 ] = shift[ 0 ];
+   sum[ 1 ][ 0 ][ 0 ] = shift[ 1 ];
+
+/* Loop round the supplied coefficients. */
+   for( icoeff = 0, pc = coeffs; icoeff < ncoeff; icoeff++, pc += 4 ) {
+      iout = (int) round( pc[ 1 ] ) - 1;
+      i = (int) round( pc[ 2 ] );
+      j = (int) round( pc[ 3 ] );
+      if( i > MXPOW || j > MXPOW || i + j > MXPOW ) return NULL;
+      npow = i + j;
+
+/* This term is the coefficient times "i" factors that are each the first row
+   of the matrix times the new inputs, and "j" factors that are each the second
+   row times the new inputs. All the terms of the product have powers that add
+   up to "npow". Multiply by one factor at a time. "prod[ k ]" is the
+   coefficient for power "k" of the first new input. */
+      prod[ 0 ] = pc[ 0 ];
+      for( ifac = 0; ifac < npow; ifac++ ) {
+         row = matrix + ( ifac < i ? 0 : 2 );
+         prod[ ifac + 1 ] = prod[ ifac ]*row[ 0 ];
+         for( k = ifac; k > 0; k-- ) {
+            prod[ k ] = prod[ k ]*row[ 1 ] + prod[ k - 1 ]*row[ 0 ];
+         }
+         prod[ 0 ] *= row[ 1 ];
+      }
+      for( k = 0; k <= npow; k++ ) sum[ iout ][ k ][ npow - k ] += prod[ k ];
+   }
+
+/* Return the non-zero coefficients. */
+   result = astMalloc( 8*( MXPOW + 1 )*( MXPOW + 1 )*sizeof( *result ) );
+   if( result ) {
+      pr = result;
+      for( iout = 0; iout < 2; iout++ ) {
+         for( i = 0; i <= MXPOW; i++ ) {
+            for( j = 0; j <= MXPOW - i; j++ ) {
+               if( sum[ iout ][ i ][ j ] != 0.0 ) {
+                  *(pr++) = sum[ iout ][ i ][ j ];
+                  *(pr++) = iout + 1;
+                  *(pr++) = i;
+                  *(pr++) = j;
+                  (*ncoeff_new)++;
+               }
+            }
+         }
+      }
+   }
+   return result;
+
+/* Undefine local constants. */
+#undef MXPOW
 }
 
 static void MarkCard( AstFitsChan *this, int *status ){

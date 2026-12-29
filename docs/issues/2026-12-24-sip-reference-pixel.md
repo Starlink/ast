@@ -48,3 +48,7 @@ Sky positions given by the new headers differ from the original ones by less tha
 
 A distortion that has no linear terms was not written at all, because its inverse could not be found at the reference point.
 It is now written, and `testfitssip` has cases for it.
+
+The constant and linear terms of a distortion are moved into `CRPIXi` and the CD matrix when a header is written, since the SIP convention does not allow them.
+This used to be done only if the inverse was found by iteration.
+`AnalysePoly` now also does it for a distortion that has an inverse polynomial, which it changes to match.

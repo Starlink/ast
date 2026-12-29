@@ -45,6 +45,8 @@
 *         inverse must be exact, and a header written by astWrite must have
 *         the original reference pixel, and AP and BP coefficients that are
 *         accurate over the whole image.
+*       - Constant and linear terms, which astWrite must move into CRPIX and the
+*         matrix, whether the inverse is a polynomial or is found by iteration.
 *       - Constant terms and polynomials with no linear terms, which must not
 *         change the positions when the header is written.
 *
@@ -315,11 +317,12 @@ static void check_forward( const char *test, AstMapping *map, const Sip *sip,
 }
 
 /* Check that the inverse of a Mapping from pixel to celestial coordinates
-   applies the AP and BP polynomials of a header. If "fwdtol" is not zero, the
-   forward transformation must also give the original sky positions for the
-   pixel positions that the polynomials give, to within that many pixels. */
+   applies the AP and BP polynomials of a header, to within "tol" pixels. If
+   "fwdtol" is not zero, the forward transformation must also give the original
+   sky positions for the pixel positions that the polynomials give, to within
+   that many pixels. */
 static void check_inverse( const char *test, AstMapping *map, const Sip *sip,
-                           double fwdtol ) {
+                           double tol, double fwdtol ) {
    double dist;
    double lat[ NPOS*NPOS ];
    double lon[ NPOS*NPOS ];
@@ -348,7 +351,7 @@ static void check_inverse( const char *test, AstMapping *map, const Sip *sip,
              hypot( xo[ i ] - x[ i ], yo[ i ] - y[ i ] );
       if( dist > maxdist ) maxdist = dist;
    }
-   if( maxdist > TOL ) {
+   if( maxdist > tol ) {
       fail( test, "pixel positions are wrong by up to %g pixels", maxdist );
    }
 
@@ -589,7 +592,7 @@ static void test_inverse( void ) {
          astSet( fc, "SipReplace=0" );
          fs = read_header( test, fc );
          if( fs ) {
-            check_inverse( test, (AstMapping *) fs, &sip, 0.0 );
+            check_inverse( test, (AstMapping *) fs, &sip, TOL, 0.0 );
             if( fwd ) {
                check_forward( test, (AstMapping *) fs, &sip, TOL, 0.0 );
             } else if( astGetI( fs, "TranForward" ) ) {
@@ -617,7 +620,7 @@ static void test_inverse( void ) {
       snprintf( test, sizeof( test ), "%s with a forward transformation found by "
                 "iteration", text );
       fs = read_header( test, header( &sip, NULL ) );
-      if( fs ) check_inverse( test, (AstMapping *) fs, &sip, ITERTOL );
+      if( fs ) check_inverse( test, (AstMapping *) fs, &sip, TOL, ITERTOL );
       check_status( test );
       astEnd;
    }
@@ -895,6 +898,61 @@ static void high_order( const Sip *sip, Sip *high ) {
    }
 }
 
+/* The constant and linear terms of A and B are not allowed in a SIP header, so
+   astWrite must move them into CRPIX and the matrix. If the header has its own
+   inverse, and it is used, AP and BP must change to match. The inverses here are
+   not close to the inverse of A and B, so that the test fails if the header has
+   anything other than an equivalent of the original polynomial. */
+static void test_linear( void ) {
+   static const Sip sips[] = {
+      { 5, { { A, 0, 0, 5.0 }, { A, 2, 0, 1.0E-4 }, { B, 0, 0, -3.0 },
+             { AP, 0, 0, -4.0 }, { BP, 1, 2, 2.0E-6 } } },
+      { 6, { { A, 1, 0, 1.0E-2 }, { A, 0, 1, -2.0E-2 }, { B, 1, 0, 3.0E-2 },
+             { B, 0, 2, 1.0E-4 }, { AP, 3, 1, 1.0E-8 }, { BP, 0, 2, -1.0E-4 } } },
+      { 8, { { A, 0, 0, 2.0 }, { A, 0, 1, 1.0E-2 }, { A, 1, 2, 1.0E-6 },
+             { B, 0, 1, -3.0E-2 }, { B, 1, 1, 1.0E-4 }, { AP, 1, 0, 1.0E-2 },
+             { AP, 2, 2, -1.0E-8 }, { BP, 1, 1, -2.0E-4 } } } };
+   static const char *const banned[] = { "A_0_0", "A_1_0", "A_0_1", "B_0_0",
+                                         "B_1_0", "B_0_1" };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char test[ 200 ];
+   int i;
+   int j;
+
+   for( i = 0; i < (int) ( sizeof( sips )/sizeof( *sips ) ); i++ ) {
+      const Sip *sip = sips + i;
+      astBegin;
+      describe( sip, test, sizeof( test ) - 30 );
+      strcat( test, ", written by astWrite" );
+      fc = header( sip, NULL );
+      astSet( fc, "SipReplace=0" );
+      fs = read_header( test, fc );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,SipOK=1,SipReplace=0,"
+                        "FitsDigits=17" );
+      put( fc, "NAXIS1  = %d", NPIX );
+      put( fc, "NAXIS2  = %d", NPIX );
+      if( fs && astWrite( fc, fs ) != 1 ) {
+         fail( test, "the header was not written" );
+      } else if( fs ) {
+         for( j = 0; j < (int) ( sizeof( banned )/sizeof( *banned ) ); j++ ) {
+            astClear( fc, "Card" );
+            if( astFindFits( fc, banned[ j ], NULL, 0 ) ) {
+               fail( test, "the header has an %s", banned[ j ] );
+            }
+         }
+         astClear( fc, "Card" );
+         fs = read_header( test, fc );
+         if( fs ) {
+            check_forward( test, (AstMapping *) fs, sip, MATTOL, 0.0 );
+            check_inverse( test, (AstMapping *) fs, sip, MATTOL, 0.0 );
+         }
+      }
+      check_status( test );
+      astEnd;
+   }
+}
+
 /* The keywords that give the orders of the polynomials, in other headers
    written by astWrite. */
 static void test_orders( void ) {
@@ -986,6 +1044,7 @@ int main( void ) {
    test_inverse();
    test_accuracy();
    test_written();
+   test_linear();
    test_orders();
 
    astEnd;
