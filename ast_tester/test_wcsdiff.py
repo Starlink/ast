@@ -66,6 +66,18 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(wcsdiff.classify(wcsdiff.Result("x"), set()), "AGREE")
         self.assertEqual(wcsdiff.classify(wcsdiff.Result("x", other_rel=1e-8), set()), "DIFF")
 
+    def test_csc_has_a_looser_sky_limit(self):
+        self.assertEqual(wcsdiff.sky_limit(["RA---CSC", "DEC--CSC"]), wcsdiff.CSC_ARCSEC)
+        self.assertEqual(wcsdiff.sky_limit(["FREQ", "GLON-CSC", "GLAT-CSC"]), wcsdiff.CSC_ARCSEC)
+        self.assertEqual(wcsdiff.sky_limit(["RA---TSC", "DEC--TSC"]), wcsdiff.SKY_ARCSEC)
+        self.assertEqual(wcsdiff.sky_limit(["FREQ", ""]), wcsdiff.SKY_ARCSEC)
+        r = wcsdiff.Result("x", sky_arcsec=0.01)
+        self.assertEqual(wcsdiff.classify(r, set()), "DIFF")
+        r.sky_limit = wcsdiff.CSC_ARCSEC
+        self.assertEqual(wcsdiff.classify(r, set()), "AGREE")
+        r.sky_arcsec = 0.05
+        self.assertEqual(wcsdiff.classify(r, set()), "DIFF")
+
     def test_error_text_keeps_informative_lines(self):
         exc = ValueError(
             "ERROR 5 in wcsset() at line 2868 of file cextern/wcslib/C/wcs.c:\n"

@@ -2,6 +2,7 @@
 
 Found by `ast_tester/wcsdiff.py` and the transform-oracle CI on 2026-12-01; the
 cause was pinned down on 2026-12-02 by emulating both libraries' arithmetic.
+Fixed on 2026-12-28: see [Resolution](#resolution).
 
 ## Symptom
 
@@ -112,3 +113,25 @@ the 1e-8 rad level; splice regenerated sections in rather than regenerating
 the oracle wholesale.  The multiply-add contraction sensitivity lives in the
 float polynomial and will remain, as it does in wcslib, so the
 `golden-inv-rows 19` override probably stays.
+
+## Resolution
+
+Fixed on 2026-12-28 by porting `cscs2x` and `cscx2s` of WCSLIB 8.10 into
+`astCSCfwd` and `astCSCrev`, with the polynomials in single precision and
+everything else in double precision.
+
+The error was larger than the sweep headers show.  Near the centre of a polar
+face the latitude is the arcsine of a value close to one, so it lost most of its
+digits: the old code was up to 3 arcsec from WCSLIB there.  It was within 0.03
+arcsec at latitudes below 75 degrees, and within 0.08 arcsec everywhere in the
+other direction.  `wcsconv/inputs/csc-pole.head` is an image of such a
+region.
+
+The new code gives the same bits as WCSLIB 8.10 at 720,000 points in each
+direction when the two are compiled in the same way.  They need not be: the
+polynomials depend on whether multiply-adds are fused, and WCSLIB then differs
+from itself by up to 0.016 arcsec from pixels to the sky and 0.08 arcsec from the
+sky to pixels.  `wcsdiff.py` therefore allows 0.02 arcsec for this projection, and
+one inverse row of each CSC header is left out of the oracle comparison (see
+`transform_oracle_overrides.txt`).  The cases in `ast_tester/testwcsmap.c` have
+values from WCSLIB and a tolerance of 0.02 arcsec.
