@@ -28,6 +28,9 @@
 *       - the inverse matrix, through the inverse transformation and the
 *         Invert attribute;
 *       - diagonal and unit matrices, which are applied one axis at a time;
+*       - a diagonal matrix with a bad element, and those with more inputs
+*         than outputs and more outputs than inputs, whose extra outputs are
+*         zero;
 *       - exactly sixteen and fifteen points, either side of the threshold;
 *       - a transformation in place, with the output arrays the same arrays
 *         as the inputs, which must give what the per-point loop gives.
@@ -71,6 +74,9 @@ static const double M32[ 6 ] = { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 };
 
 /* A diagonal matrix. */
 static const double DIAG[ 2 ] = { 2.0, 0.5 };
+
+/* A diagonal matrix with a bad element. */
+static const double DBAD[ 2 ] = { 2.0, AST__BAD };
 
 static int nfail = 0;
 
@@ -406,6 +412,71 @@ static void test_diag_unit( void ) {
    mm = astAnnul( mm );
 }
 
+/* A bad diagonal element makes its output bad at every point, and leaves
+   the other one alone. */
+static void test_bad_diagonal( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], o1[ MAXPOINT ], o2[ MAXPOINT ];
+   const double *in[ 2 ] = { x, y };
+   double *out[ 2 ] = { o1, o2 };
+   int np = 300;
+   AstMatrixMap *mm = astMatrixMap( 2, 2, 1, DBAD, " " );
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   x[ 2 ] = AST__BAD;
+   check_agree( "bad diagonal", (AstMapping *) mm, np, 2, in, 1, 2, out, 7 );
+   for( int i = 0; i < np; i++ ) {
+      if( o2[ i ] != AST__BAD ||
+          o1[ i ] != ( i == 2 ? AST__BAD : 2.0*x[ i ] ) ) {
+         fail( "bad diagonal: unexpected output value" );
+         break;
+      }
+   }
+   mm = astAnnul( mm );
+}
+
+/* Diagonal matrices that are not square. An input with no output is not
+   used, and an output with no input is zero, even where the inputs are
+   bad. */
+static void test_diag_shapes( void ) {
+   static double x[ MAXPOINT ], y[ MAXPOINT ], z[ MAXPOINT ];
+   static double o1[ MAXPOINT ], o2[ MAXPOINT ], o3[ MAXPOINT ];
+   const double *in[ 3 ] = { x, y, z };
+   double *out[ 3 ] = { o1, o2, o3 };
+   int np = 300;
+   AstMatrixMap *mm;
+
+   fill( x, np, -10.0, 10.0 );
+   fill( y, np, -10.0, 10.0 );
+   fill( z, np, -10.0, 10.0 );
+   x[ 2 ] = AST__BAD;
+   z[ 4 ] = AST__BAD;
+
+   mm = astMatrixMap( 2, 3, 1, DIAG, " " );
+   check_agree( "diagonal, three outputs", (AstMapping *) mm, np, 2, in, 1,
+                3, out, 7 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] != ( i == 2 ? AST__BAD : 2.0*x[ i ] ) ||
+          o2[ i ] != 0.5*y[ i ] || o3[ i ] != 0.0 ) {
+         fail( "diagonal, three outputs: unexpected output value" );
+         break;
+      }
+   }
+   mm = astAnnul( mm );
+
+   mm = astMatrixMap( 3, 2, 1, DIAG, " " );
+   check_agree( "diagonal, three inputs", (AstMapping *) mm, np, 3, in, 1, 2,
+                out, 7 );
+   for( int i = 0; i < np; i++ ) {
+      if( o1[ i ] != ( i == 2 ? AST__BAD : 2.0*x[ i ] ) ||
+          o2[ i ] != 0.5*y[ i ] ) {
+         fail( "diagonal, three inputs: unexpected output value" );
+         break;
+      }
+   }
+   mm = astAnnul( mm );
+}
+
 /* Exactly sixteen points, the fewest that go through the blocked loop, and
    fifteen. */
 static void test_threshold( void ) {
@@ -467,6 +538,8 @@ int main( void ) {
    test_shapes();
    test_inverse();
    test_diag_unit();
+   test_bad_diagonal();
+   test_diag_shapes();
    test_threshold();
    test_in_place();
 
