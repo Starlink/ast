@@ -2732,8 +2732,12 @@ static void testshifted( int errbase, int *status ) {
       { "SIN", NULL, 35.0, 0.0, 90.0, NULL, PC | AIPSPP | IRAF | AIPS },
       { "COE", "PV2_1   = 40.0", 35.0, 0.0, 40.0, NULL, PC | AIPSPP },
 
-/* So are these, since a native pole has no definite longitude. */
-      { "TAN", NULL, 35.0, 10.0, 90.0, NULL, PC | AIPSPP | DSS },
+/* So are these, since a native pole has no definite longitude. But PV1_1 is
+   included in the default value of LONPOLE, so the image is rotated by 10
+   degrees if LONPOLE is not given. A DSS header cannot describe that. */
+      { "TAN", NULL, 35.0, 10.0, 90.0, "LONPOLE = 180.0", PC | AIPSPP | DSS },
+      { "TAN", NULL, 35.0, 10.0, 90.0, NULL, PC | AIPSPP },
+      { "SIN", NULL, 35.0, 10.0, 90.0, "LONPOLE = 180.0", PC | AIPSPP },
       { "SIN", NULL, 35.0, 10.0, 90.0, NULL, PC | AIPSPP | IRAF | AIPS },
 
 /* Shifted fiducial points. */
@@ -2758,13 +2762,13 @@ static void testshifted( int errbase, int *status ) {
       { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 180.0", AIPSPP | AIPS },
       { "SFL", NULL, 35.0, 0.0, 35.0, "LONPOLE = 30.0", AIPSPP | AIPS },
       { "SFL", NULL, 90.0, 0.0, 90.0, "LONPOLE = 180.0", AIPSPP | AIPS },
-      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, AIPSPP | AIPS },
+      { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", AIPSPP | AIPS },
 
 /* SFL projections that have the fiducial point of an AIPS GLS projection, but a
    graticule that is rotated by LONPOLE or LATPOLE. */
       { "SFL", NULL, 35.0, 0.0, 35.0, "LATPOLE = -20.0", 0 },
       { "SFL", NULL, 90.0, 0.0, 90.0, NULL, 0 },
-      { "SFL", NULL, -90.0, 0.0, -90.0, "LONPOLE = 180.0", 0 },
+      { "SFL", NULL, -90.0, 0.0, -90.0, NULL, 0 },
 
 /* AIPS GLS, but in an image with shear. FITS-AIPS++ needs CDi_j keywords for
    this, and GLS does not mean the AIPS projection in a header that has them. */
@@ -2837,6 +2841,235 @@ static void testshifted( int errbase, int *status ) {
          } else if( j == 0 || ( cases[ i ].written & encs[ j ].flag ) ) {
             printf( "%s in %s\n", buf, encs[ j ].name );
             stopit( errbase + 2, "header not written", status );
+         }
+      }
+      astEnd;
+   }
+}
+
+/* Add a projection parameter to the longitude axis of a header made by
+   glsheader, unless the value is AST__BAD. */
+static void putpv( AstFitsChan *fc, int m, double value, char alt ) {
+   char buf[ 81 ];
+   if( value != AST__BAD ) {
+      snprintf( buf, sizeof( buf ), "PV1_%d%c  = %.17g", m, alt, value );
+      astPutFits( fc, buf, 0 );
+   }
+}
+
+/* The number of ASTWARN cards in a FitsChan that mention projection parameter
+   PV1_1 of the given axis description. */
+static int pvwarnings( AstFitsChan *fc, char alt ) {
+   char card[ 81 ], key[ 8 ];
+   int n = 0;
+   snprintf( key, sizeof( key ), "PV1_1%c", alt );
+   if( alt == ' ' ) key[ 5 ] = 0;
+   astClear( fc, "Card" );
+   while( astFindFits( fc, "ASTWARN", card, 1 ) ) {
+      if( strstr( card, key ) ) n++;
+   }
+   return n;
+}
+
+/* Check the position of pixel (17,61) in images whose fiducial point is moved
+   by projection parameters of the longitude axis, and in the header that
+   astWrite makes from each. PV1_1 and PV1_2 give the native coordinates of the
+   point that has the CRVAL coordinates. That point is at CRPIX only if PV1_0
+   is not zero. The positions are those of WCSLIB 8.10. */
+static void testfiducialpoint( int errbase, int *status ) {
+   static const struct {
+      const char *prj;            /* Projection code */
+      double crval2;              /* Celestial latitude of fiducial point */
+      double pv[ 3 ];             /* PV1_0, PV1_1 and PV1_2 */
+      double lonpole;             /* LONPOLE */
+      double lon, lat;            /* Position in degrees */
+   } cases[] = {
+/* The default LONPOLE is PV1_1. */
+      { "SFL", 50.0, { 1.0, 20.0, 35.0 }, AST__BAD,
+        96.348738725995, 54.798634508919 },
+
+/* The default LONPOLE is PV1_1 + 180. */
+      { "SFL", 20.0, { 1.0, 20.0, 35.0 }, AST__BAD,
+        90.359776048258, 25.536406049679 },
+      { "CAR", -10.0, { 1.0, -30.0, 20.0 }, AST__BAD,
+        87.480026386975, -4.480987251662 },
+      { "ARC", 20.0, { 1.0, 20.0, 35.0 }, AST__BAD,
+        88.854976582527, 21.461018979403 },
+
+/* PV1_1 and PV1_2 are used without PV1_0. */
+      { "SFL", 50.0, { AST__BAD, 20.0, 35.0 }, AST__BAD,
+        67.580554310569, 19.922463094004 },
+      { "SFL", 20.0, { AST__BAD, 20.0, 35.0 }, AST__BAD,
+        68.172221732880, -9.438021474197 },
+      { "TAN", 45.0, { AST__BAD, 0.0, 60.0 }, AST__BAD,
+        120.212816073974, 77.300156949126 },
+      { "TAN", 45.0, { 0.0, AST__BAD, 60.0 }, AST__BAD,
+        120.212816073974, 77.300156949126 },
+      { "SIN", 45.0, { AST__BAD, 20.0, 60.0 }, AST__BAD,
+        117.215843976690, 74.006459973584 },
+      { "ARC", 20.0, { AST__BAD, 20.0, 35.0 }, AST__BAD,
+        117.055514433508, 74.025569313846 },
+      { "CAR", 35.0, { AST__BAD, 0.0, 20.0 }, AST__BAD,
+        88.751283022061, 20.087199067345 },
+      { "CAR", 35.0, { AST__BAD, 10.0, AST__BAD }, AST__BAD,
+        77.717164580690, 40.230004406451 },
+      { "SFL", 35.0, { AST__BAD, 0.0, 0.0 }, AST__BAD,
+        90.764683649520, 39.804000450865 },
+
+/* PV1_1 on its own rotates a zenithal projection. */
+      { "TAN", 45.0, { AST__BAD, 20.0, AST__BAD }, AST__BAD,
+        93.749565517564, 46.279321931204 },
+      { "TAN", 45.0, { 1.0, 20.0, 90.0 }, AST__BAD,
+        93.749565517564, 46.279321931204 },
+
+/* A latitude of zero is used if PV1_0 is set. */
+      { "ARC", 20.0, { 1.0, 0.0, 0.0 }, AST__BAD,
+        86.102281105523, 24.748203225936 },
+
+/* LONPOLE is given. */
+      { "SFL", 20.0, { 1.0, 20.0, 35.0 }, 100.0,
+        75.790313948796, 30.359048640748 },
+
+/* Fiducial point at the native south pole. */
+      { "SFL", -90.0, { 1.0, 0.0, -90.0 }, AST__BAD,
+        350.162339426458, -84.750000000000 },
+      { "SFL", 90.0, { 1.0, 0.0, -90.0 }, AST__BAD,
+        349.837660573542, 84.750000000000 },
+      { "SFL", -90.0, { 1.0, 30.0, -90.0 }, AST__BAD,
+        320.162339426458, -84.750000000000 },
+      { "SFL", -89.99, { 1.0, 0.0, -90.0 }, AST__BAD,
+        170.053510192157, -84.750018836430 },
+      { "SFL", 35.0, { 1.0, 0.0, -90.0 }, AST__BAD,
+        86.399126288125, 34.817048069156 },
+      { "CAR", -90.0, { AST__BAD, 0.0, -90.0 }, AST__BAD,
+        268.250000000000, 5.250000000000 },
+      { "SFL", -90.0, { 1.0, 0.0, -90.0 }, 180.0,
+        170.162339426458, -84.750000000000 }
+   };
+   const double dtor = 0.017453292519943295;
+   AstFitsChan *fc, *out;
+   AstFrameSet *fs;
+   char buf[ 81 ];
+   double lat, lon, x = 17.0, y = 61.0;
+   int i, m, pass;
+
+   for( i = 0; astOK && i < (int) ( sizeof( cases )/sizeof( cases[ 0 ] ) ); i++ ) {
+      astBegin;
+      fc = glsheader( cases[ i ].prj, 80.0, cases[ i ].crval2, ' ', status );
+      astSetI( fc, "Card", astGetI( fc, "NCard" ) + 1 );
+      for( m = 0; m < 3; m++ ) putpv( fc, m, cases[ i ].pv[ m ], ' ' );
+      if( cases[ i ].lonpole != AST__BAD ) {
+         snprintf( buf, sizeof( buf ), "LONPOLE = %.17g", cases[ i ].lonpole );
+         astPutFits( fc, buf, 0 );
+      }
+
+/* Read the original header, and then the header written from it. */
+      for( pass = 0; pass < 2; pass++ ) {
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         lon = lat = AST__BAD;
+         if( fs ) astTran2( fs, 1, &x, &y, 1, &lon, &lat );
+         if( !astOK || lon == AST__BAD ||
+             !( fabs( sin( 0.5*( lon - cases[ i ].lon*dtor ) )*
+                      cos( cases[ i ].lat*dtor ) ) < 1.0E-12 ) ||
+             !( fabs( lat - cases[ i ].lat*dtor ) < 1.0E-12 ) ) {
+            printf( "Case %d: %s CRVAL2=%g%s: (%.12g,%.12g), expected "
+                    "(%.12g,%.12g)\n", i, cases[ i ].prj, cases[ i ].crval2,
+                    pass ? " written by AST" : "", lon/dtor, lat/dtor,
+                    cases[ i ].lon, cases[ i ].lat );
+            stopit( errbase, "wrong position", status );
+         }
+         if( !pass && pvwarnings( fc, ' ' ) ) {
+            stopit( errbase + 1, "unexpected warning", status );
+         }
+         if( !fs || pass ) break;
+
+         out = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+         astPutFits( out, "NAXIS   = 2", 0 );
+         astPutFits( out, "NAXIS1  = 100", 0 );
+         astPutFits( out, "NAXIS2  = 80", 0 );
+         if( !astWrite( out, fs ) ) {
+            printf( "Case %d: %s CRVAL2=%g\n", i, cases[ i ].prj,
+                    cases[ i ].crval2 );
+            stopit( errbase + 2, "header not written", status );
+            break;
+         }
+
+/* Software may take the default LONPOLE to be 0 or 180 degrees, as FITS-WCS
+   paper II does, without adding PV1_1 as the FITS Standard does. So there must
+   be a value if they differ. */
+         if( astGetFitsF( out, "PV1_1", &lon ) && lon != 0.0 &&
+             !astTestFits( out, "LONPOLE", NULL ) ) {
+            printf( "Case %d: %s CRVAL2=%g\n", i, cases[ i ].prj,
+                    cases[ i ].crval2 );
+            stopit( errbase + 3, "no LONPOLE in the header written", status );
+         }
+         fc = out;
+      }
+      astEnd;
+   }
+}
+
+/* A value of zero for PV1_2 without PV1_0 puts the fiducial point of a
+   zenithal projection 90 degrees from the image. It is found in headers in
+   which the parameters have no meaning, or hold the coefficients of a
+   polynomial, so it is ignored, with a warning. */
+static void testzerofiducial( int errbase, int *status ) {
+   static const char *const prj[] = { "TAN", "SIN", "ARC", "STG", "ZEA", "ZPN" };
+   static const struct { double pv[ 3 ]; } zero[] = {
+      { { AST__BAD, 0.0, 0.0 } }, { { 0.0, 0.0, 0.0 } },
+      { { AST__BAD, 1.0, 0.0 } }, { { AST__BAD, AST__BAD, 0.0 } } };
+   AstFitsChan *fc[ 2 ], *out;
+   AstFrameSet *fs[ 2 ];
+   char alt;
+   double a[ 2 ], b[ 2 ], val, x = 17.0, y = 61.0;
+   int i, j, k, m;
+
+   for( i = 0; astOK && i < 6*4*2; i++ ) {
+      astBegin;
+      alt = ( i % 2 ) ? 'B' : ' ';
+      j = ( i/2 ) % 4;
+
+/* Read a header without the parameters, and then one with them. */
+      for( k = 0; k < 2; k++ ) {
+         fc[ k ] = glsheader( prj[ i/8 ], 80.0, 45.0, alt, status );
+         astSetI( fc[ k ], "Card", astGetI( fc[ k ], "NCard" ) + 1 );
+         if( !strcmp( prj[ i/8 ], "ZPN" ) ) {
+            astPutFits( fc[ k ], ( i % 2 ) ? "PV2_1B  = 1.0" : "PV2_1   = 1.0", 0 );
+         }
+         for( m = 0; k && m < 3; m++ ) putpv( fc[ k ], m, zero[ j ].pv[ m ], alt );
+         astClear( fc[ k ], "Card" );
+         fs[ k ] = astRead( fc[ k ] );
+         a[ k ] = b[ k ] = AST__BAD;
+         if( fs[ k ] ) {
+            for( m = astGetI( fs[ k ], "NFrame" ); ( i % 2 ) && m > 0; m-- ) {
+               if( !strcmp( astGetC( astGetFrame( fs[ k ], m ), "Ident" ),
+                            "B" ) ) {
+                  astSetI( fs[ k ], "Current", m );
+                  break;
+               }
+            }
+            astTran2( fs[ k ], 1, &x, &y, 1, a + k, b + k );
+         }
+      }
+      if( !astOK || a[ 0 ] == AST__BAD || !( fabs( a[ 1 ] - a[ 0 ] ) < 1.0E-12 )
+          || !( fabs( b[ 1 ] - b[ 0 ] ) < 1.0E-12 ) ) {
+         printf( "%s%c case %d: (%.12g,%.12g), expected (%.12g,%.12g)\n",
+                 prj[ i/8 ], alt, j, a[ 1 ], b[ 1 ], a[ 0 ], b[ 0 ] );
+         stopit( errbase, "zero native latitude not ignored", status );
+      } else if( pvwarnings( fc[ 1 ], alt ) != 1 || pvwarnings( fc[ 0 ], alt ) ) {
+         printf( "%s%c case %d: %d warnings\n", prj[ i/8 ], alt, j,
+                 pvwarnings( fc[ 1 ], alt ) );
+         stopit( errbase + 1, "wrong number of warnings", status );
+
+/* Other software does not ignore them, so they must not be written. */
+      } else {
+         out = astFitsChan( NULL, NULL, "Encoding=FITS-WCS" );
+         if( !astWrite( out, fs[ 1 ] ) ||
+             astGetFitsF( out, ( i % 2 ) ? "PV1_1B" : "PV1_1", &val ) ||
+             astGetFitsF( out, ( i % 2 ) ? "PV1_2B" : "PV1_2", &val ) ) {
+            printf( "%s%c case %d\n", prj[ i/8 ], alt, j );
+            stopit( errbase + 2, "PV1_1 or PV1_2 written, or no header", status );
          }
       }
       astEnd;
@@ -3324,6 +3557,8 @@ int main( void ) {
 
    /* Images with a shifted fiducial point. */
    testshifted( 12460, status );
+   testfiducialpoint( 12520, status );
+   testzerofiducial( 12530, status );
    if( *status != 0 ) goto cleanup;
 
    /* A reference point on the celestial equator. */

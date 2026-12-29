@@ -1,6 +1,6 @@
 # A fiducial point at a native pole is not treated as FITS-WCS paper II requires
 
-**Status:** open
+**Status:** the first fault was fixed on 28 December 2026; the other two are open. See [Resolution](#resolution).
 **Date:** 24 December 2026
 **Affects:** `src/fitschan.c` (`WcsNatPole`, `SkyPole`, `SpecTrans`, `IsGLS`), `src/sphmap.c` (`MapMerge`).
 
@@ -72,7 +72,7 @@ If `CRVAL2` is changed to -89.99, it gives 85.38 and 185.38 degrees, which agree
    The projection does not cancel, and most of the pixels in a row close to the pole are outside the map, so the row cannot be seen to be linear.
    Comparing the values as angles is not enough, because it leaves a shift of 360 degrees between the projection and its inverse, and that also stops them from cancelling.
 
-## Possible fix
+## Suggested resolution
 
 For the first fault, do not add 180 degrees in `WcsNatPole` if `cos( delta0 )` is zero.
 `SkyPole` must then add 180 degrees to LONPOLE in the same case.
@@ -80,3 +80,14 @@ For an AIPS GLS header with a reference latitude of -90, `SpecTrans` must set LO
 A GLS header is read with the positions that AIPS intended without this change, but the FITS-WCS header that AST writes for it is read differently by wcslib.
 
 No fix is known for the other two, and they are not likely to matter.
+
+## Resolution
+
+The first fault was fixed on 28 December 2026 in the way suggested above.
+`FiducialAtPole` in `src/fitschan.c` tests for the case, and is used by `WcsNatPole`, `SkyPole`, `SpecTrans` and `IsGLS`.
+`wcsconv/inputs/fiducial-southpole.head` is the header above, with `CRVAL1 = 80`, and agrees with wcslib.
+
+An AIPS GLS header with a reference latitude of -90 degrees is still read with the positions that AIPS intended.
+The FITS-WCS header that AST writes for it now has `LONPOLE = 180`, so wcslib agrees about that header.
+
+The third fault now occurs for a header with `LONPOLE = 180` rather than for one with the default value.

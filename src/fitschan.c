@@ -1951,6 +1951,15 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        Use the exact rate of change at the reference point to scale a
 *        spectral axis that is not linear, whatever its units, when reading
 *        and writing headers.
+*     28-DEC-2026 (TIMJ):
+*        Follow FITS-WCS paper II and the FITS Standard, and so WCSLIB, in
+*        three ways. Use PVi_1 and PVi_2 for the longitude axis as the native
+*        coordinates of the fiducial point if PVi_0 is not set. They were
+*        only used if it was. The exception is that they are ignored, with a
+*        warning, if PVi_2 is zero in a projection whose reference point is
+*        the native pole. Include PVi_1 in the default value of LONPOLE. Do
+*        not add 180 degrees to the longitude of the native pole if the
+*        fiducial point is the native south pole and is at a celestial pole.
 *class--
 */
 
@@ -2683,7 +2692,9 @@ static int FitsGetCom( AstFitsChan *, const char *, char **, int * );
 static int FitsSof( AstFitsChan *, int * );
 static int FullForm( const char *, const char *, int, int * );
 static int GetCardType( AstFitsChan *, int * );
+static int FiducialAtPole( double, double );
 static int GetFiducialWCS( AstWcsMap *, AstMapping *, int, int, double *, double *, int * );
+static int IgnoreFiducial( AstWcsMap *, int * );
 static int GetFitsCF( AstFitsChan *, const char *, double *, int * );
 static int GetFitsCI( AstFitsChan *, const char *, int *, int * );
 static int GetFitsCN( AstFitsChan *, const char *, char **, int * );
@@ -2767,6 +2778,7 @@ static void FixUsed( AstFitsChan *, int, int, int, const char *, const char *, i
 static void FormatCard( AstFitsChan *, char *, const char *, int * );
 static void FreeItem( double ****, int * );
 static void FreeItemC( char *****, int * );
+static void CheckFiducial( AstFitsChan *, AstWcsMap *, int, char, const char *, const char *, int * );
 static void GetFiducialNSC( AstWcsMap *, double *, double *, int * );
 static void GetFiducialPPC( AstWcsMap *, double *, double *, int * );
 static void GetNextData( AstChannel *, int, char **, char **, int * );
@@ -6194,8 +6206,10 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    double *ppcfid;         /* Pointer to array holding PPC at fiducial point */
    double con;             /* Constant value for unassigned axes */
    double crval[ 2 ];      /* Psi coords of reference point */
+   double phi0;            /* Native longitude at fiducial point */
    double pv;              /* Projection parameter value */
    double skyfid[ 2 ];     /* Sky coords of fiducial point */
+   double theta0;          /* Native latitude at fiducial point */
    double val;             /* Keyword value */
    int *inperm;            /* Input axis permutation array */
    int *outperm;           /* Output axis permutation array */
@@ -6310,6 +6324,21 @@ static AstMapping *CelestialAxes( AstFitsChan *this, AstFrameSet *fs, double *di
    (not necessarily (1,0) because they may have been permuted). */
          skylataxis = astGetLatAxis( skyfrm );
          skylonaxis = astGetLonAxis( skyfrm );
+
+/* Do not write any coordinates of the fiducial point that would be ignored
+   when the header is read, since other software would use them. If the
+   fiducial point is the native north pole, its native longitude only affects
+   the default value of LONPOLE, so do not write that either. This means that
+   LONPOLE has the same default value for all software. */
+         tmap0 = (AstMapping *) map2;
+         map2 = astCopy( map2 );
+         tmap0 = astAnnul( tmap0 );
+         CheckFiducial( NULL, map2, fits_ilon, s, method, class, status );
+         GetFiducialNSC( map2, &phi0, &theta0, status );
+         if( astGetWcsType( map2 ) != AST__TPN &&
+             astEQUAL( sin( theta0 ), 1.0 ) && astIsZenithal( map2 ) ) {
+            astClearPV( map2, astGetWcsAxis( map2, 0 ), 1 );
+         }
 
 /* The reference point in the celestial coordinate system is found by
    transforming the fiducial point in native spherical co-ordinates
@@ -7389,6 +7418,82 @@ static double ChainRate( AstMapping *map, double at, int *status ){
 
 /* Return the answer. */
    return astOK ? ret : AST__BAD;
+}
+
+static void CheckFiducial( AstFitsChan *this, AstWcsMap *map, int axlon,
+                           char s, const char *method, const char *class,
+                           int *status ){
+/*
+*  Name:
+*     CheckFiducial
+
+*  Purpose:
+*     Remove meaningless coordinates of the fiducial point from a WcsMap.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     void CheckFiducial( AstFitsChan *this, AstWcsMap *map, int axlon,
+*                         char s, const char *method, const char *class,
+*                         int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function clears projection parameters 1 and 2 of the longitude
+*     axis if they are ignored when finding the native coordinates of the
+*     fiducial point (see IgnoreFiducial), and issues a warning. If they were
+*     kept they would be included in any header written later, and other
+*     software would use them.
+*
+*     Nothing is done for a TPN projection, which uses these parameters for
+*     something else.
+
+*  Parameters:
+*     this
+*        Pointer to the FitsChan, or NULL if no warning is needed.
+*     map
+*        Pointer to the WcsMap, which may be modified.
+*     axlon
+*        The zero based index of the longitude axis in the FITS header.
+*     s
+*        The co-ordinate version character (A to Z, or space).
+*     method
+*        Pointer to a string holding the name of the calling method.
+*        This is only for use in constructing error messages.
+*     class
+*        Pointer to a string holding the name of the supplied object class.
+*        This is only for use in constructing error messages.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   char alt[ 2 ];            /* The co-ordinate version, or a null string */
+   char buf[ 200 ];          /* Buffer for warning message */
+   int iax;                  /* Index of longitude axis in the WcsMap */
+
+/* Check the inherited status. */
+   if( !astOK || astGetWcsType( map ) == AST__TPN ||
+       !IgnoreFiducial( map, status ) ) return;
+
+/* Issue a warning. */
+   if( this ) {
+      alt[ 0 ] = ( s == ' ' ) ? 0 : s;
+      alt[ 1 ] = 0;
+      snprintf( buf, sizeof( buf ), "PV%d_1%s and PV%d_2%s are ignored: they "
+                "put CRVAL 90 degrees from the reference pixel.", axlon + 1,
+                alt, axlon + 1, alt );
+      Warn( this, "badpv", buf, method, class, status );
+   }
+
+/* Clear the parameters. */
+   iax = astGetWcsAxis( map, 0 );
+   astClearPV( map, iax, 1 );
+   astClearPV( map, iax, 2 );
 }
 
 static int CheckFitsName( AstFitsChan *this, const char *name,
@@ -14773,6 +14878,46 @@ static int GetEncoding( AstFitsChan *this, int *status ){
    return astOK ? ret : UNKNOWN_ENCODING;
 }
 
+static int FiducialAtPole( double theta0, double delta0 ){
+/*
+*  Name:
+*     FiducialAtPole
+
+*  Purpose:
+*     See if the native south pole is at a celestial pole, and is the
+*     fiducial point.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int FiducialAtPole( double theta0, double delta0 )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     If the fiducial point is the native south pole, the native north pole is
+*     at the opposite point on the sky, and so its celestial longitude differs
+*     from that of the fiducial point by 180 degrees. But if both are also at
+*     celestial poles their longitudes are arbitrary, and note 1 in section
+*     2.4 of FITS-WCS paper II gives the native north pole the longitude of the
+*     fiducial point. This function tests for that case.
+
+*  Parameters:
+*     theta0
+*        The native latitude of the fiducial point, in radians.
+*     delta0
+*        The celestial latitude of the fiducial point, in radians.
+
+*  Returned Value:
+*     One if the fiducial point is the native south pole, and is at either
+*     celestial pole. Zero otherwise.
+*/
+   return astEQUAL( sin( theta0 ), -1.0 ) && fabs( cos( delta0 ) ) <= TOL2;
+}
+
 static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *status ){
 /*
 *  Name:
@@ -14798,11 +14943,14 @@ static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *sta
 *
 *     The values of parameters 1 and 2 on the longitude axis of the WcsMap
 *     are usually used as the native spherical coordinates of the
-*     fiducial point. The default values for these parameters are equal
-*     to the native spherical coordinates of the projection reference point.
-*     The exception is that a TPN projection always uses the default
-*     values, since the projection parameters are used to store polynomial
-*     coefficients.
+*     fiducial point, whether or not parameter 0 is set. The default values
+*     for these parameters are equal to the native spherical coordinates of
+*     the projection reference point. The exceptions, which always use the
+*     default values, are described in IgnoreFiducial.
+*
+*     Note, parameter 0 does not affect the native spherical coordinates of
+*     the fiducial point. It says if the fiducial point, rather than the
+*     projection reference point, is at the pixel given by CRPIX.
 
 *  Parameters:
 *     map
@@ -14827,24 +14975,18 @@ static void GetFiducialNSC( AstWcsMap *map, double *phi, double *theta, int *sta
 /* Check the inherited status. */
    if( !astOK ) return;
 
-/* If this is not a TPN projection get he value of the required
-   projection parameters (the default values for these are equal to the
-   fixed native shperical coordinates at the projection reference point). */
-   if( astGetWcsType( map ) != AST__TPN ) {
-      axlon = astGetWcsAxis( map, 0 );
-      if( astGetPV( map, axlon, 0 ) != 0.0 ) {
-         *phi = AST__DD2R*astGetPV( map, axlon, 1 );
-         *theta = AST__DD2R*astGetPV( map, axlon, 2 );
-      } else {
-         *phi = astGetNatLon( map );
-         *theta = astGetNatLat( map );
-      }
-
-/* If this is a TPN projection, the returned values are always the fixed
-   native shperical coordinates at the projection reference point). */
-   } else {
+/* Use the fixed native spherical coordinates at the projection reference
+   point if the projection parameters do not describe the fiducial point. */
+   if( IgnoreFiducial( map, status ) ) {
       *phi = astGetNatLon( map );
       *theta = astGetNatLat( map );
+
+/* Otherwise get the values of the projection parameters. The default values
+   for these are equal to the above values. */
+   } else {
+      axlon = astGetWcsAxis( map, 0 );
+      *phi = AST__DD2R*astGetPV( map, axlon, 1 );
+      *theta = AST__DD2R*astGetPV( map, axlon, 2 );
    }
 }
 
@@ -22943,6 +23085,70 @@ static int IsAIPSSpectral( const char *ctype, char **wctype, char **wspecsys, in
    return ret;
 }
 
+static int IgnoreFiducial( AstWcsMap *map, int *status ){
+/*
+*  Name:
+*     IgnoreFiducial
+
+*  Purpose:
+*     See if the projection parameters that give the native coordinates of the
+*     fiducial point should be ignored.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     int IgnoreFiducial( AstWcsMap *map, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     In FITS-WCS paper II, projection parameters 1 and 2 of the longitude
+*     axis are the native longitude and latitude of the fiducial point, the
+*     point which has the celestial coordinates given by CRVAL. This function
+*     returns a non-zero value if they have another meaning:
+*
+*     - A TPN projection uses them to hold polynomial coefficients.
+*
+*     - If the reference point of the projection is the native north pole, a
+*     latitude of zero is 90 degrees from it, where some projections, such as
+*     TAN, are not defined. If parameter 0 is also zero, the pixel given by
+*     CRPIX, and so usually the whole image, would be 90 degrees from the
+*     position given by CRVAL. No useful header describes this, but headers in
+*     which all projection parameters were given the value zero exist, as do
+*     ones in which the parameters of a TAN projection are the coefficients of
+*     a polynomial, for which 1 and 0 represent no distortion. If parameter 0
+*     is not zero the fiducial point is at the pixel given by CRPIX, and the
+*     latitude is used.
+
+*  Parameters:
+*     map
+*        Pointer to the WcsMap.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if the parameters should be ignored, and zero otherwise.
+*/
+
+/* Local Variables: */
+   int axlon;                /* Index of longitude axis */
+
+/* Check the inherited status. */
+   if( !astOK ) return 0;
+
+/* Check for a TPN projection. */
+   if( astGetWcsType( map ) == AST__TPN ) return 1;
+
+/* Check for a latitude of zero if the reference point is the north pole. */
+   axlon = astGetWcsAxis( map, 0 );
+   return EQUALANG( astGetNatLat( map ), AST__DPIBY2 ) &&
+          astGetPV( map, axlon, 0 ) == 0.0 &&
+          astGetPV( map, axlon, 2 ) == 0.0;
+}
+
 static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
                   const char *method, const char *class, int *status ){
 /*
@@ -23012,16 +23218,20 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    if( crval == AST__BAD ) return 0;
 
 /* Get the native coordinates of the fiducial point, in degrees. This is the
-   reference point of the projection, (0,0), unless projection parameter 0
-   for the longitude axis is non-zero. */
+   reference point of the projection, (0,0), unless projection parameters 1
+   and 2 for the longitude axis have other values. */
    phi0 = 0.0;
    theta0 = 0.0;
+   val = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+   if( val != AST__BAD ) phi0 = val;
+   val = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
+   if( val != AST__BAD ) theta0 = val;
+
+/* The fiducial point of a GLS projection is at the pixel given by CRPIX. This
+   needs projection parameter 0, unless it is the reference point. */
    val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
-   if( val != AST__BAD && val != 0.0 ) {
-      val = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
-      if( val != AST__BAD ) phi0 = val;
-      val = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
-      if( val != AST__BAD ) theta0 = val;
+   if( ( val == AST__BAD || val == 0.0 ) && !ZEROANG( theta0*AST__DD2R ) ) {
+      return 0;
    }
 
    if( !ZEROANG( phi0*AST__DD2R ) ||
@@ -23041,7 +23251,8 @@ static int IsGLS( FitsStore *store, int axlon, int axlat, char s,
    gives a graticule that is not rotated. WcsNatPole uses the same tolerance to
    see if the fiducial point is at a pole. */
    sin_theta0 = sin( theta0*AST__DD2R );
-   if( astEQUAL( sin_theta0, 1.0 ) ) {
+   if( astEQUAL( sin_theta0, 1.0 ) ||
+       FiducialAtPole( theta0*AST__DD2R, crval*AST__DD2R ) ) {
       return ZEROANG( palDrange( lonpole - AST__DPI ) );
    } else if( astEQUAL( sin_theta0, -1.0 ) ) {
       return ZEROANG( palDrange( lonpole ) );
@@ -23075,7 +23286,7 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 *  Description:
 *     The CRVAL keywords give the celestial coordinates of the fiducial point
 *     of a projection. It is usually the reference point of the projection, but
-*     in FITS-WCS headers it can be moved by projection parameters 0, 1 and 2
+*     in FITS-WCS headers it can be moved by projection parameters 1 and 2
 *     for the longitude axis (see FITS-WCS paper II section 2.5). This function
 *     tests if this is true of the projection described by the supplied
 *     FitsStore. If so, the projection cannot be described by an encoding that
@@ -23116,9 +23327,10 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 /* Check the inherited status. */
    if( !astOK ) return 0;
 
-/* Parameters 1 and 2 have no effect if parameter 0 is zero. */
-   val = GetItem( &(store->pv), axlon, 0, s, NULL, method, class, status );
-   if( val == AST__BAD || val == 0.0 ) return 0;
+/* Nothing to do if neither parameter is present. */
+   phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
+   theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
+   if( phi0 == AST__BAD && theta0 == AST__BAD ) return 0;
 
 /* Get the projection type. The parameters of a TPN projection are polynomial
    coefficients. */
@@ -23135,8 +23347,6 @@ static int IsShifted( FitsStore *store, int axlon, int axlat, char s,
 
 /* Compare it with the fiducial point. That of a zenithal projection is a native
    pole, which has no definite longitude. */
-   phi0 = GetItem( &(store->pv), axlon, 1, s, NULL, method, class, status );
-   theta0 = GetItem( &(store->pv), axlon, 2, s, NULL, method, class, status );
    result = ( phi0 != AST__BAD && !astIsZenithal( map ) &&
               !EQUALANG( phi0*AST__DD2R, astGetNatLon( map ) ) ) ||
             ( theta0 != AST__BAD &&
@@ -32338,19 +32548,20 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
          if( alpha0 == AST__BAD ) alpha0 = 0.0;
          alpha0 *= AST__DD2R;
 
-/* The default LONPOLE value is zero if the celestial latitude at the
-   fiducial point is greater than or equal to the native latitude at the
-   fiducial point. Otherwise, the default is (+ or -) 180 degrees. */
-         deflonpole = ( delta0 >= theta0 ) ? 0.0 : AST__DPI;
+/* The default LONPOLE value is the native longitude of the fiducial point if
+   the celestial latitude at the fiducial point is greater than or equal to
+   the native latitude at the fiducial point. Otherwise, the default differs
+   from this by 180 degrees. */
+         deflonpole = phi0 + ( ( delta0 >= theta0 ) ? 0.0 : AST__DPI );
 
 /* If the celestial pole is at a native pole, its native longitude found above
    is arbitrary, and (unless the fiducial point is also at a native pole, see
-   below) LONPOLE has no effect. So use the default value, relative to the
-   native longitude of the fiducial point. Any value that differs from that
-   longitude by 90 degrees should be avoided, since LATPOLE may then be needed.
-   The test for a pole is the one that a SphMap uses. */
+   below) LONPOLE has no effect. So use the default value. Any value that
+   differs from the native longitude of the fiducial point by 90 degrees should
+   be avoided, since LATPOLE may then be needed. The test for a pole is the one
+   that a SphMap uses. */
          if( fabs( cos( ptr1[ axlat ][ 0 ] ) ) < 1000.0*DBL_EPSILON ) {
-            ptr1[ axlon ][ 0 ] = phi0 + deflonpole;
+            ptr1[ axlon ][ 0 ] = deflonpole;
          }
 
 /* The default value of the LATPOLE is defined by equation 8 of FITS-WCS
@@ -32388,17 +32599,21 @@ static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,
             ptr2[ ilon ][ 0 ] = alpha0;
             (void) astTransform( map3, pset2, 0, pset1 );
             if( delta0 > 0.0 ) ptr1[ axlon ][ 0 ] += AST__DPI;
+
+/* WcsNatPole uses a longitude for the native north pole that differs by 180
+   degrees in this case. */
+            if( FiducialAtPole( theta0, delta0 ) ) ptr1[ axlon ][ 0 ] += AST__DPI;
          }
          lonpole = palDranrm( ptr1[ axlon ][ 0 ] );
 
 /* If LONPOLE takes the default value, replace it with AST__BAD to prevent an
    explicit keyword being stored in the FitsChan. A rounding error may give a
    value just below 360 degrees where the default is zero, so compare them as
-   angles. The FITS Standard adds the native longitude of the fiducial point to
-   the default values used above, but FITS-WCS paper II does not, so always
-   store a value if it is not zero. */
+   angles. The FITS Standard includes the native longitude of the fiducial point
+   in the default, but FITS-WCS paper II does not, and some software follows
+   that. So always store a value if the native longitude is not zero. */
          if( ZEROANG( palDrange( lonpole - deflonpole ) ) ) {
-            lonpole = ZEROANG( phi0 ) ? AST__BAD : deflonpole;
+            lonpole = ZEROANG( phi0 ) ? AST__BAD : palDranrm( deflonpole );
          }
       }
 
@@ -34165,6 +34380,7 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
    double dval;                   /* General floating value */
    double lambda;                 /* Ratio of CDELTs */
    double projp;                  /* Projection parameter value */
+   double refval;                 /* Reference latitude in radians */
    double rowsum2;                /* Sum of squared CDi_j row elements */
    double sinrota;                /* Sin( CROTA ) */
    double sinval;                 /* Sin( dec ref ) */
@@ -34982,7 +35198,8 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
                         AST__FLOAT, (void *) &dval, 0, method, class, status ) &&
              dval != 0.0 ) {
             dval *= CardFactor( ret, this, axlat, s, method, class, status );
-            sinval = sin( dval*AST__DD2R );
+            refval = dval*AST__DD2R;
+            sinval = sin( refval );
             SetValue( ret, FormatKey( "PV", axlon + 1, 2, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
             dval = 0.0;
@@ -34992,10 +35209,11 @@ static AstFitsChan *SpecTrans( AstFitsChan *this, int encoding,
             SetValue( ret, FormatKey( "PV", axlon + 1, 0, s, status ),
                       (void *) &dval, AST__FLOAT, NULL, status );
 
-/* If the reference point is at the north pole, the default value of LONPOLE
-   (zero) would rotate the graticule through 180 degrees. WcsNatPole uses the
-   same tolerance to see if the reference point is at a pole. */
-            if( astEQUAL( sinval, 1.0 ) &&
+/* If the reference point is at a pole, the default value of LONPOLE (zero)
+   would rotate the graticule through 180 degrees. WcsNatPole uses the same
+   tolerances to see if the reference point is at a pole. */
+            if( ( astEQUAL( sinval, 1.0 ) ||
+                  FiducialAtPole( refval, refval ) ) &&
                 !GetValue2( ret, this, FormatKey( "LONPOLE", -1, -1, s, status ),
                             AST__FLOAT, (void *) &dval, 0, method, class,
                             status ) ) {
@@ -39158,6 +39376,10 @@ static AstMapping *WcsCelestial( AstFitsChan *this, FitsStore *store, char s,
             }
          }
 
+/* Remove any coordinates of the fiducial point that are ignored. */
+         CheckFiducial( this, (AstWcsMap *) map2, axlon, s, method, class,
+                        status );
+
 /* Invert the WcsMap to get a DEprojection. */
          astInvert( map2 );
 
@@ -41718,13 +41940,12 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
 
 /* If no value was supplied for the FITS keyword LONPOLE, set up a default
    value such that the celestial latitude increases in the same direction
-   as the native latitude at the fiducial; point. */
+   as the native latitude at the fiducial point. The FITS Standard (version
+   4.0, section 8.3) adds the native longitude of the fiducial point to the
+   values of 0 and 180 degrees given by FITS-WCS paper II, which does not
+   consider the case in which it is not zero. */
    if( *phip == AST__BAD ){
-      if( delta0 >= theta0 ){
-         *phip = 0.0;
-      } else {
-         *phip = AST__DPI;
-      }
+      *phip = palDrange( phi0 + ( ( delta0 >= theta0 ) ? 0.0 : AST__DPI ) );
 
 /* Issue a warning that a default lonpole value has been adopted. */
       sprintf( buf, "The original FITS header did not specify the "
@@ -41744,9 +41965,10 @@ static int WcsNatPole( AstFitsChan *this, AstWcsMap *wcsmap, double alpha0,
 
 /* If the fiducial point is concident with the Native South Pole, then the
    Native North Pole must have the coordinates of the point diametrically
-   opposite the fiducial point. */
+   opposite the fiducial point. But if this is a celestial pole, it has the
+   longitude of the fiducial point. */
    } else if( astEQUAL( sin_theta0, -1.0 ) ){
-      *alphap = alpha0 + AST__DPI;
+      *alphap = FiducialAtPole( theta0, delta0 ) ? alpha0 : alpha0 + AST__DPI;
       *deltap = -delta0;
 
 /* For all other cases, go through the procedure described in the WCS paper
