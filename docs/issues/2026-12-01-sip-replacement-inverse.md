@@ -140,6 +140,6 @@ transformation takes 0.10 s of that.
 iteration it fits one over the image itself and checks it in the same way, and
 leaves AP/BP out if any position is wrong by more than 0.01 px.
 
-`astPolyTran` still reports half the true RMS residual (point 2 above).  Changing it
-would alter the results of every program that calls it, so it has been left as it
-is.
+`astPolyTran` still takes the error of a fit to be half the true RMS residual
+(point 2 above).  That is described in
+`2026-12-28-polytran-accuracy-is-half-the-rms.md`.
