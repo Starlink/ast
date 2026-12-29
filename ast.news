@@ -12,6 +12,595 @@ environment-independent.
 
    The changes made in each release are listed below, newest first.
 
+Main Changes in V9.7.0
+----------------------
+
+This release concentrates on speed and on agreement with other software. The
+classes of Mapping that take most of the time for a modern camera are between 2
+and 20 times faster for large numbers of points, with no loss of accuracy. The
+way that AST reads and writes FITS-WCS headers has been compared with WCSLIB,
+and every difference that was not deliberate has been removed, except for the
+one described under CUNITi below. A large number of faults in the reading and
+writing of ASDF files by a YamlChan have also been fixed. Reports on the speed
+of AST and on the comparison with WCSLIB are in the docs directory of the git
+repository.
+
+IMPORTANT - changes that may break existing code
+------------------------------------------------
+
+- Setting IterInverse to a non-zero value on a PolyMap or ChebyMap with no
+  forward transformation, a non-positive or non-finite TolInverse, or a
+  negative NiterInverse now reports an error.
+
+- Strings returned by functions such as astGetC, astFormat, astMapKey and
+  astGetFitsS are now freed when the thread that called the function exits.
+  They used to remain in memory after that, so code that passes such a string
+  to another thread, for instance as the return value of the thread, must now
+  make a copy of it first.
+
+Changes in behaviour
+--------------------
+
+- The CUNITi keywords of celestial axes are now honoured when reading a FITS
+  header, except for axes that use the -TAB algorithm. CRVALi and CDELTi values
+  in units such as arcseconds or arcminutes are converted to degrees rather
+  than being assumed to be degrees already. The FITS Standard requires degrees,
+  but headers with other units are common. A value which is not a unit of angle
+  is treated as degrees, and is reported by the new "BadUnit" condition of the
+  Warnings attribute, which is included in the default value of that attribute.
+  Writing a FrameSet over a header which has CUNITi cards on its celestial axes
+  changes them to "deg".
+
+- A header that uses the AIPS GLS projection with a non-zero reference latitude
+  is now read with the graticule upright, as AIPS defines it, and so is a
+  FITS-CLASS header that gives no projection code. It was read as an SFL
+  projection with a rotated graticule, so positions were wrong by up to 11
+  arc-seconds at two degrees from the reference position if the reference
+  latitude is 5 degrees, and by tens of degrees in an all-sky image centred on
+  45 degrees. A GLS header that has CDi_j, CDiiijjj or PCiiijjj keywords is
+  still read as SFL, since that is what the code means in IRAF and in the
+  FITS-PC encoding.
+
+- The projection parameters PVi_1 and PVi_2 of the longitude axis, which give
+  the native coordinates of the point that has the CRVAL position, are now used
+  when a FITS-WCS header does not also have a non-zero PVi_0, as FITS-WCS paper
+  II requires and WCSLIB does. They are ignored if PVi_0 is not set, PVi_2 is
+  zero and the reference point of the projection is the native pole (as in TAN,
+  SIN and all other azimuthal projections), since they would then put the image
+  90 degrees from its stated position. This is now reported by the "BadPV"
+  condition of the Warnings attribute.
+
+- The default value of LONPOLE in a FITS-WCS header now includes the native
+  longitude of the fiducial point given by PVi_1, as described in version 4.0
+  of the FITS Standard. Headers that have a non-zero PVi_1 but no LONPOLE
+  keyword were previously read with the image rotated about the reference
+  pixel.
+
+- The VELREF keyword is now used when reading a FITS header with the FITS-AIPS
+  or FITS-AIPS++ encoding, for the standard of rest of the spectral axis and to
+  choose between the radio and optical definitions of velocity. It was
+  previously ignored, so an axis whose type did not include the standard of
+  rest was read without one, and a type of "FELO" was not recognised. These
+  encodings also now write VELREF, and use a CTYPE of "VELO" for an axis that
+  is linear in optical velocity. It was written as "FELO", which describes an
+  axis that is linear in frequency.
+
+- The polynomial that astRead fits to the inverse of a SIP distortion now
+  covers the image and a margin of a tenth of its size on each side, and is
+  accurate to 0.01 pixels there. It could previously be wrong by a few
+  hundredths of a pixel, or by many pixels if the reference pixel was far
+  outside the image. The inverse is found by iteration if no fit is good
+  enough, if the header does not give the size of the image or if the image is
+  very small. The new value of -1 for the SipReplace attribute requests
+  iteration for every image, which is accurate at any distance from the image
+  but takes up to a half longer to transform positions from the sky to pixels.
+  As before, any inverse polynomial in the header is ignored unless SipReplace
+  is zero.
+
+- The COBE quadrilateralized spherical cube projection (FITS code CSC) now
+  gives the same results as current versions of WCSLIB. It previously did all
+  its calculations in single precision, which caused errors of up to 3
+  arcseconds near the centres of the two polar faces, and a few hundredths of
+  an arcsecond elsewhere.
+
+- The scale of a spectral axis that is not linear in the quantity it describes,
+  such as one with a CTYPE of "VRAD-V2F", "VOPT-F2W" or "WAVE-GRI", is now
+  found from the exact derivative of the conversion when a FITS header is read
+  or written. The numerical estimate used before could change the scale by
+  about one part in a million, or one part in 1e9 for a grism. astRate also
+  returns the exact derivative of a GrismMap or of the spectral axis of a
+  SpecMap. For a SpecMap the value could be wrong by 4 per cent when converting
+  radio or optical velocities at a velocity of zero.
+
+- astWrite no longer writes a FITS-WCS header that cannot describe the
+  FrameSet, in two cases. One is an array with a pixel axis that has no effect
+  on the world coordinates, unless the FitsChan shows that the axis has a
+  single pixel: the header had a CDELT value of zero, which FITS does not
+  allow. The other is a FrameSet in which the effect of moving along one pixel
+  axis depends on the position on another, which was described as if it were
+  linear.
+
+- Precession no longer includes the frame bias between the ICRS and the mean
+  equator and equinox of J2000.0. This changes the results of conversions
+  between FK5 coordinates of different equinoxes, and between FK5 and ecliptic
+  coordinates, by up to 23 milli-arcseconds. For two epochs that were both
+  other than 2000.0 the bias was applied in the wrong order, with errors of up
+  to 6 milli-arcseconds between 1950 and 2050 and 47 milli-arcseconds between
+  1900 and 2100. The results now agree with the precession matrices of ERFA to
+  rounding. The fault is in the palPrec function of the PAL library, a
+  corrected copy of which is included in AST.
+
+- ChebyMap now supplies an iterative inverse by default for a square Mapping
+  that has forward coefficients and no explicit inverse coefficients, including
+  one read from an older dump. The search is confined to the domain of the
+  forward transformation, and positions that cannot be solved are returned as
+  AST__BAD. IterInverse can disable the iteration, or select it instead of an
+  explicit inverse. NiterInverse defaults to ten, and TolInverse defaults to
+  1e-6 and measures corrections relative to the half-width of the domain of
+  each input. FitsChan no longer writes SIP headers for FrameSets containing a
+  ChebyMap.
+
+- The results of PolyMap, ChebyMap, SplineMap and SphMap may differ from those
+  of earlier releases in the last digits. When AST is built with GCC or Clang
+  the forward transformations of PolyMap and ChebyMap now give the same results
+  on all processors, which are those that x86-64 processors gave before.
+  SplineMap (forward) and SphMap (for ordinary coordinates) give the same
+  results on all processors that have a fused multiply-add, which are 64-bit
+  ARM processors and x86-64 processors with AVX2.
+
+- The inverse that a SplineMap finds for a position no longer depends on the
+  other positions transformed in the same call, and the inverse of an infinite
+  value is always bad. astRate gives a bad value if all the knots on either
+  axis of a SplineMap coincide, whatever the order of the spline.
+
+- astAddRegion now finds the cells of a Region by sampling its boundary, so the
+  Moc holds the cells whose centres are inside the Region whatever the value of
+  the Moc's MinOrder attribute, which now affects only the time taken. A Moc
+  may gain cells that the old search missed (islands and holes smaller than a
+  cell at MinOrder, and features thinner than a cell at MaxOrder) and may lose
+  a few cells that it accepted from their corners without testing their
+  centres. A cell with its centre exactly on the boundary of a Region that
+  covers most of the sky is now included if the Region is closed and left out
+  if it is open, as the Closed attribute says, rather than the opposite.
+
+- Masking the inside of a Region with astMask<X> now honours the Closed
+  attribute, so points on the boundary of a closed Region (the default) are
+  masked and points on the boundary of an open Region are not. For a closed
+  Region the boundary points were previously in neither the inside nor the
+  outside mask.
+
+- A MathMap now takes a NaN as a bad value, whether it is supplied as a
+  coordinate or is the result of an operation that has no value, such as the
+  difference of two infinities. The isbad function is true for it, any other
+  operation on it gives AST__BAD, and it is never returned as a result. An
+  infinity is still a good value.
+
+- The AST shared library now stays in memory until the process ends, once it
+  has been loaded into a program, if AST was built with thread support and the
+  system provides dladdr. Calling dlclose on it, or on a plugin that uses it,
+  no longer unloads it, because AST has to free a thread's data when the thread
+  exits.
+
+New features
+------------
+
+- astClone can now be used on an Object that is locked by another thread. This
+  lets a thread get its own pointer to the Object, which it can then pass to
+  astLock to wait until the Object is available. Previously the thread that had
+  locked the Object had to make a pointer for each of the other threads in
+  advance.
+
+Hardening against corrupt input
+-------------------------------
+
+- Reading an invalid ASDF file with a YamlChan could crash, read or write
+  outside an array, or allocate a very large amount of memory. Transforms with
+  parts that are missing, empty or of the wrong type, axis numbers that are out
+  of range, ragged arrays, polynomials with very many rows, and constants with
+  very large dimensions are among the causes that have been fixed. astRead now
+  reports an error for each and returns a null pointer.
+
+- astRead no longer crashes or writes outside its buffers when a StcsChan reads
+  incomplete or malformed text. This happened if a redshift sub-phrase ended
+  with its type or its units, if "Position" was not followed by a number, if a
+  word longer than 50 characters followed a word such as "Error", if the unit
+  was not one that can be used on the sky, if the flavour was SPHER3 or
+  UNITSPHER, and in some cases when an error message quoted just over 50
+  characters of the text.
+
+- astRead no longer writes beyond the end of a buffer when a Channel reads a
+  line that it cannot interpret and that is 51 or 52 characters long.
+
+- A Channel, or a YamlChan reading an Object in the NATIVE encoding, no longer
+  crashes if an item named Begin, IsA or End has an Object as its value, or if
+  the value of an item is a YAML mapping or sequence that is not an AST Object.
+
+- A PolyMap or ChebyMap that is read from a dump and has a forward
+  transformation without any terms no longer crashes when its iterative inverse
+  is used.
+
+- Reading the native dump of a YamlChan that has the PreserveName or VerboseRead
+  attribute set now reports an error in the cases where it used to crash. Such a
+  dump still cannot be read.
+
+- Converting between two Frames with the ActiveUnit flag set no longer crashes
+  if the Unit attribute of either holds only parentheses, as it does for an
+  axis read from a FITS header with CUNIT1 = '()'. The error for a function
+  with no argument, such as "sqrt()", no longer reads beyond the end of the
+  units string.
+
+- astWrite no longer crashes if a FrameSet holds a polynomial distortion that
+  has no inverse at the reference point of the image, or has extremely large
+  linear terms. Such a FrameSet can be read from a FITS header with unusual SIP
+  coefficients, such as an A_1_0 of -1.
+
+Performance
+-----------
+
+- Transforming large numbers of points is much faster, with no build option and
+  with any recent version of GCC or Clang. For 65536 points on an Apple M1
+  Ultra, compared with V9.6.0:
+  - a PolyMap is 10 to 18 times faster, and its iterative inverse 5 to 11
+    times;
+  - a ChebyMap is 11 times faster;
+  - a cubic SplineMap is 12 times faster, and its inverse 20 times, for points
+    in the order of the pixels of an image, and 5 and 11 times for points in
+    random order;
+  - a MatrixMap with a full matrix is 5 times faster;
+  - a SphMap is 4.4 times faster from Cartesian to spherical coordinates and
+    2.5 times in the other direction.
+
+- For complete images the gain is from 2.6 to 8.6 times if the header has a SIP
+  distortion or the FrameSet describes the camera of the Vera C. Rubin
+  Observatory, and is typically 1.2 to 1.5 times for a plain projection. Images
+  in which half or more of the pixels are outside the map can take up to 1.4
+  times as long as before to transform to world coordinates.
+
+- Small numbers of points take about the same time as before, except that a
+  SplineMap and the iterative inverse of a PolyMap are faster even for a single
+  point. A program with many points to transform should pass them all in one
+  call.
+
+- The Mapping that astConvert finds between the pixels of two images with the
+  same projection is now linear, which makes it exact and more than a hundred
+  times faster, if only one of the images has the LONPOLE and LATPOLE keywords
+  (which Astropy writes in every header) or a projection parameter with its
+  default value.
+
+- astAddRegion is faster for complicated Regions and for high values of
+  MinOrder: a compound STC-S figure of five Circles and a Box at MaxOrder 12
+  takes 0.9 seconds with the default MinOrder, against 1.4 seconds before, and
+  93 seconds with MinOrder equal to MaxOrder, against 198 seconds before. A
+  simple Region, such as a single Circle, takes up to about twice as long as
+  before with the default MinOrder.
+
+- astMask<X> no longer allocates a copy of the whole data array when it masks
+  the outside of a Region, or the inside of a negated Region. It needs only a
+  small fixed amount of workspace however large the array.
+
+- astLock is faster, most noticeably for a FrameSet or other Object that
+  contains many component Objects. An unlock and lock of a typical FITS-WCS
+  FrameSet by the same thread takes about half as long as before.
+
+Serialisation fixes
+-------------------
+
+- Reading a FITS header:
+  - the pixel offset that a SIP distortion is added to was left out for an axis
+    if none of its coefficients had a power of that axis, so every pixel in a
+    row or column could be given the same position;
+  - celestial longitudes were wrong by 180 degrees if projection parameters put
+    the fiducial point at the native south pole and CRVAL puts it at a
+    celestial pole, and positions were wrong by up to 2 arcseconds if the
+    fiducial point was very close to a native pole;
+  - positions could be wrong or undefined in an image with a CAR projection if
+    the reference pixel was more than 180 degrees from the centre of the image
+    and the image was rotated, or if there were no NAXISi cards and the first
+    pixel was just over 180 degrees from the reference pixel.
+
+- Writing a FITS-WCS header:
+  - an array that has fewer pixel axes than WCS axes, such as an integral-field
+    image, the image of a slit or a single spectrum, or one that has an axis
+    with a single pixel, could be given a header that was wrong or could not be
+    read back, or none at all;
+  - an axis described by a look-up table was usually not written, or was wrong,
+    if the order of the pixel axes was different from that of the WCS axes;
+  - the standard of rest and rest frequency were left out for a spectral axis
+    that is close enough to being linear to be written but that no FITS-WCS
+    algorithm describes exactly, so a velocity found from it could be wrong by
+    tens of km/s;
+  - the right algorithm is now found for a spectral axis whatever the size of
+    its values and however small the range that they cover, where an axis in
+    joules was not written and a very small range could be given a CTYPE that
+    does not exist;
+  - the value of LONPOLE could be wrong, or the image not be written, for the
+    XPH, AZP, SZP and SIN projections with the reference point at a celestial
+    pole or with parameters that make them asymmetrical, and for zenithal
+    projections in which PVi_0 is 1;
+  - many images in the TSC, CSC, QSC and HPX projections that include pixels
+    beyond the edge of the map were refused, as was an SFL or GLS image centred
+    on a celestial pole in some cases;
+  - CRPIX values were wrong if the matrix that relates pixel to world
+    coordinates had very small elements, as for a cube with rotated sky axes
+    and wavelength in metres;
+  - unnecessary LONPOLE keywords are no longer written for images with a
+    reference point on the equator or a projection such as CAR or AIT, which
+    stopped some images from being written with the FITS-IRAF or FITS-AIPS
+    encoding;
+  - the code SFL, rather than GLS, is used for a WcsMap of type AST__GLS;
+  - a grism that gives no wavelength is no longer written as a -GRI or -GRA
+    axis;
+  - cards that have no value for the coordinate keywords no longer cause an
+    error.
+
+- Writing a header with a SIP distortion:
+  - the reference pixel, and so every position in the image, moved by about
+    0.01 pixels when a header was read and written again, or by several pixels
+    if the distortion had constant terms;
+  - the A and B polynomials no longer have constant or linear terms, which the
+    SIP convention does not allow;
+  - A_ORDER and B_ORDER are both always written, with values of at least 2,
+    since other software rejected the header or ignored the distortion if one
+    of them was missing or 1;
+  - a distortion with no linear terms can be written, and the inverse
+    polynomial is included whenever it can be fitted to within 0.01 pixels
+    everywhere in the image.
+
+- The older encodings:
+  - an image with the AIPS GLS projection can be written with the FITS-AIPS or
+    FITS-CLASS encoding whatever its reference position;
+  - an image in which projection parameters move the reference position of the
+    projection is no longer written with an encoding that cannot describe it,
+    which gave positions that could be wrong by several degrees;
+  - the source velocity found from a FITS-CLASS header was wrong if the
+    reference channel was not at the rest frequency, as is usually so in those
+    written by AST, and a spectrum of a distant galaxy could be several
+    channels out in the local standard of rest;
+  - a FITS-CLASS header with frequency as its only axis is read correctly, and
+    one with a STOKES axis between the celestial and frequency axes can be
+    read;
+  - all the CLASS velocity keywords are removed from the FitsChan when a
+    FITS-CLASS header is read, and the right reference channel is used if the
+    FrameSet is written back to the same FitsChan;
+  - a FITS-WCS header for a spectrum in the rest frame of a source now records
+    the standard of rest of the source if SourceVRF is set but SourceVel is
+    not.
+
+- StcsChan:
+  - a PositionInterval sub-phrase, which AST writes for a Box or an Interval,
+    can now be read;
+  - a time sub-phrase that starts with "Time" can now be read;
+  - a negated NullRegion is written as AllSky, so the Region that is read from
+    AllSky can be written again;
+  - a Region with an undefined position is refused with a warning rather than
+    causing a crash.
+
+- Reading ASDF with a YamlChan:
+  - the ChebyMaps and PolyMaps that a YamlChan writes can now be read back, and
+    the rows of a polynomial with more than ten rows are read in the right
+    order;
+  - a time whose format is byear, jyear or jd and that has no prefix, such as
+    an equinox of 2000.0, is no longer taken to be a Modified Julian Date;
+  - a Legendre or Hermite polynomial is refused, rather than being read as if
+    it were a Chebyshev polynomial;
+  - a zenithal_perspective transform is read as an AZP projection rather than
+    SZP, which gave wrong sky coordinates;
+  - the following can now be read: arrays with the tag ndarray-1.2.0, times
+    with the format byear_str or jyear_str, the healpix and healpix_polar
+    projections, the barycentricmeanecliptic frame, celestial frames with
+    latitude first, and frames of more than ten axes;
+  - a transform with a custom inverse that is a remap_axes is given the inverse
+    in the document;
+  - an unknown tag that is a shortened form of a known one is no longer
+    accepted.
+
+- Writing ASDF with a YamlChan:
+  - an #ASDF_STANDARD line is now written, without which the Python asdf
+    package did not recognise the objects that AST had written;
+  - the direction in which each Mapping is used is now respected everywhere,
+    including in a divide, an inverted ZoomMap or PermMap and a FrameSet whose
+    path goes up and then down a tree of Frames, where some Mappings were
+    written inverted;
+  - conversions between degrees and radians are scaled correctly when they are
+    merged with other transforms and with custom inverses;
+  - a chain or parallel group of Mappings is written as a divide, affine or
+    rotate3d only if it is one;
+  - PermMaps with constant outputs, frames with some attributes unset, and
+    WcsMaps whose longitude and latitude axes are not the first two are written
+    correctly;
+  - single values are written as sequences of one element where the ASDF and
+    gwcs schemas require it, and bad values, NaNs, infinities and exponents are
+    written as YAML 1.1 spells them;
+  - a transform keeps the name given by its ID or Ident, and its custom
+    inverse, when several Mappings are written as one;
+  - the Invert attribute of the Mapping that is written is no longer set;
+  - a document longer than 16 KB is no longer broken part way through a line;
+  - an Object that ASDF cannot describe is now always refused by returning zero
+    without an error, where it could cause a crash or an error, or be written
+    as something else.
+
+- A YamlChan using the NATIVE encoding now reads and writes strings, floating
+  point values and 64-bit integers exactly, and no longer loses an item that
+  follows a repeated one.
+
+- An XmlChan with XmlLength set no longer loops for ever when a run of text
+  longer than the limit with no space or quote in it follows a line break.
+
+- The Norm attribute of a Plot3D now survives being written to and read from a
+  Channel, and astEqual compares it.
+
+- A Moc written by a Channel on a big-endian system can now be read on a
+  little-endian system, and vice versa. Dumps from little-endian systems are
+  unchanged, but a Moc written on a big-endian system by an earlier version of
+  AST can no longer be read correctly.
+
+- Writing an Object that is not a Moc to a MocChan now returns zero without an
+  error, as documented. It used an uninitialised pointer.
+
+Bug fixes
+---------
+
+- Terms smaller than 1e-12 in a WinMap, ShiftMap, ZoomMap or MatrixMap were
+  treated as zero, or as equal to each other, by astSimplify and astEqual. Such
+  terms are usual for an axis in SI units, such as a wavelength in metres or an
+  energy in joules, and the result could be a Mapping that was wrong. The terms
+  are now compared using a relative tolerance alone, and a shift is removed
+  only if it is no larger than the rounding error of the values that formed it.
+
+- Whether a matrix can be inverted no longer depends on the units of its axes:
+  one with a determinant below 1.0E-20 was taken to be singular. As a result,
+  the FrameSet read from the FITS header of a cube with rotated sky axes and
+  wavelength in metres could have no inverse transformation, the iterative
+  inverses of PolyMap and SplineMap could return bad values, astResample and
+  astRebinSeq could fail to conserve flux between grids of three or more axes,
+  and astQuadApprox could find no fit to a small region. A singular matrix that
+  rounding errors had made look invertible is now recognised.
+
+- astConvert no longer ignores a difference of less than about 3
+  milliarcseconds between the reference points of two images, which could put
+  images made by very long baseline interferometry many pixels out of
+  alignment.
+
+- astSimplify now cancels a GrismMap only with the inverse of one that
+  describes the same grism, cancels a MatrixMap with its own inverse however
+  different the units of its axes are, and replaces a rotation between two
+  SphMaps with a shift in longitude whenever their PolarLong values allow it.
+
+- The celestial coordinates of the reference pixel of an image in the XPH
+  (polar HEALPix) projection are no longer returned as NaN, and nor are those
+  of the native south pole. A position directly above the reference pixel is no
+  longer transformed to a pixel on the wrong side of the image.
+
+- astTran1, astTran2, astTranN and astTranP now give the right results for a
+  MathMap, a SplineMap or the iterative inverse of a PolyMap or ChebyMap when
+  the output arrays are the input arrays. No error was reported before. One
+  result is that the Circles in some STC-X documents were read with the wrong
+  centre and radius.
+
+- A ChebyMap no longer returns bad values for positions that are on the bounds
+  of its own bounding box. astPolyTran can fit a ChebyMap whose bounding box
+  was given with descending bounds, and reports an error for one with three or
+  more axes rather than overrunning the stack.
+
+- astRebinSeq now returns the bad value for output pixels that receive no data
+  when only one output pixel receives any. The wlim argument was also applied
+  slightly too leniently if an odd number of output pixels received data.
+
+- astQuadApprox now gives an accurate fit to a region that is far from the
+  origin compared with its size.
+
+- A grid line that crosses a gap in the sky, such as the space between two
+  facets of an HPX projection or the seam at the edge of an Aitoff projection
+  near a pole, is no longer drawn as a straight line across the gap. This also
+  applies to the other functions that draw curves.
+
+- A Plot3D attribute qualified by a plane suffix, such as "Colour_XZ(Axes)",
+  now reaches the Plot for the plane it names. The _XZ and _YZ suffixes were
+  swapped.
+
+- The PLplot graphics module now returns the current value of a graphics
+  attribute, so the colour, width, style, font or size given to one part of a
+  plot is no longer used for the parts drawn after it.
+
+- Threads:
+  - threads that use AST no longer leak about 140 kB of memory each, and the
+    strings and other memory that AST had cached for them, when they exit;
+  - reading MJD values from FITS headers, using the ObsLat, ObsLon, RefRA and
+    RefDec attributes, and using a Plot3D are now safe in several threads at
+    once;
+  - several threads can use the same AST classes for the first time at once,
+    where the sinc and sombrero kernels of astResample and astRebin could give
+    wrong values;
+  - astLock no longer deadlocks when several threads are competing for the same
+    Object and are willing to wait for it, and calling astUnlock on an Object
+    that is locked by another thread always reports an error, where it could
+    crash.
+
+- astAddRegion and astAddPixelMask<X> now report an error if the celestial
+  coordinates of the supplied Region or FrameSet cannot be converted to ICRS,
+  instead of crashing or adding the wrong cells, and astAddPixelMask<X> leaves
+  the Moc unchanged if the operation code is invalid.
+
+- On systems where a long or a pointer has 32 bits, the Moc class now accepts
+  valid HEALPix cells at order 15 and above.
+
+- Using a blank units string no longer writes a byte before the start of an
+  allocated block of memory, which corrupted the memory allocator on some
+  big-endian systems.
+
+- astMapPutElem<X> no longer leaves an extra element of uninitialised memory in
+  a KeyMap entry when it cannot convert a value to the data type of the entry,
+  which made deleting the KeyMap crash.
+
+- Deleting a copy of a YamlChan that had read a document no longer frees memory
+  that the original still uses.
+
+- The gauss function of a MathMap no longer loops for ever if its mean is
+  positive infinity and its standard deviation is zero.
+
+- Memory leaks have been fixed in astSimplify and astWrite, which mattered for
+  a program that wrote many FITS headers, in TranMaps, and in the writing of
+  STC-S and ASDF.
+
+- The stcschan-demo4 and stcschan-demo5 example programs now display the
+  warnings issued while reading or writing an STC-S description.
+
+Documentation
+-------------
+
+- The documentation of astTran1, astTran2, astTranN and astTranP now says when
+  the output arrays may be the input arrays: a Mapping with one input and one
+  output transforms coordinates in place, and the result of overlapping input
+  and output arrays is otherwise undefined.
+
+- SUN/210 now says that a FrameSet with a SIP distortion can be written to a
+  FITS-WCS header, and when.
+
+- Two reports have been added to the git repository. The file
+  docs/wcslib-validation.md describes how the reading and writing of FITS-WCS
+  headers has been compared with WCSLIB, and lists the differences that remain.
+  The file docs/performance.md gives the speed of each class of Mapping and of
+  some real images compared with AST 9.6.0, explains how the gains were made so
+  that the methods can be used elsewhere, and shows that no accuracy has been
+  lost.
+
+Build and test changes
+----------------------
+
+- AST now builds without warnings with GCC and Clang when the CMake option
+  AST_ENABLE_WARNINGS is used, and the new option AST_WARNINGS_AS_ERRORS makes
+  the compiler treat any warning as an error.
+
+- The new CMake option AST_ENABLE_THREAD_SANITIZER builds AST and its tests
+  with the compiler's thread sanitizer to find data races. The tests that use
+  several threads now have the ctest label "threads", so that they can be run
+  on their own.
+
+- The test suite now builds and passes on i386 and s390x systems, and no longer
+  needs PATH_MAX, which GNU Hurd does not define.
+
+- The test suite now compares every FITS header in it, and nearly two thousand
+  headers written by AST, with WCSLIB. This needs a CMake build, and a Python
+  that can import astropy and numpy.
+
+- The test suite now checks the geometry of every grid line that astGrid draws,
+  in every projection, and has collections of STC-S, XML, STC-X, ASDF and grism
+  documents with their expected results, many of which are shared with the Rust
+  port of AST.
+
+- The new script perf/compare_versions.py compares the speed and accuracy of
+  two versions of the library. It uses two new benchmark programs:
+  bench_survey, which times nearly every class of Mapping, and bench_frameset,
+  which times the transformations of whole FITS headers and FrameSets.
+
+- Running bootstrap for the autotools build no longer gives an autoconf warning
+  that AC_PROG_FC was expanded before it was required, and make check is faster
+  on Linux.
+
+- Release notes are now assembled by towncrier from fragments that each pull
+  request adds to the newsfragments directory, and a CI check requires one.
+  RELEASING.md describes the release procedure.
+
 Main Changes in V9.6.0
 ----------------------
 

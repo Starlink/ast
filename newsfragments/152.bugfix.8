@@ -1,1 +1,0 @@
-astSimplify now replaces a rotation or reflection between two SphMaps with a shift in longitude whenever their PolarLong values allow it. It failed to do so if the values differed by a whole number of turns, which could prevent an image with an SFL or AIPS GLS projection centred on a celestial pole from being written to a FITS header.

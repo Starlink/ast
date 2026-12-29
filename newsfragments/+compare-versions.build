@@ -1,1 +1,0 @@
-The new script perf/compare_versions.py compares the speed and accuracy of two versions of the library. It uses two new benchmark programs, bench_survey, which times nearly every class of Mapping, and bench_frameset, which times the transformations of whole FITS headers and FrameSets.
