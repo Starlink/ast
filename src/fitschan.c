@@ -1947,6 +1947,10 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables. Set the length of the largest integer once only.
+*     28-DEC-2026 (TIMJ):
+*        Use the exact rate of change at the reference point to scale a
+*        spectral axis that is not linear, whatever its units, when reading
+*        and writing headers.
 *class--
 */
 
@@ -2578,6 +2582,7 @@ static void SetFitsTol( AstFitsChan *, double, int * );
 static AstFitsChan *SpecTrans( AstFitsChan *, int, const char *, const char *, int * );
 static double CardFactor( AstFitsChan *, AstFitsChan *, int, char, const char *, const char *, int * );
 static double CelestialFactor( const char *, int * );
+static double ChainRate( AstMapping *, double, int * );
 static int CelestialAxis( const char *, char [ 4 ] );
 static void CelestialUnits( AstFitsChan *, FitsStore *, const char *, const char *, int * );
 static int UnitApplies( const char * );
@@ -7293,6 +7298,97 @@ static void CelestialUnits( AstFitsChan *this, FitsStore *store,
          }
       }
    }
+}
+
+static double ChainRate( AstMapping *map, double at, int *status ){
+/*
+*  Name:
+*     ChainRate
+
+*  Purpose:
+*     Find the rate of change of a one-dimensional Mapping.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     double ChainRate( AstMapping *map, double at, int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns the rate of change of the output of the supplied
+*     Mapping with respect to its input. If the Mapping is made of several
+*     Mappings in series, it is the product of their individual rates.
+*
+*     astRate differentiates a CmpMap numerically, but the classes that
+*     describe spectral axes and changes of units provide exact rates. So the
+*     value returned by this function for a Mapping made from them, such as a
+*     SpecMap followed by a change of units, is exact.
+
+*  Parameters:
+*     map
+*        Pointer to the Mapping. It should have one input and one output.
+*     at
+*        The input value at which the rate is required.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The rate of change, or AST__BAD if it is undefined, or if an error
+*     occurs.
+*/
+
+/* Local Variables: */
+   AstMapping **map_list; /* The Mappings that are applied in series */
+   double rate;           /* Rate of change of one Mapping */
+   double ret;            /* Returned rate */
+   int *invert_list;      /* The Invert value to use for each Mapping */
+   int imap;              /* Index of the current Mapping */
+   int nmap;              /* Number of Mappings */
+   int old_invert;        /* Original Invert value for the Mapping */
+   int one_d;             /* Do all Mappings have one input and one output? */
+
+/* Check the inherited status. */
+   if( !astOK ) return AST__BAD;
+
+/* Split the Mapping into a list of Mappings that are applied in series. */
+   map_list = NULL;
+   invert_list = NULL;
+   nmap = 0;
+   (void) astMapList( map, 1, astGetInvert( map ), &nmap, &map_list,
+                      &invert_list );
+
+/* The rates can only be multiplied if a single value is passed from each
+   Mapping to the next. */
+   one_d = 1;
+   for( imap = 0; imap < nmap && astOK; imap++ ) {
+      if( astGetNin( map_list[ imap ] ) != 1 ||
+          astGetNout( map_list[ imap ] ) != 1 ) one_d = 0;
+   }
+   ret = one_d ? 1.0 : astRate( map, &at, 0, 0 );
+
+/* Multiply the rates, finding the input value for each Mapping as we go. */
+   for( imap = 0; imap < nmap; imap++ ) {
+      if( astOK && one_d && ret != AST__BAD ) {
+         old_invert = astGetInvert( map_list[ imap ] );
+         astSetInvert( map_list[ imap ], invert_list[ imap ] );
+         rate = astRate( map_list[ imap ], &at, 0, 0 );
+         astTran1( map_list[ imap ], 1, &at, 1, &at );
+         astSetInvert( map_list[ imap ], old_invert );
+         ret = ( rate != AST__BAD && at != AST__BAD ) ? ret*rate : AST__BAD;
+      }
+      map_list[ imap ] = astAnnul( map_list[ imap ] );
+   }
+
+/* Free resources. */
+   map_list = astFree( map_list );
+   invert_list = astFree( invert_list );
+
+/* Return the answer. */
+   return astOK ? ret : AST__BAD;
 }
 
 static int CheckFitsName( AstFitsChan *this, const char *name,
@@ -16306,10 +16402,9 @@ static double GrismRate( AstMapping *gmap, AstMapping *smap, double sref,
 *     They are found separately because astRate differentiates a CmpMap
 *     numerically, which for a GrismMap is accurate only to about 1E-9,
 *     whereas the GrismMap provides its own rate analytically (eq. (81) at
-*     the reference wavelength). S may be any spectral system, so the
-*     Mapping from S to wavelength may itself be differentiated
-*     numerically. When S is the wavelength system used by the grism, it
-*     is linear.
+*     the reference wavelength). S may be any spectral system, and so the
+*     Mapping from S to wavelength may be a CmpMap that includes a change of
+*     units (see ChainRate).
 
 *  Parameters:
 *     gmap
@@ -16340,7 +16435,7 @@ static double GrismRate( AstMapping *gmap, AstMapping *smap, double sref,
 /* Find the two rates at the reference point. */
    waver = astGetGrismWaveR( (AstGrismMap *) gmap );
    dgdwave = astRate( gmap, &waver, 0, 0 );
-   dwaveds = astRate( smap, &sref, 0, 0 );
+   dwaveds = ChainRate( smap, sref, status );
 
 /* Return their product. */
    if( astOK && dgdwave != AST__BAD && dwaveds != AST__BAD ) {
@@ -26463,7 +26558,7 @@ static AstMapping *NonLinSpecWcs( AstFitsChan *this, char *algcode,
 
 /* Find the rate of change of S with respect to X (dS/dX) at the reference
    point (x = crv). */
-      ds = astRate( map1, &crv, 0, 0 );
+      ds = ChainRate( map1, crv, status );
       if( ds != AST__BAD && ds != 0.0 ) {
 
 /* FITS-WCS paper III says that dS/dw must be 1.0 at the reference point.
@@ -33271,7 +33366,7 @@ static AstMapping *SpectralAxes( AstFitsChan *this, AstFrameSet *fs,
 
 /* Also use it to get the rate of change of S with respect to X at the
    reference point. */
-                        dsbydx = astRate( tmap5, &xval, 0, 0 );
+                        dsbydx = ChainRate( tmap5, xval, status );
 
 /* Create the Mapping which defines the spectral IWC axis. This is the
    Mapping from WCS to IWC - it first converts from S to X, then subtracts

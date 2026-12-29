@@ -1,6 +1,7 @@
 # Non-linear spectral axes: the reference-point derivative is numerical
 
-Found by `ast_tester/wcsdiff.py` on 2026-12-01; diagnosed on 2026-12-02.
+Found by `ast_tester/wcsdiff.py` on 2026-12-01; diagnosed on 2026-12-02.  Fixed
+on 2026-12-28: see [Resolution](#resolution).
 
 ## Symptom
 
@@ -57,3 +58,28 @@ except the air-wavelength refraction, which can keep the numerical path.
 VRAD-V2F axis at a zero reference becomes exactly CDELT, and the two
 `wcsdiff` rows for VRAD-V2F and the VOPT headers should flip from `DIFF`
 to `AGREE`.  Add this header's value at pixel 1 as a C test.
+
+## Resolution
+
+Fixed on 2026-12-28.  `Rate` in `src/specmap.c` now has the exact derivative of
+every conversion with respect to the spectral value, including the refraction one
+and the changes of rest frame, and combines them by the chain rule.  Only the
+derivative of a 3D SpecMap with respect to the sky position is still numerical.
+
+This was not only a loss of precision.  At a velocity of zero the numerical rate
+of the conversions from radio and optical velocity was wrong by 4 per cent.  `astRate` also returned a rate
+where the conversion gives no value, and 1 rather than 0 for an output of a 3D
+SpecMap with no conversions with respect to a different input.  `testspecmap.c`
+compares the rate of every conversion with a numerical derivative.
+
+`NonLinSpecWcs` did need a change.  If CUNIT is not the default unit (`km/s`, for
+example) the Mapping from X to S is a CmpMap that ends with a change of unit, and
+`astRate` differentiates a CmpMap numerically.  `ChainRate` in `src/fitschan.c`
+applies the chain rule to the components instead.  It is also used for grisms, and
+when the header is written.
+
+The two rows named above are now `AGREE`, as is `vopt-geo`, with differences of
+1E-13.  `vrad-v2f-kms.head` and `vopt-f2w-kms.head` are new and have units of km/s.
+WCSLIB rejects headers with the spectral codes of the draft of paper III.  The
+values for these agree with its values for the equivalent codes in the final
+version to between 4E-16 and 3E-13, or 3E-11 for `beta-frq`.
