@@ -4984,7 +4984,7 @@ void astInitRegionVtab_(  AstRegionVtab *vtab, const char *name, int *status ) {
    frame->TestEpoch = TestEpoch;
    frame->ClearEpoch = ClearEpoch;
 
-   parent_setframeflags = frame->SetFrameFlags;
+   astSaveParent( parent_setframeflags, frame->SetFrameFlags );
    frame->SetFrameFlags = SetFrameFlags;
 
    frame->ClearObsAlt = ClearObsAlt;

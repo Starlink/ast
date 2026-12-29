@@ -139,6 +139,7 @@ static void use_mappings( Results *results ) {
 static void use_frames( Results *results ) {
    use_frame( results, astFrame( 2, " " ) );
    use_frame( results, (AstFrame *) astSkyFrame( "System=GALACTIC" ) );
+   use_frame( results, (AstFrame *) astBodyFrame( "System=STONYHURST" ) );
    use_frame( results, (AstFrame *) astCmpFrame(
                  astSpecFrame( "System=FREQ" ), astTimeFrame( " " ), " " ) );
    use_frame( results, (AstFrame *) astCmpFrame(

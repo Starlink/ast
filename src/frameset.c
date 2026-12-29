@@ -6525,7 +6525,7 @@ void astInitFrameSetVtab_(  AstFrameSetVtab *vtab, const char *name, int *status
    frame->ValidateAxisSelection = ValidateAxisSelection;
    frame->ValidateSystem = ValidateSystem;
 
-   parent_setframeflags = frame->SetFrameFlags;
+   astSaveParent( parent_setframeflags, frame->SetFrameFlags );
    frame->SetFrameFlags = SetFrameFlags;
 
    frame->GetActiveUnit = GetActiveUnit;

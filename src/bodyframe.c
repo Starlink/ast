@@ -2148,55 +2148,55 @@ void astInitBodyFrameVtab_( AstBodyFrameVtab *vtab, const char *name, int *statu
    frame = (AstFrameVtab *) vtab;
    skyframe = (AstSkyFrameVtab *) vtab;
 
-   parent_cast = object->Cast;
+   astSaveParent( parent_cast, object->Cast );
    object->Cast = Cast;
 
-   parent_clearattrib = object->ClearAttrib;
+   astSaveParent( parent_clearattrib, object->ClearAttrib );
    object->ClearAttrib = ClearAttrib;
 
-   parent_getattrib = object->GetAttrib;
+   astSaveParent( parent_getattrib, object->GetAttrib );
    object->GetAttrib = GetAttrib;
 
-   parent_getobjsize = object->GetObjSize;
+   astSaveParent( parent_getobjsize, object->GetObjSize );
    object->GetObjSize = GetObjSize;
 
-   parent_setattrib = object->SetAttrib;
+   astSaveParent( parent_setattrib, object->SetAttrib );
    object->SetAttrib = SetAttrib;
 
-   parent_testattrib = object->TestAttrib;
+   astSaveParent( parent_testattrib, object->TestAttrib );
    object->TestAttrib = TestAttrib;
 
-   parent_getalignsystem = frame->GetAlignSystem;
+   astSaveParent( parent_getalignsystem, frame->GetAlignSystem );
    frame->GetAlignSystem = GetAlignSystem;
 
-   parent_getdirection = frame->GetDirection;
+   astSaveParent( parent_getdirection, frame->GetDirection );
    frame->GetDirection = GetDirection;
 
-   parent_getdomain = frame->GetDomain;
+   astSaveParent( parent_getdomain, frame->GetDomain );
    frame->GetDomain = GetDomain;
 
-   parent_getlabel = frame->GetLabel;
+   astSaveParent( parent_getlabel, frame->GetLabel );
    frame->GetLabel = GetLabel;
 
-   parent_getsymbol = frame->GetSymbol;
+   astSaveParent( parent_getsymbol, frame->GetSymbol );
    frame->GetSymbol = GetSymbol;
 
-   parent_getsystem = frame->GetSystem;
+   astSaveParent( parent_getsystem, frame->GetSystem );
    frame->GetSystem = GetSystem;
 
-   parent_gettitle = frame->GetTitle;
+   astSaveParent( parent_gettitle, frame->GetTitle );
    frame->GetTitle = GetTitle;
 
-   parent_overlay = frame->Overlay;
+   astSaveParent( parent_overlay, frame->Overlay );
    frame->Overlay = Overlay;
 
-   parent_subframe = frame->SubFrame;
+   astSaveParent( parent_subframe, frame->SubFrame );
    frame->SubFrame = SubFrame;
 
-   parent_getneglon = skyframe->GetNegLon;
+   astSaveParent( parent_getneglon, skyframe->GetNegLon );
    skyframe->GetNegLon = GetNegLon;
 
-   parent_setskyrefis = skyframe->SetSkyRefIs;
+   astSaveParent( parent_setskyrefis, skyframe->SetSkyRefIs );
    skyframe->SetSkyRefIs = SetSkyRefIs;
 
 /* Store replacement pointers for methods which will be over-ridden by
