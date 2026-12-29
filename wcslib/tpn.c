@@ -76,7 +76,7 @@ int astTPNfwd(double phi, double theta, struct AstPrjPrm *prj, double *xx, doubl
    double r, xi, eta, x2, xy, y2, r2, x3, x2y, xy2, y3, r3, x4, x3y,
           x2y2, xy3, y4, x5, x4y, x3y2, x2y3, xy4, y5, r5, x6, x5y, x4y2,
 	  x3y3, x2y4, xy5, y6, x7, x6y, x5y2, x4y3, x3y4, x2y5, xy6, y7,
-	  r7, tol, f, g, fx, fy, gx, gy, dx, dy, x, y, denom;
+	  r7, tol, atol, f, g, fx, fy, gx, gy, dx, dy, x, y, denom;
    double *a, *b;
    int i, ok;
 
@@ -129,8 +129,12 @@ int astTPNfwd(double phi, double theta, struct AstPrjPrm *prj, double *xx, doubl
       }
 
 /* Iterate up to 50 times, until the required relative accuracy is
-   achieved. */
+   achieved. A coordinate that should be zero is only ever found to be some
+   rounding error, so there is also an absolute limit on the step. The error
+   that remains after a step this small is negligible, since each step roughly
+   squares it. */
       tol = 1.0E-5;
+      atol = 1.0E-12*prj->r0;
       ok = 0;
       for (i = 0; i < 50; i++) {
 
@@ -255,7 +259,8 @@ int astTPNfwd(double phi, double theta, struct AstPrjPrm *prj, double *xx, doubl
          y += dy;
 
 /* Check if convergence has been achieved. */
-         if( fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y) ) {
+         if( fabs(dx) <= tol*fabs(x) + atol &&
+             fabs(dy) <= tol*fabs(y) + atol ) {
             ok = 1;
             break;
          }
