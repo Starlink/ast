@@ -42,7 +42,7 @@ The forward transformation is exact, so a few steps of Newton's method are enoug
 
 ## Resolution
 
-`SIPIntWorld` now finds `CRPIXi` with the exact inverse of the distortion, which `SIPMapping` provides since the change described in `2026-12-01-sip-replacement-inverse.md`.
+`SIPIntWorld` now finds `CRPIXi` without using the inverse of the distortion.
 A header is therefore written with the reference pixel that it was read with: 128 for `sip.head` and `sip2.head`, and 50 for the example with `A_0_0 = 5`.
 Sky positions given by the new headers differ from the original ones by less than 1E-9 of a pixel.
 

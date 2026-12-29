@@ -41,10 +41,15 @@
 *         with them.
 *       - A strong cubic distortion, with the reference pixel inside the
 *         image and a long way outside it, and with and without AP and BP
-*         coefficients that are not a good inverse of A and B. By default the
-*         inverse must be exact, and a header written by astWrite must have
-*         the original reference pixel, and AP and BP coefficients that are
-*         accurate over the whole image.
+*         coefficients that are not a good inverse of A and B. The inverse
+*         must be accurate by default and exact if SipReplace is negative.
+*         A header written by astWrite must have the original reference
+*         pixel, and AP and BP coefficients that are accurate over the whole
+*         image.
+*       - Images for which the default inverse is a polynomial fitted to the
+*         forward transformation, and those for which it must be found by
+*         iteration instead, because the size of the image is not known or is
+*         very small, or because there is no accurate fit.
 *       - Constant and linear terms, which astWrite must move into CRPIX and the
 *         matrix, whether the inverse is a polynomial or is found by iteration.
 *       - Constant terms and polynomials with no linear terms, which must not
@@ -86,12 +91,14 @@
    is given exactly by the header. The second is for one that involves a
    transformation which AST finds itself, by iteration. The third is for a
    header written by astWrite in which the matrix includes some of the
-   distortion. The last is for the AP and BP coefficients in a header written
-   by astWrite, which are found by fitting a polynomial. */
+   distortion. The fourth is for an inverse that AST finds by fitting a
+   polynomial, inside the image. The last is for the same within a tenth of the
+   width of the image from its edge. */
 #define TOL 1.0E-8
 #define ITERTOL 1.0E-7
 #define MATTOL 1.0E-6
-#define FITTOL 1.0E-2
+#define FITTOL 1.0E-3
+#define EDGETOL 1.0E-2
 
 /* The indices of the four sets of coefficients. */
 #define A 0
@@ -504,7 +511,7 @@ static void test_forward( void ) {
       snprintf( test, sizeof( test ), "%s", text );
       fs = read_header( test, header( &sip, &alt ) );
       if( fs ) {
-         check_forward( test, (AstMapping *) fs, &sip, TOL, ITERTOL );
+         check_forward( test, (AstMapping *) fs, &sip, TOL, FITTOL );
          check_status( test );
 
          describe( &alt, text, sizeof( text ) );
@@ -512,7 +519,7 @@ static void test_forward( void ) {
                    text );
          map = ident_mapping( fs, "A" );
          if( map ) {
-            check_forward( test, map, &alt, TOL, ITERTOL );
+            check_forward( test, map, &alt, TOL, FITTOL );
          } else {
             fail( test, "there is no Frame for it" );
          }
@@ -534,7 +541,7 @@ static void test_forward( void ) {
             astClear( fc, "Card" );
             fs = read_header( test, fc );
             if( fs ) check_forward( test, (AstMapping *) fs, &sip, ITERTOL,
-                                    ITERTOL );
+                                    FITTOL );
          }
          check_status( test );
       }
@@ -561,7 +568,7 @@ static void test_cross( void ) {
       astBegin;
       describe( sips + i, test, sizeof( test ) );
       fs = read_header( test, header( sips + i, NULL ) );
-      if( fs ) check_forward( test, (AstMapping *) fs, sips + i, TOL, ITERTOL );
+      if( fs ) check_forward( test, (AstMapping *) fs, sips + i, TOL, FITTOL );
       check_status( test );
       astEnd;
    }
@@ -642,8 +649,9 @@ static void test_inverse( void ) {
 }
 
 /* The largest error in pixels when a Mapping transforms the pixel positions of
-   an image of the given size to the sky and back. */
-static double round_trip( AstMapping *map, int npix ) {
+   an image of the given size, and of the given margin around it, to the sky and
+   back. */
+static double round_trip( AstMapping *map, int npix, double margin ) {
    double dist;
    double maxdist = 0.0;
    double x[ 121 ];
@@ -655,8 +663,8 @@ static double round_trip( AstMapping *map, int npix ) {
    int i;
 
    for( i = 0; i < 121; i++ ) {
-      x[ i ] = 0.5 + ( i % 11 )*npix/10.0;
-      y[ i ] = 0.5 + ( i / 11 )*npix/10.0;
+      x[ i ] = 0.5 - margin + ( i % 11 )*( npix + 2.0*margin )/10.0;
+      y[ i ] = 0.5 - margin + ( i / 11 )*( npix + 2.0*margin )/10.0;
    }
    astTran2( map, 121, x, y, 1, xo, yo );
    astTran2( map, 121, xo, yo, 0, xi, yi );
@@ -672,8 +680,10 @@ static double round_trip( AstMapping *map, int npix ) {
 
 /* A FitsChan that holds a header with a strong cubic distortion. If "poor" is
    non-zero it also has AP and BP coefficients that just reverse the signs of A
-   and B, which is only a rough inverse. */
-static AstFitsChan *cubic_header( double crpix1, double crpix2, int poor ) {
+   and B, which is only a rough inverse. The coefficients are multiplied by
+   "scale". There are no NAXIS keywords if "naxis1" is zero. */
+static AstFitsChan *cubic_header( double crpix1, double crpix2, int poor,
+                                  double scale, int naxis1, int naxis2 ) {
    static const struct {
       const char *name;
       double value;
@@ -687,9 +697,11 @@ static AstFitsChan *cubic_header( double crpix1, double crpix2, int poor ) {
    size_t i;
    int axis;
 
-   put( fc, "NAXIS   = 2" );
-   put( fc, "NAXIS1  = 256" );
-   put( fc, "NAXIS2  = 256" );
+   if( naxis1 ) {
+      put( fc, "NAXIS   = 2" );
+      put( fc, "NAXIS1  = %d", naxis1 );
+      put( fc, "NAXIS2  = %d", naxis2 );
+   }
    put( fc, "CTYPE1  = 'RA---TAN-SIP'" );
    put( fc, "CTYPE2  = 'DEC--TAN-SIP'" );
    put( fc, "CRPIX1  = %.17g", crpix1 );
@@ -706,7 +718,7 @@ static AstFitsChan *cubic_header( double crpix1, double crpix2, int poor ) {
       put( fc, "%c_ORDER = 3", ab );
       if( poor ) put( fc, "%cP_ORDER= 3", ab );
       for( i = 0; i < sizeof( coeffs )/sizeof( *coeffs ); i++ ) {
-         const double value = axis ? 0.7*coeffs[ i ].value : coeffs[ i ].value;
+         const double value = scale*( axis ? 0.7 : 1.0 )*coeffs[ i ].value;
          snprintf( name, sizeof( name ), "%c_%s", ab, coeffs[ i ].name );
          put( fc, "%-8s= %.17g", name, value );
          if( poor ) {
@@ -751,20 +763,21 @@ static void test_accuracy( void ) {
 
    for( i = 0; i < sizeof( crpix )/sizeof( *crpix ); i++ ) {
       for( poor = 0; poor < 2; poor++ ) {
-         for( replace = 1; replace >= 0; replace-- ) {
+         for( replace = 1; replace >= -1; replace-- ) {
             astBegin;
             snprintf( test, sizeof( test ), "a cubic distortion with CRPIX = "
-                      "(%g,%g)%s%s", crpix[ i ][ 0 ], crpix[ i ][ 1 ],
-                      poor ? ", a poor AP and BP" : "",
-                      replace ? "" : ", SipReplace = 0" );
-            fc = cubic_header( crpix[ i ][ 0 ], crpix[ i ][ 1 ], poor );
-            if( !replace ) astSet( fc, "SipReplace=0" );
+                      "(%g,%g)%s, SipReplace = %d", crpix[ i ][ 0 ],
+                      crpix[ i ][ 1 ], poor ? ", a poor AP and BP" : "",
+                      replace );
+            fc = cubic_header( crpix[ i ][ 0 ], crpix[ i ][ 1 ], poor, 1.0,
+                               256, 256 );
+            if( replace != 1 ) astSet( fc, "SipReplace=%d", replace );
             fs = read_header( test, fc );
 
-/* The inverse is exact unless it is the one in the header. */
+/* The inverse is exact unless it is a polynomial. */
             if( fs && ( replace || !poor ) ) {
-               dist = round_trip( (AstMapping *) fs, 256 );
-               if( dist > ITERTOL ) {
+               dist = round_trip( (AstMapping *) fs, 256, 0.0 );
+               if( dist > ( replace == 1 ? FITTOL : ITERTOL ) ) {
                   fail( test, "pixel positions are not recovered: they are "
                         "wrong by up to %g pixels", dist );
                }
@@ -816,7 +829,7 @@ static void test_accuracy( void ) {
                               maxdist*CDELT2/3.0E-4 );
                      }
                      if( replace || !poor ) {
-                        dist = round_trip( (AstMapping *) fs2, 256 );
+                        dist = round_trip( (AstMapping *) fs2, 256, 0.0 );
                         if( dist > FITTOL ) {
                            fail( test, "the AP and BP coefficients written by "
                                  "astWrite are wrong by up to %g pixels",
@@ -833,6 +846,103 @@ static void test_accuracy( void ) {
    }
 }
 
+/* Return the number of coefficients that the PolyMap in a Mapping has for the
+   inverse transformation, or -1 if there is no PolyMap. */
+static int inverse_terms( AstMapping *map ) {
+   AstMapping *map1;
+   AstMapping *map2;
+   int invert1;
+   int invert2;
+   int result = -1;
+   int series;
+
+   if( astIsAPolyMap( map ) ) {
+      astPolyCoeffs( (AstPolyMap *) map, 0, 0, NULL, &result );
+   } else if( astIsAFrameSet( map ) ) {
+      result = inverse_terms( astGetMapping( (AstFrameSet *) map, AST__BASE,
+                                             AST__CURRENT ) );
+   } else if( astIsACmpMap( map ) ) {
+      astDecompose( map, &map1, &map2, &series, &invert1, &invert2 );
+      result = inverse_terms( map1 );
+      if( result < 0 ) result = inverse_terms( map2 );
+   }
+   return astOK ? result : -1;
+}
+
+/* Check how the inverse transformation is found. A polynomial is fitted if
+   SipReplace is positive, the image is large enough and the fit is good.
+   Otherwise, the inverse is found by iteration, and must then be exact for any
+   position, since nothing is known about which positions will be used. */
+static void test_method( void ) {
+   static const struct {
+      int replace;
+      int naxis1;       /* Zero if the header has no image size */
+      int naxis2;
+      int znaxis1;      /* Zero if the image is not compressed */
+      double scale;     /* Factor by which to multiply the distortion */
+      int fitted;
+   } cases[] = {
+      { 1, 256, 256, 0, 1.0, 1 },
+      { 5, 256, 256, 0, 1.0, 1 },
+      { -1, 256, 256, 0, 1.0, 0 },
+      { -5, 256, 256, 0, 1.0, 0 },
+      { 0, 256, 256, 0, 1.0, 0 },
+      { 1, 0, 0, 0, 1.0, 0 },
+      { 1, 1, 1, 0, 1.0, 0 },
+      { 1, 256, 1, 0, 1.0, 0 },
+      { 1, 24, 256, 0, 1.0, 0 },
+
+/* NAXIS1 and NAXIS2 are the size of the table that holds a compressed image. */
+      { 1, 120, 256, 256, 1.0, 1 },
+      { 1, 8, 256, 256, 1.0, 1 },
+
+/* No polynomial is accurate enough for a distortion as strong as this. */
+      { 1, 256, 256, 0, 10.0, 0 } };
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char test[ 120 ];
+   double dist;
+   int i;
+   int nterm;
+
+   for( i = 0; i < (int) ( sizeof( cases )/sizeof( *cases ) ); i++ ) {
+      astBegin;
+      snprintf( test, sizeof( test ), "SipReplace = %d for an image of %d by %d "
+                "with a distortion %g times larger", cases[ i ].replace,
+                cases[ i ].znaxis1 ? cases[ i ].znaxis1 : cases[ i ].naxis1,
+                cases[ i ].naxis2, cases[ i ].scale );
+      fc = cubic_header( 128.0, 128.0, 0, cases[ i ].scale, cases[ i ].naxis1,
+                         cases[ i ].naxis2 );
+      if( cases[ i ].znaxis1 ) {
+         put( fc, "ZIMAGE  = T" );
+         put( fc, "ZNAXIS  = 2" );
+         put( fc, "ZNAXIS1 = %d", cases[ i ].znaxis1 );
+         put( fc, "ZNAXIS2 = %d", cases[ i ].naxis2 );
+         astClear( fc, "Card" );
+      }
+      astSet( fc, "SipReplace=%d", cases[ i ].replace );
+      fs = read_header( test, fc );
+      if( fs ) {
+         nterm = inverse_terms( (AstMapping *) fs );
+         if( ( nterm > 0 ) != cases[ i ].fitted ) {
+            fail( test, "the PolyMap has %d coefficients for its inverse",
+                  nterm );
+         }
+         dist = round_trip( (AstMapping *) fs, 256, 0.0 );
+         if( dist > ( cases[ i ].fitted ? FITTOL : ITERTOL ) ) {
+            fail( test, "pixel positions are wrong by up to %g pixels", dist );
+         }
+         dist = round_trip( (AstMapping *) fs, 256, 25.6 );
+         if( dist > ( cases[ i ].fitted ? EDGETOL : ITERTOL ) ) {
+            fail( test, "pixel positions near the edge of the image are wrong "
+                  "by up to %g pixels", dist );
+         }
+      }
+      check_status( test );
+      astEnd;
+   }
+}
+
 /* The header that astWrite creates must give the original positions if the
    polynomials are unusual. A constant term moves the position that has the CRVAL
    coordinates away from the reference pixel, and a coefficient of -1 for the main
@@ -845,7 +955,7 @@ static void test_written( void ) {
       double invtol;
    } cases[] = {
       { { 3, { { A, 0, 0, 5.0 }, { A, 2, 0, 1.0E-4 }, { B, 0, 0, -3.0 } } },
-        " ", ITERTOL },
+        " ", FITTOL },
 
 /* The same, with an inverse that is used as supplied. */
       { { 5, { { A, 0, 0, 5.0 }, { A, 2, 0, 1.0E-4 }, { B, 0, 0, -3.0 },
@@ -878,7 +988,7 @@ static void test_written( void ) {
             astClear( fc, "Card" );
             fs = read_header( test, fc );
             if( fs ) check_forward( test, (AstMapping *) fs, sip, MATTOL,
-                                    cases[ i ].invtol > 0.0 ? MATTOL : 0.0 );
+                                    cases[ i ].invtol );
          }
       }
       check_status( test );
@@ -1017,11 +1127,11 @@ static void test_orders( void ) {
          check_orders( test, fc, &sip_high, &alt_high );
          astClear( fc, "Card" );
          fs = read_header( test, fc );
-         if( fs ) check_forward( test, (AstMapping *) fs, sip, ITERTOL, ITERTOL );
+         if( fs ) check_forward( test, (AstMapping *) fs, sip, ITERTOL, FITTOL );
          if( fs && alt->ncoeff ) {
             map = ident_mapping( fs, "A" );
             if( map ) {
-               check_forward( test, map, alt, ITERTOL, ITERTOL );
+               check_forward( test, map, alt, ITERTOL, FITTOL );
             } else {
                fail( test, "there is no Frame for the alternate description" );
             }
@@ -1043,6 +1153,7 @@ int main( void ) {
    test_cross();
    test_inverse();
    test_accuracy();
+   test_method();
    test_written();
    test_linear();
    test_orders();

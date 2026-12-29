@@ -341,7 +341,7 @@ vopt-f2w-kms_fits-wcs | wcsconv/inputs/vopt-f2w-kms.head | wcsconv/expected/vopt
 
 # A CCD of the Palomar Transient Factory mosaic, whose reference pixel is far
 # outside the image, with the SIP distortion from the header of a public image.
-sip-mosaic_native | wcsconv/inputs/sip-mosaic.head | wcsconv/expected/sip-mosaic.native | native |  |
+sip-mosaic_native | wcsconv/inputs/sip-mosaic.head | wcsconv/expected/sip-mosaic.native | native | sipreplace=-1 |
 sip-mosaic_fits-wcs | wcsconv/inputs/sip-mosaic.head | wcsconv/expected/sip-mosaic.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=5 |
 
 # AIPS headers in which VELREF gives the standard of rest and the definition of

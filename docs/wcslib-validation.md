@@ -87,7 +87,7 @@ The size is the largest error that was found in the tests.
 | PVi_1 and PVi_2, which give the native coordinates of the fiducial point, were ignored unless PVi_0 was also set | 40 degrees | `2026-12-01-tan-zero-fiducial-latitude.md` |
 | Longitudes were wrong by 180 degrees if the fiducial point was the south pole of both coordinate systems | 180 degrees of longitude | `2026-12-24-fiducial-point-at-native-pole.md` |
 | The reference pixel of an image with a SIP distortion moved when its header was written | 5 pixels if the distortion has a constant term of that size, otherwise 0.01 | `2026-12-24-sip-reference-pixel.md` |
-| A SIP header was written with constant and linear terms, which the convention does not allow | Positions are right in software that uses such terms | `2026-12-24-sip-reference-pixel.md` |
+| A SIP header was written with constant and linear terms, which the convention does not allow | None in software that uses such terms, but other software may ignore them | `2026-12-24-sip-reference-pixel.md` |
 | The inverse of a SIP distortion was a polynomial fitted over a region that did not always include the image | 36 pixels in a test with the reference pixel outside the image, 0.034 in a header from a real mosaic | `2026-12-01-sip-replacement-inverse.md` |
 | The AIPS keyword VELREF was ignored, so the standard of rest was unknown and optical velocities were taken to be radio velocities | 20 km/s | `2026-12-24-aips-velref-ignored.md` |
 | A fiducial point within 2 arcseconds of a native pole was treated as if it were at the pole | 2 arcseconds | `2026-12-24-fiducial-point-at-native-pole.md` |
@@ -105,13 +105,25 @@ WCSLIB accepts any unit of angle, and AST now does the same.
 ### The inverse of a SIP distortion
 
 A SIP header gives a polynomial that takes pixel positions towards the sky, and can also give one for the other direction.
-The second is often inaccurate, so AST ignores it unless the SipReplace attribute is set to zero.
-AST now finds the inverse by iteration, as the `all_world2pix` method of astropy does, instead of fitting a polynomial of its own.
-Positions that are transformed to the sky and back return to within 1E-6 pixels.
-The iteration takes up to a third longer than the fitted polynomial.
+The second is often inaccurate: it is wrong by up to 0.13 pixels in the header from a real mosaic.
+The SipReplace attribute says what AST does about this.
 
-AST still writes an inverse polynomial to a header, for software that needs one.
-It is fitted over the area of the image, and is left out if it is not accurate to about 0.01 pixels.
+| SipReplace | Inverse | Error inside the image | Time for a million positions |
+| --- | --- | --- | --- |
+| 1 (the default) | A polynomial that AST fits to the forward one when it reads the header | At most 0.0008 pixels | 0.11 s |
+| 0 | The polynomial in the header, or iteration if it has none | Depends on the header | 0.11 s for a polynomial |
+| -1 | Iteration, as in the `all_world2pix` method of astropy | At most 4E-9 pixels | 0.13 to 0.16 s |
+
+The errors and times are for the whole transformation from the sky to pixels, for seven headers, most of them for images from Spitzer, the Palomar Transient Factory and the Hubble Space Telescope.
+About 0.1 s of each time is for the rest of that transformation, mostly the projection, so the iteration itself takes five to ten times as long as a polynomial.
+The fit adds between 0.2 and 4 milliseconds to the time taken to read a header.
+
+The fit covers the image and a margin of a tenth of its size on each side.
+It is rejected, and iteration used instead, if it is wrong by more than 0.01 pixels at any of 441 positions in that area.
+Iteration is also used if the header does not say how large the image is, or if either dimension is less than 100 pixels.
+A fitted polynomial is not reliable a long way from the image, so SipReplace should be set to -1 if such positions matter.
+
+AST also writes the inverse polynomial to a header, for software that needs one.
 
 ### The CSC projection
 

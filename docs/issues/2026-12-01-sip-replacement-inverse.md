@@ -108,23 +108,37 @@ in the note.
 
 ## Resolution
 
-Fixed on 2026-12-28.  `SIPMapping` no longer fits an inverse.  It gives the
-PolyMap an iterative inverse, which finds the position in the image that the
-forward polynomial takes to the given one.  The inverse polynomial in the header
-is still ignored by default, because it is often inaccurate, and is used if
-`SipReplace` is zero.
+Fixed on 2026-12-28.  `SIPInverse` now fits the inverse over the area of the image
+and a margin of a tenth of its size on each side, in the coordinates that the
+PolyMap uses.  It then checks the fit at 441 positions in that area, including the
+edges and corners, and rejects it if any is wrong by more than 0.01 px.
 
-Round trips inside the image are now within 1.1E-10 px for `sip2.head`.
-`wcsconv/inputs/sip-mosaic.head` was added, with the distortion and reference
-pixel of a real CCD whose CRPIX1 is -3925.  It is also within 1.2E-10 px, and was
-out by up to 0.034 px.  `sip.head` and `sip2.head` are now `AGREE`.
+The inverse is found by iteration instead if the fit is rejected, if the header
+does not have the size of the image, or if either dimension is less than 100
+pixels.  A fit to a small image takes longer than it saves, and is of no use if
+the positions wanted are not in that image.
 
-The iteration takes up to a third longer than the fitted polynomial: 0.15 s for a
-million positions, including the projection, rather than 0.11 s.
+`SipReplace` can now be negative, to use iteration for every image.  The inverse
+polynomial in the header is still ignored by default, because it is often
+inaccurate, and is used if `SipReplace` is zero.
 
-A header has to hold an inverse polynomial, so `SIPIntWorld` fits one when it
-writes AP/BP.  The fit is now made over the image itself, with a target of 0.01 px,
-and AP/BP are left out if that is not met.
+The largest errors in round trips inside the image, in pixels, are:
+
+| Header | Before | Fitted | Iteration | AP/BP in the header |
+| --- | --- | --- | --- | --- |
+| `sip.head` | 0.018 | 1.1E-4 | 1.3E-10 | 0.013 |
+| `sip-mosaic.head` | 0.034 | 9.4E-5 | 1.2E-10 | 0.13 |
+
+`wcsconv/inputs/sip-mosaic.head` was added.  It has the distortion and reference
+pixel of a real CCD whose CRPIX1 is -3925.  Both rows are now `AGREE`.
+
+The iteration takes 0.13 to 0.16 s for a million positions, including the
+projection, and the fitted polynomial takes 0.11 s.  The rest of the
+transformation takes 0.10 s of that.
+
+`SIPIntWorld` writes the fitted polynomial as AP/BP.  If the inverse is found by
+iteration it fits one over the image itself, with a target of 0.01 px, and leaves
+AP/BP out if that is not met.
 
 `astPolyTran` still reports half the true RMS residual (point 2 above).  Changing it
 would alter the results of every program that calls it, so it has been left as it

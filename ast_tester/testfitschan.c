@@ -2362,15 +2362,15 @@ static const char *dump_source( void ) {
    return dump_iline < dump_nline ? dump_lines[ dump_iline++ ] : NULL;
 }
 
-/* Check that a FitsChan dumped to a Channel reads back with its SipReplace
+/* Check that a FitsChan dumped to a Channel reads back with the given SipReplace
    value, its 64 bit integer card values, and PolyTan and SipOK unset. */
-static void testdumpload( int *status ) {
+static void testdumpload( int sipreplace, int *status ) {
    AstChannel *ch;
    AstFitsChan *fc, *back;
    int64_t kval;
 
    if( *status != 0 ) return;
-   fc = astFitsChan( NULL, NULL, "SipReplace=0" );
+   fc = astFitsChan( NULL, NULL, "SipReplace=%d", sipreplace );
    astSetFitsK( fc, "BIGINT", 123456789012, NULL, 0 );
    ch = astChannel( dump_source, dump_sink, " " );
    dump_nline = dump_iline = 0;
@@ -2379,7 +2379,8 @@ static void testdumpload( int *status ) {
    if( !astOK ) astClearStatus;
    if( !back ) {
       stopit( 1071, "a FitsChan dump with SipReplace set was not read back", status );
-   } else if( !astTest( back, "SipReplace" ) || astGetI( back, "SipReplace" ) != 0 ) {
+   } else if( !astTest( back, "SipReplace" ) ||
+              astGetI( back, "SipReplace" ) != sipreplace ) {
       stopit( 1071, "SipReplace was not read back", status );
    } else if( astTest( back, "PolyTan" ) ) {
       stopit( 1071, "an unset PolyTan was read back set", status );
@@ -3742,7 +3743,8 @@ int main( void ) {
    testtabunits( status );
    testunitsoverwritten( status );
    testemptykeepsattributes( status );
-   testdumpload( status );
+   testdumpload( 0, status );
+   testdumpload( -1, status );
    testremovealltables( status );
    testtabonecelestial( status );
    testtabotheraxis( status );
@@ -4258,6 +4260,7 @@ int main( void ) {
          { "PolyTan",      1 },
          { "SipOK",        0 },
          { "SipReplace",   0 },
+         { "SipReplace",  -1 },
          { "TabOK",        1 },
       };
       int n_int_attrs = (int)( sizeof(int_attrs) / sizeof(int_attrs[0]) );

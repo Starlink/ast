@@ -274,7 +274,9 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   The expected positions are worked out in the test from the definition of the SIP polynomials, which are corrections that are added to the pixel offsets, and from the equations of the TAN projection.
   It covers every combination of the quadratic terms that depend on one axis (A_2_0, A_0_2, B_2_0 and B_0_2), in a primary and in an alternate axis description, and again after the header has been written by astWrite and read back.
   It covers cross terms, terms that are linear in the other axis, and headers that have coefficients for only one of the two axes.
-  It checks that the inverse is accurate wherever the reference pixel is, and that a header which is read and written again has the same reference pixel and gives the same positions.
+  It checks that the inverse is accurate wherever the reference pixel is, for each value of SipReplace, and that a header which is read and written again has the same reference pixel and gives the same positions.
+  It checks that a polynomial is fitted for the inverse by default, and that iteration is used instead if SipReplace is negative, the image is small or of unknown size, or no fit is good enough.
+  It checks that constant and linear terms are moved into the reference pixel and the matrix by astWrite, with an inverse from the header that must change to match.
   It covers every combination of AP_2_0, AP_0_2, BP_2_0 and BP_0_2, used as they are supplied, with and without coefficients for the forward direction, which must be undefined if there are none.
   It covers headers that have only AP and BP coefficients with the default SipReplace, for which astRead finds the forward transformation by iteration.
   It checks that a header written by astWrite has both A_ORDER and B_ORDER if either axis has coefficients, and the same for AP_ORDER and BP_ORDER.

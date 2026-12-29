@@ -201,10 +201,10 @@ wcsconv/inputs/sfl-pc.head | AGREE | 2.34e-10 | 0 | 1.42e-14 | 0 |
 wcsconv/inputs/sin-plain.head | AGREE | 7.73e-11 | 0 | 6.5e-12 | 0 |
 wcsconv/inputs/sip-3d-swap.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | as sip-3d.head: three-axis SIP is unsupported by astropy
 wcsconv/inputs/sip-3d.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | SIP on a three-axis image: astropy supports SIP only with exactly two celestial axes
-wcsconv/inputs/sip-alt.head | AGREE | 9.65e-11 | 0 | 5.17e-07 | 0 |
-wcsconv/inputs/sip-mosaic.head | AGREE | 1.23e-10 | 0 | 1.37e-07 | 0 |
-wcsconv/inputs/sip.head | AGREE | 4.86e-11 | 0 | 5.91e-08 | 0 |
-wcsconv/inputs/sip2.head | AGREE | 4.86e-11 | 0 | 5.91e-08 | 0 |
+wcsconv/inputs/sip-alt.head | AGREE | 9.65e-11 | 0 | 5.29e-05 | 0 |
+wcsconv/inputs/sip-mosaic.head | AGREE | 1.23e-10 | 0 | 8.1e-05 | 0 |
+wcsconv/inputs/sip.head | AGREE | 4.86e-11 | 0 | 7.59e-05 | 0 |
+wcsconv/inputs/sip2.head | AGREE | 4.86e-11 | 0 | 7.59e-05 | 0 |
 wcsconv/inputs/skyref-alt.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared
 wcsconv/inputs/skyref.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports offsets from the reference position; wcslib absolute coordinates; not compared
 wcsconv/inputs/skyspec3d-class.head | AGREE | 1.1e-10 | 0 | 4.01e-12 | 0 |

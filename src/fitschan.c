@@ -1964,9 +1964,11 @@ f     - AST_WRITEFITS: Write all cards out to the sink function
 *        - AnalysePoly: support a PolyMap that has coefficients for its inverse
 *        transformation, so that the constant and linear terms of its forward
 *        transformation are not written to a SIP header.
-*        - SIPMapping: find the inverse of a SIP distortion by iteration. It
-*        was fitted to the forward transformation, over a region that did not
-*        always include the image.
+*        - SIPMapping: fit the inverse of a SIP distortion over the area of the
+*        image. It was fitted over a region that did not always include the
+*        image. Find it by iteration if the size of the image is not known or
+*        the fit is not accurate.
+*        - Allow SipReplace to be negative, to always use iteration.
 *        - SIPIntWorld: find the reference pixel from the exact inverse of the
 *        distortion, so that it does not change when a header is read and then
 *        written. Fit inverse polynomials to write to the header if the
@@ -2635,7 +2637,8 @@ static AstMapping *MakeColumnMap( AstFitsTable *, const char *, int, int, const 
 static AstMapping *NonLinSpecWcs( AstFitsChan *, char *, FitsStore *, int, char, AstSpecFrame *, const char *, const char *, int * );
 static AstMapping *OtherAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *SIPIntWorld( AstMapping *, double, int, int, char, FitsStore *, double *, int[2], double[2], double[4], const char *, const char *, int * );
-static AstMapping *SIPMapping( AstFitsChan *, FitsStore *, char, int, const char *, const char *, int * );
+static AstMapping *SIPMapping( AstFitsChan *, const double [2], FitsStore *, char, int, const char *, const char *, int * );
+static AstPolyMap *SIPInverse( AstPolyMap *, const double [2], const double [2], int * );
 static AstMapping *SpectralAxes( AstFitsChan *, AstFrameSet *, double *, int *, char, FitsStore *, double *, int *, const char *, const char *, int * );
 static AstMapping *TabMapping( AstFitsChan *, FitsStore *, char, int **, const char *, const char *, int *);
 static AstMapping *WcsCelestial( AstFitsChan *, FitsStore *, char, AstFrame **, AstFrame *, double *, double *, AstSkyFrame **, AstMapping **, int *, const char *, const char *, int * );
@@ -2792,7 +2795,7 @@ static void DSSToStore( AstFitsChan *, FitsStore *, const char *, const char *, 
 static void DelFits( AstFitsChan *, int * );
 static void Delete( AstObject *, int * );
 static void DeleteCard( AstFitsChan *, const char *, const char *, int * );
-static void DistortMaps( AstFitsChan *, FitsStore *, char, int , AstMapping **, AstMapping **, AstMapping **, AstMapping **, const char *, const char *, int * );
+static void DistortMaps( AstFitsChan *, const double [2], FitsStore *, char, int , AstMapping **, AstMapping **, AstMapping **, AstMapping **, const char *, const char *, int * );
 static void Dump( AstObject *, AstChannel *, int * );
 static void EmptyFits( AstFitsChan *, int * );
 static void FindWcs( AstFitsChan *, int, int, int, const char *, const char *, int * );
@@ -10930,8 +10933,9 @@ f        The global status.
    DeleteCard( this, "astDelFits", astGetClass( this ), status );
 }
 
-static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
-                         int naxes, AstMapping **map1, AstMapping **map2,
+static void DistortMaps( AstFitsChan *this, const double dim[2],
+                         FitsStore *store, char s, int naxes,
+                         AstMapping **map1, AstMapping **map2,
                          AstMapping **map3, AstMapping **map4,
                          const char *method, const char *class, int *status ){
 /*
@@ -10945,8 +10949,9 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 *     Private function.
 
 *  Synopsis:
-*     void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
-*                       int naxes, AstMapping **map1, AstMapping **map2,
+*     void DistortMaps( AstFitsChan *this, const double dim[2],
+*                       FitsStore *store, char s, int naxes,
+*                       AstMapping **map1, AstMapping **map2,
 *                       AstMapping **map3, AstMapping **map4,
 *                       const char *method, const char *class )
 
@@ -10967,6 +10972,9 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 *     this
 *        The FitsChan. ASTWARN cards may be added to this FitsChan if any
 *        anomalies are found in the keyword values in the FitsStore.
+*     dim
+*        The dimensions in pixels of the first two axes of the image, or
+*        AST__BAD if they are not known.
 *     store
 *        A structure containing information about the requested axis
 *        descriptions derived from a FITS header.
@@ -11051,7 +11059,8 @@ static void DistortMaps( AstFitsChan *this, FitsStore *store, char s,
 /* Create a Mapping describing the distortion (other axes are passed
    unchanged by this Mapping), and add it in series with the returned map2
    (Spitzer distortion is applied to the translated pixel coordinates). */
-               tmap1 = SIPMapping( this, store, s, naxes, method, class, status );
+               tmap1 = SIPMapping( this, dim, store, s, naxes, method, class,
+                                   status );
                if( ! *map2 ) {
                   *map2 = tmap1;
                } else {
@@ -31686,6 +31695,127 @@ static void SinkWrap( void (* sink)( const char * ), const char *line, int *stat
    ( *sink )( line );
 }
 
+static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
+                               const double crpix[2], int *status ){
+/*
+*  Name:
+*     SIPInverse
+
+*  Purpose:
+*     Fit a polynomial to the inverse of a SIP distortion.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "fitschan.h"
+*     AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
+*                             const double crpix[2], int *status )
+
+*  Class Membership:
+*     FitsChan member function.
+
+*  Description:
+*     This function returns a copy of the supplied PolyMap that has a
+*     polynomial for its inverse transformation. This is fitted to the forward
+*     transformation over the area of an image, and a margin of a tenth of its
+*     width and height on each side so that positions just outside the image are
+*     accurate too. It should not be used a long way from the image, since the
+*     error of a fitted polynomial increases rapidly outside the area over
+*     which it was fitted.
+*
+*     The fit is checked, at many more positions than were used to make it, and
+*     rejected if it is wrong by more than 0.01 of a pixel at any of them.
+*
+*     No fit is made to a small image. It would take longer than finding the
+*     inverse of every pixel in the image by iteration. Also, a very small
+*     value is often not the true size of the image to which the coordinates
+*     refer (for instance, if the header has been separated from its data).
+
+*  Parameters:
+*     pmap
+*        A PolyMap with two inputs and two outputs, for which the forward
+*        transformation is defined. Its inputs are offsets in pixels from the
+*        reference pixel.
+*     dim
+*        The dimensions of the image in pixels, or AST__BAD if they are not
+*        known.
+*     crpix
+*        The pixel coordinates of the reference pixel.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     A pointer to the new PolyMap, or NULL if there is no good fit, if the
+*     dimensions of the image are not known or are less than 100 pixels, or if
+*     an error occurs.
+*/
+
+/* Local Constants: */
+#define MARGIN 0.1           /* Size of margin as a fraction of the image */
+#define MINDIM 100.0         /* Smallest image dimension */
+#define MAXERR 0.01          /* Largest acceptable error in pixels */
+#define NTEST 21             /* Number of test positions on each axis */
+
+/* Local Variables: */
+   AstPolyMap *ret;          /* Pointer to the returned PolyMap */
+   double lbnd[ 2 ];         /* Lower bounds of fitted region */
+   double ubnd[ 2 ];         /* Upper bounds of fitted region */
+   double xin[ NTEST*NTEST ];     /* Test positions on first input axis */
+   double xnew[ NTEST*NTEST ];    /* Positions given by the fit */
+   double xout[ NTEST*NTEST ];    /* Transformed test positions */
+   double yin[ NTEST*NTEST ];     /* Test positions on second input axis */
+   double ynew[ NTEST*NTEST ];    /* Positions given by the fit */
+   double yout[ NTEST*NTEST ];    /* Transformed test positions */
+   int i;                    /* Loop count */
+   int ok;                   /* Is the fit good enough? */
+
+/* Check the global status. */
+   if( !astOK ) return NULL;
+
+/* Get the bounds of the image and its margin, as offsets from the reference
+   pixel. */
+   for( i = 0; i < 2; i++ ) {
+      if( dim[ i ] == AST__BAD || dim[ i ] < MINDIM ) return NULL;
+      lbnd[ i ] = 0.5 - MARGIN*dim[ i ] - crpix[ i ];
+      ubnd[ i ] = 0.5 + ( 1.0 + MARGIN )*dim[ i ] - crpix[ i ];
+   }
+
+/* Do the fit. */
+   ret = astPolyTran( pmap, 0, 0.0001, MAXERR, 7, lbnd, ubnd );
+   if( !ret ) return NULL;
+
+/* The accuracy of the fit found by astPolyTran is an average over the positions
+   that were used to make the fit. Check the error at the points of a finer grid
+   that includes the edges and corners, where the error is largest. */
+   for( i = 0; i < NTEST*NTEST; i++ ) {
+      xin[ i ] = lbnd[ 0 ] + ( i % NTEST )*( ubnd[ 0 ] - lbnd[ 0 ] )/
+                             ( NTEST - 1 );
+      yin[ i ] = lbnd[ 1 ] + ( i / NTEST )*( ubnd[ 1 ] - lbnd[ 1 ] )/
+                             ( NTEST - 1 );
+   }
+   astTran2( pmap, NTEST*NTEST, xin, yin, 1, xout, yout );
+   astTran2( ret, NTEST*NTEST, xout, yout, 0, xnew, ynew );
+
+   ok = astOK;
+   for( i = 0; i < NTEST*NTEST && ok; i++ ) {
+      if( xnew[ i ] == AST__BAD || ynew[ i ] == AST__BAD ||
+          !( hypot( xnew[ i ] - xin[ i ], ynew[ i ] - yin[ i ] ) <= MAXERR ) ) {
+         ok = 0;
+      }
+   }
+   if( !ok ) ret = astAnnul( ret );
+
+/* Return the result. */
+   return ret;
+
+/* Undefine local constants. */
+#undef MARGIN
+#undef MINDIM
+#undef MAXERR
+#undef NTEST
+}
+
 static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                                 int latax, char s, FitsStore *store, double *dim,
                                 int inaxes[2], double crpix[2], double cd[4],
@@ -32458,8 +32588,9 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
    return result;
 }
 
-static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
-                               int naxes, const char *method,
+static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
+                               FitsStore *store, char s, int naxes,
+                               const char *method,
                                const char *class, int *status ){
 /*
 *  Name:
@@ -32472,8 +32603,9 @@ static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
 *     Private function.
 
 *  Synopsis:
-*     AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
-*                             int naxes, const char *method,
+*     AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
+*                             FitsStore *store, char s, int naxes,
+*                             const char *method,
 *                             const char *class, int *status )
 
 *  Class Membership:
@@ -32493,6 +32625,9 @@ static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
 *  Parameters:
 *     this
 *        The FitsChan.
+*     dim
+*        The dimensions in pixels of the first two axes of the image, or
+*        AST__BAD if they are not known.
 *     store
 *        A structure containing information about the requested axis
 *        descriptions derived from a FITS header.
@@ -32518,11 +32653,13 @@ static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
 /* Local Variables: */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
    AstPolyMap *pmap;         /* PolyMap describing the distortion */
+   AstPolyMap *pmap2;        /* PolyMap with a new inverse transformation */
    double ****item;          /* Address of FitsStore item to use */
    double *c;                /* Pointer to start of coefficient description */
    double *coeff_f;          /* Array of coeffs. for forward transformation */
    double *coeff_i;          /* Array of coeffs. for inverse transformation */
    double cof;               /* Coefficient value */
+   double crpix[ 2 ];        /* Reference pixel */
    int def;                  /* Is transformation defined? */
    int iin;                  /* Input (u or v) index */
    int iout;                 /* Output (U or V) index */
@@ -32710,8 +32847,7 @@ static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
 
 /* Otherwise, create a PolyMap to describe axes 0 and 1. The inverse
    transformations supplied within SIP headers are often inaccurate, so ignore
-   them unless this has been disabled using attribute SipReplace. The inverse
-   is then found from the forward transformation by iteration. */
+   them unless this has been disabled using attribute SipReplace. */
    } else {
       if( ncoeff_f > 0 ) {
          if( astGetSipReplace( this ) ) ncoeff_i = 0;
@@ -32729,9 +32865,28 @@ static AstMapping *SIPMapping( AstFitsChan *this, FitsStore *store, char s,
          pmap = astPolyMap( 2, 2, 0, NULL, ncoeff_i, coeff_i, "", status );
       }
 
+/* If there is now no polynomial for the inverse, find it by iteration. This is
+   accurate everywhere but slower than a polynomial, so use one that is fitted to
+   the forward transformation instead, if there is one that is good enough. The
+   inputs of the PolyMap are offsets from the reference pixel. */
       if( ncoeff_i == 0 ) {
-         astSet( pmap, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
-                 status );
+         pmap2 = NULL;
+         if( ncoeff_f > 0 && astGetSipReplace( this ) > 0 ) {
+            for( iin = 0; iin < 2; iin++ ) {
+               crpix[ iin ] = GetItem( &(store->crpix), 0, iin, s, NULL,
+                                       method, class, status );
+               if( crpix[ iin ] == AST__BAD ) crpix[ iin ] = 0.0;
+            }
+            pmap2 = SIPInverse( pmap, dim, crpix, status );
+         }
+
+         if( pmap2 ) {
+            (void) astAnnul( pmap );
+            pmap = pmap2;
+         } else {
+            astSet( pmap, "IterInverse=1,NiterInverse=6,TolInverse=1.0E-8",
+                    status );
+         }
       }
 
 /* Add the above Mapping in parallel with a UnitMap which passes any
@@ -41374,7 +41529,8 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    AstMapping   *map0;       /* Pointer to a Mapping */
    AstMapping   *map1;       /* Pointer to a Mapping */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
-   double dim;               /* Image dimension */
+   double dim[ 2 ];          /* Dimensions of the first two pixel axes */
+   double val;               /* Dimension of a pixel axis */
    int i;                    /* FITS axis index */
 
 /* Initialise the pointer to the returned Mapping. */
@@ -41383,12 +41539,22 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
 /* Check the global status. */
    if ( !astOK ) return ret;
 
+/* Get the dimensions of the first two pixel axes, or AST__BAD if they are not
+   known. If the header is that of a compressed image, the NAXISi values describe
+   the table that holds it. */
+   dim[ 0 ] = AST__BAD;
+   dim[ 1 ] = AST__BAD;
+   for( i = 0; i < 2 && i < naxes; i++ ) {
+      if( astGetFitsF( this, FormatKey( "ZNAXIS", i + 1, -1, ' ', status ),
+                       &val ) ) dim[ i ] = val;
+   }
+
 /* Warnings are added to the FitsChan in front of the current card. Search for
-   the image dimensions, so that the current card is usually one of them and the
+   all the NAXISi cards, so that the current card is usually one of them and the
    warnings do not follow the END card. */
    for( i = 0; i < naxes; i++ ) {
-      (void) astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
-                          &dim );
+      if( astGetFitsF( this, FormatKey( "NAXIS", i + 1, -1, ' ', status ),
+                       &val ) && i < 2 && dim[ i ] == AST__BAD ) dim[ i ] = val;
    }
 
 /* Check the CTYPE keywords to see if they contain any known
@@ -41396,8 +41562,8 @@ static AstMapping *WcsIntWorld( AstFitsChan *this, FitsStore *store, char s,
    If so, Mappings are returned which represents the distortions to be
    applied at each point in the chain of Mappings produced by this function.
    Any distortion codes are removed from the CTYPE values in the FitsStore. */
-   DistortMaps( this, store, s, naxes, &mapd1, &mapd2, &mapd3, &mapd4, method,
-                class, status );
+   DistortMaps( this, dim, store, s, naxes, &mapd1, &mapd2, &mapd3, &mapd4,
+                method, class, status );
 
 /* If distortion is to be applied now, initialise the returned Mapping to
    be the distortion. */
@@ -46469,34 +46635,47 @@ astMAKE_TEST(FitsChan,CarLin,( this->carlin != -1 ))
 *     Public attribute.
 
 *  Synopsis:
-*     Integer (boolean).
+*     Integer.
 
 *  Description:
-*     This attribute is a boolean value which specifies how SIP keywords
-*     should be handled when reading a FITS-WCS encoded header using the
+*     This attribute specifies how the inverse transformation of a SIP
+*     distortion (i.e. from WCS to pixel coordinates) is found when reading
+*     a FITS-WCS encoded header using the
 c     astRead
 f     AST_READ
 *     function. See
 *     http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf
-*     for more information about SIP headers. If SipReplace is non-zero,
-*     then any SIP keywords describing the inverse transformation (i.e. from
-*     WCS to pixel coordinates) are ignored, since they are often inaccurate.
-*     Instead, the inverse of the forward transformation is found by
-*     iteration. If the header describes only the inverse transformation, the
-*     forward transformation is found from it in the same way. The SipReplace
-*     attribute can be set to zero to prevent this happening. If SipReplace is
-*     zero, any SIP keywords describing the inverse transformation are used as
-*     supplied. The default value is 1.
+*     for more information about SIP headers. The value may be:
+*
+*     - Positive (the default): Any SIP keywords describing the inverse
+*     transformation are ignored, since they are often inaccurate. Instead, a
+*     polynomial is fitted to the forward transformation when the header is
+*     read. It covers the image and a margin of a tenth of its width and
+*     height on each side, within which it is accurate to 0.01 pixels, and
+*     usually to better than 0.001 pixels. It is less accurate further from
+*     the image. Iteration is used, as if SipReplace was negative, if there
+*     is no such polynomial, if the header does not give the size of the
+*     image, or if either dimension is less than 100 pixels.
+*     - Zero: Any SIP keywords describing the inverse transformation are used
+*     as supplied. Iteration is used if there are none.
+*     - Negative: Any SIP keywords describing the inverse transformation are
+*     ignored. The inverse of the forward transformation is found by
+*     iteration for each position. This is accurate at any distance from the
+*     image, but takes longer to transform each position.
+*
+*     If the header describes only the inverse transformation, it is always
+*     used, and the forward transformation is found from it by iteration
+*     unless SipReplace is zero, in which case it is undefined.
 
 *  Applicability:
 *     FitsChan
 *        All FitsChans have this attribute.
 *att--
 */
-astMAKE_CLEAR(FitsChan,SipReplace,sipreplace,-1)
-astMAKE_GET(FitsChan,SipReplace,int,1,(this->sipreplace == -1 ? 1 : this->sipreplace))
-astMAKE_SET(FitsChan,SipReplace,int,sipreplace,( value ? 1 : 0 ))
-astMAKE_TEST(FitsChan,SipReplace,( this->sipreplace != -1 ))
+astMAKE_CLEAR(FitsChan,SipReplace,sipreplace,-INT_MAX)
+astMAKE_GET(FitsChan,SipReplace,int,1,(this->sipreplace == -INT_MAX ? 1 : this->sipreplace))
+astMAKE_SET(FitsChan,SipReplace,int,sipreplace,( value > 0 ? 1 : ( value < 0 ? -1 : 0 ) ))
+astMAKE_TEST(FitsChan,SipReplace,( this->sipreplace != -INT_MAX ))
 
 /* PolyTan */
 /* ======= */
@@ -48519,7 +48698,7 @@ AstFitsChan *astInitFitsChan_( void *mem, size_t size, int init,
       new->ignorebadalt = -INT_MAX;
       new->cdmatrix = -1;
       new->carlin = -1;
-      new->sipreplace = -1;
+      new->sipreplace = -INT_MAX;
       new->fitstol = -1.0;
       new->polytan = -INT_MAX;
       new->sipok = -INT_MAX;
@@ -48777,7 +48956,7 @@ AstFitsChan *astLoadFitsChan_( void *mem, size_t size,
 
 /* SipReplace */
 /* ---------- */
-      new->sipreplace = astReadInt( channel, "siprpl", -1 );
+      new->sipreplace = astReadInt( channel, "siprpl", -INT_MAX );
       if ( TestSipReplace( new, status ) ) SetSipReplace( new, new->sipreplace, status );
 
 /* FitsTol */
