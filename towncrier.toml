@@ -12,14 +12,15 @@ name = "AST"
 filename = "ast.news"
 directory = "newsfragments"
 template = "newsfragments/template.txt"
-ignore = ["README.md", "template.txt"]
+ignore = ["README.md", "latex.lua", "template.txt"]
 
 # Each new release section is inserted after this line of ast.news, which
 # must therefore appear there exactly as written here.
 start_string = "   The changes made in each release are listed below, newest first.\n"
 
-# ast.news is plain text: wrap at 79 columns and underline every heading
-# with dashes.  The template writes the release heading itself.
+# ast.news is plain text that is also Markdown: wrap at 79 columns and
+# underline headings.  The template writes the release heading itself, which
+# is underlined with "=" to put it a level above the others.
 wrap = true
 underlines = ["-", "-", "-"]
 

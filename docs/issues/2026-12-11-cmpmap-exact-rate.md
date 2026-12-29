@@ -19,6 +19,11 @@ The function was deleted in the commit "Fix pedantic, unused and prototype warni
 The vtab comment in `src/cmpmap.c` records that the parent class's `Rate` is used.
 The code is kept below so the question does not get lost.
 
+The numerical method is also wrong for some CmpMaps if the input value is zero or very small: see `2026-12-29-astrate-wrong-near-zero.md`.
+An exact method would avoid that.
+
+When FITS headers are read and written, `ChainRate` in `src/fitschan.c` applies the chain rule to Mappings that have one input and one output.
+
 ## Why it was slow
 
 This is a reading of the code, not a measurement.

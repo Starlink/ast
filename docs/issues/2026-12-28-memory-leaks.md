@@ -1,6 +1,6 @@
 # Memory leaks in the library that the tests reveal
 
-**Status:** open. Three leaks that affected FITS headers and `astSimplify` were fixed on 28 December 2026. The others are listed below.
+**Status:** open
 **Date:** 28 December 2026
 **Affects:** `src/mocchan.c`, `src/nullregion.c`, `src/specframe.c`, `src/fitschan.c`, the XML and STC readers.
 
@@ -10,21 +10,10 @@ Some functions do not release an Object or string that they have finished with.
 `astEnd` does not release them either, because they were never given to the caller.
 The amounts are small, but a program that calls one of these functions many times uses more and more memory.
 
-The tests do not show this, because leak detection is switched off for most of them in `ast_tester/CMakeLists.txt`.
+The tests do not show this, because leak detection is switched off for all but six of them in `ast_tester/CMakeLists.txt`.
 The reason given there is that AST caches memory for reuse, but it only does so if a program sets the `MemoryCaching` tuning parameter, and most of the tests do not.
 
-## Fixed
-
-| Function | What was lost |
-| --- | --- |
-| `MapMerge` in `cmpmap.c` | The Mapping formed by merging two parallel CmpMaps in series, if it was no simpler. This was by far the most common: it happened several times for many of the headers that `astWrite` creates. |
-| `WorldAxes` in `fitschan.c` | The simplified Mapping, if it had no defined output positions within the image. |
-| `MergeShifts` in `polymap.c` | The coefficients of an inverse polynomial. No release was affected, because the only caller did not use it for such a PolyMap. |
-
-`testcmpmap` and `testfitschan` now compare the value of the `Nobject` attribute before and after.
-On Linux, the sanitizer build runs `testcmpmap`, `testsphmap`, `testfitschan`, `testfitssip`, `testfitswrite` and `testfitsaxes` with leak detection.
-
-## Still open
+## The leaks
 
 | Function | What is lost | Test |
 | --- | --- | --- |

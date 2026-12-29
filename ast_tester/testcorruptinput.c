@@ -1341,6 +1341,31 @@ static void null_sink( const char *text ) {
    (void) text;
 }
 
+/* Lines of a dump that cannot be interpreted are quoted in the error
+   message, up to a limit of 50 characters. Use lines that are a little
+   shorter and longer than that. */
+static int test_long_lines( void ) {
+   static const char junk[] =
+      "????????????????????????????????????????????????????????????";
+   const char *lines[ 4 ];
+   char line[ sizeof( junk ) ];
+   char what[ 60 ];
+   int nfail = 0;
+   size_t len;
+
+   for ( len = 45; len < sizeof( junk ); len++ ) {
+      snprintf( line, sizeof( line ), "%.*s", (int) len, junk );
+      snprintf( what, sizeof( what ), "a line of %d characters", (int) len );
+      lines[ 0 ] = "Begin Frame";
+      lines[ 1 ] = line;
+      lines[ 2 ] = "End Frame";
+      lines[ 3 ] = NULL;
+      nfail += check_document( what, astChannel( doc_source, NULL, " " ),
+                               lines, AST__BADIN );
+   }
+   return nfail;
+}
+
 /* Numbers and text in the documents read and written by the Channels for
    other formats. */
 static int test_documents( void ) {
@@ -2063,6 +2088,7 @@ int main( void ) {
    nfail += test_mappings();
    nfail += test_large_values();
    nfail += test_long_text();
+   nfail += test_long_lines();
    nfail += test_attributes();
    nfail += test_documents();
    nfail += test_split();

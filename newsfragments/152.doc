@@ -1,1 +1,0 @@
-A new report, docs/wcslib-validation.md in the git repository, describes how the reading and writing of FITS-WCS headers has been compared with WCSLIB, and lists the differences that remain.

@@ -1,1 +1,0 @@
-The CMake build has a new option, AST_ENABLE_THREAD_SANITIZER, which builds AST and its tests with the compiler's thread sanitizer to find data races. The tests that use several threads now have the ctest label "threads", so that they can be run on their own.

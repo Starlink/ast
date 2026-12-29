@@ -1,1 +1,0 @@
-Writing a Mapping with a YamlChan no longer sets the Invert attribute of the Mapping or of any Mapping it holds where the attribute was not set, which changed what astTest returned for Invert.

@@ -34,7 +34,8 @@ Say what was wrong and what happens now, name the public functions, classes and 
 Use British spelling, as the rest of AST does.
 Do not wrap the text by hand; towncrier wraps it to 79 columns.
 Do not start with a dash or bullet; towncrier adds it.
-Avoid Markdown and LaTeX markup, because the same text is copied into `sun_master.tex` by hand at release time.
+Avoid Markdown and LaTeX markup, because the text is read as it stands in `ast.news` and is converted to LaTeX for `sun_master.tex` at release time.
+Keep `build` and `hardening` fragments to one sentence if you can, since few users need the details.
 
 A good fragment:
 

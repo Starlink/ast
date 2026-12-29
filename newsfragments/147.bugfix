@@ -1,1 +1,0 @@
-The gauss function of a MathMap no longer loops for ever if its mean is positive infinity and its standard deviation is zero. It returns the infinite mean.

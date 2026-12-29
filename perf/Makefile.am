@@ -7,7 +7,7 @@ AM_CPPFLAGS = -DHAVE_CONFIG_H \
     -I$(top_builddir) -I$(top_srcdir) \
     -I$(top_builddir)/src -I$(top_srcdir)/src
 
-check_PROGRAMS = bench_lock bench_transform
+check_PROGRAMS = bench_frameset bench_lock bench_survey bench_transform
 
 bench_lock_SOURCES = bench_lock.c
 bench_lock_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
@@ -29,4 +29,24 @@ bench_transform_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast_err.la \
     -lm
 
-EXTRA_DIST = CMakeLists.txt README.md
+bench_frameset_SOURCES = bench_frameset.c
+bench_frameset_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_3.2.la \
+    $(top_builddir)/libast_grf_5.6.la \
+    $(top_builddir)/libast_grf_2.0.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+
+bench_survey_SOURCES = bench_survey.c
+bench_survey_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_3.2.la \
+    $(top_builddir)/libast_grf_5.6.la \
+    $(top_builddir)/libast_grf_2.0.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+
+EXTRA_DIST = CMakeLists.txt README.md compare_versions.py

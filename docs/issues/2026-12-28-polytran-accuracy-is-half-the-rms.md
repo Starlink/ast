@@ -16,8 +16,6 @@ So it can accept a fit that is up to twice as bad as the caller allows, and it c
 The coefficients themselves are the best fit for the order that is chosen.
 A fit to a 1-D PolyMap is not affected.
 
-This fault was first described in `2026-12-01-sip-replacement-inverse.md`.
-
 ## Reproducer
 
 The program finds the smallest `maxacc` for which a fit is accepted, which is the error that `astPolyTran` calculates.

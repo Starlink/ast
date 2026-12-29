@@ -200,6 +200,39 @@ static void check_pole_round_trip( const char *label, int type,
    astEnd;
 }
 
+/* Project a grid of 5 by 5 positions on the plane (degrees) to native
+   coordinates and back, and check that each is recovered. */
+static void check_plane_grid( const char *label, int type, const char *pv,
+                              double x0, double x1, double y0, double y1,
+                              double tol ) {
+   AstWcsMap *map;
+   double x, y, xin, yin, phi, theta, xout, yout;
+   int i, j;
+
+   astBegin;
+   map = astWcsMap( 2, type, 1, 2, "%s", pv );
+   for( i = 0; i < 5 && astOK; i++ ) {
+      for( j = 0; j < 5 && astOK; j++ ) {
+         x = x0 + 0.25*i*( x1 - x0 );
+         y = y0 + 0.25*j*( y1 - y0 );
+         xin = x*AST__DD2R;
+         yin = y*AST__DD2R;
+         astTran2( map, 1, &xin, &yin, 0, &phi, &theta );
+         astTran2( map, 1, &phi, &theta, 1, &xout, &yout );
+         if( astOK ) {
+            check_value( label, "x", xout, x, tol );
+            check_value( label, "y", yout, y, tol );
+         }
+      }
+   }
+   if( !astOK ) {
+      astClearStatus;
+      fail( "testwcsmap: could not transform the grid" );
+      printf( "   (case: %s)\n", label );
+   }
+   astEnd;
+}
+
 int main( void ) {
    astWatch( &status );
 
@@ -410,6 +443,36 @@ int main( void ) {
               -7.6289373636245728, -110.13409852981567, 5.6E-6 );
    check_fwd( "csc face 2", AST__CSC, "", 100.0, 20.0,
               100.72489857673645, 21.587959080934525, 5.6E-6 );
+
+/* TPN, whose polynomial is inverted by iteration.  In the first case the
+   polynomial is that of a chip half a degree from the reference point.  The
+   correction is at most 0.04 degrees in the chip, but the individual terms are
+   much larger, so the linear part of the polynomial does not describe it there
+   and the iteration must not begin from the solution of the linear part.  In
+   the second the cross terms are larger than the linear ones, and the
+   iteration must not begin from the uncorrected position.  The last has the
+   scale of a photographic plate in degrees per millimetre.  The grids of the
+   last two include positions where one or both of the coordinates are zero,
+   which can only be found to be some rounding error. */
+   check_plane_grid( "tpn chip far from the reference point", AST__TPN,
+                     "PV1_0=-0.295878504077707,PV1_1=0.866011183676709,"
+                     "PV1_2=2.26750342356808,PV1_4=0.219348000270931,"
+                     "PV1_5=0.580325418698329,PV1_6=-6.12064826098557,"
+                     "PV1_7=-0.400748913633612,PV1_8=0.199777012808791,"
+                     "PV1_9=-0.91899841611033,PV1_10=5.39787916372972,"
+                     "PV2_0=0.248275105477227,PV2_1=-0.966265659677964,"
+                     "PV2_2=-0.0419135875361023,PV2_4=5.40170768186432,"
+                     "PV2_5=-0.00614867079910255,PV2_6=0.161238624870791,"
+                     "PV2_7=-4.83609948306927,PV2_8=0.305525497073842,"
+                     "PV2_9=-0.458337350267591,PV2_10=0.013775093888852",
+                     0.003, 0.489, 0.24, 0.5, 1.0E-9 );
+   check_plane_grid( "tpn large cross terms", AST__TPN,
+                     "PV1_1=1,PV1_2=3,PV1_10=0.3,PV2_1=1,PV2_2=-3,PV2_10=0.3",
+                     -0.5, 0.5, -0.5, 0.5, 1.0E-9 );
+   check_plane_grid( "tpn plate scale", AST__TPN,
+                     "PV1_0=0.05,PV1_1=0.0187,PV1_2=1E-5,PV1_7=1E-8,"
+                     "PV2_0=-0.02,PV2_1=0.0187,PV2_2=-2E-5,PV2_7=1E-8",
+                     -170.0, 170.0, -170.0, 170.0, 1.0E-6 );
 
    if( !failed && astOK ) {
       printf( " All WcsMap tests passed\n" );

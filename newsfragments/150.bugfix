@@ -1,1 +1,0 @@
-Several threads can now use the same AST classes for the first time at once without a data race. Previously the sinc and sombrero kernels of astResample and astRebin could give wrong values if two threads started to use them at the same moment. The other races did no known harm, but were reported by tools such as ThreadSanitizer.

@@ -1,7 +1,7 @@
 {% if render_title %}
 {% set title = "Main Changes in V" ~ versiondata.version %}
 {{ title }}
-{{ "-" * title|length }}
+{{ "=" * title|length }}
 
 {% endif %}
 {% for section, _ in sections.items() %}

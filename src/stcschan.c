@@ -206,6 +206,16 @@ f     The StcsChan class does not define any new routines beyond those
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     29-DEC-2026 (TIMJ):
+*        - ReadProps: Do not use the word that follows a redshift type or unit
+*        without checking that there is one.
+*        - ReadProps: Do not remove the trailing space from a property that
+*        has no values. The byte before the start of the string was changed.
+*        - Read: Initialise the number of units, which is not set if the
+*        space flavour is unsupported.
+*        - AddItem: Initialise the number of words, which is not set if the
+*        sink function reports an error.
+*        - ContextFragment: Make room for the dots at the end of the text.
 *class--
 */
 
@@ -502,6 +512,7 @@ static char *AddItem( AstStcsChan *this, AstKeyMap *km, const char *key,
 /* Initialise */
    result = line;
    len = 0;
+   nw = 0;
 
 /* Check the global error status. */
    if ( !astOK ) return result;
@@ -853,9 +864,12 @@ static char *ContextFragment( WordContext *con, char **buf, int *status ){
       if( ++j == NEWORD ) j = 0;
    }
 
-/* Limit the length of the returned fragement to 50 characters. */
+/* Limit the length of the returned fragement to 50 characters. The buffer
+   may not have room for the dots if the text is only just longer than this,
+   so extend it if necessary. */
    if( nc > 50 ) {
-      strcpy( (*buf) + 50, "..." );
+      nc = 50;
+      *buf = astAppendString( *buf, &nc, "..." );
 
 /* Otherwise, remove the final trailing space. */
    } else if( nc ) {
@@ -3037,7 +3051,9 @@ static AstObject *Read( AstChannel *this_channel, int *status ) {
          astSetActiveUnit( spacefrm, 1 );
 
 /* Basic Frames can have different units on different axes. So split the
-   units property up into separate words. */
+   units property up into separate words. No words are returned, and "nword"
+   is left unchanged, if an error has already occurred. */
+         nword = 0;
          words = astChrSplit( cval, &nword );
 
 /* Set values for the Unit attributes of the Frame. Replicate the last
@@ -4438,9 +4454,11 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
             }
 
 /* Remove the trailing space, and store the property value in the KeyMap. */
-            prop[ nc - 1 ] = 0;
-            astMapPut0C( props, "POSITION", prop, NULL );
-            astMapPut1D( props, "DPOSITION", naxes, val, NULL );
+            if( prop && nc > 0 ) {
+               prop[ nc - 1 ] = 0;
+               astMapPut0C( props, "POSITION", prop, NULL );
+               astMapPut1D( props, "DPOSITION", naxes, val, NULL );
+            }
          }
 
 /* Move on to read the "unit" item. */
@@ -4450,7 +4468,8 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 
 
 /* If we are currently looking for the redshift type and doppler
-   definition ... */
+   definition ... The redshift sub-phrase is the last one, so there may be no
+   more words after the type. */
       } else if( look_for == TYPE_DOPPLER ) {
 /* ------------------------------------------------------------------ */
 
@@ -4460,9 +4479,9 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
             word = GetNextWord( this, &con, status );
          }
 
-         if( astChrMatch( word, "OPTICAL" ) ||
-             astChrMatch( word, "RADIO" ) ||
-             astChrMatch( word, "RELATIVISTIC" ) ) {
+         if( word && ( astChrMatch( word, "OPTICAL" ) ||
+                       astChrMatch( word, "RADIO" ) ||
+                       astChrMatch( word, "RELATIVISTIC" ) ) ) {
             astMapPut0C( props, "DOPPLERDEF", word, NULL );
          } else {
             new_word = 0;
@@ -4513,10 +4532,11 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 /* Check that the unit string is one of the allowed values (different
    values are allowed for different sub-phrases). Space frames can have
    multiple units strings (one for each axis) so loop round until a string
-   is found which is not a valid unit string. */
+   is found which is not a valid unit string, or there are no more words. */
             nc = 0;
             nunit = 0;
-            while( ( timeid != NULL_ID && (  !strcmp( word, "s" ) ||
+            while( word && (
+                ( timeid != NULL_ID && (  !strcmp( word, "s" ) ||
                                           !strcmp( word, "d" ) ||
                                           !strcmp( word, "a" ) ||
                                           !strcmp( word, "yr" ) ||
@@ -4555,7 +4575,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
                                           !strcmp( word, "Angstrom" ) ||
                                           !strcmp( word, "eV" ) ||
                                           !strcmp( word, "keV" ) ||
-                                          !strcmp( word, "MeV" ) ) ) {
+                                          !strcmp( word, "MeV" ) ) ) ) {
 
                prop = astAppendString( prop, &nc, word );
                prop = astAppendString( prop, &nc, " " );
@@ -4568,7 +4588,8 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
             if( nunit == 0 && astOK ) {
                astError( AST__BADIN, "astRead(StcsChan): Unsupported "
                          "units (%s) for the %s sub-phrase within an "
-                         "STC-S description: '%s'.", status, word, subphrase,
+                         "STC-S description: '%s'.", status,
+                         word ? word : "", subphrase,
                          ContextFragment( &con, &fbuf, status ) );
 
             } else if( nunit != 1 && nunit != naxes && astOK ) {
@@ -4579,7 +4600,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 
 /* Otherwise, remove the trailing space, and store the property value in the
    KeyMap. */
-            } else {
+            } else if( prop && nc > 0 ) {
                prop[ nc - 1 ] = 0;
                astMapPut0C( props, "UNIT", prop, NULL );
             }
@@ -4634,7 +4655,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 /* Otherwise, remove the trailing space and store the concatenated
    string of formatted values in the properties KeyMap. Also store a
    corresponding vector of floating point values in the KeyMap. */
-            } else {
+            } else if( prop && nc > 0 ) {
                prop[ nc - 1 ] = 0;
                astMapPut0C( props, "ERROR", prop, NULL );
                astMapPut1D( props, "DERROR", nval, val, NULL );
@@ -4690,7 +4711,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 /* Otherwise, remove the trailing space and store the concatenated
    string of formatted values in the properties KeyMap. Also store a
    corresponding vector of floating point values in the KeyMap. */
-            } else {
+            } else if( prop && nc > 0 ) {
                prop[ nc - 1 ] = 0;
                astMapPut0C( props, "RESOLUTION", prop, NULL );
                astMapPut1D( props, "DRESOLUTION", nval, val, NULL );
@@ -4746,7 +4767,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 /* Otherwise, remove the trailing space and store the concatenated
    string of formatted values in the properties KeyMap. Also store a
    corresponding vector of floating point values in the KeyMap. */
-            } else {
+            } else if( prop && nc > 0 ) {
                prop[ nc - 1 ] = 0;
                astMapPut0C( props, "SIZE", prop, NULL );
                astMapPut1D( props, "DSIZE", nval, val, NULL );
@@ -4802,7 +4823,7 @@ static AstKeyMap *ReadProps( AstStcsChan *this, int *status ) {
 /* Otherwise, remove the trailing space and store the concatenated
    string of formatted values in the properties KeyMap. Also store a
    corresponding vector of floating point values in the KeyMap. */
-            } else {
+            } else if( prop && nc > 0 ) {
                prop[ nc - 1 ] = 0;
                astMapPut0C( props, "PIXSIZE", prop, NULL );
                astMapPut1D( props, "DPIXSIZE", nval, val, NULL );

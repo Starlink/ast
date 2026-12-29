@@ -93,6 +93,9 @@ image the iteration need not converge, and a default 1..1000 range over a
 256-pixel image produced round-trip errors above 100 pixels that said nothing
 about the library.  The same mappings round-trip cleanly over their own grid.
 
+Any other `.ast` dump can declare its domain in its leading comments, with one line `# oracle-bounds: lo hi` for each input axis, in order.
+Without them it is sampled over 1..1000 on every axis.
+
 A native dump under `simplify/` carries no domain, so by default each of its inputs takes either sign with a magnitude spread logarithmically from 1e-3 to 1e3.
 An angle-based Mapping is then sampled within its principal range as well as far outside it, and a linear one over many scales.
 A fixture that is defined, or is the identity, only over some other range is given that range in `transform_oracle_domains.txt`, keyed on its `.map`, with a comment saying why.
@@ -104,8 +107,8 @@ Its `.simp` is always sampled at the same points as its `.map`, since the two ar
 `transform_oracle_overrides.txt` carries them, each with its reason.  Two entries
 name the same object twice, once as the header and once as the dump under
 `wcsconv/framesets/`, because an override is keyed on the relpath: `tnx-cheb` has
-no inverse at all, its TNX Chebyshev distortion building a ChebyMap that cannot
-represent its own Jacobian.
+no unique inverse, since its TNX distortion is so large that it gives the same
+sky position to more than one pixel.
 
 Simplification must not change a Mapping's values, so a simplify fixture's `.map` and `.simp` must agree at every sampled point, both as recorded and as computed by the library under test.
 Each fixture is sampled where it is defined, so a disagreement is a simplification that changes the transform.
