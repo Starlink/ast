@@ -1,0 +1,1 @@
+A new report, docs/performance.md in the git repository, gives the speed of each class of Mapping and of some real images compared with AST 9.6.0, explains how the gains were made so that the methods can be used elsewhere, and shows that no accuracy has been lost.
