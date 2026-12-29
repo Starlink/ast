@@ -333,6 +333,9 @@ f     - AST_POLYTRAN: Fit a PolyMap inverse or forward transformation
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        In MergeShifts, free the coefficients and powers that are replaced
+*        when the shift is applied after the polynomial transformation.
 *class--
 */
 
@@ -4629,7 +4632,22 @@ static void MergeShifts( int nin, int nout, int force, int *ncoeff, double **coe
    into the constant terms of the supplied transformation. */
    if( ! before ) {
 
-/* Free any supplied output arrays. */
+/* Free any supplied output arrays, starting with those that hold the
+   coefficients and powers for each output. */
+      nco_new = *ncoeff_new;
+      cofs_new = *coeff_new;
+      powso_new = *power_new;
+      if( nco_new && cofs_new && powso_new ) {
+         for( iout = 0; iout < nout; iout++,nco_new++,cofs_new++,powso_new++ ) {
+            pows_new = *powso_new;
+            for( ico = 0; pows_new && ico < *nco_new; ico++,pows_new++ ){
+               *pows_new = astFree( *pows_new );
+            }
+            *cofs_new = astFree( *cofs_new );
+            *powso_new = astFree( *powso_new );
+         }
+      }
+
       *ncoeff_new = astFree( *ncoeff_new );
       *coeff_new = astFree( *coeff_new );
       *power_new = astFree( *power_new );
