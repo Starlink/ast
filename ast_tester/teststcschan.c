@@ -20,6 +20,8 @@
  *    reads to a Box, that a Box or Interval written as STC-S reads back, that an
  *    all-sky Region writes as AllSky, and that an unsupported spatial unit
  *    is reported as AST__BADIN.
+ *  - test4 has no Fortran counterpart. It checks that incomplete and
+ *    malformed text is reported as an error or read without harm.
  *  - The PROPS KeyMap read from doc3 is compared with
  *    stcschan-test1-doc3-props.ast as dump text rather than with astEqual,
  *    which compares only the class of two KeyMaps.
@@ -990,6 +992,118 @@ static void test3( int *status ) {
 
 /* ================================================================ */
 
+/* ================================================================ */
+/* test4: incomplete and malformed text                               */
+/* ================================================================ */
+
+/* Read "text" as an STC-S description. If "code" is zero the read should
+   succeed and return an Object. Otherwise it should report "code", with a
+   message that contains "expect", and return no Object. */
+static void check_text( AstStcsChan *ch, const char *text, int code,
+                        const char *expect, int *status ) {
+   AstObject *obj;
+   char msg[ sizeof( errbuf ) + 400 ];
+   int got;
+   if( *status != 0 ) return;
+   doc_buff[ 0 ] = text;
+   doc_buff[ 1 ] = NULL;
+   errbuf[ 0 ] = '\0';
+   astSetPutErr( capture_err );
+   idoc = 7; iread = 0;
+   obj = astRead( ch );
+   astSetPutErr( NULL );
+   got = astStatus;
+   if( !astOK ) astClearStatus;
+   if( got != code ) {
+      snprintf( msg, sizeof( msg ), "Status %d instead of %d from '%s': %s",
+                got, code, text, errbuf );
+      error( msg, status );
+   } else if( ( obj != AST__NULL ) != ( code == 0 ) ) {
+      snprintf( msg, sizeof( msg ), "%s returned from '%s'",
+                obj ? "An Object was" : "No Object was", text );
+      error( msg, status );
+   } else if( expect && !strstr( errbuf, expect ) ) {
+      snprintf( msg, sizeof( msg ), "No '%s' in the message for '%s': %s",
+                expect, text, errbuf );
+      error( msg, status );
+   }
+   if( obj ) obj = astAnnul( obj );
+}
+
+/* The size of a word that is too long to be read. */
+#define LONGWORD 60
+
+static void test4( int *status ) {
+   static const char *props[] = { "unit", "Error", "Resolution", "Size",
+                                  "PixSize", "Position" };
+   static const char *starts[] = { "", "Time TT 1996-01-01T00:00:00 unit s " };
+   AstStcsChan *ch;
+   char longword[ LONGWORD + 1 ];
+   char text[ 200 ];
+   size_t i, j;
+
+   if( *status != 0 ) return;
+   astBegin;
+   ch = astStcsChan( source, sink, "StcsArea=1,StcsCoords=1,StcsProps=1" );
+
+   /* --- the redshift sub-phrase is the last one, so there may be no word
+      after the units... --- */
+   check_text( ch, "RedshiftInterval 1 2 unit", AST__BADIN,
+               "Unsupported units () for the redshift sub-phrase", status );
+   check_text( ch, "Redshift TOPOCENTER 0.5 unit", AST__BADIN,
+               "Unsupported units () for the redshift sub-phrase", status );
+   check_text( ch, "Redshift TOPOCENTER REDSHIFT OPTICAL 0.5 unit Hz", 0,
+               NULL, status );
+
+   /* --- ...or after the type --- */
+   check_text( ch, "Redshift VELOCITY", 0, NULL, status );
+   check_text( ch, "Redshift TOPOCENTER REDSHIFT", 0, NULL, status );
+   check_text( ch, "RedshiftInterval VELOCITY", 0, NULL, status );
+
+   /* --- flavours that AST does not support --- */
+   check_text( ch, "Circle ICRS SPHER3 10 20 30 1", AST__BADIN,
+               "Unsupported space 'Flavor' (SPHER3)", status );
+   check_text( ch, "Circle ICRS UNITSPHER 10 20 1", AST__BADIN,
+               "Unsupported space 'Flavor' (UNITSPHER)", status );
+   check_text( ch, "AllSky SPHER3", AST__BADIN,
+               "Unsupported space 'Flavor' (SPHER3)", status );
+
+   /* --- a property that is followed by something that is not a value,
+      with and without an earlier sub-phrase --- */
+   memset( longword, 'x', LONGWORD );
+   longword[ LONGWORD ] = '\0';
+   for( j = 0; j < sizeof( starts )/sizeof( *starts ); j++ ) {
+      for( i = 0; i < sizeof( props )/sizeof( *props ); i++ ) {
+         snprintf( text, sizeof( text ), "%sCircle ICRS 10 20 1 %s",
+                   starts[ j ], props[ i ] );
+         check_text( ch, text, AST__BADIN, "astRead(StcsChan)", status );
+         snprintf( text, sizeof( text ), "%sCircle ICRS 10 20 1 %s fred",
+                   starts[ j ], props[ i ] );
+         check_text( ch, text, AST__BADIN, "fred", status );
+         snprintf( text, sizeof( text ), "%sCircle ICRS 10 20 1 %s %s",
+                   starts[ j ], props[ i ], longword );
+         check_text( ch, text, AST__BGWRD, "Word is too long", status );
+      }
+   }
+
+   /* --- error messages quote up to 50 characters of the text. Use words
+      that make the text a little shorter and longer than that. --- */
+   for( i = 1; i < 10; i++ ) {
+      snprintf( text, sizeof( text ),
+                "TimeInterval TT GEOCENTER 1996-01-01T00:00:00 %.*s", (int) i,
+                "xxxxxxxxxx" );
+      check_text( ch, text, AST__BADIN, ( i < 4 ) ? "00:00 x" :
+                  "TimeInterval TT GEOCENTER 1996-01-01T00:00:00 xxxx...",
+                  status );
+   }
+
+   astEnd;
+   if( *status != 0 ) printf( "test4 failed.\n" );
+}
+#undef LONGWORD
+
+/* ================================================================ */
+
 int main( void ) {
    int status = 0;
    astWatch( &status );
@@ -998,6 +1112,7 @@ int main( void ) {
    test2( &status );
    test1( &status );
    test3( &status );
+   test4( &status );
 
    astEnd;
 

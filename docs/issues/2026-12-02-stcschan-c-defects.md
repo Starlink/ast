@@ -7,7 +7,7 @@
 These defects in the C library were found while designing and porting the Rust StcsChan.
 The numbers are those that the port uses, and the ones that are missing have been fixed.
 The line numbers are at `37f52a20`.
-Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a CMake build of the C library: Appendix C for 5 to 14 and Appendix F for 16 to 19, with valgrind's reports in Appendices D and F.
+Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a CMake build of the C library: Appendix C for 5 to 14 and Appendix F for 18 and 19, with valgrind's report in Appendix D.
 The programs were run again on 29 December 2026, at `591b351c`, and every defect in the table was still there.
 
 | | Defect | Effect | Severity | Status |
@@ -22,8 +22,6 @@ The programs were run again on 29 December 2026, at `591b351c`, and every defect
 | 12 | `WriteProps` writes a Position's position a second time | `Position ICRS 10 20` is written as `Position ICRS TOPOCENTER 10 20 10 20`, which the reader rejects | Functional, round trip broken | Open |
 | 13 | `GetRegionProps` describes an Interval as a PositionInterval even when its sky bounds are undefined | `AllSky` after a time sub-phrase reads to a Region that writes nothing, with two warnings | Functional, round trip broken | Open |
 | 14 | KeyMap has no `astEqual` of its own (`keymap.c`) | `astEqual` compares the class of two KeyMaps and not their contents, so any two are equal | Wrong result | Open |
-| 16 | `ReadProps` compares the NULL word at the end of the text after a redshift `unit` or type | `RedshiftInterval 1 2 unit` and `Redshift VELOCITY` crash `astRead` with SIGSEGV | Crash on malformed input | Open |
-| 17 | `Read` frees the words of a units split it never made, counted by an uninitialized `nword` | `SPHER3` and `UNITSPHER` report their error and then crash `astRead` with SIGSEGV on some runs | Crash on unsupported input | Open |
 | 18 | `Read` sets no System for a redshift with no Doppler definition, and `WriteRegion` defaults its type differently | `Redshift TOPOCENTER 0.5` cannot be written; with a Resolution it is written as an optical velocity of −299787 km/s | Functional, round trip broken | Open |
 | 19 | `GetRegionProps` formats every Polygon vertex with the format of the first vertex word | `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`; a Box in ICRS is written as a Polygon whose text is not a fixed point | Wrong output | Open |
 
@@ -31,7 +29,7 @@ The programs were run again on 29 December 2026, at `591b351c`, and every defect
 
 The Rust port is written function by function from the C source, and is tested with a corpus of STC-S documents that covers the shapes and error paths of the reader and writer (`ast_tester/fixtures/stcs`).
 The defects were found by reading each function, and when the port and C disagreed or C failed on a document of the corpus.
-The documents of defects 16 to 18 are not in the corpus, as C crashes on them or cannot write them back.
+The documents of defect 18 are not in the corpus, as C cannot write them back.
 Each is recorded, with what the port does about it, in an entry of the port's `docs/issues/c-library-quirks.md`, which the section names by its heading.
 
 ## Defect 5: a time with a Format is written without its TimeOrigin
@@ -388,90 +386,6 @@ Appendix C, case `equal`, compares a KeyMap holding `ID` with one holding `NREG`
 Open.
 A fix: give KeyMap an `Equal` method that compares the entries.
 `teststcschan.c` compares the dumps of two KeyMaps as text, because of this.
-
-## Defect 16: a redshift sub-phrase ending at `unit` or at its type crashes the reader
-
-### Source
-
-`GetNextWord` returns NULL at the end of the text, and two places in `ReadProps` compare the word with a string without testing it.
-After a `unit` in any sub-phrase, the test of the unit word against the units each sub-phrase allows begins (`stcschan.c:4497`):
-
-```c
-            while( ( timeid != NULL_ID && (  !strcmp( word, "s" ) ||
-```
-
-For a redshift sub-phrase, the last in a description, the word after `unit` is NULL when the text ends there.
-After the redshift type, the test for a Doppler definition is (`stcschan.c:4436-4441`):
-
-```c
-         if( astChrMatch( word, "VELOCITY" ) ||
-             astChrMatch( word, "REDSHIFT" ) ) {
-            astMapPut0C( props, "TYPE", word, NULL );
-            word = GetNextWord( this, &con, status );
-         }
-
-         if( astChrMatch( word, "OPTICAL" ) ||
-```
-
-`astChrMatch` dereferences both of its arguments.
-
-### Observed
-
-Appendix F, cases `rs-unit-end` (`RedshiftInterval 1 2 unit`) and `rs-type-end` (`Redshift VELOCITY`): each crashes with SIGSEGV in three runs of three, and valgrind reports an "Invalid read of size 1" at address `0x0`, in `ReadProps` for the first and in `astChrMatch_` called from `ReadProps` for the second.
-Neither document is complete STC-S, a `unit` needing a unit and a redshift a value, so AST is entitled to refuse both, but with an error, not a crash.
-
-### Recorded, and the port
-
-`c-library-quirks.md`, "An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader".
-The port reports C's unsupported-units error for the first, showing the NULL word as `(null)` as C's message would, and for the second stores no Doppler definition and reads on; `c_crashes` in `crates/starlink-ast/tests/test_stcschan.rs` pins both.
-No corpus document holds them, as C crashes on both.
-
-### Status
-
-Open.
-A fix: test `word` for NULL before both comparisons.
-
-## Defect 17: an unsupported space flavor crashes the reader after its error
-
-### Source
-
-`Read` reports an error for a flavor other than `SPHER2`, `CART1`, `CART2` and `CART3`, and goes on with no Frame (`stcschan.c:2900-2904`):
-
-```c
-         } else {
-            astError( AST__BADIN, "astRead(StcsChan): Unsupported "
-                      "space 'Flavor' (%s) found in STC-S description.",
-                      status, cval );
-         }
-```
-
-For a Frame that is not a SkyFrame it then splits the units property into words (`stcschan.c:3020`) and frees them (`stcschan.c:3033-3035`):
-
-```c
-         words = astChrSplit( cval, &nword );
-         ...
-         for( iaxis = 0; iaxis < nword; iaxis++ ) {
-            words[ iaxis ] = astFree( words[ iaxis ] );
-         }
-```
-
-With the error status set, `astChrSplit` returns NULL before it sets `*n` (`memory.c`, "Check the global error status"), and `nword` is a local that is never initialized (`stcschan.c:2606`), so the loop reads `words[ iaxis ]` through a NULL pointer for as many axes as the stack gave `nword`.
-
-### Observed
-
-Appendix F, cases `spher3` (`Circle ICRS SPHER3 10 20 30 1`) and `unitspher` (`Circle ICRS UNITSPHER 10 20 1`): each reports the error and then crashes with SIGSEGV in three runs of six; on the others `astRead` returns NULL with AST__BADIN.
-valgrind reports "Conditional jump or move depends on uninitialised value(s)" in `Read`, with the value "created by a stack allocation" in `Read`.
-
-### Recorded, and the port
-
-`c-library-quirks.md`, "An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error".
-The port reports the error and returns it (`a_three_dimensional_spherical_flavor_is_an_error` in `crates/starlink-ast/tests/test_stcschan.rs`).
-No corpus document holds it, as C's result is not repeatable; the `SPHER3` document the final review asked for was dropped from the corpus for that reason.
-
-### Status
-
-Open.
-A fix: initialize `nword` to 0, or skip the units when the status is bad.
 
 ## Defect 18: a redshift with no Doppler definition cannot be written
 
@@ -914,7 +828,7 @@ Defect 7, `LD_LIBRARY_PATH= valgrind -q --track-origins=yes ./probe errorrange`,
 ==3311033==
 ```
 
-## Appendix F: reproducer for defects 16 to 19
+## Appendix F: reproducer for defects 18 and 19
 
 Built against a cmake build of `u/timj/stcs-corpus` at `5fa64ee5` in `$R` and run one document per process.
 `rw.c` reads the file named on its command line through a StcsChan with StcsArea, StcsCoords and StcsProps set, prints the class read and the warnings, and writes what it read back through a StcsChan at Indent 0 and StcsLength 70:
@@ -923,99 +837,14 @@ Built against a cmake build of `u/timj/stcs-corpus` at `5fa64ee5` in `$R` and ru
 gcc rw.c -o rw -I "$R" -L "$R" -Wl,-rpath,"$R" -Wl,--disable-new-dtags \
   -last -last_pal -last_cminpack -last_err \
   -last_grf3d -last_grf_5.6 -last_grf_3.2 -last_grf_2.0 -lyaml -lm
-printf 'RedshiftInterval 1 2 unit' > rs-unit-end.stcs
-printf 'Redshift VELOCITY' > rs-type-end.stcs
-printf 'Circle ICRS SPHER3 10 20 30 1' > spher3.stcs
-printf 'Circle ICRS UNITSPHER 10 20 1' > unitspher.stcs
 printf 'Redshift TOPOCENTER 0.5' > rs-redshift.stcs
 printf 'Redshift TOPOCENTER 0.5 Resolution 0.1' > rs-res.stcs
-for n in rs-unit-end rs-type-end spher3 unitspher; do
+for n in rs-redshift rs-res; do
   echo "== $n"; LD_LIBRARY_PATH= ./rw $n.stcs
 done
 ```
 
-Three runs of the loop (status 233933202 is AST__BADIN, 233934002 AST__BADUN):
-
-```
---- run 1
-== rs-unit-end
-Segmentation fault (core dumped)
-== rs-type-end
-Segmentation fault (core dumped)
-== spher3
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (SPHER3) found in STC-S description.
-read: NULL status 233933202
-== unitspher
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (UNITSPHER) found in STC-S description.
-read: NULL status 233933202
---- run 2
-== rs-unit-end
-Segmentation fault (core dumped)
-== rs-type-end
-Segmentation fault (core dumped)
-== spher3
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (SPHER3) found in STC-S description.
-Segmentation fault (core dumped)
-== unitspher
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (UNITSPHER) found in STC-S description.
-Segmentation fault (core dumped)
---- run 3
-== rs-unit-end
-Segmentation fault (core dumped)
-== rs-type-end
-Segmentation fault (core dumped)
-== spher3
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (SPHER3) found in STC-S description.
-read: NULL status 233933202
-== unitspher
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (UNITSPHER) found in STC-S description.
-read: NULL status 233933202
-```
-
-An earlier three runs crashed for `spher3` in the first and third and for `unitspher` in the second and third, so each of the two crashed in three runs of six; `rs-unit-end` and `rs-type-end` crashed in all six.
-The output of `rs-redshift` and `rs-res` is in defect 18.
-
-valgrind (`valgrind --track-origins=yes ./rw <file>`), for `rs-unit-end`:
-
-```
-==3557078== Invalid read of size 1
-==3557078==    at 0x4E6D05E: ReadProps (in .../build/libast.so.9.6.0)
-==3557078==    by 0x4E72B28: Read (in .../build/libast.so.9.6.0)
-==3557078==    by 0x109475: main (in .../rw)
-==3557078==  Address 0x0 is not stack'd, malloc'd or (recently) free'd
-==3557078== Process terminating with default action of signal 11 (SIGSEGV): dumping core
-```
-
-for `rs-type-end`:
-
-```
-==3557099== Invalid read of size 1
-==3557099==    at 0x4CB7ABE: astChrMatch_ (in .../build/libast.so.9.6.0)
-==3557099==    by 0x4E6A9F0: ReadProps (in .../build/libast.so.9.6.0)
-==3557099==    by 0x4E72B28: Read (in .../build/libast.so.9.6.0)
-==3557099==    by 0x109475: main (in .../rw)
-==3557099==  Address 0x0 is not stack'd, malloc'd or (recently) free'd
-==3557099== Process terminating with default action of signal 11 (SIGSEGV): dumping core
-```
-
-and for `spher3`, a run that did not crash:
-
-```
-!! AST: Error in routine main at line 13 in file rw.c.
-!  astRead(StcsChan): Unsupported space 'Flavor' (SPHER3) found in STC-S description.
-==3557529== Conditional jump or move depends on uninitialised value(s)
-==3557529==    at 0x4E73B4B: Read (in .../build/libast.so.9.6.0)
-==3557529==    by 0x109475: main (in .../rw)
-==3557529==  Uninitialised value was created by a stack allocation
-==3557529==    at 0x4E72ACC: Read (in .../build/libast.so.9.6.0)
-read: NULL status 233933202
-```
+The output is in defect 18.
 
 ### Defect 19
 
