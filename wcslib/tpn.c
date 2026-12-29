@@ -178,9 +178,10 @@ int astTPNfwd(double phi, double theta, struct AstPrjPrm *prj, double *xx, doubl
    double r, xi, eta, x2, xy, y2, r2, x3, x2y, xy2, y3, r3, x4, x3y,
           x2y2, xy3, y4, x5, x4y, x3y2, x2y3, xy4, y5, r5, x6, x5y, x4y2,
 	  x3y3, x2y4, xy5, y6, x7, x6y, x5y2, x4y3, x3y4, x2y5, xy6, y7,
-	  r7, tol, atol, f, g, fx, fy, gx, gy, dx, dy, x, y, denom;
+	  r7, tol, atol, f, g, fx, fy, gx, gy, dx, dy, x, y, denom,
+	  corr, dist;
    double *a, *b;
-   int i, ok;
+   int i, ok, uselin;
 
    if (abs(prj->flag) != TPN ) {
       if (astTPNset(prj)) return 1;
@@ -227,6 +228,32 @@ int astTPNfwd(double phi, double theta, struct AstPrjPrm *prj, double *xx, doubl
             y = ( eta - b[0] )/b[1];
          } else {
             y = b[0];
+         }
+      }
+
+   /* The linear solution can be a long way from the answer if the higher terms
+      are large. They often are for an image that is far from the reference
+      point, even if the whole correction is small, because the terms cancel
+      each other within the image. Newton's method may then converge to
+      another root of the polynomial. The other guess is the uncorrected
+      position, (xi,eta). If the two differ by more than a tenth of the
+      distance from the reference point, use the uncorrected position if the
+      correction there is less than a quarter of that distance, or if the
+      polynomial takes it closer to the required position than it takes the
+      linear solution. */
+      dist = fabs( xi ) + fabs( eta );
+      if( fabs( x - xi ) + fabs( y - eta ) > 0.1*dist ) {
+         TPNpoly( xi, eta, prj, &f, &g );
+         corr = fabs( f - xi ) + fabs( g - eta );
+         uselin = ( corr >= 0.25*dist );
+         if( uselin ) {
+            TPNpoly( x, y, prj, &f, &g );
+            uselin = ( fabs( f - xi ) + fabs( g - eta ) <= corr );
+         }
+
+         if( !uselin ) {
+            x = xi;
+            y = eta;
          }
       }
 

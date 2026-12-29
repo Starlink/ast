@@ -52,15 +52,16 @@
 #
 # Blank lines and lines starting with '#' are ignored.
 
-# KNOWN ROUND-TRIP FAILURE -- INVESTIGATE.  The golden checks still pin the
-# fixture's forward and inverse outputs; only the round-trip accuracy
-# assertion is disabled.
+# No unique inverse.  The golden checks still pin the fixture's forward and
+# inverse outputs; only the round-trip accuracy assertion is disabled.
 #
 # tnx-cheb.head: FitsChan converts the Chebyshev distortion to ordinary
 #   polynomial coefficients for a TPN WcsMap (WATCoeffs/Cheb2Poly in
-#   src/fitschan.c). An inverse exists and returns finite coordinates,
-#   but the round trip is inaccurate. Investigate the TPN inverse,
-#   polynomial branches and fixture validity separately from ChebyMap.
+#   src/fitschan.c).  The correction is up to 0.4 degrees, and the Jacobian
+#   determinant of the polynomial is negative in about 14 per cent of the
+#   image, so several pixels can have the same sky position: (1,1) and
+#   (430,556) do, for instance.  tnx-offaxis.head has a tenth of the
+#   distortion, and can be inverted everywhere.
 wcsconv/inputs/tnx-cheb.head   off
 
 # The same TPN object, reached through its dump under wcsconv/framesets/.

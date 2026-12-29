@@ -211,10 +211,10 @@ These are whole transformations from pixels to world coordinates and back, for a
 | Rubin camera, with PolyMaps alone (`lsst`) | 183 | 49.1 | 3.8 | 811 | 144 | 5.6 |
 | Spitzer IRAC, SIP distortion (`sip`) | 118 | 45.3 | 2.6 | 312 | 109 | 2.9 |
 | Mosaic camera, SIP distortion (`sip-mosaic`) | 142 | 45.7 | 3.1 | 294 | 108 | 2.7 |
-| KPNO mosaic camera, TNX distortion (`tnx`) | 98.1 | 80.9 | 1.2 | 234 | 217 | 1.1 |
+| KPNO mosaic camera, TNX distortion (`tnx`) | 98.1 | 53.0 | 1.9 | 234 | 179 | 1.3 |
 | Mosaic camera, ZPX distortion (`zpx`) | 111 | 94.4 | 1.2 | 87.8 | 70.3 | 1.2 |
 | JCMT spectral cube (`a20070718_00010_02_cube`) | 59.1 | 44.5 | 1.3 | 123 | 111 | 1.1 |
-| Digitised Sky Survey plate (`dss`) | 94.5 | 78.5 | 1.2 | 228 | 207 | 1.1 |
+| Digitised Sky Survey plate (`dss`) | 94.5 | 53.9 | 1.8 | 228 | 177 | 1.3 |
 | Plain TAN projection, rotated (`tan-rotated`) | 58.8 | 41.4 | 1.5 | 119 | 100 | 1.2 |
 | Whole sky in HEALPix (`hpx-wholesky`) | 10.8 | 10.5 | 1.0 | 34.9 | 34.4 | 1.0 |
 
@@ -250,7 +250,9 @@ The gains are larger on the two server processors.
 The median gain is 1.34 from pixels to world coordinates and 1.14 in the other direction on the M1 Ultra, 2.2 and 1.8 on the EPYC 9555, and 1.8 and 1.6 on the EPYC 7702P.
 Most of these are simple images with a projection such as TAN, where the gain comes from the SphMap alone.
 
-The projections themselves (the WcsMap class) are as fast as they were in 9.6.0, to within a few per cent.
+The projections themselves (the WcsMap class) are as fast as they were in 9.6.0, to within a few per cent, with one exception.
+The polynomial distortion in a TPV, TNX or DSS header is faster if it has no terms above third order.
+That change came after the EPYC processors were timed, so their tables do not show it for the TNX and DSS images.
 They now take about half of the time for an ordinary image, so they are the place to look for the next improvement.
 About a fifth of all the time goes on `fmod`.
 Two thirds of that is in the projection code, which uses it to recognise angles that are exact multiples of 90 degrees, and the rest brings longitudes into the range from -180 to 180 degrees.

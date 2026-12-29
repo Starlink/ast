@@ -107,8 +107,8 @@ Its `.simp` is always sampled at the same points as its `.map`, since the two ar
 `transform_oracle_overrides.txt` carries them, each with its reason.  Two entries
 name the same object twice, once as the header and once as the dump under
 `wcsconv/framesets/`, because an override is keyed on the relpath: `tnx-cheb` has
-no inverse at all, its TNX Chebyshev distortion building a ChebyMap that cannot
-represent its own Jacobian.
+no unique inverse, since its TNX distortion is so large that it gives the same
+sky position to more than one pixel.
 
 Simplification must not change a Mapping's values, so a simplify fixture's `.map` and `.simp` must agree at every sampled point, both as recorded and as computed by the library under test.
 Each fixture is sampled where it is defined, so a disagreement is a simplification that changes the transform.

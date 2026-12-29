@@ -444,11 +444,28 @@ int main( void ) {
    check_fwd( "csc face 2", AST__CSC, "", 100.0, 20.0,
               100.72489857673645, 21.587959080934525, 5.6E-6 );
 
-/* TPN, whose polynomial is inverted by iteration.  Each grid includes
-   positions where one or both of the coordinates are zero, which can only be
-   found to be some rounding error.  In the first case the cross terms are
-   larger than the linear ones.  The second has the scale of a photographic
-   plate in degrees per millimetre. */
+/* TPN, whose polynomial is inverted by iteration.  In the first case the
+   polynomial is that of a chip half a degree from the reference point.  The
+   correction is at most 0.04 degrees in the chip, but the individual terms are
+   much larger, so the linear part of the polynomial does not describe it there
+   and the iteration must not begin from the solution of the linear part.  In
+   the second the cross terms are larger than the linear ones, and the
+   iteration must not begin from the uncorrected position.  The last has the
+   scale of a photographic plate in degrees per millimetre.  The grids of the
+   last two include positions where one or both of the coordinates are zero,
+   which can only be found to be some rounding error. */
+   check_plane_grid( "tpn chip far from the reference point", AST__TPN,
+                     "PV1_0=-0.295878504077707,PV1_1=0.866011183676709,"
+                     "PV1_2=2.26750342356808,PV1_4=0.219348000270931,"
+                     "PV1_5=0.580325418698329,PV1_6=-6.12064826098557,"
+                     "PV1_7=-0.400748913633612,PV1_8=0.199777012808791,"
+                     "PV1_9=-0.91899841611033,PV1_10=5.39787916372972,"
+                     "PV2_0=0.248275105477227,PV2_1=-0.966265659677964,"
+                     "PV2_2=-0.0419135875361023,PV2_4=5.40170768186432,"
+                     "PV2_5=-0.00614867079910255,PV2_6=0.161238624870791,"
+                     "PV2_7=-4.83609948306927,PV2_8=0.305525497073842,"
+                     "PV2_9=-0.458337350267591,PV2_10=0.013775093888852",
+                     0.003, 0.489, 0.24, 0.5, 1.0E-9 );
    check_plane_grid( "tpn large cross terms", AST__TPN,
                      "PV1_1=1,PV1_2=3,PV1_10=0.3,PV2_1=1,PV2_2=-3,PV2_10=0.3",
                      -0.5, 0.5, -0.5, 0.5, 1.0E-9 );

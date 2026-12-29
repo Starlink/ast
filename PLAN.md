@@ -220,7 +220,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   differed from upstream wcslib 8.10: QSC near a face centre, HPX poles, facet
   edges and non-default H and K, the ZPN far side for a degree-2 polynomial,
   PCO near the equator, COP at the poles, MER near the pole (the D2R macro's
-  parentheses), CSC near the centres of the polar faces, and native coordinates
+  parentheses), CSC near the centres of the polar faces, the inverse of a TPN
+  polynomial far from the reference point and on the axes, and native coordinates
   a little past a limit, which wcslib's per-projection tolerance accepts. Wanted values are upstream's output for the
   same projection and parameters.
   It also covers XPH at its poles and just below native longitude 180, where upstream 8.6 gives a NaN or uses the wrong facet.
@@ -606,8 +607,8 @@ work (SIMD kernels, refactors) can be checked for unintended changes.  See
   A pair fails if its two sections cannot be compared row by row, or if it agrees with a value (not AST__BAD) at fewer than two distinct inputs unless the overrides file accepts that too, with the same rule for a `.map` with no `.simp`.
   For the GRID-domain corpora, round-trip accuracy (`inverse(forward(P)) ~= P`) to an absolute pixel tolerance.
 - `oracle/transform_oracle_overrides.txt` records per-fixture round-trip
-  exceptions (currently `tsc.head` and `tnx-cheb.head`, whose inverses do not
-  recover the pixel and are flagged for investigation), and per-row golden
+  exceptions (currently `tnx-cheb.head`, whose distortion gives the same sky
+  position to more than one pixel, so it has no unique inverse), and per-row golden
   exceptions for values that sit on a mathematical singularity (currently row
   2 of `neg_unitnormmap_inv_fwd_diffcentre.map`'s inverse section, which
   depends on whether the compiler contracts a multiply-add, and one inverse row of each CSC header).
@@ -718,7 +719,7 @@ Rust port of AST, whose YamlChan is held to the same files.
   are fixed.  The README lists what the reader still does not do as the
   document says, and the rows keep what the library does.
 - `testchanroundtrip` reads every Object of every `.map`, `.simp` and
-  `.ast` file below `fixtures/` (1107 files, one Object each), writes it
+  `.ast` file below `fixtures/` (1109 files, one Object each), writes it
   through an XmlChan with `XmlFormat=NATIVE` and through a YamlChan with
   `YamlEncoding=NATIVE`, reads it back through a fresh channel of the same
   kind, and requires the Native dump of the Object read back to be the

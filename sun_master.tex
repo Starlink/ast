@@ -23170,6 +23170,7 @@ Reports on the speed of AST and on the comparison with WCSLIB are in the docs di
   The gains on an older EPYC 7702P, which has AVX2 but not AVX-512, are within the same ranges.
 \item For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet describes the camera of the Vera C. Rubin Observatory with a SplineMap, about 3 times (3 to 3.5) if the header has a SIP distortion, and typically 1.2 to 1.5 times (1.8 to 2.3) for a plain projection.
   On the M1 Ultra, images in which half or more of the pixels are outside the map can take up to 1.4 times as long as before to transform to world coordinates.
+\item An image with a TPV, TPN, TNX or DSS polynomial distortion that has no terms above third order is 1.8 times faster to transform from pixels to the sky on the M1 Ultra, and 1.3 to 1.5 times faster in the other direction.
 \item A MathMap is about 10 to 15 per cent slower, or up to 30 per cent for short expressions such as those that describe a logarithmic spectral axis, because it now recognises a NaN as a bad value.
 \item Small numbers of points take about the same time as before, except that a SplineMap and the iterative inverse of a PolyMap are faster even for a single point.
   A program with many points to transform should pass them all in one call.
@@ -23273,6 +23274,9 @@ Reports on the speed of AST and on the comparison with WCSLIB are in the docs di
 \item astSimplify now cancels a GrismMap only with the inverse of one that describes the same grism, cancels a MatrixMap with its own inverse however different the units of its axes are, and replaces a rotation between two SphMaps with a shift in longitude whenever their PolarLong values allow it.
 \item The celestial coordinates of the reference pixel of an image in the XPH (polar HEALPix) projection are no longer returned as NaN, and nor are those of the native south pole.
   A position directly above the reference pixel is no longer transformed to a pixel on the wrong side of the image.
+\item The pixel coordinates of a sky position could be wrong, by thousands of pixels and with no error, in an image that has a TPV, TPN or TNX polynomial distortion and is far from its reference point, as the outer detectors of a wide-field camera are.
+  The coordinates could also be bad for a pixel in the same row or column as the reference pixel, for any image with one of these distortions or a DSS header.
+  The conversion from pixels to the sky was not affected.
 \item astTran1, astTran2, astTranN and astTranP now give the right results for a MathMap, a SplineMap or the iterative inverse of a PolyMap or ChebyMap when the output arrays are the input arrays.
   No error was reported before.
   One result is that the Circles in some STC-X documents were read with the wrong centre and radius.

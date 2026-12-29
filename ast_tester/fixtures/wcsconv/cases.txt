@@ -355,3 +355,11 @@ aips-velo_fits-aips | wcsconv/inputs/aips-velo.head | wcsconv/expected/aips-velo
 aips-felo_native | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.native | native |  |
 aips-felo_fits-wcs | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.fits-wcs | fits-wcs | FitsDigits=8 |
 aips-felo_fits-aips | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo.fits-aips | fits-aips | FitsDigits=8 |
+
+# A chip half a degree from the reference point of a wide-field camera, with the
+# same distortion as a TNX Chebyshev series and as a TPV polynomial.  It is at
+# most 141 arcsec in the chip, but the terms of the polynomial are much larger
+# and cancel there.  The coefficients are a tenth of those in tnx-cheb.
+tnx-offaxis_native | wcsconv/inputs/tnx-offaxis.head | wcsconv/expected/tnx-offaxis.native | native |  |
+tpv-offaxis_native | wcsconv/inputs/tpv-offaxis.head | wcsconv/expected/tpv-offaxis.native | native |  |
+tpv-offaxis_fits-wcs | wcsconv/inputs/tpv-offaxis.head | wcsconv/expected/tpv-offaxis.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=8 |

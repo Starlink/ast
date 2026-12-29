@@ -220,7 +220,9 @@ wcsconv/inputs/tidy-pole.head | OFFSET | 0 | 0 | 0 | 0 | SREF cards: AST reports
 wcsconv/inputs/timesys-tdb.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/timesys-tt.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/tnx-cheb.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | wcslib has no TNX (IRAF)
+wcsconv/inputs/tnx-offaxis.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | wcslib has no TNX (IRAF)
 wcsconv/inputs/tnx.head | WCSLIB_REJECT | 0 | 0 | 0 | 0 | wcslib has no TNX (IRAF)
+wcsconv/inputs/tpv-offaxis.head | AGREE | 5.72e-11 | 0 | 5.34e-09 | 0 |
 wcsconv/inputs/tsc.head | AGREE | 1.72e-10 | 0 | 1.14e-13 | 0 |
 wcsconv/inputs/ukirt-dtai.head | AGREE | 8.8e-11 | 0 | 8.74e-11 | 0 |
 wcsconv/inputs/unknown-cel.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
