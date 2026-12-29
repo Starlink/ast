@@ -1,11 +1,13 @@
 # Performance of AST since version 9.6.0
 
 This report describes how much faster AST has become since version 9.6.0, how that was done, and how the results were shown to be as accurate as before.
-It was written on 28 December 2026 for the release that follows AST 9.6.0.
+It was written for the release of AST 9.7.0, in December 2026.
 A [companion report](wcslib-validation.md) compares the coordinates that AST finds with those of WCSLIB.
 
 ## Summary
 
+- Finding the position on the sky of every pixel of a detector takes 1.3 seconds instead of 3.9 for the Roman Space Telescope, and 1.1 seconds instead of 6.4 for the Rubin Observatory, with one thread of an Apple M1 Ultra.
+  [Two real cameras](#two-real-cameras) gives the details.
 - The classes of Mapping that take most of the time for a modern camera are between 2 and 20 times faster for large numbers of points on an Apple M1 Ultra, between 3 and 37 times faster on an AMD EPYC 9555, and between 3 and 25 times faster on an older EPYC 7702P: PolyMap, ChebyMap, SplineMap, MatrixMap and SphMap.
 - Whole transformations between the pixels of an image and the sky are faster too.
 
@@ -31,7 +33,7 @@ A [companion report](wcslib-validation.md) compares the coordinates that AST fin
 
 `perf/compare_versions.py` builds two versions of AST in the same way, and runs the same benchmark programs with each.
 
-- The versions are AST 9.6.0 and the development version of 28 December 2026.
+- The versions are AST 9.6.0 and the development version of 28 December 2026, which became 9.7.0.
 - The computer is an Apple M1 Ultra, except where another is named.
   Both versions were built with Apple Clang 21 and the options of a normal release build (`-O3`).
 - The two versions were run alternately, five times each, because other programs were also using the computer.
@@ -42,6 +44,52 @@ A [companion report](wcslib-validation.md) compares the coordinates that AST fin
 Unless stated otherwise, times are nanoseconds for each point when 65536 points are transformed in one call.
 
 ## Results
+
+### Two real cameras
+
+These are the complete transformations between the pixels of one detector and the sky, as a pipeline would use them.
+
+- **The Wide Field Instrument of the Roman Space Telescope**: a calibrated image (Level 2) of 4088 x 4088 pixels, whose WCS was written by the Python package `gwcs` and read from the ASDF file by AST.
+  Its distortion is a polynomial of degree 5.
+- **The camera of the Rubin Observatory**: an image of 4072 x 4000 pixels, whose distortion is described by a polynomial and a cubic spline.
+  The spline has to be inverted by iteration to go from the sky to pixels.
+
+| Every pixel of one detector | Direction | 9.6.0 | 9.7.0 | Times faster |
+| --- | --- | ---: | ---: | ---: |
+| Roman, 16.7 million pixels | To sky | 3.91 s | 1.27 s | 3.1 |
+| | To pixels | 3.91 s | 1.28 s | 3.1 |
+| Rubin, 16.3 million pixels | To sky | 6.43 s | 1.05 s | 6.1 |
+| | To pixels | 27.1 s | 3.17 s | 8.4 |
+
+These times are for one thread.
+Different threads can work on different images, or on parts of the same one, if each has its own copy of the FrameSet.
+The times are for the M1 Ultra, and `perf/compare_versions.py --only scale` repeats the measurements of AST on another computer.
+The two rows of the figure have different vertical scales.
+
+![Four charts of the millions of points transformed each second by AST 9.6.0 and 9.7.0, against the number of points in a call, for the Roman and Rubin images in each direction. The speed rises with the number of points up to about 4096, and is then constant up to 16 million. There it is 13 against 4.3 for Roman in both directions, 15 against 2.5 for Rubin from pixels to sky, and 5.1 against 0.6 from sky to pixels. The Python package gwcs, shown for Roman alone, is far slower for small calls, passes AST 9.6.0 at about 16 thousand points to the sky and 40 thousand to pixels, and reaches 7.8, which is less than AST 9.7.0.](performance-cameras.svg)
+
+- **The speed is the same for 16 thousand points as for 16 million.**
+  It varies by less than 5 per cent in that range, for both versions.
+  AST passes the points through a chain of Mappings in batches of 8192, so the intermediate values stay in the cache of the processor, however large the call.
+  A program does not need to divide an image into pieces to make this efficient.
+  The same is true of a PolyMap, SplineMap, SphMap or full MatrixMap used alone.
+  A MatrixMap with a diagonal matrix, which takes only 0.3 nanoseconds for each point, slows to 0.5 above a million points in both versions, because it is then waiting for memory.
+- **Points should not be transformed one at a time.**
+  A call for one point takes 18 microseconds with the Roman FrameSet, nearly all of it spent in preparing each of the Mappings.
+  A call for 1024 points takes 91.
+  So a catalogue of a thousand sources should be done in one call, not in a thousand, and an image done pixel by pixel would take five minutes instead of 1.3 seconds.
+- **The coordinates are the same.**
+  For a grid of 65536 positions on each detector, no position on the sky differs between the versions by more than 1E-10 arcseconds, and none on the detector by more than 5E-10 pixels.
+- **AST is now faster than the Python package `gwcs` for calls of any size.**
+  With version 1.0.3 of `gwcs`, the Roman image takes 2.1 seconds in each direction, compared with 1.3 for AST.
+  AST 9.6.0 was slower than `gwcs` for calls of more than about 16 thousand points to the sky, or 40 thousand to pixels.
+  Small calls differ much more: 1024 points take 1.6 milliseconds to the sky with `gwcs` and 0.09 with AST, and a single point takes 1.5 milliseconds and 0.018.
+  `gwcs` read the same WCS from an ASDF file and used one thread, and its check that points are inside the image was turned off, because AST has no such check.
+  For the grid of 65536 positions, AST and `gwcs` agree to 1.5E-10 arcseconds on the sky and 1E-9 pixels on the detector.
+  The Rubin image cannot be compared in this way, because ASDF can only describe splines of one variable.
+- **The Roman image gains less**, because its polynomial is no longer what takes the time.
+  That took more than half of the time in 9.6.0 and takes a tenth of it now.
+  More than half is now spent in four conversions between Cartesian and spherical coordinates, although they are faster than before too, and most of the rest in the simple steps between them.
 
 ### Mappings
 
@@ -197,10 +245,6 @@ The gains are larger on the two server processors.
 | Digitised Sky Survey plate (`dss`) | 190 | 124 | 1.5 | 531 | 476 | 1.1 |
 | Plain TAN projection, rotated (`tan-rotated`) | 139 | 73.7 | 1.9 | 179 | 112 | 1.6 |
 | Whole sky in HEALPix (`hpx-wholesky`) | 20.0 | 19.8 | 1.0 | 38.7 | 38.5 | 1.0 |
-
-As an example of what this means in practice, one detector of the Rubin camera has 16 million pixels.
-With `lsst2`, finding the position of each on the sky took 6.3 seconds with AST 9.6.0 on the M1 Ultra and takes 1.1 seconds now.
-Finding the pixels for 16 million positions took 27 seconds and now takes 3.4.
 
 `perf/bench_frameset` timed all 177 of the headers and FrameSets that the test suite uses for this.
 The median gain is 1.34 from pixels to world coordinates and 1.14 in the other direction on the M1 Ultra, 2.2 and 1.8 on the EPYC 9555, and 1.8 and 1.6 on the EPYC 7702P.
