@@ -50,6 +50,8 @@
 *         forward transformation, and those for which it must be found by
 *         iteration instead, because the size of the image is not known or is
 *         very small, or because there is no accurate fit.
+*       - Distortions of increasing strength, for which a header written by
+*         astWrite must have accurate AP and BP coefficients or none.
 *       - Constant and linear terms, which astWrite must move into CRPIX and the
 *         matrix, whether the inverse is a polynomial or is found by iteration.
 *       - Constant terms and polynomials with no linear terms, which must not
@@ -846,6 +848,56 @@ static void test_accuracy( void ) {
    }
 }
 
+/* The AP and BP coefficients that astWrite fits to a distortion must be accurate
+   over the whole image, however strong the distortion is, or be left out. */
+static void test_strong( void ) {
+   AstFitsChan *fc;
+   AstFrameSet *fs;
+   char card[ 81 ];
+   char test[ 120 ];
+   double dist;
+   int found;
+   int nfound = 0;
+   int nscale = 0;
+   int scale;
+
+   for( scale = 2; scale <= 30; scale++ ) {
+      astBegin;
+      snprintf( test, sizeof( test ), "a distortion %d times larger, written by "
+                "astWrite", scale );
+      fc = cubic_header( 128.0, 128.0, 0, scale, 256, 256 );
+      astSet( fc, "SipReplace=-1" );
+      fs = read_header( test, fc );
+      fc = astFitsChan( NULL, NULL, "Encoding=FITS-WCS,SipOK=1,SipReplace=0,"
+                        "FitsDigits=17" );
+      put( fc, "NAXIS1  = 256" );
+      put( fc, "NAXIS2  = 256" );
+      if( fs && astWrite( fc, fs ) != 1 ) {
+         fail( test, "the header was not written" );
+      } else if( fs ) {
+         nscale++;
+         astClear( fc, "Card" );
+         found = astFindFits( fc, "AP_ORDER", card, 0 );
+         nfound += found;
+         astClear( fc, "Card" );
+         fs = read_header( test, fc );
+         if( fs && found ) {
+            dist = round_trip( (AstMapping *) fs, 256, 0.0 );
+            if( dist > EDGETOL ) {
+               fail( test, "AP and BP are wrong by up to %g pixels", dist );
+            }
+         }
+      }
+      check_status( test );
+      astEnd;
+   }
+
+   if( nfound == 0 || nfound == nscale ) {
+      fail( "strong distortions", "%d of %d headers have AP and BP, but only "
+            "some of them should", nfound, nscale );
+   }
+}
+
 /* Return the number of coefficients that the PolyMap in a Mapping has for the
    inverse transformation, or -1 if there is no PolyMap. */
 static int inverse_terms( AstMapping *map ) {
@@ -1154,6 +1206,7 @@ int main( void ) {
    test_inverse();
    test_accuracy();
    test_method();
+   test_strong();
    test_written();
    test_linear();
    test_orders();

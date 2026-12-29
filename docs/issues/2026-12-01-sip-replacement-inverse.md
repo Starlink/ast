@@ -137,8 +137,8 @@ projection, and the fitted polynomial takes 0.11 s.  The rest of the
 transformation takes 0.10 s of that.
 
 `SIPIntWorld` writes the fitted polynomial as AP/BP.  If the inverse is found by
-iteration it fits one over the image itself, with a target of 0.01 px, and leaves
-AP/BP out if that is not met.
+iteration it fits one over the image itself and checks it in the same way, and
+leaves AP/BP out if any position is wrong by more than 0.01 px.
 
 `astPolyTran` still reports half the true RMS residual (point 2 above).  Changing it
 would alter the results of every program that calls it, so it has been left as it

@@ -31697,8 +31697,8 @@ static void SinkWrap( void (* sink)( const char * ), const char *line, int *stat
    ( *sink )( line );
 }
 
-static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
-                               const double crpix[2], int *status ){
+static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double lbnd[2],
+                               const double ubnd[2], int *status ){
 /*
 *  Name:
 *     SIPInverse
@@ -31711,8 +31711,8 @@ static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
 
 *  Synopsis:
 *     #include "fitschan.h"
-*     AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
-*                             const double crpix[2], int *status )
+*     AstPolyMap *SIPInverse( AstPolyMap *pmap, const double lbnd[2],
+*                             const double ubnd[2], int *status )
 
 *  Class Membership:
 *     FitsChan member function.
@@ -31720,49 +31720,36 @@ static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
 *  Description:
 *     This function returns a copy of the supplied PolyMap that has a
 *     polynomial for its inverse transformation. This is fitted to the forward
-*     transformation over the area of an image, and a margin of a tenth of its
-*     width and height on each side so that positions just outside the image are
-*     accurate too. It should not be used a long way from the image, since the
-*     error of a fitted polynomial increases rapidly outside the area over
-*     which it was fitted.
+*     transformation over the given area. It should not be used a long way from
+*     that area, since the error of a fitted polynomial increases rapidly
+*     outside the area over which it was fitted.
 *
 *     The fit is checked, at many more positions than were used to make it, and
 *     rejected if it is wrong by more than 0.01 of a pixel at any of them.
-*
-*     No fit is made to a small image. It would take longer than finding the
-*     inverse of every pixel in the image by iteration. Also, a very small
-*     value is often not the true size of the image to which the coordinates
-*     refer (for instance, if the header has been separated from its data).
 
 *  Parameters:
 *     pmap
 *        A PolyMap with two inputs and two outputs, for which the forward
 *        transformation is defined. Its inputs are offsets in pixels from the
 *        reference pixel.
-*     dim
-*        The dimensions of the image in pixels, or AST__BAD if they are not
-*        known.
-*     crpix
-*        The pixel coordinates of the reference pixel.
+*     lbnd
+*        The lower bounds of the area on each input axis.
+*     ubnd
+*        The upper bounds of the area on each input axis.
 *     status
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     A pointer to the new PolyMap, or NULL if there is no good fit, if the
-*     dimensions of the image are not known or are less than 100 pixels, or if
-*     an error occurs.
+*     A pointer to the new PolyMap, or NULL if there is no good fit or if an
+*     error occurs.
 */
 
 /* Local Constants: */
-#define MARGIN 0.1           /* Size of margin as a fraction of the image */
-#define MINDIM 100.0         /* Smallest image dimension */
 #define MAXERR 0.01          /* Largest acceptable error in pixels */
 #define NTEST 21             /* Number of test positions on each axis */
 
 /* Local Variables: */
    AstPolyMap *ret;          /* Pointer to the returned PolyMap */
-   double lbnd[ 2 ];         /* Lower bounds of fitted region */
-   double ubnd[ 2 ];         /* Upper bounds of fitted region */
    double xin[ NTEST*NTEST ];     /* Test positions on first input axis */
    double xnew[ NTEST*NTEST ];    /* Positions given by the fit */
    double xout[ NTEST*NTEST ];    /* Transformed test positions */
@@ -31774,14 +31761,6 @@ static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
 
 /* Check the global status. */
    if( !astOK ) return NULL;
-
-/* Get the bounds of the image and its margin, as offsets from the reference
-   pixel. */
-   for( i = 0; i < 2; i++ ) {
-      if( dim[ i ] == AST__BAD || dim[ i ] < MINDIM ) return NULL;
-      lbnd[ i ] = 0.5 - MARGIN*dim[ i ] - crpix[ i ];
-      ubnd[ i ] = 0.5 + ( 1.0 + MARGIN )*dim[ i ] - crpix[ i ];
-   }
 
 /* Do the fit. */
    ret = astPolyTran( pmap, 0, 0.0001, MAXERR, 7, lbnd, ubnd );
@@ -31812,8 +31791,6 @@ static AstPolyMap *SIPInverse( AstPolyMap *pmap, const double dim[2],
    return ret;
 
 /* Undefine local constants. */
-#undef MARGIN
-#undef MINDIM
 #undef MAXERR
 #undef NTEST
 }
@@ -32342,8 +32319,9 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
 /* The header should have polynomials for both directions, since some software
    needs those for the inverse. A PolyMap has no coefficients for a
    transformation that it finds by iteration, so fit polynomials to it, over the
-   area of the image. The inverse can be left out of the header if there is no
-   fit to it that is good enough, but the forward transformation cannot. */
+   area of the image. The inverse is checked at many positions and left out of
+   the header if the fit is not good enough at any of them. The forward
+   transformation cannot be left out. */
                poly[ 0 ] = NULL;
                poly[ 1 ] = NULL;
                for( fwd = 1; fwd >= 0 && ok; fwd-- ) {
@@ -32354,8 +32332,12 @@ static AstMapping *SIPIntWorld( AstMapping *map, double tol, int lonax,
                      lb = fwd ? lbnd : lbnd_in;
                      ub = fwd ? ubnd : ubnd_in;
                      if( lb[ 0 ] < ub[ 0 ] && lb[ 1 ] < ub[ 1 ] ) {
-                        poly[ fwd ] = astPolyTran( polymap, fwd, 0.0001, 0.01,
-                                                   7, lb, ub );
+                        if( fwd ) {
+                           poly[ 1 ] = astPolyTran( polymap, 1, 0.0001, 0.01,
+                                                    7, lb, ub );
+                        } else {
+                           poly[ 0 ] = SIPInverse( polymap, lb, ub, status );
+                        }
                      }
                      if( fwd && !poly[ 1 ] ) ok = 0;
                   }
@@ -32652,6 +32634,10 @@ static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
 *     A pointer to the Mapping.
 */
 
+/* Local Constants: */
+#define MARGIN 0.1           /* Size of margin as a fraction of the image */
+#define MINDIM 100.0         /* Smallest image dimension for a fit */
+
 /* Local Variables: */
    AstMapping   *ret;        /* Pointer to the returned Mapping */
    AstPolyMap *pmap;         /* PolyMap describing the distortion */
@@ -32661,7 +32647,9 @@ static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
    double *coeff_f;          /* Array of coeffs. for forward transformation */
    double *coeff_i;          /* Array of coeffs. for inverse transformation */
    double cof;               /* Coefficient value */
-   double crpix[ 2 ];        /* Reference pixel */
+   double crpix;             /* Reference pixel on one axis */
+   double lbnd[ 2 ];         /* Lower bounds of area for fit */
+   double ubnd[ 2 ];         /* Upper bounds of area for fit */
    int def;                  /* Is transformation defined? */
    int iin;                  /* Input (u or v) index */
    int iout;                 /* Output (U or V) index */
@@ -32869,17 +32857,28 @@ static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
 
 /* If there is now no polynomial for the inverse, find it by iteration. This is
    accurate everywhere but slower than a polynomial, so use one that is fitted to
-   the forward transformation instead, if there is one that is good enough. The
-   inputs of the PolyMap are offsets from the reference pixel. */
+   the forward transformation instead, if there is one that is good enough. Fit
+   it over the area of the image, and a margin of a tenth of its size on each
+   side so that positions just outside the image are accurate too. The inputs of
+   the PolyMap are offsets from the reference pixel.
+
+   Do not do this for a small image. The fit would take longer than finding the
+   inverse of every pixel by iteration. Also, a very small value is often not
+   the true size of the image to which the coordinates refer (for instance, if
+   the header has been separated from its data). */
       if( ncoeff_i == 0 ) {
          pmap2 = NULL;
-         if( ncoeff_f > 0 && astGetSipReplace( this ) > 0 ) {
+         if( ncoeff_f > 0 && astGetSipReplace( this ) > 0 &&
+             dim[ 0 ] != AST__BAD && dim[ 0 ] >= MINDIM &&
+             dim[ 1 ] != AST__BAD && dim[ 1 ] >= MINDIM ) {
             for( iin = 0; iin < 2; iin++ ) {
-               crpix[ iin ] = GetItem( &(store->crpix), 0, iin, s, NULL,
-                                       method, class, status );
-               if( crpix[ iin ] == AST__BAD ) crpix[ iin ] = 0.0;
+               crpix = GetItem( &(store->crpix), 0, iin, s, NULL, method, class,
+                                status );
+               if( crpix == AST__BAD ) crpix = 0.0;
+               lbnd[ iin ] = 0.5 - MARGIN*dim[ iin ] - crpix;
+               ubnd[ iin ] = 0.5 + ( 1.0 + MARGIN )*dim[ iin ] - crpix;
             }
-            pmap2 = SIPInverse( pmap, dim, crpix, status );
+            pmap2 = SIPInverse( pmap, lbnd, ubnd, status );
          }
 
          if( pmap2 ) {
@@ -32903,6 +32902,10 @@ static AstMapping *SIPMapping( AstFitsChan *this, const double dim[2],
 
 /* Return the result. */
    return ret;
+
+/* Undefine local constants. */
+#undef MARGIN
+#undef MINDIM
 }
 
 static void SkyPole( AstWcsMap *map2, AstMapping *map3, int ilon, int ilat,

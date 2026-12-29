@@ -124,6 +124,7 @@ Iteration is also used if the header does not say how large the image is, or if 
 A fitted polynomial is not reliable a long way from the image, so SipReplace should be set to -1 if such positions matter.
 
 AST also writes the inverse polynomial to a header, for software that needs one.
+If it has to fit one at that point, it checks it over the image in the same way, and leaves it out if it is wrong by more than 0.01 pixels anywhere.
 
 ### The CSC projection
 
