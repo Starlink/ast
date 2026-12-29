@@ -32,6 +32,15 @@ The steps can be given by name to do only some of them: `build`, `link` (compile
 - `accuracy` compares the coordinates with values calculated to 60 digits, and needs the `mpmath` package.
   It also finds the largest difference between the two versions for each FrameSet.
   Both versions are given the same dump of the FrameSet, so that a change in how a header is read is not mistaken for a change in the arithmetic.
+- `--only` selects the benchmarks to time and to report.
+  One of them, `scale`, is not run unless it is named.
+  It transforms the pixels of an image from the Rubin camera (`lsst2.ast`) and one from the Roman WFI (`roman_wfi01_l2.ast`) in calls of between 1 and 16.8 million points.
+  Each round takes two to four minutes, most of it with the old version.
+
+  ```shell
+  python3 perf/compare_versions.py --work ../ast-compare --only scale --rounds 3 link time report
+  ```
+
 - `--cmake-arg` passes an option to CMake, such as `--cmake-arg=-DCMAKE_C_COMPILER=gcc`, for both versions.
 
 ## bench_transform
@@ -104,12 +113,13 @@ bench_survey [-r nreps] [-N points] [-o output.csv] [-t text]
 `bench_frameset` times what a real image needs: reading its header, and transforming a grid of 256 x 256 pixels that covers it to world coordinates and back.
 
 ```
-bench_frameset [-n side] [-r nreps] [-o output.csv] [--values file]
-               [--save dir] file[@size1,size2,...] ...
+bench_frameset [-n side1,side2,...] [-r nreps] [-o output.csv]
+               [--values file] [--save dir] file[@size1,size2,...] ...
 ```
 
 Each file is a FITS header with a card on each line, such as those in `ast_tester/fixtures/wcsconv/inputs`, or the dump of a FrameSet.
 The size of the image comes from the header, or from the numbers after the `@`.
+`-n` gives the number of points along each side of the grid, or a list of them to time several sizes of call.
 
 ## `bench_lock.c`: object locking
 

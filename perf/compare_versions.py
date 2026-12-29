@@ -43,6 +43,11 @@ SATELLITES = ("ast_err", "ast_grf_2.0", "ast_grf_3.2", "ast_grf_5.6", "ast_grf3d
 # FrameSets that are not described by a header, with the size of the image.
 DUMP_SIZES = {"lsst": "4072,4000", "lsst2": "4072,4000"}
 
+# The "scale" benchmark: images from the Rubin camera and the Roman WFI, and
+# the sides of the grids, from one point to about one for each pixel.
+SCALE_FILES = ("wcsconv/inputs/lsst2.ast@4072,4000", "programs/testyamlchan/roman_wfi01_l2.ast@4088,4088")
+SCALE_SIDES = [2**i for i in range(13)]
+
 
 def run(cmd, **kwargs):
     """Run a command, and stop with its output if it fails."""
@@ -147,6 +152,9 @@ def commands(args):
     cmds["transform"] = ["bench_transform", "-r", "1", "-N", str(args.maxpoints)]
     cmds["survey"] = ["bench_survey", "-r", "1"]
     cmds["frameset"] = ["bench_frameset", "-r", "1"] + frameset_files(args)
+    fixtures = HERE.parent / "ast_tester" / "fixtures"
+    cmds["scale"] = ["bench_frameset", "-r", "1", "-n", ",".join(map(str, SCALE_SIDES))]
+    cmds["scale"] += args.files or [str(fixtures / name) for name in SCALE_FILES]
     return OrderedDict((k, v) for k, v in cmds.items() if k in args.only.split(","))
 
 
@@ -463,7 +471,7 @@ def report(args):
     """Print the results as Markdown."""
     info = json.loads((args.work / "info.json").read_text())
     print("{}, {}, {} and {}\n".format(info["host"], info["compiler"], info["old"], info["new"]))
-    for name in ("transform", "survey", "frameset"):
+    for name in args.only.split(","):
         times = load_times(args.work, name)
         if not times:
             continue
@@ -499,7 +507,8 @@ def main():
     parser.add_argument("--work", type=Path, default=Path("compare-versions"), help="directory for all of the output")
     parser.add_argument("--rounds", type=int, default=5, help="number of times to run each benchmark")
     parser.add_argument("--maxpoints", type=int, default=65536, help="largest number of points for bench_transform")
-    parser.add_argument("--only", default="transform,survey,frameset", help="benchmarks to time")
+    parser.add_argument("--only", default="transform,survey,frameset",
+                        help="benchmarks to time and report, from transform, survey, frameset and scale (default: all but scale)")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="processes for building")
     parser.add_argument("--cmake-arg", action="append", default=[], help="argument for cmake, such as -DCMAKE_C_COMPILER=gcc")
     parser.add_argument("--files", nargs="+", help="headers or dumps for bench_frameset, in place of the test fixtures")

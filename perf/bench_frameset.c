@@ -14,13 +14,15 @@
  * This file is distributed under the same licence as the AST library.
  *
  * Usage:
- *   bench_frameset [-n side] [-r nreps] [-o output.csv] [--values file]
- *                  [--save dir] file[@size1,size2,...] ...
+ *   bench_frameset [-n side1,side2,...] [-r nreps] [-o output.csv]
+ *                  [--values file] [--save dir]
+ *                  file[@size1,size2,...] ...
  *
  * Each file is a FITS header, with a card on each line, or the dump of an
  * AST FrameSet. The positions are a grid of side by side pixels (default
  * 256) that covers the first two pixel axes of the image, in the order in
  * which the pixels are stored. Any other axis has the value at its middle.
+ * If several sides are given, the transformations are timed for each.
  * The size of the image comes from the NAXISi cards of a header. For a dump,
  * or to replace those values, it is given after the name of the file. An
  * axis for which there is no size has 1000 pixels.
@@ -59,8 +61,11 @@
 #define MAXCALLS ( 1 << 20 )
 #define MIN_BATCH_S 0.01
 #define DEFAULT_SIZE 1000.0
+#define MAXSIDE 32
+#define MAXLEN 32768
 
-static int g_side = 256;
+static int g_side[ MAXSIDE ] = { 256 };
+static int g_nside = 1;
 static int g_reps = 5;
 static FILE *g_out = NULL;
 static FILE *g_values = NULL;
@@ -252,6 +257,74 @@ static void save( const char *name, AstObject *obj, int nin,
    astFree( text );
 }
 
+/* Run the benchmarks for a grid with the given number of pixels along each
+   side. Returns zero if there is not enough memory. */
+static int do_grid( const char *name, AstMapping *map, int side, int nin,
+                    int nout, const double *size ) {
+   double *in[ MAXAX ] = { NULL };
+   double *out[ MAXAX ] = { NULL };
+   double *back[ MAXAX ] = { NULL };
+   int n = side*side;
+   int ok = 1;
+
+   for( int j = 0; j < nin || j < nout; j++ ) {
+      in[ j ] = malloc( sizeof( double )*(size_t) n );
+      out[ j ] = malloc( sizeof( double )*(size_t) n );
+      back[ j ] = malloc( sizeof( double )*(size_t) n );
+      if( !in[ j ] || !out[ j ] || !back[ j ] ) ok = 0;
+   }
+
+   for( int j = 0; j < nin && ok; j++ ) {
+      double len = size[ j ] > 0.0 ? size[ j ] : DEFAULT_SIZE;
+      for( int i = 0; i < n; i++ ) {
+         if( j > 1 ) {
+            in[ j ][ i ] = 0.5 + 0.5*len;
+         } else if( nin == 1 ) {
+            in[ j ][ i ] = 0.5 + len*( i + 0.5 )/n;
+         } else {
+            int k = j ? i / side : i % side;
+            in[ j ][ i ] = 0.5 + len*( k + 0.5 )/side;
+         }
+      }
+   }
+
+   if( ok ) {
+      do_transform( name, map, 1, n, nin, in, nout, out );
+      if( astOK && astGetI( map, "TranInverse" ) ) {
+         int ngood = 0;
+
+/* Use the outputs above, without the positions that have none. They are
+   rounded if values are to be compared, so that every version of the library
+   is given the same ones. */
+         astTranP( map, n, nin, (const double **) in, 1, nout, out );
+         for( int i = 0; i < n; i++ ) {
+            int good = 1;
+            for( int j = 0; j < nout; j++ ) {
+               if( out[ j ][ i ] == AST__BAD || !isfinite( out[ j ][ i ] ) ) {
+                  good = 0;
+               }
+            }
+            if( !good ) continue;
+            for( int j = 0; j < nout; j++ ) {
+               double v = out[ j ][ i ];
+               out[ j ][ ngood ] = g_values ? (double)(float) v : v;
+            }
+            ngood++;
+         }
+         if( ngood > 0 ) {
+            do_transform( name, map, 0, ngood, nout, out, nin, back );
+         }
+      }
+   }
+
+   for( int j = 0; j < MAXAX; j++ ) {
+      free( in[ j ] );
+      free( out[ j ] );
+      free( back[ j ] );
+   }
+   return ok;
+}
+
 /* Run the benchmarks for one file. Returns non-zero if it is not usable. */
 static int do_file( char *arg ) {
    AstMapping *map;
@@ -262,12 +335,8 @@ static int do_file( char *arg ) {
    char name[ 60 ];
    const char *base;
    const char *use;
-   double *in[ MAXAX ] = { NULL };
-   double *out[ MAXAX ] = { NULL };
-   double *back[ MAXAX ] = { NULL };
    double size[ MAXAX ] = { 0.0 };
    int dump;
-   int n;
    int nin = 0;
    int nout = 0;
    int ok = 0;
@@ -307,57 +376,10 @@ static int do_file( char *arg ) {
          ok = 1;
       } else if( astOK && nin <= MAXAX && nout <= MAXAX &&
                  astGetI( map, "TranForward" ) ) {
-         n = g_side*g_side;
          ok = 1;
-         for( int j = 0; j < nin || j < nout; j++ ) {
-            in[ j ] = malloc( sizeof( double )*(size_t) n );
-            out[ j ] = malloc( sizeof( double )*(size_t) n );
-            back[ j ] = malloc( sizeof( double )*(size_t) n );
-            if( !in[ j ] || !out[ j ] || !back[ j ] ) ok = 0;
-         }
-
-         for( int j = 0; j < nin && ok; j++ ) {
-            double len = size[ j ] > 0.0 ? size[ j ] : DEFAULT_SIZE;
-            for( int i = 0; i < n; i++ ) {
-               if( j > 1 ) {
-                  in[ j ][ i ] = 0.5 + 0.5*len;
-               } else if( nin == 1 ) {
-                  in[ j ][ i ] = 0.5 + len*( i + 0.5 )/n;
-               } else {
-                  int k = j ? i / g_side : i % g_side;
-                  in[ j ][ i ] = 0.5 + len*( k + 0.5 )/g_side;
-               }
-            }
-         }
-
-         if( ok ) {
-            if( !g_values ) do_read( name, use, dump );
-            do_transform( name, map, 1, n, nin, in, nout, out );
-            if( astOK && astGetI( map, "TranInverse" ) ) {
-               int ngood = 0;
-
-/* Use the outputs above, without the positions that have none. They are
-   rounded if values are to be compared, so that every version of the library
-   is given the same ones. */
-               astTranP( map, n, nin, (const double **) in, 1, nout, out );
-               for( int i = 0; i < n; i++ ) {
-                  int good = 1;
-                  for( int j = 0; j < nout; j++ ) {
-                     if( out[ j ][ i ] == AST__BAD || !isfinite( out[ j ][ i ] ) ) {
-                        good = 0;
-                     }
-                  }
-                  if( !good ) continue;
-                  for( int j = 0; j < nout; j++ ) {
-                     double v = out[ j ][ i ];
-                     out[ j ][ ngood ] = g_values ? (double)(float) v : v;
-                  }
-                  ngood++;
-               }
-               if( ngood > 0 ) {
-                  do_transform( name, map, 0, ngood, nout, out, nin, back );
-               }
-            }
+         if( !g_values ) do_read( name, use, dump );
+         for( int i = 0; i < g_nside && ok; i++ ) {
+            ok = do_grid( name, map, g_side[ i ], nin, nout, size );
          }
       }
    }
@@ -369,25 +391,36 @@ static int do_file( char *arg ) {
    if( !ok ) fprintf( stderr, "%s: no transformation to time\n", arg );
    astEnd;
 
-   for( int j = 0; j < MAXAX; j++ ) {
-      free( in[ j ] );
-      free( out[ j ] );
-      free( back[ j ] );
-   }
    free( cards );
    free( text );
    return !ok;
 }
 
+/* Read the list of sides. Returns zero if it is not usable. */
+static int set_sides( const char *text ) {
+   char *end;
+   g_nside = 0;
+   do {
+      long side = strtol( text, &end, 10 );
+      if( end == text || side < 1 || side > MAXLEN || g_nside == MAXSIDE ) {
+         return 0;
+      }
+      g_side[ g_nside++ ] = (int) side;
+      text = end + 1;
+   } while( *end == ',' );
+   return !*end;
+}
+
 static void usage( const char *prog ) {
-   fprintf( stderr, "Usage: %s [-n side] [-r nreps] [-o output.csv] "
-            "[--values file]\n       [--save dir] file[@size1,size2,...] ...\n", prog );
+   fprintf( stderr, "Usage: %s [-n side1,side2,...] [-r nreps]\n       "
+            "[-o output.csv] [--values file] [--save dir]\n       file[@size1,size2,...] ...\n", prog );
 }
 
 int main( int argc, char *argv[] ) {
    int i;
    int nbad = 0;
    int nfile = 0;
+   int ok = 1;
    int status = 0;
 
    g_out = stdout;
@@ -395,7 +428,7 @@ int main( int argc, char *argv[] ) {
 
    for( i = 1; i < argc; i++ ) {
       if( !strcmp( argv[ i ], "-n" ) && i + 1 < argc ) {
-         g_side = atoi( argv[ ++i ] );
+         ok = set_sides( argv[ ++i ] );
       } else if( !strcmp( argv[ i ], "-r" ) && i + 1 < argc ) {
          g_reps = atoi( argv[ ++i ] );
       } else if( !strcmp( argv[ i ], "-o" ) && i + 1 < argc ) {
@@ -409,7 +442,7 @@ int main( int argc, char *argv[] ) {
          break;
       }
    }
-   if( i >= argc || g_side < 1 || g_reps < 1 || !g_out ) {
+   if( i >= argc || !ok || g_reps < 1 || !g_out ) {
       usage( argv[ 0 ] );
       return 1;
    }
