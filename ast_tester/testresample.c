@@ -889,14 +889,10 @@ static void test13( int *status ) {
             for( i = 0; i < T13_N; i++ ) in[ i ] = 1.0;
          }
 
-/* No input pixel is binned at output pixel 598 if the irregularity is found.
-   astResample cannot conserve flux around the irregularity, and reports an
-   error. */
+/* No input pixel is binned at output pixel 598 if the irregularity is
+   found. */
          if( rebin ) {
             ok = ( astOK && out[ 597 ] != 1.0 );
-         } else if( conserve ) {
-            ok = ( astStatus == AST__CNFLX );
-            astClearStatus;
          } else {
             ok = ( astOK && out[ 599 ] == 605.0 );
          }
@@ -910,6 +906,275 @@ static void test13( int *status ) {
          }
          if( !astOK ) astClearStatus;
       }
+   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tests 14 to 16: Flux conservation where there is no linear          */
+/*                 approximation to the Mapping                       */
+/* ------------------------------------------------------------------ */
+#define T14_N 50
+#define T14_M 70
+#define T14_DISTORTION 1.0E-5
+
+/* The area on the undistorted grid of a pixel at (x,y), for a PcdMap with
+   distortion coefficient T14_DISTORTION. */
+static double pcd_area( const double centre[], double x, double y ) {
+   double r2 = pow( x - centre[ 0 ], 2.0 ) + pow( y - centre[ 1 ], 2.0 );
+   return ( 1.0 + T14_DISTORTION*r2 )*( 1.0 + 3.0*T14_DISTORTION*r2 );
+}
+
+static void check_close( const char *what, double got, double expect,
+                         double tol, int pixel ) {
+   if( !( fabs( got - expect ) <= tol*fabs( expect ) ) ) {
+      char buf[ 200 ];
+      snprintf( buf, sizeof( buf ), "%s: pixel %d is %.10g, not %.10g", what,
+                pixel, got, expect );
+      fail( buf );
+   }
+}
+
+/* A radial distortion, with two and three axes, and with variances. Each
+   value of the input is one, so each output value is a pixel area. */
+static void test14( int *status ) {
+   static double in[ T14_M*T14_M*4 ], var[ T14_M*T14_M*4 ];
+   static double out[ T14_N*T14_N*4 ], out_var[ T14_N*T14_N*4 ];
+   const double centre[ 2 ] = { 20.3, 27.8 };
+   const double tols[] = { 0.0, 1.0E-9 };
+   const int lbnd_in[ 3 ] = { -9, -9, 1 }, ubnd_in[ 3 ] = { 60, 60, 4 };
+   const int lbnd[ 3 ] = { 1, 1, 1 }, ubnd[ 3 ] = { T14_N, T14_N, 4 };
+   AstMapping *pcd, *map;
+   int i, ndim, nfail0;
+   size_t j;
+
+   if( *status != 0 ) return;
+
+   for( i = 0; i < T14_M*T14_M*4; i++ ) {
+      in[ i ] = 1.0;
+      var[ i ] = 1.0;
+   }
+
+/* The inverse transformation is the one that applies the distortion. */
+   pcd = (AstMapping *) astPcdMap( T14_DISTORTION, centre, "Invert=1" );
+   for( ndim = 2; ndim < 4; ndim++ ) {
+      double scale = ( ndim == 2 ) ? 1.0 : 0.5;
+      if( ndim == 2 ) {
+         map = astClone( pcd );
+      } else {
+         map = (AstMapping *) astCmpMap( pcd, astZoomMap( 1, 2.0, " " ), 0,
+                                         " " );
+      }
+      for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+         (void) astResampleD( map, ndim, lbnd_in, ubnd_in, in, var,
+                              AST__NEAREST, NULL, NULL,
+                              AST__CONSERVEFLUX | AST__USEVAR, tols[ j ], 100,
+                              AST__BAD, ndim, lbnd, ubnd, lbnd, ubnd, out,
+                              out_var );
+         if( !astOK ) {
+            fail( "Test 14: AST error" );
+            astClearStatus;
+            continue;
+         }
+         nfail0 = nfail;
+         for( i = 0; i < T14_N*T14_N*( ndim == 2 ? 1 : 4 ); i++ ) {
+            double area = scale*pcd_area( centre, i % T14_N + 1,
+                                          ( i/T14_N ) % T14_N + 1 );
+            if( nfail > nfail0 ) break;
+            check_close( "Test 14: value", out[ i ], area, 2.0E-5, i );
+            check_close( "Test 14: variance", out_var[ i ], area*area, 4.0E-5,
+                         i );
+         }
+      }
+   }
+}
+
+/* astRebinSeq with the same distortion. The output is the mean of the
+   scaled values of the input pixels that fall in each output pixel. The
+   third axis of the input, if any, does not affect the output positions. */
+static void test15( int *status ) {
+   static double in[ T14_M*T14_M*4 ], out[ T14_N*T14_N ];
+   static double weights[ T14_N*T14_N ], sum[ T14_N*T14_N ];
+   static int count[ T14_N*T14_N ];
+   const double centre[ 2 ] = { 20.3, 27.8 };
+   const double tols[] = { 0.0, 1.0E-9 };
+   const int lbnd_in[ 3 ] = { -9, -9, 1 }, ubnd_in[ 3 ] = { 60, 60, 4 };
+   const int lbnd[ 2 ] = { 1, 1 }, ubnd[ 2 ] = { T14_N, T14_N };
+   const int inperm[ 3 ] = { 1, 2, 0 }, outperm[ 2 ] = { 1, 2 };
+   AstMapping *pcd, *map;
+   int i, ix, iy, ndim, nfail0;
+   int64_t nused;
+   size_t j;
+
+   if( *status != 0 ) return;
+
+   pcd = (AstMapping *) astPcdMap( T14_DISTORTION, centre, "Invert=1" );
+   for( i = 0; i < T14_M*T14_M*4; i++ ) in[ i ] = 1.0;
+   for( i = 0; i < T14_N*T14_N; i++ ) {
+      sum[ i ] = 0.0;
+      count[ i ] = 0;
+   }
+   for( i = 0; i < T14_M*T14_M; i++ ) {
+      double x = i % T14_M - 9, y = i/T14_M - 9, xo, yo;
+      astTran2( pcd, 1, &x, &y, 1, &xo, &yo );
+      ix = (int) floor( xo + 0.5 ) - 1;
+      iy = (int) floor( yo + 0.5 ) - 1;
+      if( ix >= 0 && ix < T14_N && iy >= 0 && iy < T14_N ) {
+         sum[ iy*T14_N + ix ] += pcd_area( centre, xo, yo );
+         count[ iy*T14_N + ix ]++;
+      }
+   }
+
+   for( ndim = 2; ndim < 4; ndim++ ) {
+      if( ndim == 2 ) {
+         map = astClone( pcd );
+      } else {
+         map = (AstMapping *) astCmpMap( astPermMap( 3, inperm, 2, outperm,
+                                                     NULL, " " ), pcd, 1,
+                                         " " );
+      }
+      for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+         nused = 0;
+         astRebinSeqD( map, 0.0, ndim, lbnd_in, ubnd_in, in, NULL,
+                       AST__NEAREST, NULL,
+                       AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                       tols[ j ], 100, AST__BAD, 2, lbnd, ubnd, lbnd_in,
+                       ubnd_in, out, NULL, weights, &nused );
+         if( !astOK ) {
+            fail( "Test 15: AST error" );
+            astClearStatus;
+            continue;
+         }
+         nfail0 = nfail;
+         for( i = 0; i < T14_N*T14_N && nfail == nfail0; i++ ) {
+            if( count[ i ] ) {
+               check_close( "Test 15: value", out[ i ], sum[ i ]/count[ i ],
+                            2.0E-5, i );
+            } else if( out[ i ] != AST__BAD ) {
+               check_close( "Test 15: unused", out[ i ], AST__BAD, 0.0, i );
+            }
+         }
+      }
+   }
+}
+
+/* A Mapping with a jump and with undefined positions on the first axis. Its
+   gradient is one everywhere else. Ten entries of the look-up table are
+   undefined, and so is the position of the last entry before them. The
+   second axis is magnified by two, so each pixel has an area of two. */
+static void test16( int *status ) {
+   static double big[ 400*8 ], small[ 200*3 ], weights[ 400*8 ];
+   double lut[ 200 ];
+   const double tols[] = { 0.0, 0.1 };
+   const int lbnd[ 2 ] = { 1, 1 }, usmall[ 2 ] = { 200, 3 };
+   const int ubig[ 2 ] = { 400, 8 };
+   const int lundef[ 2 ] = { 41, 1 }, uundef[ 2 ] = { 49, 3 };
+   AstMapping *map;
+   int i, nbad, nfail0;
+   int64_t nused;
+   size_t j;
+
+   if( *status != 0 ) return;
+
+   for( i = 0; i < 200; i++ ) {
+      lut[ i ] = i + 1.0 + ( ( i < 100 ) ? 0.0 : 150.0 );
+      if( i >= 40 && i < 50 ) lut[ i ] = AST__BAD;
+   }
+   map = (AstMapping *) astCmpMap( astLutMap( 200, lut, 1.0, 1.0, " " ),
+                                   astZoomMap( 1, 2.0, " " ), 0, " " );
+
+   for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+      for( i = 0; i < 400*8; i++ ) big[ i ] = 1.0;
+      astInvert( map );
+      nbad = astResampleD( map, 2, lbnd, ubig, big, NULL, AST__NEAREST,
+                           NULL, NULL, AST__CONSERVEFLUX, tols[ j ], 500,
+                           AST__BAD, 2, lbnd, usmall, lbnd, usmall, small,
+                           NULL );
+      astInvert( map );
+      if( !astOK ) {
+         fail( "Test 16: AST error in astResampleD" );
+         astClearStatus;
+         continue;
+      }
+      if( nbad != 3*11 ) fail( "Test 16: wrong number of bad pixels" );
+      nfail0 = nfail;
+      for( i = 0; i < 200*3 && nfail == nfail0; i++ ) {
+         if( i % 200 >= 39 && i % 200 < 50 ) {
+            if( small[ i ] != AST__BAD ) {
+               fail( "Test 16: value given for an undefined position" );
+            }
+         } else {
+            check_close( "Test 16: astResampleD", small[ i ], 2.0, 1.0E-9,
+                         i );
+         }
+      }
+
+      for( i = 0; i < 200*3; i++ ) small[ i ] = 1.0;
+      nused = 0;
+      astRebinSeqD( map, 0.0, 2, lbnd, usmall, small, NULL, AST__NEAREST,
+                    NULL, AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                    tols[ j ], 500, AST__BAD, 2, lbnd, ubig, lbnd, usmall,
+                    big, NULL, weights, &nused );
+      if( !astOK ) {
+         fail( "Test 16: AST error in astRebinSeqD" );
+         astClearStatus;
+         continue;
+      }
+      if( nused != 3*( 200 - 11 ) ) {
+         fail( "Test 16: wrong number of input pixels used" );
+      }
+      nfail0 = nfail;
+      for( i = 0; i < 400*8 && nfail == nfail0; i++ ) {
+         if( big[ i ] != AST__BAD ) {
+            check_close( "Test 16: astRebinSeqD", big[ i ], 0.5, 1.0E-9, i );
+         }
+      }
+
+/* In a sequence, it is not an error if the position of every pixel of one
+   of the inputs is undefined. */
+      nused = 0;
+      astRebinSeqD( map, 0.0, 2, lbnd, usmall, small, NULL, AST__NEAREST,
+                    NULL, AST__CONSERVEFLUX | AST__REBININIT, tols[ j ], 500,
+                    AST__BAD, 2, lbnd, ubig, lundef, uundef, big, NULL,
+                    weights, &nused );
+      if( !astOK || nused != 0 ) {
+         fail( "Test 16: input without any defined positions" );
+         astClearStatus;
+      }
+   }
+}
+
+/* Mappings for which the input pixels have no area on the output grid.
+   astRebinSeq reports an error, whether the Mapping is linear or not. */
+static void test17( int *status ) {
+   static double in[ 1000 ], out[ 100 ], weights[ 100 ];
+   const double sum[ 6 ] = { 1.0, 0.0, 0.5, 0.0, 1.0, 0.5 };
+   const double singular[ 4 ] = { 1.0, 0.0, 1.0, 0.0 };
+   const double centre[ 2 ] = { 5.0, 5.0 };
+   const int lbnd[ 3 ] = { 1, 1, 1 }, ubnd[ 3 ] = { 10, 10, 10 };
+   int i;
+
+   if( *status != 0 ) return;
+
+   for( i = 0; i < 1000; i++ ) in[ i ] = 1.0;
+   for( i = 0; i < 4; i++ ) {
+      int ndim = ( i < 2 ) ? 3 : 2;
+      int64_t nused = 0;
+      char buf[ 100 ];
+      AstMapping *map = (AstMapping *) astMatrixMap( ndim, 2, 0,
+                                       ( i < 2 ) ? sum : singular, " " );
+      if( i % 2 ) {
+         map = (AstMapping *) astCmpMap( map,
+                    astPcdMap( T14_DISTORTION, centre, " " ), 1, " " );
+      }
+      astRebinSeqD( map, 0.0, ndim, lbnd, ubnd, in, NULL, AST__NEAREST, NULL,
+                    AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                    1.0E-9, 100, AST__BAD, 2, lbnd, ubnd, lbnd, ubnd, out,
+                    NULL, weights, &nused );
+      if( astStatus != AST__CNFLX ) {
+         snprintf( buf, sizeof( buf ), "Test 17: no error for Mapping %d", i );
+         fail( buf );
+      }
+      astClearStatus;
    }
 }
 
@@ -933,6 +1198,10 @@ int main( void ) {
    test11( status );
    test12( status );
    test13( status );
+   test14( status );
+   test15( status );
+   test16( status );
+   test17( status );
 
    astEnd;
 

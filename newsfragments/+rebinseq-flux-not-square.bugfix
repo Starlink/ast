@@ -1,0 +1,1 @@
+astRebinSeq<X> now reports an error if the AST__CONSERVEFLUX flag is used with a linear Mapping for which the input pixels have no size in the output array, such as a sum of three input axes into two. It previously returned values close to zero.

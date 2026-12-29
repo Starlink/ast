@@ -1,8 +1,48 @@
 # Flux conservation needs a linear approximation to the Mapping
 
-**Status:** open
+**Status:** fixed for sections without a linear approximation; the accuracy within linear panels is unchanged
 **Date:** 29 December 2026
 **Affects:** `src/mapping.c` (`ResampleAdaptively`, `ResampleSection`, `RebinAdaptively`, `RebinWithBlocking`), for `astResample<X>` and `astRebinSeq<X>` with the `AST__CONSERVEFLUX` flag.
+
+## Resolution
+
+The first of the possible fixes below is implemented by the new function `PixelAreas` in `src/mapping.c`.
+Where there is no linear approximation, `astResample` and `astRebinSeq` find the area of each pixel from the transformed positions of its corners.
+If a corner is undefined, or the mean position of the corners is further from the position of the centre than a tenth of the size of the pixel, the area comes from a step of 0.05 pixels around the centre instead.
+`tol` can be zero, and only pixels without a defined position or size are left out.
+`astRebinSeq` also reports an error now if a linear Mapping gives the input pixels no size because the matrix is not square; it multiplied the values by about 5E-309.
+
+The reproducer now gives
+
+```text
+tol 0.1    astResample: largest error 3.9e-03   astRebinSeq: status 0, 100.0% of the pixels used
+tol 0.01   astResample: largest error 1.3e-03   astRebinSeq: status 0, 100.0% of the pixels used
+tol 0.001  astResample: largest error 4.2e-04   astRebinSeq: status 0, 100.0% of the pixels used
+tol 0.0001 astResample: largest error 6.8e-05   astRebinSeq: status 0, 100.0% of the pixels used
+```
+
+For the TAN-SIP image described below, the largest error is 7.2E-5 for a `tol` of 1E-4 and 5.6E-6 for 1E-5.
+Both were errors before.
+For the image of the whole sky in the AIT projection, no pixel with a defined position is left out by either function, and the rms error of the area is about 4.3E-4 for a `tol` of 0.01 or less.
+The largest differences are at the poles, where one output pixel covers about 100 input pixels and the area changes across the pixel.
+The area from the corners is 4 to 6% above the true area for the eight pixels next to a pole, and the gradient at the centre, which these errors are relative to, is 3% below it.
+
+These are the times for 1400 by 1400 pixels and the PcdMap of the reproducer, on one core of an Apple M1 Ultra.
+
+| Scheme | `tol` | `astResample` | With the flag | `astRebinSeq` | With the flag |
+|---|---|---|---|---|---|
+| `AST__LINEAR` | 0 | 0.012 s | 0.066 s | 0.028 s | 0.088 s |
+| `AST__LINEAR` | 1E-4 | 0.072 s | 0.184 s | 0.089 s | 0.208 s |
+| `AST__LINEAR` | 0.01 | 0.014 s | 0.014 s | 0.029 s | 0.030 s |
+| `AST__LANCZOS`, order 3 | 0 | 0.299 s | 0.353 s | 0.411 s | 0.471 s |
+| `AST__LANCZOS`, order 3 | 1E-4 | 0.364 s | 0.480 s | 0.478 s | 0.598 s |
+
+If the Mapping has no useful linear approximation, a `tol` of zero is therefore both faster and more accurate than a small value.
+
+Results are unchanged where there is a linear approximation, so the first point of the summary still applies there.
+The second of the possible fixes would remove it, but it needs a decision because it changes existing results.
+
+The rest of this report describes the behaviour before this change.
 
 ## Summary
 

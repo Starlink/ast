@@ -1,0 +1,1 @@
+The AST__CONSERVEFLUX flag of astResample<X> and astRebinSeq<X> can now be used with any Mapping, and with a tolerance of zero. The size of each pixel is found separately wherever the Mapping has no linear approximation. Previously astResample<X> reported an error, and astRebinSeq<X> left out the affected input pixels without a message.
