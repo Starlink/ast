@@ -10,6 +10,7 @@
 /* AST includes */
 #include "yamlchan.h"
 #include "axis.h"
+#include "bodyframe.h"
 #include "box.h"
 #include "channel.h"
 #include "chebymap.h"
@@ -207,6 +208,7 @@ typedef struct AstGlobals {
    AstPlotGlobals Plot;
    AstPlot3DGlobals Plot3D;
    AstRegionGlobals Region;
+   AstBodyFrameGlobals BodyFrame;
    AstBoxGlobals Box;
    AstXmlGlobals Xml;
    AstXphMapGlobals XphMap;

@@ -47,6 +47,10 @@ jobs:
             fortran: OFF
             sanitizers: OFF
             c_flags: '-march=x86-64-v3'
+            # Compare the solar conversions with sunpy here and in no other
+            # job.  The test reads committed values, which every job compares
+            # with the library, so its result does not depend on the build.
+            sunpy: 'true'
           # Add a Fortran build on each platform (shared only); the one for
           # macOS is in the build-macos job below.  These two jobs gate
           # merging on zero C compiler warnings, so their job names are what
@@ -137,6 +141,10 @@ jobs:
       - name: Install numpy and astropy for the wcsdiff ctests
         run: python -m pip install numpy astropy
 
+      - name: Install sunpy for the sunpydiff ctests
+        if: ${{ matrix.sunpy }}
+        run: python -m pip install sunpy
+
       #  Only the Linux gate entry sets cc and fc; every other entry leaves
       #  them unset, so the step is skipped and the runner's default
       #  compilers are used.
@@ -159,6 +167,14 @@ jobs:
           -DAST_C_STANDARD=11
           -DAST_ENABLE_WARNINGS=ON
           "-DCMAKE_C_FLAGS=${{ matrix.c_flags }}"
+
+      #  The sunpydiff ctests are disabled when sunpy cannot be imported, and
+      #  this is the only job that would show it.
+      - name: Check that the comparison with sunpy is enabled
+        if: ${{ matrix.sunpy }}
+        run: |
+          ctest --test-dir build -N -R '^sunpydiff$'
+          test "$(ctest --test-dir build -N -R '^sunpydiff$' | grep 'sunpydiff' | grep -vc Disabled)" -eq 1
 
       #  The matcher turns each compiler warning or error in the build log
       #  into an annotation on the run and the pull request.  GCC and Clang

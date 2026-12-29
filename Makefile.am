@@ -8,6 +8,8 @@ ACLOCAL_AMFLAGS = -I m4
 GRP_C_ROUTINES = \
     src/yamlchan.c \
     src/axis.c \
+    src/bodyframe.c \
+    src/bodypos.c \
     src/box.c \
     src/channel.c \
     src/chebymap.c \
@@ -88,6 +90,7 @@ if !NOFORTRAN
 F_C_ROUTINES = \
     src/fyamlchan.c \
     src/c2f77.c \
+    src/fbodyframe.c \
     src/fbox.c \
     src/fchannel.c \
     src/fchebymap.c \
@@ -166,6 +169,7 @@ AST_H_FILES_HEAD = \
     src/memory.h \
     src/error.h \
     src/globals.h \
+    src/bodypos.h \
     src/unit.h
 
 # ast_err.h belongs here (between src/unit.h and src/version.h) in the ast.h
@@ -219,6 +223,7 @@ AST_H_FILES_TAIL = \
                  src/plot.h \
                      src/plot3d.h \
              src/skyframe.h \
+                 src/bodyframe.h \
              src/specframe.h \
                  src/dsbspecframe.h \
              src/region.h \
@@ -335,11 +340,13 @@ PDF_FIGURES = \
     gridplot.pdf \
     gridplot_bw.pdf \
     mapping.pdf \
+    marsgrid.pdf \
     overgrid.pdf \
     overgrid_bw.pdf \
     parallel.pdf \
     series.pdf \
-    simpexamp.pdf
+    simpexamp.pdf \
+    solargrid.pdf
 
 WCSLIB_FILES = \
     wcslib/proj.c \

@@ -1,7 +1,7 @@
 # Oracles
 
 Captures of what this library does, for a port to be held to without reading the
-C.  Four files: three transform oracles, described first, and
+C.  Five files: four transform oracles, described first, and
 `keymap_mapsz.txt`, described at the end.
 
 ## Transform oracles
@@ -10,12 +10,15 @@ C.  Four files: three transform oracles, described first, and
 the library's transforms produce for every fixture the generator can drive, so a
 port has something to be checked against that does not depend on reading the C.
 
-Regenerate all three together, to temporary files first so the diff can be read
+`conversions.oracle` is described below.
+
+Regenerate them all together, to temporary files first so the diff can be read
 before it is installed:
 
     cmake --build build --target gen_transform_oracle
     build/ast_tester/gen_transform_oracle ast_tester/fixtures \
-        /tmp/simplify.oracle /tmp/headers.oracle /tmp/framesets.oracle
+        /tmp/simplify.oracle /tmp/headers.oracle /tmp/framesets.oracle \
+        /tmp/conversions.oracle
 
 Section headers name paths relative to `ast_tester/fixtures`, so a section
 identifies its fixture unambiguously even where two directories hold a file of
@@ -38,6 +41,18 @@ written as `_`, or `-` when it is empty.  Every reader of these files skips line
 beginning with `#`, so the line costs them nothing; `ast_tester/wcsdiff.py` reads
 it to put wcslib's values into AST's units before comparing them.  Bare Mapping
 fixtures have no Frame and no line.
+
+### Conversions to other coordinate systems
+
+A section of `headers.oracle` goes from pixels to the coordinate system that the header describes, and no further.
+`conversions.oracle` holds the longitude and latitude in other systems, for the headers and systems listed in `conversions.txt`.
+The name of a section is the path of the header, `@` and the system, as in `[wcsconv/inputs/solar-kcor.head@ICRS  nin=2 nout=2 dir=forward]`.
+The system is a `System` of a BodyFrame for the Sun (`Carrington` or `Stonyhurst`) or of a SkyFrame (any other).
+The conversion starts from the primary description of the header, and never uses an alternate one.
+The checker fails if a listed conversion has no section, if a section is not listed, or if fewer than two of the sampled pixels have a value.
+
+All the conversions in the list are between solar coordinate systems, or from one of them to ICRS.
+`ast_tester/sunpydiff.py` compares them with sunpy, and all agree to 0.0012 arcsec.
 
 ### Fixtures with no section
 

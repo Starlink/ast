@@ -546,6 +546,10 @@
 *        Add Dtai attribute.
 *     29-SEP-2026 (EMB):
 *        Added astFreeFrameGlobals.
+*     24-DEC-2026 (TIMJ):
+*        Added AST__TOFLAG and AST__FROMFLAG.
+*     28-DEC-2026 (TIMJ):
+*        Added the ObsX, ObsY and ObsZ attributes, and astHASOBSXYZ.
 *-
 */
 
@@ -588,6 +592,8 @@
 
 /* Flag bitmasks for use with astSetFrameFlags. */
 # define AST__INTFLAG 1  /* FrameSet integrity is currently being restored */
+# define AST__TOFLAG 2   /* Template made by astConvert from the "to" Frame */
+# define AST__FROMFLAG 4 /* Template made by astConvert from the "from" Frame */
 
 /* Define constants used to size global arrays in this module. */
 #define AST__FRAME_LABEL_BUFF_LEN 100       /* Max length of default axis Label string */
@@ -622,6 +628,9 @@ typedef struct AstFrame {
    double obslat;                /* Geodetic latitude of observer */
    double obslon;                /* Geodetic longitude of observer */
    double obsalt;                /* Height above reference spheroid (geodetic, metres) */
+   double obsx;                  /* Sun to observer, ICRS X axis (metres) */
+   double obsy;                  /* Sun to observer, ICRS Y axis (metres) */
+   double obsz;                  /* Sun to observer, ICRS Z axis (metres) */
    double dtai;                  /* TAI-UTC in seconds */
    double dut1;                  /* UT1-UTC in seconds */
    int *perm;                    /* Pointer to axis permutation array */
@@ -825,6 +834,21 @@ typedef struct AstFrameVtab {
    int (* TestObsAlt)( AstFrame *, int * );
    void (* ClearObsAlt)( AstFrame *, int * );
    void (* SetObsAlt)( AstFrame *, double, int * );
+
+   double (* GetObsX)( AstFrame *, int * );
+   int (* TestObsX)( AstFrame *, int * );
+   void (* ClearObsX)( AstFrame *, int * );
+   void (* SetObsX)( AstFrame *, double, int * );
+
+   double (* GetObsY)( AstFrame *, int * );
+   int (* TestObsY)( AstFrame *, int * );
+   void (* ClearObsY)( AstFrame *, int * );
+   void (* SetObsY)( AstFrame *, double, int * );
+
+   double (* GetObsZ)( AstFrame *, int * );
+   int (* TestObsZ)( AstFrame *, int * );
+   void (* ClearObsZ)( AstFrame *, int * );
+   void (* SetObsZ)( AstFrame *, double, int * );
 
    double (* GetDtai)( AstFrame *, int * );
    int (* TestDtai)( AstFrame *, int * );
@@ -1072,6 +1096,21 @@ double astGetObsAlt_( AstFrame *, int * );
 int astTestObsAlt_( AstFrame *, int * );
 void astClearObsAlt_( AstFrame *, int * );
 void astSetObsAlt_( AstFrame *, double, int * );
+
+double astGetObsX_( AstFrame *, int * );
+int astTestObsX_( AstFrame *, int * );
+void astClearObsX_( AstFrame *, int * );
+void astSetObsX_( AstFrame *, double, int * );
+
+double astGetObsY_( AstFrame *, int * );
+int astTestObsY_( AstFrame *, int * );
+void astClearObsY_( AstFrame *, int * );
+void astSetObsY_( AstFrame *, double, int * );
+
+double astGetObsZ_( AstFrame *, int * );
+int astTestObsZ_( AstFrame *, int * );
+void astClearObsZ_( AstFrame *, int * );
+void astSetObsZ_( AstFrame *, double, int * );
 
 double astGetDtai_( AstFrame *, int * );
 int astTestDtai_( AstFrame *, int * );
@@ -1444,6 +1483,38 @@ astINVOKE(V,astTestObsAlt_(astCheckFrame(this),STATUS_PTR))
 astINVOKE(V,astClearObsAlt_(astCheckFrame(this),STATUS_PTR))
 #define astSetObsAlt(this,value) \
 astINVOKE(V,astSetObsAlt_(astCheckFrame(this),value,STATUS_PTR))
+
+#define astGetObsX(this) \
+astINVOKE(V,astGetObsX_(astCheckFrame(this),STATUS_PTR))
+#define astTestObsX(this) \
+astINVOKE(V,astTestObsX_(astCheckFrame(this),STATUS_PTR))
+#define astClearObsX(this) \
+astINVOKE(V,astClearObsX_(astCheckFrame(this),STATUS_PTR))
+#define astSetObsX(this,value) \
+astINVOKE(V,astSetObsX_(astCheckFrame(this),value,STATUS_PTR))
+
+#define astGetObsY(this) \
+astINVOKE(V,astGetObsY_(astCheckFrame(this),STATUS_PTR))
+#define astTestObsY(this) \
+astINVOKE(V,astTestObsY_(astCheckFrame(this),STATUS_PTR))
+#define astClearObsY(this) \
+astINVOKE(V,astClearObsY_(astCheckFrame(this),STATUS_PTR))
+#define astSetObsY(this,value) \
+astINVOKE(V,astSetObsY_(astCheckFrame(this),value,STATUS_PTR))
+
+#define astGetObsZ(this) \
+astINVOKE(V,astGetObsZ_(astCheckFrame(this),STATUS_PTR))
+#define astTestObsZ(this) \
+astINVOKE(V,astTestObsZ_(astCheckFrame(this),STATUS_PTR))
+#define astClearObsZ(this) \
+astINVOKE(V,astClearObsZ_(astCheckFrame(this),STATUS_PTR))
+#define astSetObsZ(this,value) \
+astINVOKE(V,astSetObsZ_(astCheckFrame(this),value,STATUS_PTR))
+
+/* Does a Frame have a position for an observer in space? One that is not
+   complete is not a position. */
+#define astHASOBSXYZ(this) \
+( astTestObsX(this) && astTestObsY(this) && astTestObsZ(this) )
 
 #define astClearDtai(this) \
 astINVOKE(V,astClearDtai_(astCheckFrame(this),STATUS_PTR))

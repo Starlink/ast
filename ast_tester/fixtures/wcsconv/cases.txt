@@ -363,3 +363,46 @@ aips-felo_fits-aips | wcsconv/inputs/aips-felo.head | wcsconv/expected/aips-felo
 tnx-offaxis_native | wcsconv/inputs/tnx-offaxis.head | wcsconv/expected/tnx-offaxis.native | native |  |
 tpv-offaxis_native | wcsconv/inputs/tpv-offaxis.head | wcsconv/expected/tpv-offaxis.native | native |  |
 tpv-offaxis_fits-wcs | wcsconv/inputs/tpv-offaxis.head | wcsconv/expected/tpv-offaxis.fits-wcs | fits-wcs | cdmatrix=1,FitsDigits=8 |
+
+# solar-*: the headers of real images of the Sun, unchanged except for blanks at
+# the ends of the cards.  They come from the test data of two Python packages:
+# solar-dkist-visp from dkist (dkist/data/VISP_HEADER.hdr at commit 6a7426e39a9d,
+# BSD 3-Clause, Copyright (c) 2019-2022 NSO / AURA) and the others from sunpy
+# 8.0.2 (sunpy/data/test, BSD 2-Clause, Copyright (c) 2013-2026 The SunPy
+# developers).  What each is for:
+#   dkist-visp   axes in the order latitude, wavelength, longitude; the observer
+#                given by OBSGEO-X/Y/Z only; an RA/Dec alternate; no DATE-OBS
+#   sdo-hmi      the observer given by CRLN_OBS and CRLT_OBS
+#   sdo-hmi-cea  a map in Carrington coordinates
+#   solo-eui     Solar Orbiter, far from the Earth
+#   stereo-hi1   a wide field in AZP away from the Sun, with an RA/Dec alternate
+#   punch        a wide field in ARC, with an RA/Dec alternate
+#   kcor         CRLN_OBS with no DSUN_OBS, so the observer is taken to be on
+#                the Earth, with a warning
+#   aditya-suit  DSUN_OBS and RSUN_REF in kilometres, so they are ignored, with a
+#                warning
+# The native rows with OBSX, OBSY and OBSZ need astequal.  Each is a sum of
+# products that can nearly cancel: OBSX of stereo-hi1 is 150 times smaller than
+# the distance from the Sun, and holds the rounding error of the larger terms.
+solar-dkist-visp_native | wcsconv/inputs/solar-dkist-visp.head | wcsconv/expected/solar-dkist-visp.native | native |  |
+solar-dkist-visp_fits-wcs | wcsconv/inputs/solar-dkist-visp.head | wcsconv/expected/solar-dkist-visp.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-sdo-hmi_native | wcsconv/inputs/solar-sdo-hmi.head | wcsconv/expected/solar-sdo-hmi.native | native |  | astequal
+solar-sdo-hmi_fits-wcs | wcsconv/inputs/solar-sdo-hmi.head | wcsconv/expected/solar-sdo-hmi.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-sdo-hmi-cea_native | wcsconv/inputs/solar-sdo-hmi-cea.head | wcsconv/expected/solar-sdo-hmi-cea.native | native |  | astequal
+solar-sdo-hmi-cea_fits-wcs | wcsconv/inputs/solar-sdo-hmi-cea.head | wcsconv/expected/solar-sdo-hmi-cea.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-solo-eui_native | wcsconv/inputs/solar-solo-eui.head | wcsconv/expected/solar-solo-eui.native | native |  | astequal
+solar-solo-eui_fits-wcs | wcsconv/inputs/solar-solo-eui.head | wcsconv/expected/solar-solo-eui.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-stereo-hi1_native | wcsconv/inputs/solar-stereo-hi1.head | wcsconv/expected/solar-stereo-hi1.native | native |  | astequal
+solar-stereo-hi1_fits-wcs | wcsconv/inputs/solar-stereo-hi1.head | wcsconv/expected/solar-stereo-hi1.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-punch_native | wcsconv/inputs/solar-punch.head | wcsconv/expected/solar-punch.native | native |  | astequal
+solar-punch_fits-wcs | wcsconv/inputs/solar-punch.head | wcsconv/expected/solar-punch.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-kcor_native | wcsconv/inputs/solar-kcor.head | wcsconv/expected/solar-kcor.native | native |  |
+solar-kcor_fits-wcs | wcsconv/inputs/solar-kcor.head | wcsconv/expected/solar-kcor.fits-wcs | fits-wcs | FitsDigits=8 |
+solar-aditya-suit_native | wcsconv/inputs/solar-aditya-suit.head | wcsconv/expected/solar-aditya-suit.native | native |  | astequal
+solar-aditya-suit_fits-wcs | wcsconv/inputs/solar-aditya-suit.head | wcsconv/expected/solar-aditya-suit.fits-wcs | fits-wcs | FitsDigits=8 |
+# mars-*: a map of the whole of Mars, as GDAL 3.13.4 writes it (for a sphere) and
+# as astropy 8.1.0rc1 does (for an ellipsoid, with planetographic latitude).
+mars-gdal_native | wcsconv/inputs/mars-gdal.head | wcsconv/expected/mars-gdal.native | native |  |
+mars-gdal_fits-wcs | wcsconv/inputs/mars-gdal.head | wcsconv/expected/mars-gdal.fits-wcs | fits-wcs | FitsDigits=8 |
+mars-astropy_native | wcsconv/inputs/mars-astropy.head | wcsconv/expected/mars-astropy.native | native |  |
+mars-astropy_fits-wcs | wcsconv/inputs/mars-astropy.head | wcsconv/expected/mars-astropy.fits-wcs | fits-wcs | FitsDigits=8 |

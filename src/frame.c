@@ -55,6 +55,9 @@ f     AST_FRAME
 *     - ObsAlt: Geodetic altitude of observer
 *     - ObsLat: Geodetic latitude of observer
 *     - ObsLon: Geodetic longitude of observer
+*     - ObsX: X coordinate of observer relative to the Sun
+*     - ObsY: Y coordinate of observer relative to the Sun
+*     - ObsZ: Z coordinate of observer relative to the Sun
 *     - Permute: Permute axis order?
 *     - PreserveAxes: Preserve axes?
 *     - Symbol(axis): Axis symbol
@@ -375,10 +378,33 @@ f     - AST_UNFORMAT: Read a formatted coordinate value for a Frame axis
 *        Make the SkyFrame used for formatting and unformatting ObsLat and
 *        ObsLon values belong to the calling thread, rather than a global
 *        variable locked to one thread.
+*     24-DEC-2026 (TIMJ):
+*        System: say when two unknown celestial coordinate systems are taken
+*        to be the same.
+*     24-DEC-2026 (TIMJ):
+*        System and AlignSystem: describe the helioprojective coordinate
+*        systems of a SkyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvertX: flag the template used for the first match, so that a
+*        class can make both matches in the same way.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction, Domain and System: describe the values used
+*        by a BodyFrame.
+*     24-DEC-2026 (TIMJ):
+*        astConvert, astFindFrame: describe the choice between Frames in a
+*        FrameSet that describe the sky and those that describe a body.
+*     24-DEC-2026 (TIMJ):
+*        AlignSystem, Direction and System: describe the values used by a
+*        BodyFrame for any body.
+*     25-DEC-2026 (TIMJ):
+*        astAxNorm: describe the effect of the NegLon attribute, and the use
+*        of the method by a CmpFrame, a FrameSet and a Region.
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        Added the ObsX, ObsY and ObsZ attributes.
 *class--
 */
 
@@ -1016,6 +1042,23 @@ static double GetObsAlt( AstFrame *, int * );
 static int TestObsAlt( AstFrame *, int * );
 static void ClearObsAlt( AstFrame *, int * );
 static void SetObsAlt( AstFrame *, double, int * );
+
+static double GetObsX( AstFrame *, int * );
+static int TestObsX( AstFrame *, int * );
+static void ClearObsX( AstFrame *, int * );
+static void SetObsX( AstFrame *, double, int * );
+
+static double GetObsY( AstFrame *, int * );
+static int TestObsY( AstFrame *, int * );
+static void ClearObsY( AstFrame *, int * );
+static void SetObsY( AstFrame *, double, int * );
+
+static double GetObsZ( AstFrame *, int * );
+static int TestObsZ( AstFrame *, int * );
+static void ClearObsZ( AstFrame *, int * );
+static void SetObsZ( AstFrame *, double, int * );
+
+static double CheckObsXYZ( AstFrame *, const char *, double, double, int * );
 
 static double GetDtai( AstFrame *, int * );
 static int TestDtai( AstFrame *, int * );
@@ -1728,13 +1771,25 @@ f        The global status.
 *     SkyFrame
 c        If "oper"
 f        If OPER
-*        is 0, longitude values are returned in the range [0,2*PI].
+*        is 0, longitude values are returned in the range [-PI,PI] if the
+*        NegLon attribute is non-zero, and in the range [0,2*PI] otherwise.
 c        If "oper"
 f        If OPER
 *        is 1, longitude values are returned in either the range
-*        [0,2*PI] or [-PI,PI]. The choice is made so that that the
+*        [0,2*PI] or [-PI,PI]. The choice is made so that the
 *        resulting list has the smallest range. Latitude values are
-*        always returned in the range [-PI,PI].
+*        always returned in the range [-PI,PI]. A latitude that is beyond
+*        a pole is left there, because
+c        astNorm
+f        AST_NORM
+*        can only bring it back by changing the longitude as well.
+*     CmpFrame
+*        The supplied axis values are normalised by the component Frame
+*        that contains the axis.
+*     FrameSet
+*        The supplied axis values are normalised by the current Frame.
+*     Region
+*        The supplied axis values are normalised by the encapsulated Frame.
 *     All other classes of Frame
 *        The supplied axis values are returned unchanged.
 
@@ -2293,6 +2348,60 @@ static char *CleanDomain( char *domain, int *status ) {
    return domain;
 }
 
+static double CheckObsXYZ( AstFrame *this, const char *attrib, double value,
+                           double old, int *status ) {
+/*
+*  Name:
+*     CheckObsXYZ
+
+*  Purpose:
+*     Check a new value for the ObsX, ObsY or ObsZ attribute.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "frame.h"
+*     double CheckObsXYZ( AstFrame *this, const char *attrib, double value,
+*                         double old, int *status )
+
+*  Class Membership:
+*     Frame member function.
+
+*  Description:
+*     This function returns the value to be stored for one of the attributes
+*     that give the position of an observer in space, and reports an error if
+*     the supplied value is AST__BAD or is not finite.
+
+*  Parameters:
+*     this
+*        Pointer to the Frame.
+*     attrib
+*        The attribute name, for use in the error message.
+*     value
+*        The new value.
+*     old
+*        The stored value of the attribute.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     "value" if it is allowed, and "old" otherwise.
+*/
+
+/* Check the global error status. */
+   if ( !astOK ) return old;
+
+   if( !astISFINITE( value ) || value == AST__BAD ) {
+      astError( AST__ATTIN, "astSet(%s): Invalid value (%.*g) given for the "
+                "%s attribute.", status, astGetClass( this ), AST__DBL_DIG,
+                value, attrib );
+      return old;
+   }
+
+   return value;
+}
+
 static void ClearAttrib( AstObject *this_object, const char *attrib, int *status ) {
 /*
 *  Name:
@@ -2506,6 +2615,21 @@ L1:
 /* ------- */
    } else if ( !strcmp( attrib, "obsalt" ) ) {
       astClearObsAlt( this );
+
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      astClearObsX( this );
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      astClearObsY( this );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      astClearObsZ( this );
 
 /* Dtai */
 /* --- */
@@ -3072,6 +3196,14 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        forward and inverse transformations are defined (as indicated
 *        by the TranForward and TranInverse attributes). If only one
 *        transformation is defined, the forward one is preferred.
+*        - If the two Frames found in this way would convert between
+*        directions on the sky (described by a SkyFrame) and positions on
+*        the surface of a body (described by a BodyFrame), the same field is
+*        searched again, in the same order, for two Frames that both
+*        describe the sky or both describe a body. If there are any, they
+*        are used instead, unless the preference described above is for the
+*        first pair. Frames that describe anything else, such as pixel
+*        coordinates, are not considered in this second search.
 *        - If the domain of the intermediate coordinate system matches
 c        the current "domainlist" field, the conversion path is
 f        the current DOMAINLIST field, the conversion path is
@@ -3312,6 +3444,14 @@ static AstFrameSet *ConvertX( AstFrame *to, AstFrame *from,
    the common axis number/order). */
             common0 = astCopy( icom ? from : to );
             astSetPreserveAxes( common0, 0 );
+
+/* Flag this copy as the template for the first of two matches, and say which
+   of the supplied Frames it came from. A class for which the choice of
+   alignment system depends on both of the supplied Frames can then make that
+   choice in the first match, and pass it on to the second match by storing
+   it in "common1". */
+            astSetFrameFlags( common0, astGetFrameFlags( common0 ) |
+                              ( icom ? AST__FROMFLAG : AST__TOFLAG ) );
 
 /* Also, if the current domain is not blank, set the Domain attribute (so
    we will only find coordinate systems which match the current
@@ -4070,6 +4210,12 @@ f        - Each field in the DOMAINLIST string is considered in turn.
 *        defined (as indicated by the TranForward and TranInverse
 *        attributes). If only one transformation is defined, the
 *        forward one is preferred.
+*        - If the template describes directions on the sky (a SkyFrame) and
+*        the Frame found describes positions on the surface of a body (a
+*        BodyFrame), or the reverse, the same field is searched again, in the
+*        same order, for a Frame of the same kind as the template. If there
+*        is one, it is used instead, unless the preference described above
+*        is for the first Frame.
 *        - If a match is found and the domain of the resulting Frame also
 c        matches the current "domainlist" field, it is
 f        matches the current DOMAINLIST field, it is
@@ -5331,6 +5477,36 @@ L1:
          result = getattrib_buff;
       }
 
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      dval = astGetObsX( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      dval = astGetObsY( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      dval = astGetObsZ( this );
+      if ( astOK ) {
+         (void) snprintf( getattrib_buff, sizeof( getattrib_buff ), "%.*g",
+                          AST__DBL_DIG, dval );
+         result = getattrib_buff;
+      }
+
 /* Dtai. */
 /* ---- */
    } else if ( !strcmp( attrib, "dtai" ) ) {
@@ -6383,6 +6559,21 @@ void astInitFrameVtab_(  AstFrameVtab *vtab, const char *name, int *status ) {
    vtab->TestObsAlt = TestObsAlt;
    vtab->GetObsAlt = GetObsAlt;
    vtab->SetObsAlt = SetObsAlt;
+
+   vtab->ClearObsX = ClearObsX;
+   vtab->TestObsX = TestObsX;
+   vtab->GetObsX = GetObsX;
+   vtab->SetObsX = SetObsX;
+
+   vtab->ClearObsY = ClearObsY;
+   vtab->TestObsY = TestObsY;
+   vtab->GetObsY = GetObsY;
+   vtab->SetObsY = SetObsY;
+
+   vtab->ClearObsZ = ClearObsZ;
+   vtab->TestObsZ = TestObsZ;
+   vtab->GetObsZ = GetObsZ;
+   vtab->SetObsZ = SetObsZ;
 
    vtab->ClearDtai = ClearDtai;
    vtab->GetDtai = GetDtai;
@@ -8797,6 +8988,16 @@ static void Overlay( AstFrame *template, const int *template_axes,
       if( astValidateSystem( result, sys, "astOverlay" ) ) {
          astSetAlignSystem( result, sys );
       }
+
+/* Transfer the position of an observer in space as a whole, since part of one
+   is not a position. This is done after the System has been changed, because
+   a sub-class may then have to convert values held by the result, for which
+   it needs the original observer. */
+   if( astHASOBSXYZ( template ) ) {
+      astSetObsX( result, astGetObsX( template ) );
+      astSetObsY( result, astGetObsY( template ) );
+      astSetObsZ( result, astGetObsZ( template ) );
+   }
    }
 
 /* Now transfer attributes associated with individual axes. Obtain the number
@@ -10628,6 +10829,27 @@ L1:
         && ( nc >= len ) ) {
       astSetObsAlt( this, dval );
 
+/* ObsX. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsx= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsX( this, dval );
+
+/* ObsY. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsy= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsY( this, dval );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( nc = 0,
+        ( 1 == astSscanf( setting, "obsz= %lg %n", &dval, &nc ) )
+        && ( nc >= len ) ) {
+      astSetObsZ( this, dval );
+
 /* Dtai. */
 /* ---- */
    } else if ( nc = 0,
@@ -10912,6 +11134,14 @@ static void SetFrameFlags( AstFrame *this, int flags, int *status ){
 *        0 - Used to indicate if the Frame is currently involved in an
 *        attempt to restore the integrity of a FrameSet following
 *        changes to the attribute values of the Frame.
+*
+*        1 - Used to indicate that the Frame is a copy of the "to" Frame
+*        supplied to astConvert, and is being used as the template in the
+*        first of the two matches that astConvert makes. The target of that
+*        match is the "from" Frame, and its result is a temporary Frame that
+*        is then used as the template to match the "to" Frame.
+*
+*        2 - As for bit 1, but with the "to" and "from" Frames swapped.
 
 *-
 */
@@ -11781,6 +12011,21 @@ L1:
    } else if ( !strcmp( attrib, "obsalt" ) ) {
       result = astTestObsAlt( this );
 
+/* ObsX. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsx" ) ) {
+      result = astTestObsX( this );
+
+/* ObsY. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsy" ) ) {
+      result = astTestObsY( this );
+
+/* ObsZ. */
+/* ----- */
+   } else if ( !strcmp( attrib, "obsz" ) ) {
+      result = astTestObsZ( this );
+
 /* Dtai. */
 /* ---- */
    } else if ( !strcmp( attrib, "dtai" ) ) {
@@ -12531,6 +12776,12 @@ static int ValidateSystem( AstFrame *this, AstSystemType system, const char *met
 *        The SkyFrame class re-defines the default Direction value to
 *        suggest that certain axes (e.g. right ascension) should be
 *        plotted in reverse when appropriate.
+*     BodyFrame
+*        The BodyFrame class re-defines the default Direction value to be 1
+*        for both axes, unless longitudes increase to the west (see attribute
+*        LonDir), when it is zero for the longitude axis. This is the
+*        direction in which longitudes increase when the body is seen from the
+*        outside with north at the top.
 *     FrameSet
 *        The Direction attribute of a FrameSet axis is the same as
 *        that of its current Frame (as specified by the Current
@@ -13671,6 +13922,9 @@ f     used (by AST_FINDFRAME) as a template to match another (target)
 *     SkyFrame
 *        The SkyFrame class re-defines the default Domain value to be
 *        "SKY".
+*     BodyFrame
+*        The BodyFrame class re-defines the default Domain value to be
+*        "BODY".
 *     CmpFrame
 *        The CmpFrame class re-defines the default Domain value to be
 *        of the form "<dom1>-<dom2>", where <dom1> and <dom2> are the
@@ -13874,7 +14128,42 @@ f     The Mapping returned by astFindFrame or astConvert will use the
 *        The AlignSystem attribute of a FrameSet is the same as that of its
 *        current Frame (as specified by the Current attribute).
 *     SkyFrame
-*        The default AlignSystem attribute for a SkyFrame is "ICRS".
+*        The default AlignSystem attribute for a SkyFrame is "ICRS". The
+*        exception is that two SkyFrames which both have a System value of
+*        "HPC" or "HPR" are aligned in "HPC" if no AlignSystem value has been
+*        set.
+*
+*        Aligning in "HPC" keeps each position at the same offset from the
+*        centre of the Sun, as each observer sees it, whatever the Epochs and
+*        the positions of the two observers (see attribute ObsX). A
+*        feature on the Sun has nearly the same offsets for all observers who
+*        look at the same time and are near the Earth. The offsets seen from
+*        the centre of the Earth differ by less than 0.3 arc-seconds from
+*        those seen by an observer as far out as geosynchronous orbit, but by
+*        about 10 arc-seconds from those seen at the L1 point between the
+*        Earth and the Sun. If the observers are far apart, the result has no
+*        meaning on the disc of the Sun, since each observer sees a different
+*        point on the Sun at a given offset. No allowance is made for the
+*        rotation of the Sun between the two Epochs.
+*
+*        Set AlignSystem to "ICRS" to align two such SkyFrames by direction
+*        on the sky instead. Images of the Sun then only overlap if the Sun
+*        was in the same direction for both observers. It moves by about a
+*        degree each day as seen from the Earth.
+*
+c        Note, astEqual only tests whether two Frames are related by a unit
+f        Note, AST_EQUAL only tests whether two Frames are related by a unit
+*        Mapping. So by default it finds that two "HPC" SkyFrames are equal
+*        even if they have different observers or Epochs. Compare the values
+*        of the attributes to find out if they differ.
+*     BodyFrame
+*        The default AlignSystem attribute for a BodyFrame is "FIXED", so that
+*        each point on the surface of the body is aligned with itself. If two
+*        BodyFrames that describe the Sun have different Epochs, this allows
+*        for the rotation of the Sun between them. If AlignSystem is set to
+*        "STONYHURST", which can only be used for the Sun, positions are
+*        aligned if they have the same longitude relative to the Earth, and no
+*        allowance is made for the rotation.
 *     SpecFrame
 *        The default AlignSystem attribute for a SpecFrame is "Wave"
 *        (wavelength).
@@ -14011,6 +14300,42 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        set a value for the Equinox attribute will be ignored, since this
 *        system is always referred to J2000.0.
 *
+*        - "HPC": Helioprojective-Cartesian coordinates, which give
+*        directions relative to the centre of the Sun, as seen by a
+*        particular observer. The centre of the Sun is at zero longitude and
+*        zero latitude, and the north pole of the Sun is on the meridian of
+*        zero longitude. Longitude increases to the west, which is the
+*        opposite direction to right ascension. By default, values are
+*        formatted in arc-seconds, and longitudes to the east of the centre
+*        of the Sun are negative (see attribute NegLon).
+*
+*        The position of the Sun on the sky depends on the date and on where
+*        it is seen from, so this system should be qualified by an Epoch, in
+*        the TDB timescale, and by the position of the observer. The observer
+*        can be anywhere in the solar system. The position is given by the
+*        ObsX, ObsY and ObsZ attributes, or by ObsLon, ObsLat and ObsAlt for
+*        an observer on the Earth, and is the centre of the Earth if none of
+*        these is set. See attribute ObsX for details.
+*
+*        Two SkyFrames that use "HPC" or "HPR" are aligned in "HPC" unless
+*        the AlignSystem attribute has been set. For this reason, changing the
+*        Epoch or the observer of the current Frame of a FrameSet that is
+*        already in one of these systems does not change the coordinates of
+*        any position, and so changes the directions on the sky that they
+*        represent. When the System of a FrameSet is changed to "HPC" or
+c        "HPR", set the Epoch and the observer first, or in the same call to
+c        astSet.
+f        "HPR", set the Epoch and the observer first, or in the same call to
+f        AST_SET.
+*
+*        - "HPR": Helioprojective-Radial coordinates, which give the same
+*        directions as "HPC" in polar form. The longitude is the position
+*        angle around the centre of the Sun, measured from solar north through
+*        east. The latitude is the angular distance from the centre of the
+*        Sun, less 90 degrees, as in FITS. So the centre of the Sun is at a
+*        latitude of -90 degrees. This system should be qualified in the same
+*        way as "HPC".
+*
 *        - "ICRS": The Internation Celestial Reference System, realised
 *        through the Hipparcos catalogue. Whilst not an equatorial system
 *        by definition, the ICRS is very close to the FK5 (J2000) system
@@ -14029,8 +14354,19 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        - "SUPERGALACTIC": De Vaucouleurs Supergalactic coordinates.
 *
 *        - "UNKNOWN": Any other general spherical coordinate system. No
-*        Mapping can be created between a pair of SkyFrames if either of the
-*        SkyFrames has System set to "Unknown".
+*        Mapping can be created between a SkyFrame with System set to
+*        "Unknown" and a SkyFrame with any other System value. Two SkyFrames
+*        which both have System set to "Unknown" are taken to use the same
+*        system, and so are related by a unit Mapping, unless the Symbol
+*        attributes of both longitude axes have been set to FITS codes of
+*        the form "xxLN" or "xLON" in which the letters before "LN" or "LON"
+*        differ, as happens when FITS headers with different unknown CTYPE
+*        codes are read. No Mapping can be created between two such
+*        SkyFrames, unless both have a non-zero AlignOffset value and a
+*        SkyRefIs value other than "Ignored", in which case they are aligned
+*        in offset coordinates. The Symbol "UNLN", which is used in FITS
+*        headers written for an unknown system with no code of its own, is
+*        not taken to be a code.
 *
 *        Currently, the default System value is "ICRS". However, this
 *        default may change in future as new astrometric standards
@@ -14039,6 +14375,26 @@ astMAKE_TEST(Frame,AlignSystem,( this->alignsystem != AST__BADSYSTEM ))
 *        this is what you intend (and can tolerate any associated slight
 *        change in future). If you intend to use the ICRS system
 *        indefinitely, then you should specify it explicitly.
+*     BodyFrame
+*        The BodyFrame class supports the following System values, which
+*        differ in the meridian from which longitudes on the surface of a
+*        body are measured (the default is "FIXED"). None of the systems of a
+*        SkyFrame can be used:
+*
+*        - "FIXED" or "CARRINGTON": The meridian rotates with the body, so
+*        that a feature on the surface keeps nearly the same longitude. The
+*        value is returned as "FIXED", whichever name is used to set it.
+*        On the Sun, these are Carrington longitudes. On any other body, they
+*        are measured from its prime meridian.
+*
+*        - "STONYHURST": The meridian is the one that faces the Earth. This
+*        can only be used for the Sun. An error is reported if the
+*        coordinates of any other body have to be converted. This
+*        system should be qualified with an Epoch value, and with the
+*        position of the observer (see attribute ObsX). The latter
+*        gives the time taken by light to travel from the Sun, during which
+*        the Sun rotates. Its effect is about 0.08 degrees for each
+*        astronomical unit.
 *     SpecFrame
 *        The SpecFrame class supports the following System values and
 *        associated spectral coordinate systems (the default is "WAVE" -
@@ -14294,6 +14650,164 @@ astMAKE_TEST(Frame,ObsAlt,(this->obsalt!=AST__BAD))
 /*
 *att++
 *  Name:
+*     ObsX
+
+*  Purpose:
+*     The X coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     The ObsX, ObsY and ObsZ attributes together give the position of an
+*     observer who need not be on the Earth, such as a spacecraft. They are the
+*     components of the vector from the centre of the Sun to the observer, in
+*     metres, at the time given by the Epoch attribute. The X axis points to
+*     right ascension zero and declination zero in the ICRS, the Y axis to
+*     right ascension 6 hours and declination zero, and the Z axis to
+*     declination 90 degrees.
+*
+*     The position is used only if all three attributes have been set. It is
+*     then used in place of any position on the Earth given by the ObsLon,
+*     ObsLat and ObsAlt attributes. The default for each attribute is zero.
+*
+c     Set all three in a single call to
+c     astSet,
+f     Set all three in a single call to
+f     AST_SET,
+*     especially if they are being changed in the current Frame of a FrameSet,
+*     so that no use is made of a mixture of an old and a new position. They do
+*     not depend on the Epoch, so they should be changed if it is.
+*
+*     This is the form in which positions are given by most software for
+*     spacecraft. For instance, the SPICE toolkit gives it as the position of
+*     the spacecraft relative to the Sun in the "J2000" frame, with no
+*     correction for light time, but in kilometres.
+*
+*     Most classes make no use of these attributes. In particular, a SpecFrame
+*     and a TimeFrame only use a position on the Earth.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+*     SkyFrame
+*        The position of the observer defines the helioprojective coordinate
+*        systems "HPC" and "HPR" (see the System attribute). It has no effect
+*        on other celestial coordinate systems, and "AZEL" only uses a position
+*        on the Earth. The observer is taken from the first of the following
+*        that applies:
+*
+*        - If ObsX, ObsY and ObsZ have all been set, the position is given by
+*        those three attributes.
+*        - If both ObsLon and ObsLat have been set, the observer is at the
+*        position on the Earth given by ObsLon, ObsLat and ObsAlt.
+*        - Otherwise, the observer is at the centre of the Earth.
+*
+c        If a SkyFrame is used as a template by astFindFrame, a position
+f        If a SkyFrame is used as a template by AST_FINDFRAME, a position
+*        that it does not have is taken from the target Frame, as for any other
+*        attribute. The exception is a template with a System value of "HPC" or
+*        "HPR" that has an observer on the Earth, given by ObsLon and ObsLat.
+*        Any ObsX, ObsY and ObsZ values in the target are then ignored, so that
+*        the observer is the one in the template.
+*
+*        Conversion between a helioprojective system and another celestial
+*        coordinate system depends on the direction of the observer from the
+*        Sun, but not on the distance.
+*     BodyFrame
+*        Conversion between the "FIXED" and "STONYHURST" systems of a
+*        BodyFrame depends on the distance of the observer, but not on the
+*        direction. The position of the observer is found in the way described
+*        above, and is used in the same way for a "STONYHURST" template as for
+*        a template with a System value of "HPC".
+*
+*        Conversion between a BodyFrame and any other SkyFrame depends on both
+*        the distance and the direction of the observer. If neither Frame gives
+*        a position for the observer, the observer is at the centre of the
+*        Earth. If only one does, its position is used for both. If both do,
+*        that of the SkyFrame gives the point on the Sun that is seen in a
+*        given direction, and that of the BodyFrame is used only as described
+*        above.
+
+*att--
+*/
+/* The position of an observer in space (metres). Clear a value by setting it
+   to AST__BAD, returning zero as the default value. Any finite value is
+   acceptable. */
+astMAKE_CLEAR(Frame,ObsX,obsx,AST__BAD)
+astMAKE_GET(Frame,ObsX,double,0.0,((this->obsx!=AST__BAD)?this->obsx:0.0))
+astMAKE_SET(Frame,ObsX,double,obsx,CheckObsXYZ( this, "ObsX", value, this->obsx, status ))
+astMAKE_TEST(Frame,ObsX,(this->obsx!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
+*     ObsY
+
+*  Purpose:
+*     The Y coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute is one of three that give the position of an observer
+*     relative to the centre of the Sun, in metres. See attribute ObsX, which
+*     describes how they are used.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+
+*att--
+*/
+astMAKE_CLEAR(Frame,ObsY,obsy,AST__BAD)
+astMAKE_GET(Frame,ObsY,double,0.0,((this->obsy!=AST__BAD)?this->obsy:0.0))
+astMAKE_SET(Frame,ObsY,double,obsy,CheckObsXYZ( this, "ObsY", value, this->obsy, status ))
+astMAKE_TEST(Frame,ObsY,(this->obsy!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
+*     ObsZ
+
+*  Purpose:
+*     The Z coordinate of an observer anywhere in the solar system.
+
+*  Type:
+*     Public attribute.
+
+*  Synopsis:
+*     Floating point.
+
+*  Description:
+*     This attribute is one of three that give the position of an observer
+*     relative to the centre of the Sun, in metres. See attribute ObsX, which
+*     describes how they are used.
+
+*  Applicability:
+*     Frame
+*        All Frames have this attribute.
+
+*att--
+*/
+astMAKE_CLEAR(Frame,ObsZ,obsz,AST__BAD)
+astMAKE_GET(Frame,ObsZ,double,0.0,((this->obsz!=AST__BAD)?this->obsz:0.0))
+astMAKE_SET(Frame,ObsZ,double,obsz,CheckObsXYZ( this, "ObsZ", value, this->obsz, status ))
+astMAKE_TEST(Frame,ObsZ,(this->obsz!=AST__BAD))
+
+
+/*
+*att++
+*  Name:
 *     ObsLon
 
 *  Purpose:
@@ -14312,6 +14826,9 @@ astMAKE_TEST(Frame,ObsAlt,(this->obsalt!=AST__BAD))
 *     attribute, but specialised subclasses of Frame may use it. For instance,
 *     the SpecFrame, SkyFrame and TimeFrame classes use it. The default value
 *     is zero.
+*
+*     The observer rotates with the Earth. For an observer who does not, such
+*     as a spacecraft, see attribute ObsX.
 *
 *     The value is stored internally in radians, but is converted to and
 *     from a degrees string for access. Some example input formats are:
@@ -14910,6 +15427,23 @@ static void Dump( AstObject *this_object, AstChannel *channel, int *status ) {
    dval = set ? GetObsAlt( this, status ) : astGetObsAlt( this );
    astWriteDouble( channel, "ObsAlt", set, 0, dval, "Observers geodetic altitude (metres)" );
 
+/* ObsX, ObsY, ObsZ. */
+/* ----------------- */
+/* These are written only if set, so that they do not appear in the dumps of
+   the many Frames that make no use of them. */
+   if( TestObsX( this, status ) ) {
+      astWriteDouble( channel, "ObsX", 1, 1, GetObsX( this, status ),
+                      "Sun to observer, ICRS X axis (metres)" );
+   }
+   if( TestObsY( this, status ) ) {
+      astWriteDouble( channel, "ObsY", 1, 1, GetObsY( this, status ),
+                      "Sun to observer, ICRS Y axis (metres)" );
+   }
+   if( TestObsZ( this, status ) ) {
+      astWriteDouble( channel, "ObsZ", 1, 1, GetObsZ( this, status ),
+                      "Sun to observer, ICRS Z axis (metres)" );
+   }
+
 /* Dtai*/
 /* ---- */
    set = TestDtai( this, status );
@@ -15220,6 +15754,9 @@ AstFrame *astInitFrame_( void *mem, size_t size, int init,
          new->obsalt = AST__BAD;
          new->obslat = AST__BAD;
          new->obslon = AST__BAD;
+         new->obsx = AST__BAD;
+         new->obsy = AST__BAD;
+         new->obsz = AST__BAD;
          new->dtai = AST__BAD;
          new->dut1 = AST__BAD;
          new->flags = 0;
@@ -15596,6 +16133,27 @@ AstFrame *astLoadFrame_( void *mem, size_t size,
 /* ------- */
          new->obsalt = astReadDouble( channel, "obsalt", AST__BAD );
          if ( TestObsAlt( new, status ) ) SetObsAlt( new, new->obsalt, status );
+
+/* ObsX, ObsY, ObsZ. */
+/* ----------------- */
+         new->obsx = astReadDouble( channel, "obsx", AST__BAD );
+         if( !astISFINITE( new->obsx ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsX attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsx );
+         }
+         new->obsy = astReadDouble( channel, "obsy", AST__BAD );
+         if( !astISFINITE( new->obsy ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsY attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsy );
+         }
+         new->obsz = astReadDouble( channel, "obsz", AST__BAD );
+         if( !astISFINITE( new->obsz ) ) {
+            astError( AST__BADIN, "astRead(%s): Corrupt Frame contains an "
+                      "invalid ObsZ attribute value (%.*g).", status,
+                      astGetClass( channel ), AST__DBL_DIG, new->obsz );
+         }
 
 /* Dtai. */
 /* ---- */

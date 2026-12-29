@@ -1,0 +1,1 @@
+When a FITS header has a spectral axis as well as helioprojective axes (HPLN/HPLT or HRLN/HRLT), the RefRA and RefDec attributes of the SpecFrame are now set from the reference point of the image. They used to be left unset, so conversions between rest frames were done for a source at a right ascension and declination of zero.

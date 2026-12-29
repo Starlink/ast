@@ -9,6 +9,7 @@
  * Usage:
  *   check_transform_oracle <root> <oracle_file> [<overrides>]
  *                          [--corpus-root DIR] [--corpus SUBDIR:SUFFIX]...
+ *                          [--conversions FILE]
  *   check_transform_oracle --selftest
  *
  * A --corpus argument names a directory below the corpus root ("" for the
@@ -17,6 +18,9 @@
  * corpus root defaults to <root>; --corpus-root names another tree, so a
  * build that mirrors the fixtures can scan the source tree and not pick up
  * stale copies that an earlier checkout left in the mirror.
+ *
+ * The --conversions argument names the list of conversions that an oracle of
+ * FITS headers converted to other coordinate systems was generated from.
  */
 #include "ast.h"
 #include "transform_oracle.h"
@@ -786,20 +790,57 @@ static void path_stem( const char *relpath, char *stem, size_t n ) {
     snprintf( stem, n, "%.*s", (int) len, relpath );
 }
 
+/* Does the path of the fixture of the named section end in ext? */
 static int has_ext( const char *relpath, const char *ext ) {
-    const char *dot = strrchr( relpath, '.' );
-    return dot && strcmp( dot, ext ) == 0;
+    size_t len = (size_t) oracle_path_length( relpath );
+    size_t n = strlen( ext );
+    return len >= n && strncmp( relpath + len - n, ext, n ) == 0;
 }
 
-/* Scan the corpus named by spec ("SUBDIR:SUFFIX") below root, loading each
-   fixture that lacks a section for either direction from that same tree,
-   and report every direction that the fixture defines but secs does not
-   cover.  gen_transform_oracle writes a section for each direction that a
-   fixture defines, so a missing one means that the oracle predates the
-   fixture, or predates a change that gave it that direction.  A fixture
-   that loads as something other than a Mapping, or has no transform in
-   either direction, is rightly absent.  Adds the number of fixtures scanned
-   to *nscanned and returns the number of directions reported. */
+/* Does a section hold a conversion to another coordinate system? */
+static int is_conversion( const char *relpath ) {
+    return relpath[oracle_path_length( relpath )] != 0;
+}
+
+/* Report every direction of the transform of the named section that the
+   fixture defines but secs does not cover, loading the fixture from root only
+   if a section is missing.  gen_transform_oracle writes a section for each
+   direction that a fixture defines, so a missing one means that the oracle
+   predates the fixture, or predates a change that gave it that direction.
+   Returns the number of directions reported. */
+static int check_covered( const char *root, const Section *secs, int nsec,
+                          const char *name ) {
+    int nfail = 0;
+    int covered[2] = { 0, 0 };          /* inverse, forward */
+    for ( int j = 0; j < nsec; j++ )
+        if ( strcmp( secs[j].relpath, name ) == 0 )
+            covered[secs[j].forward ? 1 : 0] = 1;
+    if ( covered[0] && covered[1] ) return 0;
+    astBegin;
+    AstMapping *map = oracle_load_mapping( root, name, NULL, NULL );
+    if ( map ) {
+        int defined[2];
+        defined[0] = astGetI( map, "TranInverse" );
+        defined[1] = astGetI( map, "TranForward" );
+        for ( int dir = 1; dir >= 0; dir-- ) {
+            if ( defined[dir] && !covered[dir] ) {
+                fprintf( stderr, "NOSECTION %s dir=%s (fixture has this "
+                                 "transform but no section)\n", name,
+                         dir ? "forward" : "inverse" );
+                nfail++;
+            }
+        }
+        map = astAnnul( map );
+    }
+    astEnd;
+    return nfail;
+}
+
+/* Scan the corpus named by spec ("SUBDIR:SUFFIX") below root, and report every
+   transform of a fixture there that secs does not cover.  A fixture that loads
+   as something other than a Mapping, or has no transform in either direction,
+   is rightly absent.  Adds the number of fixtures scanned to *nscanned and
+   returns the number of directions reported. */
 static int check_coverage( const char *root, const Section *secs, int nsec,
                            const char *spec, int *nscanned ) {
     const char *colon = strchr( spec, ':' );
@@ -816,32 +857,45 @@ static int check_coverage( const char *root, const Section *secs, int nsec,
     int n = 0;
     char **files = oracle_scan_tree( root, subdir, colon + 1, &n );
     int nfail = 0;
-    for ( int i = 0; i < n; i++ ) {
-        int covered[2] = { 0, 0 };      /* inverse, forward */
-        for ( int j = 0; j < nsec; j++ )
-            if ( strcmp( secs[j].relpath, files[i] ) == 0 )
-                covered[secs[j].forward ? 1 : 0] = 1;
-        if ( covered[0] && covered[1] ) continue;
-        astBegin;
-        AstMapping *map = oracle_load_mapping( root, files[i], NULL, NULL );
-        if ( map ) {
-            int defined[2];
-            defined[0] = astGetI( map, "TranInverse" );
-            defined[1] = astGetI( map, "TranForward" );
-            for ( int dir = 1; dir >= 0; dir-- ) {
-                if ( defined[dir] && !covered[dir] ) {
-                    fprintf( stderr, "NOSECTION %s dir=%s (fixture has this "
-                                     "transform but no section)\n", files[i],
-                             dir ? "forward" : "inverse" );
-                    nfail++;
-                }
-            }
-            map = astAnnul( map );
-        }
-        astEnd;
-    }
+    for ( int i = 0; i < n; i++ )
+        nfail += check_covered( root, secs, nsec, files[i] );
     *nscanned += n;
     oracle_free_strings( files, n );
+    return nfail;
+}
+
+/* Check a list of conversions (see oracle_read_conversions) against the oracle:
+   each must have its sections, and each section must be in the list.  Adds the
+   number of conversions to *nscanned and returns the number of faults. */
+static int check_conversions( const char *root, const Section *secs, int nsec,
+                              const char *path, int *nscanned ) {
+    int n = 0, nfail = 0;
+    char **names = oracle_read_conversions( path, &n );
+    if ( !names ) return 1;
+    for ( int i = 0; i < n; i++ ) {
+        int found = 0;
+        for ( int j = 0; j < nsec && !found; j++ )
+            found = !strcmp( secs[j].relpath, names[i] );
+        int missing = check_covered( root, secs, nsec, names[i] );
+        if ( !found && !missing ) {
+            fprintf( stderr, "NOSECTION %s (there is no such conversion)\n",
+                     names[i] );
+            missing = 1;
+        }
+        nfail += missing;
+    }
+    for ( int j = 0; j < nsec; j++ ) {
+        int found = 0;
+        for ( int i = 0; i < n && !found; i++ )
+            found = !strcmp( secs[j].relpath, names[i] );
+        if ( !found ) {
+            fprintf( stderr, "NOTLISTED %s (section is not in %s)\n",
+                     secs[j].relpath, path );
+            nfail++;
+        }
+    }
+    *nscanned += n;
+    oracle_free_strings( names, n );
     return nfail;
 }
 
@@ -887,7 +941,8 @@ int main( int argc, char *argv[] ) {
     if ( argc < 3 ) {
         fprintf( stderr,
             "Usage: check_transform_oracle <root> <oracle_file> [<overrides>] "
-            "[--corpus-root DIR] [--corpus SUBDIR:SUFFIX]...\n" );
+            "[--corpus-root DIR] [--corpus SUBDIR:SUFFIX]... "
+            "[--conversions FILE]\n" );
         return 2;
     }
     const char *root   = argv[1];
@@ -895,6 +950,7 @@ int main( int argc, char *argv[] ) {
     enum { MAXCORPUS = 16 };
     const char *corpus[MAXCORPUS];
     const char *corpus_root = root;
+    const char *conversions = NULL;
     int ncorpus = 0, have_overrides = 0;
     for ( int i = 3; i < argc; i++ ) {
         if ( strcmp( argv[i], "--corpus-root" ) == 0 ) {
@@ -904,6 +960,13 @@ int main( int argc, char *argv[] ) {
                 return 2;
             }
             corpus_root = argv[++i];
+        } else if ( strcmp( argv[i], "--conversions" ) == 0 ) {
+            if ( i + 1 >= argc ) {
+                fprintf( stderr, "check_transform_oracle: --conversions needs "
+                                 "a file\n" );
+                return 2;
+            }
+            conversions = argv[++i];
         } else if ( strcmp( argv[i], "--corpus" ) == 0 ) {
             if ( i + 1 >= argc || ncorpus == MAXCORPUS ) {
                 fprintf( stderr, "check_transform_oracle: --corpus needs "
@@ -1070,9 +1133,12 @@ int main( int argc, char *argv[] ) {
 
         /* A .map with no .simp partner is checked only against its recorded
            outputs, so those must give a value at enough inputs to pin
-           something; the same rules apply as to a pair. */
-        if ( is_fwd && has_ext( s->relpath, ".map" ) &&
-             !has_simp_partner( secs, nsec, s->relpath ) ) {
+           something; the same rules apply as to a pair.  So must those of a
+           conversion, since a pixel that is off the disc of the Sun has no
+           position on it. */
+        if ( is_fwd && ( is_conversion( s->relpath ) ||
+                         ( has_ext( s->relpath, ".map" ) &&
+                           !has_simp_partner( secs, nsec, s->relpath ) ) ) ) {
             int nvalued = valued_inputs( s );
             int waived = values_off( s->relpath );
             if ( nvalued < MIN_CHECKED_INPUTS && !waived ) {
@@ -1115,6 +1181,9 @@ int main( int argc, char *argv[] ) {
     /* Coverage: every fixture in each named corpus that has a transform
        must have a section, or the oracle has gone stale. */
     int nscanned = 0, nosection = 0;
+    if ( conversions )
+        nosection += check_conversions( corpus_root, secs, nsec, conversions,
+                                        &nscanned );
     for ( int c = 0; c < ncorpus; c++ )
         nosection += check_coverage( corpus_root, secs, nsec, corpus[c],
                                      &nscanned );
@@ -1123,7 +1192,7 @@ int main( int argc, char *argv[] ) {
 
     printf( "check_transform_oracle: %d sections checked, %d mismatch(es)\n",
             checked, total_fail );
-    if ( ncorpus )
+    if ( ncorpus || conversions )
         printf( "check_transform_oracle: %d fixture(s) scanned, %d with a "
                 "transform but no section\n", nscanned, nosection );
     return ( total_fail == 0 && astOK ) ? 0 : 1;

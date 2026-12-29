@@ -105,7 +105,8 @@ static int file_exists( const char *root, const char *relpath ) {
 static void head_bounds( const char *root, const char *relpath,
                          int naxis, double *lo, double *hi ) {
     char path[1024];
-    snprintf( path, sizeof path, "%s/%s", root, relpath );
+    snprintf( path, sizeof path, "%s/%.*s", root,
+              oracle_path_length( relpath ), relpath );
     AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
     FILE *fp = fopen( path, "r" );
     if ( fp ) {
@@ -173,10 +174,15 @@ static int path_kind( const char *relpath ) {
 #define NATIVE_MIN_ABS 1e-3
 #define NATIVE_MAX_ABS 1e3
 
-/* A declared sampling domain for a simplify fixture: one [lo, hi] range for
-   every input axis (naxis == 1) or one per input axis. */
+/* Does this name a conversion to another coordinate system? */
+static int is_conversion( const char *relpath ) {
+    return relpath[oracle_path_length( relpath )] != 0;
+}
+
+/* A declared sampling domain for a simplify fixture or a conversion: one
+   [lo, hi] range for every input axis (naxis == 1) or one per input axis. */
 typedef struct {
-    char relpath[1024];         /* the .map, relative to root */
+    char relpath[1024];         /* the .map or conversion, relative to root */
     int naxis;
     double *lo, *hi;
     int used;                   /* matched a scanned fixture */
@@ -208,10 +214,11 @@ static const struct {
      <relpath> <range>                   one range for every input axis
      <relpath> <range1> ... <rangeN>     one range per input axis
 
-   where <relpath> names a simplify .map fixture and each <range> is either
-   two numbers, <lo> <hi>, or the name of one of named_ranges.  The fixture
-   and its .simp partner are then sampled uniformly over the ranges instead
-   of over the default logarithmic spread.  An axis whose <lo> equals its
+   where <relpath> names a simplify .map fixture, or a conversion as described
+   in transform_oracle.h, and each <range> is either two numbers, <lo> <hi>, or
+   the name of one of named_ranges.  The fixture and any .simp partner are then
+   sampled uniformly over the ranges instead of over the default logarithmic
+   spread or the whole image.  An axis whose <lo> equals its
    <hi> is held at that value.  The file must exist, since without it every
    declared domain would silently revert to the default; a malformed line, a
    duplicate, or an entry that names no fixture stops the program. */
@@ -277,10 +284,12 @@ static Domain *load_domains( const char *root, int *ndom ) {
             if ( !( v[i] <= v[i+1] ) )
                 domain_fail( path, lineno, "<lo> is above <hi>" );
         size_t rl = strlen( rel );
-        if ( strncmp( rel, "simplify/", 9 ) || rl < 4 ||
-             strcmp( rel + rl - 4, ".map" ) )
+        if ( !is_conversion( rel ) &&
+             ( strncmp( rel, "simplify/", 9 ) || rl < 4 ||
+               strcmp( rel + rl - 4, ".map" ) ) )
             domain_fail( path, lineno,
-                         "a domain can only be declared for a simplify/*.map" );
+                         "a domain can only be declared for a simplify/*.map "
+                         "or a conversion" );
         for ( int d = 0; d < n; d++ )
             if ( !strcmp( doms[d].relpath, rel ) )
                 domain_fail( path, lineno, "fixture already has a domain" );
@@ -509,7 +518,8 @@ int main( int argc, char *argv[] ) {
     int *status = &status_value;
     if ( argc < 5 ) {
         fprintf( stderr, "Usage: gen_transform_oracle <root> <simplify_out> "
-                         "<headers_out> <framesets_out>\n" );
+                         "<headers_out> <framesets_out> "
+                         "[<conversions_out>]\n" );
         return 1;
     }
     const char *root          = argv[1];
@@ -558,20 +568,6 @@ int main( int argc, char *argv[] ) {
     oracle_free_strings( maps, nmap );
     fclose( fs );
 
-    /* A domain that names no fixture has outlived it, or names it wrongly. */
-    int stale = 0;
-    for ( int d = 0; d < ndom; d++ ) {
-        if ( !doms[d].used ) {
-            fprintf( stderr, "gen_transform_oracle: a domain is declared for "
-                     "%s, which is not a fixture\n", doms[d].relpath );
-            stale++;
-        }
-        free( doms[d].lo );
-        free( doms[d].hi );
-    }
-    free( doms );
-    if ( stale ) return 1;
-
     /* FITS-header corpus. */
     FILE *fh = fopen( headers_out, "w" );
     if ( !fh ) { fprintf( stderr, "cannot write %s\n", headers_out ); return 1; }
@@ -596,6 +592,46 @@ int main( int argc, char *argv[] ) {
     }
     oracle_free_strings( asts, nast );
     fclose( ff );
+
+    /* FITS headers converted to other coordinate systems, as listed. */
+    if ( argc > 5 ) {
+        char list[1024];
+        int nconv = 0;
+        snprintf( list, sizeof list, "%s/oracle/conversions.txt", root );
+        char **convs = oracle_read_conversions( list, &nconv );
+        FILE *fc = convs ? fopen( argv[5], "w" ) : NULL;
+        if ( !fc ) { fprintf( stderr, "cannot write %s\n", argv[5] ); return 1; }
+        fputs( hdr, fc );
+        for ( int i = 0; i < nconv; i++ ) {
+            Domain *dom = find_domain( doms, ndom, convs[i] );
+            if ( dom ) dom->used = 1;
+            int n = emit_fixture( fc, root, convs[i], dom );
+            if ( !n ) {
+                fprintf( stderr, "gen_transform_oracle: no conversion for %s\n",
+                         convs[i] );
+                return 1;
+            }
+            nwritten += n;
+        }
+        oracle_free_strings( convs, nconv );
+        fclose( fc );
+    }
+
+    /* A domain that names no fixture has outlived it, or names it wrongly.
+       Those of conversions are only used if the conversions are written. */
+    int stale = 0;
+    for ( int d = 0; d < ndom; d++ ) {
+        if ( !doms[d].used &&
+             ( argc > 5 || !is_conversion( doms[d].relpath ) ) ) {
+            fprintf( stderr, "gen_transform_oracle: a domain is declared for "
+                     "%s, which is not a fixture\n", doms[d].relpath );
+            stale++;
+        }
+        free( doms[d].lo );
+        free( doms[d].hi );
+    }
+    free( doms );
+    if ( stale ) return 1;
 
     printf( "gen_transform_oracle: wrote %d sections\n", nwritten );
     return astOK ? 0 : 1;

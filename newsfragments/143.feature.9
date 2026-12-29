@@ -1,0 +1,1 @@
+astSlaAdd has four new conversions. HSURF and SURFH convert between an ICRS direction and the planetocentric longitude and latitude of the point seen there on the surface of the Sun, a planet or another spheroidal body, and GRACEN and CENGRA convert between planetographic and planetocentric latitude.

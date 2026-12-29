@@ -369,10 +369,19 @@ f     - AST_SHOWMESH: Display a mesh of points on the surface of a Region
 *     10-DEC-2026 (TIMJ):
 *        OverlapX: initialise the inside flag, which is not set after an
 *        error. Declare astMapRegionId_ locally (-Wmissing-prototypes).
+*     24-DEC-2026 (TIMJ):
+*        Over-ride astSetFrameFlags so that the flags of a Region reach its
+*        encapsulated Frame. A FrameSet restoring its integrity can then be
+*        recognised by that Frame.
+*     24-DEC-2026 (TIMJ):
+*        astOverlap: return zero if one Region is on the surface of a body and
+*        the other is on the sky.
 *     28-DEC-2026 (TIMJ):
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     28-DEC-2026 (TIMJ):
+*        Override the ObsX, ObsY and ObsZ accessor methods.
 *class--
 
 *  Implementation Notes:
@@ -942,6 +951,7 @@ static int Test##attribute( AstFrame *this_frame, int axis, int *status ) { \
 #include "cmpmap.h"              /* Compound Mappings */
 #include "frame.h"               /* Parent Frame class */
 #include "skyframe.h"            /* Celestial coordinate frames */
+#include "bodyframe.h"           /* Positions on the surface of a body */
 #include "frameset.h"            /* Interconnected coordinate systems */
 #include "region.h"              /* Interface definition for this class */
 #include "circle.h"              /* Circular regions */
@@ -977,6 +987,7 @@ static int class_check;
 /* Pointers to parent class methods which are extended by this class. */
 static size_t (* parent_getobjsize)( AstObject *, int * );
 static int (* parent_getusedefs)( AstObject *, int * );
+static void (* parent_setframeflags)( AstFrame *, int, int * );
 
 #if defined(THREAD_SAFE)
 static int (* parent_managelock)( AstObject *, int, int, AstObject **, int * );
@@ -1118,6 +1129,7 @@ static void ReportPoints( AstMapping *, int, AstPointSet *, AstPointSet *, int *
 static void ResetCache( AstRegion *, int * );
 static void Resolve( AstFrame *, const double [], const double [], const double [], double [], double *, double *, int * );
 static void SetAxis( AstFrame *, int, AstAxis *, int * );
+static void SetFrameFlags( AstFrame *, int, int * );
 static void SetRegFS( AstRegion *, AstFrame *, int * );
 static void ShowMesh( AstRegion *, int, const char *, int * );
 static void ValidateAxisSelection( AstFrame *, int, const int *, const char *, int * );
@@ -1220,6 +1232,21 @@ static double GetObsAlt( AstFrame *, int * );
 static int TestObsAlt( AstFrame *, int * );
 static void ClearObsAlt( AstFrame *, int * );
 static void SetObsAlt( AstFrame *, double, int * );
+
+static double GetObsX( AstFrame *, int * );
+static int TestObsX( AstFrame *, int * );
+static void ClearObsX( AstFrame *, int * );
+static void SetObsX( AstFrame *, double, int * );
+
+static double GetObsY( AstFrame *, int * );
+static int TestObsY( AstFrame *, int * );
+static void ClearObsY( AstFrame *, int * );
+static void SetObsY( AstFrame *, double, int * );
+
+static double GetObsZ( AstFrame *, int * );
+static int TestObsZ( AstFrame *, int * );
+static void ClearObsZ( AstFrame *, int * );
+static void SetObsZ( AstFrame *, double, int * );
 
 static double GetObsLat( AstFrame *, int * );
 static int TestObsLat( AstFrame *, int * );
@@ -4957,10 +4984,28 @@ void astInitRegionVtab_(  AstRegionVtab *vtab, const char *name, int *status ) {
    frame->TestEpoch = TestEpoch;
    frame->ClearEpoch = ClearEpoch;
 
+   astSaveParent( parent_setframeflags, frame->SetFrameFlags );
+   frame->SetFrameFlags = SetFrameFlags;
+
    frame->ClearObsAlt = ClearObsAlt;
    frame->TestObsAlt = TestObsAlt;
    frame->GetObsAlt = GetObsAlt;
    frame->SetObsAlt = SetObsAlt;
+
+   frame->ClearObsX = ClearObsX;
+   frame->TestObsX = TestObsX;
+   frame->GetObsX = GetObsX;
+   frame->SetObsX = SetObsX;
+
+   frame->ClearObsY = ClearObsY;
+   frame->TestObsY = TestObsY;
+   frame->GetObsY = GetObsY;
+   frame->SetObsY = SetObsY;
+
+   frame->ClearObsZ = ClearObsZ;
+   frame->TestObsZ = TestObsZ;
+   frame->GetObsZ = GetObsZ;
+   frame->SetObsZ = SetObsZ;
 
    frame->ClearObsLat = ClearObsLat;
    frame->TestObsLat = TestObsLat;
@@ -11037,6 +11082,57 @@ static void SetAxis( AstFrame *this_frame, int axis, AstAxis *newaxis, int *stat
    fr = astAnnul( fr );
 }
 
+static void SetFrameFlags( AstFrame *this_frame, int value, int *status ) {
+/*
+*  Name:
+*     SetFrameFlags
+
+*  Purpose:
+*     Set flags that control current Frame behaviour.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "region.h"
+*     void SetFrameFlags( AstFrame *this, int value, int *status )
+
+*  Class Membership:
+*     Region member function (over-rides the astSetFrameFlags method
+*     inherited from the Frame class).
+
+*  Description:
+*     This function sets values for the bit mask of flags that control
+*     how the Region behaves. It ensures that the encapsulated Frame uses
+*     the same bit mask as the Region, since it is the encapsulated Frame
+*     which is used to find Mappings to and from the Region.
+
+*  Parameters:
+*     this
+*        Pointer to the Region.
+*     value
+*        The new value to use.
+*     status
+*        Pointer to the inherited status variable.
+*/
+
+/* Local Variables: */
+   AstFrame *fr;                 /* Pointer to the encapsulated Frame */
+   AstRegion *this;              /* Pointer to the Region structure */
+
+/* Check the global error status. */
+   if ( !astOK ) return;
+
+/* Invoke the parent method to set the FrameFlags for the Region, then set
+   the same value for the encapsulated Frame. */
+   (*parent_setframeflags)( this_frame, value, status );
+
+   this = (AstRegion *) this_frame;
+   fr = astGetFrame( this->frameset, AST__CURRENT );
+   astSetFrameFlags( fr, value );
+   fr = astAnnul( fr );
+}
+
 static void SetRegFS( AstRegion *this, AstFrame *frm, int *status ) {
 /*
 *+
@@ -13227,6 +13323,21 @@ MAKE_SET(ObsAlt,double,D)
 MAKE_TEST(ObsAlt)
 MAKE_CLEAR(ObsAlt)
 
+MAKE_GET(ObsX,double)
+MAKE_SET(ObsX,double,D)
+MAKE_TEST(ObsX)
+MAKE_CLEAR(ObsX)
+
+MAKE_GET(ObsY,double)
+MAKE_SET(ObsY,double,D)
+MAKE_TEST(ObsY)
+MAKE_CLEAR(ObsY)
+
+MAKE_GET(ObsZ,double)
+MAKE_SET(ObsZ,double,D)
+MAKE_TEST(ObsZ)
+MAKE_CLEAR(ObsZ)
+
 /* Clear, Get, Set and Test axis-dependent Frame attributes. */
 MAKE_CLEAR_AXIS(Direction)
 MAKE_CLEAR_AXIS(Format)
@@ -14154,6 +14265,13 @@ AstRegion *astMapRegion_( AstRegion *this, AstMapping *map, AstFrame *frame, int
 }
 int astOverlap_( AstRegion *this, AstRegion *that, int *status ){
    if ( !astOK ) return 0;
+
+/* A Region on the surface of a body has no position on the sky for the parts
+   that cannot be seen, and one on the sky has no position on the body for the
+   parts that are off its disc. The boundary of one may then have no points at
+   all in the coordinates of the other, so they cannot be compared. */
+   if( astBodyVersusSky( this, that ) == AST__UNLIKE ) return 0;
+
    return (**astMEMBER(this,Region,Overlap))( this, that, status );
 }
 int astOverlapX_( AstRegion *that, AstRegion *this, int *status ){

@@ -747,6 +747,24 @@ int main( void ) {
       astEnd;
    }
 
+   /* The same for a name that is longer than any condition. */
+   {
+      char word[ 301 ];
+      astBegin;
+      AstFitsChan *fc = astFitsChan( NULL, NULL, " " );
+      memset( word, 'x', sizeof( word ) - 1 );
+      word[ sizeof( word ) - 1 ] = 0;
+      astSetC( fc, "Warnings", word );
+      if( astOK || astStatus != AST__ATTIN ) {
+         printf( "FAIL: long-warning-condition: expected AST__ATTIN got %d\n",
+                 astStatus );
+         fails++;
+      }
+      astClearStatus;
+      fc = astAnnul( fc );
+      astEnd;
+   }
+
    /* --- -TAB error tests requiring a tabsource callback --- */
 
    /* Helpers: minimal -TAB header cards for a 1D spectral axis. */

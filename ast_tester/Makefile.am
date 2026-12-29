@@ -39,7 +39,9 @@ endif
 
 # star_compat/ C headers + Fortran INCLUDE files needed to build the tests
 # from a dist tarball (the .c stubs ship via libstar_compat_la_SOURCES).
+# solar_reference.h is included by testsolar.c and testbodyframe.c.
 noinst_HEADERS = \
+    solar_reference.h \
     star_compat/CNF_PAR \
     star_compat/ERR_PAR \
     star_compat/NUM_DEC \
@@ -142,6 +144,7 @@ C_TESTS = \
     testmaskboundary_c \
     testresimp \
     testskyframe_c \
+    testsolar \
     testspecflux_c \
     testspecframe_c \
     testsplinemap_c \
@@ -381,6 +384,10 @@ testskyframe_c_SOURCES = testskyframe.c
 testskyframe_c_CFLAGS  = $(AM_CFLAGS)
 testskyframe_c_LDADD   = $(CTEST_LDADD)
 
+testsolar_SOURCES = testsolar.c
+testsolar_CFLAGS  = $(AM_CFLAGS)
+testsolar_LDADD   = $(CTEST_LDADD)
+
 testspecflux_c_SOURCES = testspecflux.c
 testspecflux_c_CFLAGS  = $(AM_CFLAGS)
 testspecflux_c_LDADD   = $(CTEST_LDADD)
@@ -591,6 +598,9 @@ EXTRA_DIST = testhuge.sh test_keymap_mapsz.sh dist-fixtures.sh \
 # header and awk sources.
 EXTRA_DIST += wcsdiff.py test_wcsdiff.py
 
+# The same for the comparison of the solar conversions with sunpy.
+EXTRA_DIST += sunpydiff.py test_sunpydiff.py
+
 # The CMake suite runs tests this one does not, and it is meant to.  Automake
 # ships a source only if some target names it, so those extra tests' sources
 # would never reach the tarball, and the CMake build CI runs against an
@@ -665,13 +675,14 @@ dist-hook:
 	done
 
 # A shipped oracle must not name a fixture that was not shipped.  Its sections
-# are keyed by fixture path, so this is a text check.  A check rather than a
+# are keyed by fixture path, which "@" and a coordinate system may follow, so
+# this is a text check.  A check rather than a
 # filter on purpose: silently dropping sections would reduce coverage with
 # nothing to say so, while failing here forces the manifest and the oracle to be
 # reconciled.
 	@cd "$(distdir)/fixtures" && \
 	for orc in `find . -name '*.oracle' -type f`; do \
-	    for fx in `sed -n 's/^\[\([^ ]*\).*/\1/p' "$$orc" | sort -u`; do \
+	    for fx in `sed -n 's/^\[\([^ @]*\).*/\1/p' "$$orc" | sort -u`; do \
 	        test -e "$$fx" || { \
 	            echo "make dist: $$orc names undistributed fixture: $$fx" >&2; \
 	            exit 1; }; \
@@ -768,6 +779,19 @@ check_PROGRAMS += testgridgap
 TESTS += testgridgap
 testgridgap_SOURCES = testgridgap.c
 testgridgap_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
+    $(top_builddir)/libast.la \
+    $(top_builddir)/libast_grf_log.la \
+    $(top_builddir)/libast_grf3d.la \
+    $(top_builddir)/libast_err.la \
+    -lm
+
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+check_PROGRAMS += testbodyframe
+TESTS += testbodyframe
+testbodyframe_SOURCES = testbodyframe.c
+testbodyframe_CFLAGS = $(AM_CFLAGS)
+testbodyframe_LDADD = $(AST_PLUGIN_KEEP) @LIBPAL@ @LIBCMINPACK@ \
     $(top_builddir)/libast.la \
     $(top_builddir)/libast_grf_log.la \
     $(top_builddir)/libast_grf3d.la \

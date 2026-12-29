@@ -32,6 +32,7 @@ static void checkPointListMaskOutside( int *status );
 static void checkBoxTransformAfterBounds( int *status );
 static void checkSinglePointBoxMesh( int *status );
 static void checkBoxPermMapSlices( int *status );
+static void checkBoxBadCorners( int *status );
 static void checkEllipseAxisRules( int *status );
 static void checkIntervalCentreFrame( int *status );
 static void checkNullRegionDefUnc( int *status );
@@ -42,6 +43,8 @@ static void checkIntervalPointListMerge( int *status );
 static void checkDefaultUncAtOrigin( int *status );
 static void checkStcNegated( int *status );
 static void checkStcObsDump( int *status );
+static void checkSkyBounds( int *status );
+static void checkSwappedAxes( int *status );
 static void sink1( const char *line );
 
 int main(void) {
@@ -73,6 +76,7 @@ int main(void) {
    checkBoxTransformAfterBounds( status );
    checkSinglePointBoxMesh( status );
    checkBoxPermMapSlices( status );
+   checkBoxBadCorners( status );
    checkEllipseAxisRules( status );
    checkIntervalCentreFrame( status );
    checkNullRegionDefUnc( status );
@@ -83,6 +87,8 @@ int main(void) {
    checkDefaultUncAtOrigin( status );
    checkStcNegated( status );
    checkStcObsDump( status );
+   checkSkyBounds( status );
+   checkSwappedAxes( status );
    astEnd;
    // astActivememory( "testregions" )
    // astFlushmemory( 1 );
@@ -1848,6 +1854,48 @@ static void checkBoxPermMapSlices( int *status ) {
    }
 }
 
+/* A Box can be simplified if some of its corners have no position in the
+   current Frame. It cannot be replaced by a Polygon, and is left as it is. */
+static void checkBoxBadCorners( int *status ) {
+   AstMathMap *map;
+   AstRegion *box;
+   AstRegion *mapped;
+   AstRegion *simp;
+   const char *fwd[ 2 ] = { "p=qif(x+y>5,x+0.1*y*y,<bad>)", "q=y" };
+   const char *inv[ 2 ] = { "x=p-0.1*q*q", "y=q" };
+   double lbnd[ 2 ] = { 0.0, 0.0 };
+   double ubnd[ 2 ] = { 10.0, 10.0 };
+   double x[ 2 ] = { 6.6, 26.6 };
+   double y[ 2 ] = { 4.0, 4.0 };
+   double xout[ 2 ];
+   double yout[ 2 ];
+
+   if( *status != 0 ) return;
+   astBegin;
+
+/* One corner, at (0,0), is bad. The points that define the Box, which are
+   its centre and the corner at (10,10), are good. */
+   map = astMathMap( 2, 2, 2, fwd, 2, inv, " " );
+   box = (AstRegion *) astBox( astFrame( 2, "Domain=A" ), 1, lbnd, ubnd, NULL,
+                               " " );
+   mapped = astMapRegion( box, map, astFrame( 2, "Domain=B" ) );
+   simp = astSimplify( mapped );
+   if( !astOK ) {
+      stopit( status, "checkBoxBadCorners: error simplifying the Box" );
+   } else if( strcmp( astGetC( simp, "Class" ), "Box" ) ) {
+      printf( "checkBoxBadCorners: got a %s, expected a Box\n",
+              astGetC( simp, "Class" ) );
+      stopit( status, "checkBoxBadCorners: wrong simplified class" );
+   } else {
+      astTran2( simp, 2, x, y, 1, xout, yout );
+      if( xout[ 0 ] == AST__BAD || xout[ 1 ] != AST__BAD ) {
+         stopit( status, "checkBoxBadCorners: wrong positions are inside" );
+      }
+   }
+
+   astEnd;
+}
+
 static void checkIntervalPointListMerge( int *status ) {
    AstFrame *f1, *f2;
    AstPointList *pl;
@@ -3475,5 +3523,450 @@ static void checkStcObsDump( int *status ) {
       stopit( status, "checkStcObsDump: StcObsDataLocation not read back" );
    }
 
+   astEnd;
+}
+
+/* Compare the bounds of a Region on two sky axes with those of positions on
+   its edge. The longitudes in the bounds may differ from those supplied by
+   any number of turns. */
+static int badSkyBounds( AstRegion *reg, int lon, int lat, int n,
+                         const double *lons, const double *lats, double tol ) {
+   const double twopi = 2.0*AST__DPI;
+   double d, lbnd[ 3 ], ubnd[ 3 ], xhi, xlo, yhi, ylo;
+   int bad, i;
+
+   xlo = 0.0;
+   xhi = 0.0;
+   ylo = lats[ 0 ];
+   yhi = lats[ 0 ];
+   for( i = 1; i < n; i++ ) {
+      d = remainder( lons[ i ] - lons[ 0 ], twopi );
+      if( d < xlo ) xlo = d;
+      if( d > xhi ) xhi = d;
+      if( lats[ i ] < ylo ) ylo = lats[ i ];
+      if( lats[ i ] > yhi ) yhi = lats[ i ];
+   }
+
+   astGetRegionBounds( reg, lbnd, ubnd );
+   if( !astOK ) return 0;
+   lon--;
+   lat--;
+   d = remainder( lbnd[ lon ] - lons[ 0 ] - xlo, twopi );
+   bad = !( fabs( lbnd[ lat ] - ylo ) <= tol &&
+            fabs( ubnd[ lat ] - yhi ) <= tol &&
+            fabs( d )*cos( ylo ) <= tol &&
+            fabs( ubnd[ lon ] - lbnd[ lon ] - xhi + xlo )*cos( ylo ) <= tol );
+   if( bad ) {
+      printf( "latitude %.8g to %.8g, not %.8g to %.8g; longitude %.8g to "
+              "%.8g, not %.8g to %.8g\n", lbnd[ lat ], ubnd[ lat ], ylo, yhi,
+              lbnd[ lon ], ubnd[ lon ], lons[ 0 ] + xlo, lons[ 0 ] + xhi );
+   }
+   return bad;
+}
+
+/* The bounds of a Region that has been mapped on to the sky, north and south
+   of the equator and at longitudes all round the sky. */
+static void checkSkyBounds( int *status ) {
+#define NEDGE 500
+   static const char *const cards[ 8 ] = {
+      "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CRPIX1  = 500.5",
+      "CRPIX2  = 500.5", "CDELT1  = -0.0003", "CDELT2  = 0.0003",
+      "RADESYS = 'ICRS'", "EQUINOX = 2000.0" };
+   static const int perm[ 3 ] = { 2, 3, 1 };
+   static const double flip[ 2 ] = { -1.0, 1.0 };
+   static double x[ NEDGE ], y[ NEDGE ], xout[ NEDGE ], yout[ NEDGE ];
+   const double d2r = AST__DPI/180.0;
+   AstFitsChan *fc;
+   AstFrame *cube;
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstRegion *reg;
+   AstSkyFrame *sky;
+   char card[ 81 ];
+   double angle, centre[ 3 ], dec, lbnd[ 3 ], radius, ubnd[ 3 ];
+   int i, idec, ira;
+
+   if( *status != 0 ) return;
+   astBegin;
+
+   for( idec = 0; idec < 4 && *status == 0; idec++ ) {
+      dec = 24.0*idec - ( idec < 2 ? 72.0 : 0.0 );
+      for( ira = 0; ira < 360 && *status == 0; ira += 10 ) {
+         astBegin;
+
+/* A Circle in the pixels of a TAN image. */
+         fc = astFitsChan( NULL, NULL, " " );
+         for( i = 0; i < 8; i++ ) astPutFits( fc, cards[ i ], 0 );
+         snprintf( card, sizeof( card ), "CRVAL1  = %d.0", ira );
+         astPutFits( fc, card, 0 );
+         snprintf( card, sizeof( card ), "CRVAL2  = %.1f", dec );
+         astPutFits( fc, card, 0 );
+         astClear( fc, "Card" );
+         fs = astRead( fc );
+         centre[ 0 ] = 300.0;
+         centre[ 1 ] = 200.0;
+         centre[ 2 ] = 5.0;
+         radius = 100.0;
+         for( i = 0; i < NEDGE; i++ ) {
+            angle = 2.0*AST__DPI*i/NEDGE;
+            x[ i ] = centre[ 0 ] + radius*cos( angle );
+            y[ i ] = centre[ 1 ] + radius*sin( angle );
+         }
+         astTran2( fs, NEDGE, x, y, 1, xout, yout );
+         sky = astGetFrame( fs, AST__CURRENT );
+         reg = (AstRegion *) astCircle( astFrame( 2, " " ), 1, centre, &radius,
+                                        NULL, " " );
+         reg = astMapRegion( reg, fs, sky );
+         if( badSkyBounds( reg, 1, 2, NEDGE, xout, yout, 1.0E-7 ) ) {
+            printf( "(TAN image at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 1" );
+         }
+
+/* A sphere in the pixels of a cube, the axes of which are declination,
+   wavelength and right ascension. */
+         cube = (AstFrame *) astCmpFrame( sky, astSpecFrame( "System=WAVE" ),
+                                          " " );
+         map = (AstMapping *) astCmpMap( astGetMapping( fs, AST__BASE,
+                                                        AST__CURRENT ),
+                                         astZoomMap( 1, -2.0, " " ), 0, " " );
+         astPermAxes( cube, perm );
+         map = (AstMapping *) astCmpMap( map, astPermMap( 3, NULL, 3, perm,
+                                                          NULL, " " ), 1,
+                                         " " );
+         reg = (AstRegion *) astCircle( astFrame( 3, " " ), 1, centre, &radius,
+                                        NULL, " " );
+         reg = astMapRegion( reg, map, cube );
+         if( badSkyBounds( reg, 3, 1, NEDGE, xout, yout, 1.0E-5 ) ) {
+            printf( "(cube at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 2" );
+         }
+         astGetRegionBounds( reg, lbnd, ubnd );
+         if( astOK && ( fabs( lbnd[ 1 ] + 210.0 ) > 2.0 ||
+                        fabs( ubnd[ 1 ] - 190.0 ) > 2.0 ) ) {
+            printf( "(wavelength %g to %g)\n", lbnd[ 1 ], ubnd[ 1 ] );
+            stopit( status, "checkSkyBounds: Error 3" );
+         }
+
+/* A Circle on the sky, after a Mapping that reverses longitude. */
+         sky = astSkyFrame( " " );
+         centre[ 0 ] = ira*d2r;
+         centre[ 1 ] = dec*d2r;
+         radius = 5.0*d2r;
+         for( i = 0; i < NEDGE; i++ ) {
+            double edge[ 2 ];
+            astOffset2( sky, centre, 2.0*AST__DPI*i/NEDGE, radius, edge );
+            xout[ i ] = -edge[ 0 ];
+            yout[ i ] = edge[ 1 ];
+         }
+         reg = (AstRegion *) astCircle( sky, 1, centre, &radius, NULL, " " );
+         reg = astMapRegion( reg, astMatrixMap( 2, 2, 1, flip, " " ), sky );
+         if( badSkyBounds( reg, 1, 2, NEDGE, xout, yout, 1.0E-4 ) ) {
+            printf( "(longitude reversed, at RA %d, Dec %g)\n", ira, dec );
+            stopit( status, "checkSkyBounds: Error 4" );
+         }
+         astEnd;
+      }
+   }
+   if( !astOK ) stopit( status, "checkSkyBounds: error finding bounds" );
+   astEnd;
+#undef NEDGE
+}
+
+/* Compare the bounds of a Region on the sky with those of the same Region on
+   a SkyFrame that has latitude as its first axis. */
+static int badSwappedBounds( AstRegion *reg, AstRegion *swapped, double tol ) {
+   double lbnd1[ 2 ], lbnd2[ 2 ], ubnd1[ 2 ], ubnd2[ 2 ];
+   int bad;
+
+   astGetRegionBounds( reg, lbnd1, ubnd1 );
+   astGetRegionBounds( swapped, lbnd2, ubnd2 );
+   if( !astOK ) return 0;
+   bad = !( fabs( lbnd2[ 0 ] - lbnd1[ 1 ] ) <= tol &&
+            fabs( ubnd2[ 0 ] - ubnd1[ 1 ] ) <= tol &&
+            fabs( remainder( lbnd2[ 1 ] - lbnd1[ 0 ], 2.0*AST__DPI ) )
+            <= tol &&
+            fabs( ubnd2[ 1 ] - lbnd2[ 1 ] - ubnd1[ 0 ] + lbnd1[ 0 ] )
+            <= tol );
+   if( bad ) {
+      printf( "longitude %.8g to %.8g, latitude %.8g to %.8g; with swapped "
+              "axes %.8g to %.8g, %.8g to %.8g\n", lbnd1[ 0 ], ubnd1[ 0 ],
+              lbnd1[ 1 ], ubnd1[ 1 ], lbnd2[ 1 ], ubnd2[ 1 ], lbnd2[ 0 ],
+              ubnd2[ 0 ] );
+   }
+   return bad;
+}
+
+/* Compare the disc that contains a Region on the sky with that of the same
+   Region on a SkyFrame that has latitude as its first axis. The centre of a
+   disc need not be exact, but the disc must reach as far as the edge of the
+   Region. */
+static int badSwappedDisc( AstRegion *reg, AstRegion *swapped, double tol ) {
+   double centre1[ 2 ], centre2[ 2 ], other[ 2 ], radius1, radius2;
+   int bad;
+
+   astGetRegionDisc( reg, centre1, &radius1 );
+   astGetRegionDisc( swapped, centre2, &radius2 );
+   if( !astOK ) return 0;
+   other[ 0 ] = centre2[ 1 ];
+   other[ 1 ] = centre2[ 0 ];
+   bad = !( astDistance( reg, centre1, other ) <= tol &&
+            fabs( radius1 - radius2 ) <= tol );
+   if( bad ) {
+      printf( "disc at %.8g, %.8g of radius %.8g; with swapped axes %.8g, "
+              "%.8g and %.8g\n", centre1[ 0 ], centre1[ 1 ], radius1,
+              centre2[ 1 ], centre2[ 0 ], radius2 );
+   }
+   return bad;
+}
+
+/* Compare the positions inside a Region on the sky with those inside the same
+   Region on a SkyFrame that has latitude as its first axis. */
+static int badSwappedInside( AstRegion *reg, AstRegion *swapped ) {
+#define NTEST 200
+   double lat[ NTEST ], lon[ NTEST ], x1[ NTEST ], x2[ NTEST ], y1[ NTEST ],
+          y2[ NTEST ];
+   int i;
+
+/* Most positions are within the bounds of the Region, which are small, and
+   the rest are all round the sky. */
+   astGetRegionBounds( reg, x1, y1 );
+   for( i = 0; i < NTEST; i++ ) {
+      if( i < 150 ) {
+         lon[ i ] = x1[ 0 ] + ( y1[ 0 ] - x1[ 0 ] )*fmod( 0.6180339887*i, 1.0 );
+         lat[ i ] = x1[ 1 ] + ( y1[ 1 ] - x1[ 1 ] )*( i + 0.5 )/150.0;
+      } else {
+         lon[ i ] = 0.7*i;
+         lat[ i ] = 1.5*sin( 1.0*i );
+      }
+   }
+   astTran2( reg, NTEST, lon, lat, 1, x1, y1 );
+   astTran2( swapped, NTEST, lat, lon, 1, y2, x2 );
+   if( !astOK ) return 0;
+   for( i = 0; i < NTEST; i++ ) {
+      if( ( x1[ i ] == AST__BAD ) != ( x2[ i ] == AST__BAD ) ) {
+         printf( "longitude %.8g, latitude %.8g is %s, but %s with swapped "
+                 "axes\n", lon[ i ], lat[ i ],
+                 ( x1[ i ] == AST__BAD ) ? "outside" : "inside",
+                 ( x2[ i ] == AST__BAD ) ? "outside" : "inside" );
+         return 1;
+      }
+   }
+   return 0;
+#undef NTEST
+}
+
+/* Copy a Region by writing it out and reading it back. */
+static AstRegion *reload( AstRegion *reg ) {
+   char *text = astToString( reg );
+   AstRegion *result = astFromString( text );
+   text = astFree( text );
+   return result;
+}
+
+/* Compare a Polygon in which one vertex is repeated with the same Polygon on a
+   SkyFrame that has latitude as its first axis, as created and after both have
+   been written out and read back. "poly" is the Polygon on "sky" without the
+   repeated vertex, and "nv" is its number of vertices, which are given by
+   "points". Vertex "first" is repeated as vertex "second", and the vertices
+   that follow are moved up by one. */
+static int badRepeatedVertex( AstRegion *poly, AstSkyFrame *sky,
+                              AstSkyFrame *swapped, int nv,
+                              double points[ 2 ][ 8 ], int first,
+                              int second ) {
+   AstRegion *reg1, *reg2;
+   double points1[ 2 ][ 9 ], points2[ 2 ][ 9 ];
+   int bad, i, iload, j;
+
+   for( i = 0; i <= nv; i++ ) {
+      j = ( i < second ) ? i : ( ( i == second ) ? first : i - 1 );
+      points1[ 0 ][ i ] = points[ 0 ][ j ];
+      points1[ 1 ][ i ] = points[ 1 ][ j ];
+      points2[ 0 ][ i ] = points1[ 1 ][ i ];
+      points2[ 1 ][ i ] = points1[ 0 ][ i ];
+   }
+   reg1 = (AstRegion *) astPolygon( sky, nv + 1, 9, (const double *) points1,
+                                    NULL, " " );
+   reg2 = (AstRegion *) astPolygon( swapped, nv + 1, 9,
+                                    (const double *) points2, NULL, " " );
+
+   bad = 0;
+   for( iload = 0; iload < 2 && !bad && astOK; iload++ ) {
+      if( iload == 1 ) {
+         reg1 = reload( reg1 );
+         reg2 = reload( reg2 );
+      }
+      if( astGetI( reg1, "Negated" ) != astGetI( reg2, "Negated" ) ) {
+         printf( "Negated is %d, but %d with swapped axes\n",
+                 astGetI( reg1, "Negated" ), astGetI( reg2, "Negated" ) );
+         bad = 1;
+      }
+      if( badSwappedBounds( reg1, reg2, 1.0E-12 ) ) bad = 1;
+      if( badSwappedInside( reg1, reg2 ) ) bad = 1;
+      if( badSwappedInside( poly, reg2 ) ) bad = 1;
+      if( bad ) {
+         printf( "(vertex %d repeated as vertex %d%s)\n", first, second,
+                 iload ? ", reloaded" : "" );
+      }
+   }
+   return bad;
+}
+
+/* Regions on a SkyFrame that has latitude as its first axis are the same as
+   those on one that has the usual axes. */
+static void checkSwappedAxes( int *status ) {
+   static const int perm[ 2 ] = { 2, 1 };
+   const double d2r = AST__DPI/180.0;
+   AstRegion *reg1, *reg2, *reg3, *reg4;
+   AstSkyFrame *sky, *swapped;
+   double a, angle[ 2 ], axes[ 2 ], b, centre1[ 2 ], centre2[ 2 ],
+          end1[ 2 ], end2[ 2 ], points1[ 2 ][ 8 ], points2[ 2 ][ 8 ], radius;
+   int i, ilat, ilon, neg, nv, sense;
+
+   if( *status != 0 ) return;
+   astBegin;
+   sky = astSkyFrame( " " );
+   swapped = astSkyFrame( " " );
+   astPermAxes( swapped, perm );
+
+   for( ilat = -60; ilat <= 60; ilat += 30 ) {
+      for( ilon = 0; ilon < 360 && *status == 0; ilon += 40 ) {
+         astBegin;
+         centre1[ 0 ] = ilon*d2r;
+         centre1[ 1 ] = ilat*d2r;
+         centre2[ 0 ] = centre1[ 1 ];
+         centre2[ 1 ] = centre1[ 0 ];
+
+         radius = 0.1;
+         reg1 = (AstRegion *) astCircle( sky, 1, centre1, &radius, NULL, " " );
+         reg2 = (AstRegion *) astCircle( swapped, 1, centre2, &radius, NULL,
+                                         " " );
+         if( badSwappedBounds( reg1, reg2, 2.0E-4 ) ||
+             badSwappedDisc( reg1, reg2, 1.0E-3 ) ||
+             badSwappedInside( reg1, reg2 ) ) {
+            printf( "(Circle at longitude %d, latitude %d)\n", ilon, ilat );
+            stopit( status, "checkSwappedAxes: Error 1" );
+         }
+
+/* An Ellipse given by the lengths of its axes and the angle from the second
+   axis of the SkyFrame to its primary axis. The second element of the array
+   that holds the angle is not used. */
+         axes[ 0 ] = 0.2;
+         axes[ 1 ] = 0.1;
+         angle[ 0 ] = 0.5;
+         angle[ 1 ] = 0.0;
+         reg1 = (AstRegion *) astEllipse( sky, 1, centre1, axes, angle, NULL,
+                                          " " );
+         angle[ 0 ] = AST__DPI/2.0 - angle[ 0 ];
+         reg2 = (AstRegion *) astEllipse( swapped, 1, centre2, axes, angle,
+                                          NULL, " " );
+         if( badSwappedBounds( reg1, reg2, 5.0E-4 ) ||
+             badSwappedDisc( reg1, reg2, 1.0E-3 ) ||
+             badSwappedInside( reg1, reg2 ) ) {
+            printf( "(Ellipse at longitude %d, latitude %d)\n", ilon, ilat );
+            stopit( status, "checkSwappedAxes: Error 2" );
+         }
+         astEllipsePars( reg2, end2, &a, &b, angle, NULL, NULL );
+         if( astOK && ( fabs( a - 0.2 ) > 1.0E-10 ||
+                        fabs( b - 0.1 ) > 1.0E-10 ||
+                        fabs( angle[ 0 ] - AST__DPI/2.0 + 0.5 ) > 1.0E-10 ) ) {
+            printf( "(Ellipse at longitude %d, latitude %d has axes %.12g and "
+                    "%.12g at %.12g)\n", ilon, ilat, a, b, angle[ 0 ] );
+            stopit( status, "checkSwappedAxes: Error 3" );
+         }
+
+/* An Ellipse given by the end of its primary axis and another position. */
+         end1[ 0 ] = centre1[ 0 ] + 0.05;
+         end1[ 1 ] = centre1[ 1 ] + 0.15;
+         axes[ 0 ] = centre1[ 0 ] + 0.1;
+         axes[ 1 ] = centre1[ 1 ];
+         reg1 = (AstRegion *) astEllipse( sky, 0, centre1, end1, axes, NULL,
+                                          " " );
+         end2[ 0 ] = end1[ 1 ];
+         end2[ 1 ] = end1[ 0 ];
+         axes[ 1 ] = axes[ 0 ];
+         axes[ 0 ] = centre1[ 1 ];
+         reg2 = (AstRegion *) astEllipse( swapped, 0, centre2, end2, axes,
+                                          NULL, " " );
+         if( badSwappedBounds( reg1, reg2, 5.0E-4 ) ||
+             badSwappedDisc( reg1, reg2, 1.0E-3 ) ||
+             badSwappedInside( reg1, reg2 ) ) {
+            printf( "(Ellipse with its end at a given position, longitude %d, "
+                    "latitude %d)\n", ilon, ilat );
+            stopit( status, "checkSwappedAxes: Error 4" );
+         }
+
+/* Polygons with several numbers of vertices, given in either order. The area
+   within is small for one order, and is the rest of the sky for the other. */
+         for( nv = 3; nv < 9; nv++ ) {
+            for( sense = -1; sense < 2 && *status == 0; sense += 2 ) {
+               for( i = 0; i < nv; i++ ) {
+                  a = 0.4 + sense*2.0*AST__DPI*i/nv;
+                  points1[ 0 ][ i ] = centre1[ 0 ] + 0.1*cos( a );
+                  points1[ 1 ][ i ] = centre1[ 1 ] + 0.1*sin( a );
+                  points2[ 0 ][ i ] = points1[ 1 ][ i ];
+                  points2[ 1 ][ i ] = points1[ 0 ][ i ];
+               }
+               reg1 = (AstRegion *) astPolygon( sky, nv, 8,
+                                                (const double *) points1,
+                                                NULL, " " );
+               reg2 = (AstRegion *) astPolygon( swapped, nv, 8,
+                                                (const double *) points2,
+                                                NULL, " " );
+               if( astGetI( reg1, "Negated" ) != astGetI( reg2, "Negated" ) ||
+                   badSwappedBounds( reg1, reg2, 1.0E-12 ) ||
+                   badSwappedDisc( reg1, reg2, 1.0E-3 ) ||
+                   badSwappedInside( reg1, reg2 ) ) {
+                  stopit( status, "checkSwappedAxes: Error 5" );
+               }
+
+/* The same after they have been written out and read back. */
+               reg3 = reload( reg1 );
+               neg = astGetI( reg3, "Negated" );
+               reg4 = reload( reg2 );
+               if( neg != astGetI( reg4, "Negated" ) ||
+                   badSwappedBounds( reg3, reg4, 1.0E-12 ) ||
+                   badSwappedInside( reg1, reg4 ) ) {
+                  stopit( status, "checkSwappedAxes: Error 6" );
+               }
+
+/* The same if the axes are swapped after the Polygon has been created, so that
+   its vertices are held in the original order of the axes. */
+               reg4 = astCopy( reg1 );
+               astPermAxes( reg4, perm );
+               reg4 = reload( reg4 );
+               if( neg != astGetI( reg4, "Negated" ) ||
+                   badSwappedInside( reg1, reg4 ) ) {
+                  stopit( status, "checkSwappedAxes: Error 7" );
+               }
+               reg4 = astCopy( reg2 );
+               astPermAxes( reg4, perm );
+               reg4 = reload( reg4 );
+               if( neg != astGetI( reg4, "Negated" ) ||
+                   badSwappedInside( reg4, reg2 ) ) {
+                  stopit( status, "checkSwappedAxes: Error 8" );
+               }
+
+/* The same for a Polygon that is closed by repeating its first vertex, and for
+   one that has a repeated vertex elsewhere. */
+               if( nv < 6 ) {
+                  if( badRepeatedVertex( reg1, sky, swapped, nv, points1, 0,
+                                         nv ) ) {
+                     stopit( status, "checkSwappedAxes: Error 9" );
+                  }
+                  if( badRepeatedVertex( reg1, sky, swapped, nv, points1, 1,
+                                         2 ) ) {
+                     stopit( status, "checkSwappedAxes: Error 10" );
+                  }
+               }
+               if( *status != 0 ) {
+                  printf( "(Polygon of %d vertices in order %d, longitude %d, "
+                          "latitude %d)\n", nv, sense, ilon, ilat );
+               }
+            }
+         }
+         astEnd;
+      }
+   }
+   if( !astOK ) stopit( status, "checkSwappedAxes: error comparing Regions" );
    astEnd;
 }

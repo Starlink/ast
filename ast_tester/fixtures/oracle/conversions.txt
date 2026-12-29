@@ -1,0 +1,40 @@
+# The conversions recorded in conversions.oracle -- pipe-delimited
+# Fields: header | system
+#
+# headers.oracle holds the coordinates that each FITS header describes.  This
+# list is of headers whose pixels are also converted to another celestial
+# coordinate system, which can be a System of a SkyFrame or, for positions on the
+# Sun, Carrington or Stonyhurst.  sunpydiff.py compares the values with sunpy.
+#
+# A pixel that is off the disc of the Sun has no position on it, so the disc of an
+# image that is mostly sky needs an entry in transform_oracle_domains.txt.  The
+# Sun is outside the field of STEREO HI-1.
+wcsconv/inputs/solar-dkist-visp.head | ICRS
+wcsconv/inputs/solar-dkist-visp.head | HPR
+wcsconv/inputs/solar-dkist-visp.head | Carrington
+wcsconv/inputs/solar-dkist-visp.head | Stonyhurst
+wcsconv/inputs/solar-sdo-hmi.head | ICRS
+wcsconv/inputs/solar-sdo-hmi.head | HPR
+wcsconv/inputs/solar-sdo-hmi.head | Carrington
+wcsconv/inputs/solar-sdo-hmi.head | Stonyhurst
+wcsconv/inputs/solar-sdo-hmi-cea.head | ICRS
+wcsconv/inputs/solar-sdo-hmi-cea.head | HPC
+wcsconv/inputs/solar-sdo-hmi-cea.head | Stonyhurst
+wcsconv/inputs/solar-solo-eui.head | ICRS
+wcsconv/inputs/solar-solo-eui.head | HPR
+wcsconv/inputs/solar-solo-eui.head | Carrington
+wcsconv/inputs/solar-solo-eui.head | Stonyhurst
+wcsconv/inputs/solar-stereo-hi1.head | ICRS
+wcsconv/inputs/solar-stereo-hi1.head | HPR
+wcsconv/inputs/solar-punch.head | ICRS
+wcsconv/inputs/solar-punch.head | HPR
+wcsconv/inputs/solar-punch.head | Carrington
+wcsconv/inputs/solar-punch.head | Stonyhurst
+wcsconv/inputs/solar-kcor.head | ICRS
+wcsconv/inputs/solar-kcor.head | HPR
+wcsconv/inputs/solar-kcor.head | Carrington
+wcsconv/inputs/solar-kcor.head | Stonyhurst
+wcsconv/inputs/solar-aditya-suit.head | ICRS
+wcsconv/inputs/solar-aditya-suit.head | HPR
+wcsconv/inputs/solar-aditya-suit.head | Carrington
+wcsconv/inputs/solar-aditya-suit.head | Stonyhurst

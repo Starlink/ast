@@ -1,0 +1,151 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Carrington Heliographic" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "BODY" 	# Coordinate system domain
+#   Epoch = 2024.4887062192374 	# Julian epoch of observation
+#   Lbl1 = "Carrington longitude" 	# Label for axis 1
+#   Lbl2 = "Heliographic latitude" 	# Label for axis 2
+#   System = "FIXED" 	# Coordinate system type
+#   Uni1 = "degrees" 	# Units for axis 1
+#   Uni2 = "degrees" 	# Units for axis 2
+#   Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#   Top2 = 1.5707963267948966 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+    Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+          Title = "Pixel Coordinates" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Pixel axis 1" 	# Label for axis 1
+#         Lbl2 = "Pixel axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 1" 	# Axis Label
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "Pixel axis 2" 	# Axis Label
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin BodyFrame 	# Description of positions on the surface of a body
+          Ident = " " 	# Permanent Object identification string
+       IsA Object 	# AST Object
+          Title = "Carrington Heliographic" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+#         Domain = "BODY" 	# Coordinate system domain
+          Epoch = 2024.4887062192374 	# Julian epoch of observation
+#         Lbl1 = "Carrington longitude" 	# Label for axis 1
+#         Lbl2 = "Heliographic latitude" 	# Label for axis 2
+          System = "FIXED" 	# Coordinate system type
+#         Uni1 = "degrees" 	# Units for axis 1
+#         Uni2 = "degrees" 	# Units for axis 2
+#         Bot2 = -1.5707963267948966 	# Lowest legal axis value
+#         Top2 = 1.5707963267948966 	# Highest legal axis value
+          ObsX = 17068141977.12623 	# Sun to observer, ICRS X axis (metres)
+          ObsY = -138642336093.47238 	# Sun to observer, ICRS Y axis (metres)
+          ObsZ = -60076394691.4478 	# Sun to observer, ICRS Z axis (metres)
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+          Proj = "cylindrical equal area" 	# Description of sky projection
+#         SkyTol = 0.001 	# Smallest significant separation [arc-sec]
+          SRefIs = "Ignored" 	# Not rotated (ref. pos. is ignored)
+          SRef1 = -0.47808675146387558 	# Ref. pos. Lon -27.3924
+          SRef2 = 0.093210180494718534 	# Ref. pos. Lat 5.3405
+          SunRad = 696000000 	# Radius of the Sun [m]
+       IsA SkyFrame 	# Description of celestial coordinate system
+          Body = "Sun" 	# Body whose surface is described
+#         LatTyp = "Centric" 	# Planetocentric latitudes
+#         LonDir = "East" 	# Direction in which longitude increases
+       End BodyFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin WinMap 	# Map one window on to another
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Sft1 = -0.18064157336644296 	# Shift for axis 1
+                Scl1 = 0.00052359876338099406 	# Scale factor for axis 1
+                Sft2 = -0.095294974935340934 	# Shift for axis 2
+                Scl2 = 0.00052359876338099406 	# Scale factor for axis 2
+             End WinMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                InvA = 1 	# First Mapping used in inverse direction
+                MapA = 	# First component Mapping
+                   Begin WcsMap 	# FITS-WCS sky projection
+                      Nin = 2 	# Number of input coordinates
+                      Invert = 1 	# Mapping inverted
+                   IsA Mapping 	# Mapping between coordinate systems
+                      Type = "CEA" 	# Cylindrical equal area projection
+                   End WcsMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      InvA = 1 	# First Mapping used in inverse direction
+                      MapA = 	# First component Mapping
+                         Begin SphMap 	# Cartesian to Spherical mapping
+                            Nin = 3 	# Number of input coordinates
+                            Nout = 2 	# Number of output coordinates
+                            Invert = 1 	# Mapping inverted
+                         IsA Mapping 	# Mapping between coordinate systems
+                            UntRd = 1 	# All input vectors have unit length
+                            PlrLg = 0 	# Polar longitude (rad.s)
+                         End SphMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            Nout = 2 	# Number of output coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            MapA = 	# First component Mapping
+                               Begin MatrixMap 	# Matrix transformation
+                                  Nin = 3 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  M0 = 0.88402259088492996 	# Forward matrix value
+                                  M1 = 0.46008128966358075 	# Forward matrix value
+                                  M2 = -0.082639371407290246 	# Forward matrix value
+                                  M3 = -0.45808411146197991 	# Forward matrix value
+                                  M4 = 0.88787679714107648 	# Forward matrix value
+                                  M5 = 0.04282218962865017 	# Forward matrix value
+                                  M6 = 0.09307526863342451 	# Forward matrix value
+                                  M7 = 0 	# Forward matrix value
+                                  M8 = 0.995659075371091 	# Forward matrix value
+                                  IM0 = 0.88402259088492996 	# Inverse matrix value
+                                  IM1 = -0.45808411146197991 	# Inverse matrix value
+                                  IM2 = 0.09307526863342451 	# Inverse matrix value
+                                  IM3 = 0.46008128966358075 	# Inverse matrix value
+                                  IM4 = 0.88787679714107648 	# Inverse matrix value
+                                  IM5 = 0 	# Inverse matrix value
+                                  IM6 = -0.082639371407290246 	# Inverse matrix value
+                                  IM7 = 0.04282218962865017 	# Inverse matrix value
+                                  IM8 = 0.995659075371091 	# Inverse matrix value
+                                  Form = "Full" 	# Matrix storage form
+                               End MatrixMap
+                            MapB = 	# Second component Mapping
+                               Begin SphMap 	# Cartesian to Spherical mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  UntRd = 1 	# All input vectors have unit length
+                                  PlrLg = -0.47808675146387558 	# Polar longitude (rad.s)
+                               End SphMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+ End FrameSet

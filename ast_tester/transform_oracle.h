@@ -76,16 +76,27 @@ void   oracle_sample_points( int naxis, const double *lo, const double *hi,
 void   oracle_sample_points_log( int naxis, double minabs, double maxabs,
                                  int npoint, double **out );
 
-/* Load the mapping for a fixture.  When the fixture is a FrameSet (.head via
-   FitsChan, or a .ast FrameSet dump), the base and current Frames are
-   returned via out_base/out_cur (each NULL-able; the caller astAnnuls any it
-   requested).  For a bare Mapping they are set to NULL.  The base/current
-   frames let the checker decide which output axes are angular. */
 /* Register the IntraMap transformation functions the simplify fixtures name.
    Both the generator and the checker must call this before reading a fixture,
    or the generator writes sections the checker cannot load. */
 void oracle_register_intramaps( int *status );
 
+/* A section of an oracle is named by the path of its fixture.  One that holds
+   a conversion has "@" and the name of a celestial coordinate system after the
+   path, as in "wcsconv/inputs/solar-kcor.head@ICRS".  Return the number of
+   characters in the path itself. */
+int oracle_path_length( const char *name );
+
+/* Load the mapping for a section.  When the fixture is a FrameSet (.head via
+   FitsChan, or a .ast FrameSet dump), the base and current Frames are
+   returned via out_base/out_cur (each NULL-able; the caller astAnnuls any it
+   requested).  For a bare Mapping they are set to NULL.  The base/current
+   frames let the checker decide which output axes are angular.
+   If the name ends with a coordinate system, the Mapping goes from the base
+   Frame to the longitude and latitude in that system, converted from the
+   current Frame, and any other Frames in the FrameSet are ignored.  It is a
+   System of the BodyFrame class (Carrington or Stonyhurst) or of the SkyFrame
+   class (any other). */
 AstMapping *oracle_load_mapping( const char *root, const char *relpath,
                                  AstFrame **out_base, AstFrame **out_cur );
 
@@ -99,6 +110,13 @@ AstMapping *oracle_load_mapping( const char *root, const char *relpath,
 char **oracle_scan_tree( const char *root, const char *subdir,
                          const char *suffix, int *count );
 void   oracle_free_strings( char **list, int count );
+
+/* Read a list of conversions: a text file with a FITS header and a coordinate
+   system on each line, separated by "|", in which blank lines and lines
+   starting with "#" are ignored.  Returns the names of their sections, in the
+   order of the file, in the form that oracle_scan_tree uses.  Returns NULL if
+   the file cannot be read or has a line of another form. */
+char **oracle_read_conversions( const char *path, int *count );
 
 /* Describe the axes of a FrameSet's current Frame for the oracle's
    "# axes:" metadata line: "# axes: <kind>|<unit> ..." with one entry per

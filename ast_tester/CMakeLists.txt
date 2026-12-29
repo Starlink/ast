@@ -310,13 +310,17 @@ set(_oracle_overrides
 # directories and suffixes gen_transform_oracle uses) and fails on any fixture
 # that has a transform but no section, so an oracle cannot silently go stale
 # when fixtures are added.
-foreach(_orc simplify_fixtures headers framesets)
+foreach(_orc simplify_fixtures headers framesets conversions)
     if(_orc STREQUAL "simplify_fixtures")
         set(_tname "simplify")
         set(_corpus --corpus "simplify:.map" --corpus "simplify:.simp")
     elseif(_orc STREQUAL "headers")
         set(_tname "${_orc}")
         set(_corpus --corpus ":.head")
+    elseif(_orc STREQUAL "conversions")
+        # Built from a list of conversions rather than a scan
+        set(_tname "${_orc}")
+        set(_corpus --conversions "${AST_FIXTURE_SOURCE_ROOT}/oracle/conversions.txt")
     else()
         set(_tname "${_orc}")
         set(_corpus --corpus ":.ast")
@@ -401,6 +405,36 @@ else()
     ast_add_skipped_test(wcsdiff_unit)
 endif()
 
+# --- Cross-validation of the solar conversions against sunpy ---
+# sunpydiff.py finds the coordinates in conversions.oracle again with astropy
+# and sunpy.  Only one of the CI jobs installs sunpy: the test does not depend
+# on the build, since transform_oracle_conversions compares the library with the
+# same values in every job.
+set(_sunpy_python FALSE)
+if(_wcsdiff_python)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "import sunpy.coordinates"
+                    RESULT_VARIABLE _sunpy_rc OUTPUT_QUIET ERROR_QUIET)
+    if(_sunpy_rc EQUAL 0)
+        set(_sunpy_python TRUE)
+    endif()
+endif()
+ast_fixture_status("oracle" "oracle/conversions.oracle" _conversions_ok)
+if(_sunpy_python AND _conversions_ok)
+    add_test(NAME sunpydiff
+             COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/sunpydiff.py"
+                     --root "${AST_FIXTURE_BINARY_ROOT}")
+    add_test(NAME sunpydiff_unit
+             COMMAND "${Python3_EXECUTABLE}" -I -B -m unittest discover
+                     -s "${CMAKE_CURRENT_SOURCE_DIR}" -p test_sunpydiff.py)
+    if(AST_ENABLE_SANITIZERS)
+        set_tests_properties(sunpydiff sunpydiff_unit PROPERTIES
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
+else()
+    ast_add_skipped_test(sunpydiff)
+    ast_add_skipped_test(sunpydiff_unit)
+endif()
+
 # --- FITS-WCS headers written for every arrangement of axes ---
 # testfitsaxes writes nearly two thousand FrameSets as FITS-WCS headers and checks
 # that AST reads the original coordinates back.  When the Python found above
@@ -481,6 +515,7 @@ ast_add_test(testmocboundary)
 ast_add_test(testunitnorm)
 ast_add_test(testmathmap)
 ast_add_test(testobjectkeymap)
+ast_add_test(testsolar)
 
 # --- Tests needing data files ---
 ast_add_test(testsplinemap_c)
@@ -1391,6 +1426,14 @@ ast_add_test(testgridgap
                $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
 )
 
+# testbodyframe draws a grid through the logging GRF module, as testgridgap
+# does.
+ast_add_test(testbodyframe
+    NO_DEFAULT_GRF_LIBS
+    EXTRA_LIBS $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_log-static>
+               $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d-static>
+)
+
 # testgridgeom checks the geometry of the grid astGrid draws against the
 # Mapping, one ctest per row of fixtures/plot/geometry.txt (added below).  It
 # is built here without the argument-less ctest that ast_add_test would add.
@@ -1705,6 +1748,23 @@ if(PLPLOT_FOUND)
     )
     target_include_directories(testplot3d_c SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
     target_link_directories(testplot3d_c PRIVATE ${PLPLOT_LIBRARY_DIRS})
+
+    # gen_manual_figures draws the grids of solar and planetary coordinates in
+    # SUN/210 and SUN/211.  It is built so that the figures can be drawn again,
+    # but is not run as a test.
+    add_executable(gen_manual_figures gen_manual_figures.c plplotutil.c)
+    target_include_directories(gen_manual_figures PRIVATE ${TEST_INCLUDES})
+    target_include_directories(gen_manual_figures SYSTEM PRIVATE ${PLPLOT_INCLUDE_DIRS})
+    target_link_directories(gen_manual_figures PRIVATE ${PLPLOT_LIBRARY_DIRS})
+    target_link_libraries(gen_manual_figures PRIVATE
+        ast
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_err-static>
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf_plplot>
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,ast_grf3d_plplot>
+        ${PLPLOT_LIBRARIES}
+        m)
+    target_compile_definitions(gen_manual_figures PRIVATE HAVE_CONFIG_H)
+    ast_apply_dev_options(gen_manual_figures)
 
     # --- Plotter smoke tests ---
     # Run testplotter using the inline settings in fixtures/plot/cases.txt.

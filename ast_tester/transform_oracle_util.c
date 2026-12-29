@@ -173,12 +173,40 @@ void oracle_register_intramaps( int *status ) {
                   "AST test suite", "starlink-ast", status );
 }
 
+int oracle_path_length( const char *name ) {
+    return (int) strcspn( name, "@" );
+}
+
+/* The FrameSet that converts from the base Frame of fs to the longitude and
+   latitude in another coordinate system, by way of the current Frame of fs.
+   Returns NULL if there is no conversion.  Other Frames are left out because
+   astFindFrame could otherwise use one of them, such as an RA/Dec alternate
+   description, in place of a conversion. */
+static AstFrameSet *convert_frameset( AstFrameSet *fs, const char *system ) {
+    AstFrameSet *pair = astFrameSet( astGetFrame( fs, AST__BASE ), " " );
+    astAddFrame( pair, AST__BASE, astGetMapping( fs, AST__BASE, AST__CURRENT ),
+                 astGetFrame( fs, AST__CURRENT ) );
+
+    /* These two are systems of the Sun, so the Body is set: a template without
+       one would match a map of any body. */
+    int sun = !strcmp( system, "Carrington" ) || !strcmp( system, "Stonyhurst" );
+    AstFrame *wanted = sun
+        ? (AstFrame *) astBodyFrame( "Body=Sun,System=%s", system )
+        : (AstFrame *) astSkyFrame( "System=%s", system );
+
+    /* Let a two-dimensional Frame match the celestial axes of a cube. */
+    astSetI( wanted, "MaxAxes", astGetI( pair, "Naxes" ) );
+    return astFindFrame( pair, wanted, " " );
+}
+
 AstMapping *oracle_load_mapping( const char *root, const char *relpath,
                                  AstFrame **out_base, AstFrame **out_cur ) {
     char path[1024];
-    snprintf( path, sizeof path, "%s/%s", root, relpath );
+    int len = oracle_path_length( relpath );
+    const char *system = relpath[len] ? relpath + len + 1 : NULL;
+    snprintf( path, sizeof path, "%s/%.*s", root, len, relpath );
 
-    const char *dot = strrchr( relpath, '.' );
+    const char *dot = strrchr( path, '.' );
     int is_head = ( dot && strcmp( dot, ".head" ) == 0 );
 
     AstMapping *result = NULL;
@@ -200,8 +228,10 @@ AstMapping *oracle_load_mapping( const char *root, const char *relpath,
             astClear( fc, "Card" );
             AstObject *obj = astRead( fc );
             if ( obj ) {
-                if ( astIsAFrameSet( obj ) ) {
-                    AstFrameSet *fs = (AstFrameSet *) obj;
+                AstFrameSet *fs = astIsAFrameSet( obj ) ? (AstFrameSet *) obj
+                                                        : NULL;
+                if ( fs && system ) fs = convert_frameset( fs, system );
+                if ( fs ) {
                     result = astGetMapping( fs, AST__BASE, AST__CURRENT );
                     if ( out_base ) *out_base = astGetFrame( fs, AST__BASE );
                     if ( out_cur )  *out_cur  = astGetFrame( fs, AST__CURRENT );
@@ -305,6 +335,40 @@ char **oracle_scan_tree( const char *root, const char *subdir,
     char **list = scan_alloc( NULL, sizeof(char *) * cap );
     scan_tree_into( root, subdir, suffix, &list, &n, &cap );
     qsort( list, n, sizeof(char *), scan_cmp );
+    *count = (int) n;
+    return list;
+}
+
+char **oracle_read_conversions( const char *path, int *count ) {
+    size_t cap = 64, n = 0;
+    char line[1024], header[512], system[64], extra[2];
+    *count = 0;
+    FILE *fp = fopen( path, "r" );
+    if ( !fp ) {
+        fprintf( stderr, "oracle_read_conversions: cannot open %s\n", path );
+        return NULL;
+    }
+    char **list = scan_alloc( NULL, sizeof(char *) * cap );
+    while ( fgets( line, (int) sizeof line, fp ) ) {
+        const char *p = line + strspn( line, " \t\r\n" );
+        if ( !*p || *p == '#' ) continue;
+        if ( sscanf( p, "%511[^ |] | %63[^ |\r\n] %1s", header, system,
+                     extra ) != 2 ) {
+            fprintf( stderr, "oracle_read_conversions: bad line in %s: %s",
+                     path, line );
+            oracle_free_strings( list, (int) n );
+            fclose( fp );
+            return NULL;
+        }
+        if ( n == cap ) {
+            cap *= 2;
+            list = scan_alloc( list, sizeof(char *) * cap );
+        }
+        size_t size = strlen( header ) + strlen( system ) + 2;
+        list[n] = scan_alloc( NULL, size );
+        snprintf( list[n++], size, "%s@%s", header, system );
+    }
+    fclose( fp );
     *count = (int) n;
     return list;
 }
