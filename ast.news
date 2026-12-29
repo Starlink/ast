@@ -252,6 +252,9 @@ Performance
   - a SphMap is 4.4 times faster (10) from Cartesian to spherical coordinates,
     and 2.5 times (12) in the other direction.
 
+  The gains on an older EPYC 7702P, which has AVX2 but not AVX-512, are within
+  the same ranges.
+
 - For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet
   describes the camera of the Vera C. Rubin Observatory with a SplineMap, about
   3 times (3 to 3.5) if the header has a SIP distortion, and typically 1.2 to
@@ -259,7 +262,7 @@ Performance
   which half or more of the pixels are outside the map can take up to 1.4 times
   as long as before to transform to world coordinates.
 
-- A MathMap is about 10 per cent slower, or up to 25 per cent for short
+- A MathMap is about 10 to 15 per cent slower, or up to 30 per cent for short
   expressions such as those that describe a logarithmic spectral axis, because
   it now recognises a NaN as a bad value.
 

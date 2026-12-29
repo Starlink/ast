@@ -55,7 +55,8 @@ The same was not found in any other `Transform` function of the classes that wer
 On an EPYC 9555 with GCC 11.5, a diagonal MatrixMap took between 0.64 and 0.92 nanoseconds in most runs, but between 2.4 and 3.7 in 4 runs out of 15.
 The same source took 0.92 in nearly every run of version 9.6.0.
 Branch prediction is the likely cause, but this has not been proved.
-The option has not been tried on that computer, or on any x86-64 processor.
+An EPYC 7702P, with the same compiler, does not show this: it took about 1.3 nanoseconds with both versions.
+The option has not been tried on either computer, or on any other x86-64 processor.
 
 ## Impact
 

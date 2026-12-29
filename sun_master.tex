@@ -23167,9 +23167,10 @@ Reports on the speed of AST and on the comparison with WCSLIB are in the docs di
   \item a MatrixMap with a full matrix is 5 times faster (3);
   \item a SphMap is 4.4 times faster (10) from Cartesian to spherical coordinates, and 2.5 times (12) in the other direction.
   \end{itemize}
+  The gains on an older EPYC 7702P, which has AVX2 but not AVX-512, are within the same ranges.
 \item For complete images the gain is 6 to 9 times (10 to 15) if the FrameSet describes the camera of the Vera C. Rubin Observatory with a SplineMap, about 3 times (3 to 3.5) if the header has a SIP distortion, and typically 1.2 to 1.5 times (1.8 to 2.3) for a plain projection.
   On the M1 Ultra, images in which half or more of the pixels are outside the map can take up to 1.4 times as long as before to transform to world coordinates.
-\item A MathMap is about 10 per cent slower, or up to 25 per cent for short expressions such as those that describe a logarithmic spectral axis, because it now recognises a NaN as a bad value.
+\item A MathMap is about 10 to 15 per cent slower, or up to 30 per cent for short expressions such as those that describe a logarithmic spectral axis, because it now recognises a NaN as a bad value.
 \item Small numbers of points take about the same time as before, except that a SplineMap and the iterative inverse of a PolyMap are faster even for a single point.
   A program with many points to transform should pass them all in one call.
 \item The Mapping that astConvert finds between the pixels of two images with the same projection is now linear, which makes it exact and more than a hundred times faster, if only one of the images has the LONPOLE and LATPOLE keywords (which Astropy writes in every header) or a projection parameter with its default value.
