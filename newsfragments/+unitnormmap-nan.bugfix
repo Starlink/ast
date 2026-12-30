@@ -1,0 +1,1 @@
+The forward transformation of a UnitNormMap now returns NaN for a position that contains NaN. If the other axes were NaN or at the centre, it returned a norm of zero, so a Mapping that contains a UnitNormMap and its inverse, such as a model of radial distortion, changed NaN into the position of the centre.

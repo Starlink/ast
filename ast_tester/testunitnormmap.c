@@ -154,6 +154,45 @@ static void testsimplify( int *status ) {
    }
 }
 
+/* A position with an undefined coordinate has no distance from the centre, so
+   it must not be handled as if it were at the centre. The outcome may be NaN
+   or AST__BAD, but not a usable value, and other points are not affected. */
+static void testundefined( const double *centre, int nin, int *status ) {
+   AstMapping *invmap, *map;
+   double back[3][3], from[3][3], to[4][3];
+   int axis, i, whole;
+
+   map = (AstMapping *)astUnitNormMap( nin, centre, " " );
+   invmap = astCopy( map );
+   astInvert( invmap );
+
+/* Set all axes to NaN, and then each axis in turn with the others at the
+   centre. The points before and after it are at and near the centre. */
+   for( whole = -1; whole < nin; whole++ ) {
+      for( axis = 0; axis < nin; axis++ ) {
+         from[axis][0] = centre[axis];
+         from[axis][1] = ( whole == -1 || whole == axis ) ? NAN : centre[axis];
+         from[axis][2] = centre[axis] + 1.0;
+      }
+      astTranN( map, 3, nin, 3, from[0], 1, nin + 1, 3, to[0] );
+      for( i = 0; i <= nin; i++ ) {
+         if( isfinite( to[i][1] ) && to[i][1] != AST__BAD )
+            stopit( status, "Undefined position has a norm or direction" );
+      }
+      if( to[nin][0] != 0.0 ) stopit( status, "Norm at the centre is not 0" );
+      if( differ( to[nin][2], sqrt( (double)nin ) ) )
+         stopit( status, "Norm of the next point is wrong" );
+
+      astTranN( invmap, 3, nin + 1, 3, to[0], 1, nin, 3, back[0] );
+      for( i = 0; i < nin; i++ ) {
+         if( isfinite( back[i][1] ) && back[i][1] != AST__BAD )
+            stopit( status, "Undefined position becomes a position" );
+         if( differ( back[i][2], from[i][2] ) )
+            stopit( status, "Next point is wrong" );
+      }
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -212,6 +251,8 @@ int main( void ) {
    }
 
    if( *status == 0 ) testsimplify( status );
+   for( nin = 1; nin <= 3 && *status == 0; nin++ )
+      testundefined( centre, nin, status );
 
    astEnd;
    astFlushMemory( 1 );

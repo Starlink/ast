@@ -122,6 +122,9 @@ f     The UnitNormMap class does not define any new routines beyond those
 *        Use astSaveParent to save the pointers to inherited methods, so that
 *        threads that initialise the class at the same time do not write to
 *        the same variables.
+*     29-DEC-2026 (TIMJ):
+*        The forward transformation no longer handles a NaN position as if
+*        it were at the centre. All outputs are now NaN.
 *class--
 */
 
@@ -1037,7 +1040,10 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
          int point = 0;
          for( point = 0; point < npoint; point++ ){
 
-/* Compute max_relin: the maximum absolute input value relative to centre */
+/* Compute max_relin: the maximum absolute input value relative to centre.
+   It is NaN if any input is NaN. All comparisons with NaN are false, so
+   "max_relin" would otherwise stay at zero if the other inputs are at the
+   centre, and the point would be handled as if it were at the centre. */
             double max_relin = 0;
             int coord_in = 0;
             for( coord_in = 0; coord_in < ncoord_in; coord_in++ ){
@@ -1052,7 +1058,7 @@ static AstPointSet *Transform( AstMapping *this, AstPointSet *in,
                   goto forward_next_point;
                }
                double abs_relin = fabs(in - map->centre[coord_in]);
-               if( abs_relin > max_relin ){
+               if( abs_relin > max_relin || isnan( abs_relin ) ){
                   max_relin = abs_relin;
                }
             }
