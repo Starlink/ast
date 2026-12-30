@@ -532,6 +532,11 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        astRebinSeq<X>: report an error if flux cannot be conserved because
 *        the input pixels cover a different number of dimensions in the
 *        output array. The input values were multiplied by about 5E-309.
+*        Added InterpolateLanczos<X>, and use it for the AST__LANCZOS scheme
+*        in one or two dimensions if the data are floating point and the order
+*        of the kernel is an integer from two to ten. It does the arithmetic
+*        for a block of points at once, in vlanczos.c, and in double
+*        precision for both types.
 *class--
 */
 
@@ -572,6 +577,7 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 #include "permmap.h"             /* Axis permutations */
 #include "winmap.h"              /* Window scalings */
 #include "wcsmap.h"              /* AST__DPI and AST__DPIBY2 constants */
+#include "vlanczos.h"            /* Arithmetic of Lanczos interpolation */
 #include "globals.h"             /* Thread-safe global data access */
 
 /* Error code definitions. */
@@ -857,6 +863,9 @@ static void Gauss( double, const double [], int, double *, int * );
 static void GlobalBounds( MapData *, double *, double *, double [], double [], int * );
 static void Invert( AstMapping *, int * );
 static void Lanczos( double, const double [], int, double *, int * );
+static int LanczosInfo( int, const AstDim *, const AstDim *, int, double, int, AstVlanczos *, int * );
+static AstDim InterpolateLanczosD( const AstVlanczos *, const double *, const double *, AstDim, const AstDim *, const double *const *, int, double, double *, double *, int * );
+static AstDim InterpolateLanczosF( const AstVlanczos *, const float *, const float *, AstDim, const AstDim *, const double *const *, int, float, float *, float *, int * );
 static void MapBox( AstMapping *, const double [], const double [], int, int, double *, double *, double [], double [], int * );
 static void RateFun( AstMapping *, double *, int, int, int, double *, double *, int * );
 static int RebinSection( AstMapping *, const double *, int, const AstDim *, const AstDim *, const void *, const void *, double, DataType, int, const double *, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, AstDim, void *, void *, double *, int64_t *, int * );
@@ -3905,6 +3914,141 @@ MAKE_INTERPOLATE_KERNEL1(UB,unsigned char,0,float,0)
 
 /*
 *  Name:
+*     InterpolateLanczos<X>
+
+*  Purpose:
+*     Resample a 1- or 2-dimensional grid with the Lanczos kernel.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "mapping.h"
+*     AstDim InterpolateLanczos<X>( const AstVlanczos *info, const Xtype *in,
+*                                   const Xtype *in_var, AstDim npoint,
+*                                   const AstDim *offset,
+*                                   const double *const *coords, int flags,
+*                                   Xtype badval, Xtype *out, Xtype *out_var,
+*                                   int *status )
+
+*  Class Membership:
+*     Mapping member function.
+
+*  Description:
+*     This is a set of functions which do as InterpolateKernel1<X> does with
+*     the Lanczos kernel, but in less time, for the cases accepted by
+*     LanczosInfo. The input values are interpolated for a block of points
+*     at once, by the functions in vlanczos.c. The value of a point does not
+*     depend on the others in its block.
+*
+*     The sums are done in double precision for both data types, whereas
+*     InterpolateKernel1F does them in single precision.
+
+*  Parameters:
+*     info
+*        Pointer to a structure filled by LanczosInfo.
+*     in
+*        Pointer to the array of input data values.
+*     in_var
+*        Pointer to the array of input variances, or NULL.
+*     npoint
+*        The number of points at which to interpolate.
+*     offset
+*        Pointer to an array with the offset into the output arrays at which
+*        to store the result for each point.
+*     coords
+*        An array of pointers, one for each dimension of the input, to arrays
+*        that hold the coordinates of the points.
+*     flags
+*        The bitwise OR of the flags given to astResample<X>. Only AST__NOBAD
+*        is used: AST__USEBAD is in "info".
+*     badval
+*        The value that marks missing input and output data.
+*     out
+*        Pointer to the array in which to store the interpolated values.
+*     out_var
+*        Pointer to the array in which to store their variances, or NULL.
+*        Variances are found only if both this and "in_var" are given.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     The number of output values, and variances of good output values, that
+*     could not be found. These are set to "badval" unless AST__NOBAD is set.
+
+*  Notes:
+*     - There is a function for each floating-point data type: replace <X> in
+*     the function name by D (double) or F (float).
+*     - A value of zero is returned if an error has already occurred.
+*/
+/* Define a macro to implement the function for a specific data type. */
+#define MAKE_INTERPOLATE_LANCZOS(X,Xtype) \
+static AstDim InterpolateLanczos##X( const AstVlanczos *info, \
+                                     const Xtype *in, const Xtype *in_var, \
+                                     AstDim npoint, const AstDim *offset, \
+                                     const double *const *coords, int flags, \
+                                     Xtype badval, Xtype *out, \
+                                     Xtype *out_var, int *status ) { \
+\
+/* Local Variables: */ \
+   AstDim point;                 /* Index of first point in block */ \
+   AstDim result;                /* Result value to return */ \
+   const int nobad = ( flags & AST__NOBAD ) != 0; /* Leave bad outputs? */ \
+   const int usevar = in_var && out_var; /* Process variance array? */ \
+   double val[ AST__VLANCZOS_BLOCK ]; /* Interpolated values */ \
+   double var[ AST__VLANCZOS_BLOCK ]; /* Their variances */ \
+   int i;                        /* Index of point within block */ \
+   int n;                        /* Number of points in block */ \
+   int state[ AST__VLANCZOS_BLOCK ]; /* Which of these there are */ \
+\
+/* Initialise. */ \
+   result = 0; \
+\
+/* Check the global error status. */ \
+   if ( !astOK ) return result; \
+\
+/* Interpolate at each block of points. */ \
+   for ( point = 0; point < npoint; point += n ) { \
+      n = ( npoint - point < AST__VLANCZOS_BLOCK ) ? \
+          (int) ( npoint - point ) : AST__VLANCZOS_BLOCK; \
+      astVlanczosSample##X( info, n, coords[ 0 ] + point, \
+                            ( info->ndim == 2 ) ? coords[ 1 ] + point : NULL, \
+                            in, usevar ? in_var : NULL, badval, val, var, \
+                            state ); \
+\
+/* Store the results. A state of one means that there is no value, and two \
+   that there is a value but no variance. */ \
+      for ( i = 0; i < n; i++ ) { \
+         const AstDim off_out = offset[ point + i ]; \
+         if ( state[ i ] != 1 ) { \
+            out[ off_out ] = (Xtype) val[ i ]; \
+         } else if ( !nobad ) { \
+            out[ off_out ] = badval; \
+         } \
+         if ( usevar ) { \
+            if ( state[ i ] == 0 ) { \
+               out_var[ off_out ] = (Xtype) var[ i ]; \
+            } else if ( !nobad ) { \
+               out_var[ off_out ] = badval; \
+            } \
+         } \
+         if ( state[ i ] != 0 ) result++; \
+      } \
+   } \
+\
+/* Return the result. */ \
+   return result; \
+}
+
+/* Expand the macro above to generate a function for each data type. */
+MAKE_INTERPOLATE_LANCZOS(D,double)
+MAKE_INTERPOLATE_LANCZOS(F,float)
+
+/* Undefine the macro used above. */
+#undef MAKE_INTERPOLATE_LANCZOS
+
+/*
+*  Name:
 *     InterpolateLinear<X>
 
 *  Purpose:
@@ -6621,6 +6765,91 @@ static void Lanczos( double offset, const double params[], int flags,
    } else {
       *value = 0.0;
    }
+}
+
+static int LanczosInfo( int ndim_in, const AstDim *lbnd_in,
+                        const AstDim *ubnd_in, int neighb, double order,
+                        int flags, AstVlanczos *info, int *status ) {
+/*
+*  Name:
+*     LanczosInfo
+
+*  Purpose:
+*     See if InterpolateLanczos<X> can be used, and prepare to do so.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "mapping.h"
+*     int LanczosInfo( int ndim_in, const AstDim *lbnd_in,
+*                      const AstDim *ubnd_in, int neighb, double order,
+*                      int flags, AstVlanczos *info, int *status )
+
+*  Class Membership:
+*     Mapping member function.
+
+*  Description:
+*     InterpolateLanczos<X> needs an input grid of one or two dimensions, a
+*     kernel whose order is an integer that is not too large, and pixel
+*     indices that are exact when they are converted to double precision.
+*     This function tests for these, and if they are met fills the structure
+*     that InterpolateLanczos<X> needs.
+
+*  Parameters:
+*     ndim_in
+*        The number of dimensions in the input grid.
+*     lbnd_in
+*        Pointer to an array with the lower bound of the input grid on each
+*        dimension.
+*     ubnd_in
+*        Pointer to an array with the upper bound of the input grid on each
+*        dimension.
+*     neighb
+*        The number of pixels to use on each side of a point.
+*     order
+*        The order of the kernel.
+*     flags
+*        The bitwise OR of the flags given to astResample<X>.
+*     info
+*        Pointer to the structure to fill.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     One if InterpolateLanczos<X> can be used, and zero otherwise, or if an
+*     error has already occurred.
+*/
+
+/* Local Variables: */
+   const double max_index = 4503599627370496.0; /* 2^52 */
+   int idim;                     /* Loop counter for dimensions */
+
+/* Check the global error status. */
+   if ( !astOK ) return 0;
+
+/* Test the number of dimensions and the kernel. */
+   if ( ndim_in > 2 || neighb < 1 || neighb > order ||
+        order < AST__VLANCZOS_MINORDER || order > AST__VLANCZOS_MAXORDER ||
+        order != floor( order ) ) return 0;
+
+/* Store the shape of the grid, testing the pixel indices. */
+   info->dim[ 1 ] = 1;
+   info->lbnd[ 1 ] = 0.0;
+   for ( idim = 0; idim < ndim_in; idim++ ) {
+      const double lbnd = (double) lbnd_in[ idim ];
+      const double ubnd = (double) ubnd_in[ idim ];
+      if ( !( fabs( lbnd ) < max_index && fabs( ubnd ) < max_index ) ) return 0;
+      info->lbnd[ idim ] = lbnd;
+      info->dim[ idim ] = ubnd_in[ idim ] - lbnd_in[ idim ] + 1;
+   }
+
+/* Store the other values. */
+   info->order = (int) order;
+   info->neighb = neighb;
+   info->ndim = ndim_in;
+   info->usebad = ( flags & AST__USEBAD ) != 0;
+   return 1;
 }
 
 static int LinearApprox( AstMapping *this, const double *lbnd,
@@ -15887,6 +16116,7 @@ static AstDim ResampleSection( AstMapping *this, const double *linear_fit,
    AstDim s;                     /* Temporary variable for strides */
    AstPointSet *pset_in;         /* Input PointSet for transformation */
    AstPointSet *pset_out;        /* Output PointSet for transformation */
+   AstVlanczos lanczos;          /* Values used by InterpolateLanczos<X> */
    const double *grad;           /* Pointer to gradient matrix of linear fit */
    const double *par;            /* Pointer to parameter array */
    const double *zero;           /* Pointer to zero point array of fit */
@@ -16555,6 +16785,34 @@ static AstDim ResampleSection( AstMapping *this, const double *linear_fit,
 /* Pass a pointer to the "params" array. */
                   par = params;
                   break;
+            }
+
+/* The commonest uses of the Lanczos kernel have functions of their own, which
+   take much less time. */
+            if ( interp == AST__LANCZOS &&
+                 ( type == TYPE_D || type == TYPE_F ) &&
+                 LanczosInfo( ndim_in, lbnd_in, ubnd_in, neighb, params[ 1 ],
+                              flags, &lanczos, status ) ) {
+               if ( type == TYPE_D ) {
+                  result = InterpolateLanczosD( &lanczos, (double *) in,
+                                                (double *) in_var, npoint,
+                                                offset,
+                                                (const double *const *) ptr_in,
+                                                flags,
+                                                *( (double *) badval_ptr ),
+                                                (double *) out,
+                                                (double *) out_var, status );
+               } else {
+                  result = InterpolateLanczosF( &lanczos, (float *) in,
+                                                (float *) in_var, npoint,
+                                                offset,
+                                                (const double *const *) ptr_in,
+                                                flags,
+                                                *( (float *) badval_ptr ),
+                                                (float *) out,
+                                                (float *) out_var, status );
+               }
+               break;
             }
 
 /* Define a macro to use a "case" statement to invoke the 1-d kernel

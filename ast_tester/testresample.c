@@ -1178,6 +1178,229 @@ static void test17( int *status ) {
    }
 }
 
+/* ------------------------------------------------------------------ */
+/* Tests 18 and 19: AST__LANCZOS where there are bad values, negative  */
+/*                  variances, and output pixels that are near the     */
+/*                  edges of the input or outside it                   */
+/* ------------------------------------------------------------------ */
+#define NXL 60                    /* Input pixels on the first axis */
+#define NYL 50                    /* Input pixels on the second axis */
+#define NXO 72                    /* Output pixels on the first axis */
+#define NYO 62                    /* Output pixels on the second axis */
+#define LANCZOS_BAD -1000.0       /* The bad value */
+#define LANCZOS_MARK -7.0         /* Marks an output pixel not written to */
+
+/* The input values and variances, which have the same values in both types. */
+static double lz_in[ NXL*NYL ], lz_var[ NXL*NYL ];
+static float lz_inf[ NXL*NYL ], lz_varf[ NXL*NYL ];
+
+static void lanczos_input( void ) {
+   unsigned s = 4321;
+   int i;
+   for( i = 0; i < NXL*NYL; i++ ) {
+      s = s*1664525u + 1013904223u;
+      lz_in[ i ] = ( s >> 14 )/1024.0;
+      lz_var[ i ] = 1.0 + ( s >> 20 )/256.0;
+      if( ( s >> 9 ) % 37 == 0 ) lz_in[ i ] = LANCZOS_BAD;
+      if( ( s >> 7 ) % 211 == 0 ) lz_var[ i ] = LANCZOS_BAD;
+      if( ( s >> 5 ) % 199 == 0 ) lz_var[ i ] = -1.0;
+      lz_inf[ i ] = (float) lz_in[ i ];
+      lz_varf[ i ] = (float) lz_var[ i ];
+   }
+}
+
+/* The Lanczos kernel, for use with AST__UKERN1. */
+static void lanczos_kernel( double offset, const double params[], int flags,
+                            double *value ) {
+   (void) flags;
+   *value = lanczos( offset, params[ 1 ] );
+}
+
+/* Report the first output pixel at which two arrays differ by more than
+   "tol". */
+static int lanczos_same( const char *what, double order, int neighb,
+                         int ndim, int flags, const double *got,
+                         const double *expect, double tol ) {
+   int i;
+   for( i = 0; i < NXO*NYO; i++ ) {
+      if( !( fabs( got[ i ] - expect[ i ] ) <= tol ) ) {
+         char buf[ 200 ];
+         snprintf( buf, sizeof( buf ), "%s: order %g, %d neighbours, %d-d, "
+                   "flags %d, pixel %d: got %.17g, expected %.17g", what,
+                   order, neighb, ndim, flags, i, got[ i ], expect[ i ] );
+         fail( buf );
+         return 0;
+      }
+   }
+   return 1;
+}
+
+static void test18( int *status ) {
+   const struct { double order; int neighb; } cases[] = {
+      { 2, 0 }, { 3, 0 }, { 3, 2 }, { 4, 0 }, { 5, 0 }, { 10, 0 },
+      { 2.5, 0 }, { 11, 0 } };
+   const int allflags[] = { 0, AST__USEBAD, AST__USEBAD | AST__NOBAD,
+                            AST__USEVAR, AST__USEVAR | AST__USEBAD,
+                            AST__USEVAR | AST__USEBAD | AST__NOBAD };
+   static double out[ 4 ][ NXO*NYO ], var[ 4 ][ NXO*NYO ];
+   static float outf[ NXO*NYO ], varf[ NXO*NYO ];
+   const double centre[ 2 ] = { 20.0, 30.0 };
+   size_t ic, iflag;
+   int ndim;
+
+   if( *status != 0 ) return;
+   lanczos_input();
+
+   for( ndim = 1; ndim <= 2; ndim++ ) {
+      const double zoom = 1.003;
+      const int lin[ 2 ] = { 1, 1 };
+      const int uin[ 2 ] = { ndim == 1 ? NXL*NYL : NXL, NYL };
+      const int lout[ 2 ] = { -5, -5 };
+      const int uout[ 2 ] = { ndim == 1 ? NXO*NYO - 6 : NXO - 6, NYO - 6 };
+      AstMapping *map = ( ndim == 1 ) ?
+                        (AstMapping *) astZoomMap( 1, zoom, " " ) :
+                        (AstMapping *) astPcdMap( 2.0E-5, centre, " " );
+      for( ic = 0; ic < sizeof( cases )/sizeof( cases[ 0 ] ); ic++ ) {
+         const double order = cases[ ic ].order;
+         const double params[ 2 ] = { cases[ ic ].neighb, order };
+         const double uparams[ 2 ] = { cases[ ic ].neighb ?
+                                       cases[ ic ].neighb : ceil( order ),
+                                       order };
+         for( iflag = 0; iflag < sizeof( allflags )/sizeof( int ); iflag++ ) {
+            const int flags = allflags[ iflag ];
+            const int usevar = ( flags & AST__USEVAR ) != 0;
+            int nbad[ 4 ] = { 0, 0, 0, 0 };
+            int i, k;
+            for( i = 0; i < NXO*NYO; i++ ) {
+               for( k = 0; k < 4; k++ ) {
+                  out[ k ][ i ] = var[ k ][ i ] = LANCZOS_MARK;
+               }
+               outf[ i ] = varf[ i ] = (float) LANCZOS_MARK;
+            }
+
+/* The scheme itself, and the same kernel supplied by the user. */
+            nbad[ 0 ] = astResampleD( map, ndim, lin, uin, lz_in,
+                               usevar ? lz_var : NULL, AST__LANCZOS, NULL,
+                               params, flags, 0.0, 100, LANCZOS_BAD, ndim,
+                               lout, uout, lout, uout, out[ 0 ],
+                               usevar ? var[ 0 ] : NULL );
+            nbad[ 1 ] = astResampleD( map, ndim, lin, uin, lz_in,
+                               usevar ? lz_var : NULL, AST__UKERN1,
+                               (void (*)( void )) lanczos_kernel, uparams,
+                               flags, 0.0, 100, LANCZOS_BAD, ndim, lout,
+                               uout, lout, uout, out[ 1 ],
+                               usevar ? var[ 1 ] : NULL );
+
+/* Single precision. */
+            nbad[ 2 ] = astResampleF( map, ndim, lin, uin, lz_inf,
+                               usevar ? lz_varf : NULL, AST__LANCZOS, NULL,
+                               params, flags, 0.0, 100, (float) LANCZOS_BAD,
+                               ndim, lout, uout, lout, uout, outf,
+                               usevar ? varf : NULL );
+
+/* A few output pixels at a time. */
+            for( k = 0; k < ( ndim == 1 ? 40 : NYO ); k++ ) {
+               int lo[ 2 ] = { lout[ 0 ], lout[ 1 ] + k };
+               int hi[ 2 ] = { uout[ 0 ], lout[ 1 ] + k };
+               if( ndim == 1 ) {
+                  lo[ 0 ] = lout[ 0 ] + k*( NXO*NYO/40 + 1 );
+                  hi[ 0 ] = lo[ 0 ] + NXO*NYO/40;
+                  if( hi[ 0 ] > uout[ 0 ] ) hi[ 0 ] = uout[ 0 ];
+                  if( lo[ 0 ] > hi[ 0 ] ) break;
+               }
+               nbad[ 3 ] += astResampleD( map, ndim, lin, uin, lz_in,
+                               usevar ? lz_var : NULL, AST__LANCZOS, NULL,
+                               params, flags, 0.0, 100, LANCZOS_BAD, ndim,
+                               lout, uout, lo, hi, out[ 3 ],
+                               usevar ? var[ 3 ] : NULL );
+            }
+            if( !astOK ) {
+               fail( "Test 18: AST error with LANCZOS" );
+               astClearStatus;
+               return;
+            }
+            for( k = 1; k < 4; k++ ) {
+               if( nbad[ k ] != nbad[ 0 ] || nbad[ 0 ] == 0 ) {
+                  char buf[ 128 ];
+                  snprintf( buf, sizeof( buf ), "Test 18: order %g, %d-d, "
+                            "flags %d: %d bad pixels, expected %d", order,
+                            ndim, flags, nbad[ 0 ], nbad[ k ] );
+                  fail( buf );
+                  return;
+               }
+            }
+            if( !lanczos_same( "Test 18: user's kernel", order,
+                               cases[ ic ].neighb, ndim, flags, out[ 0 ],
+                               out[ 1 ], 1.0E-9 ) ||
+                !lanczos_same( "Test 18: variance, user's kernel", order,
+                               cases[ ic ].neighb, ndim, flags, var[ 0 ],
+                               var[ 1 ], 1.0E-9 ) ||
+                !lanczos_same( "Test 18: in parts", order,
+                               cases[ ic ].neighb, ndim, flags, out[ 0 ],
+                               out[ 3 ], 0.0 ) ||
+                !lanczos_same( "Test 18: variance, in parts", order,
+                               cases[ ic ].neighb, ndim, flags, var[ 0 ],
+                               var[ 3 ], 0.0 ) ) return;
+
+/* The sums are done in double precision for the orders that have their own
+   functions. */
+            if( order > 10.0 || order != floor( order ) ) continue;
+            for( i = 0; i < NXO*NYO; i++ ) {
+               out[ 0 ][ i ] = (float) out[ 0 ][ i ];
+               var[ 0 ][ i ] = (float) var[ 0 ][ i ];
+               out[ 2 ][ i ] = outf[ i ];
+               var[ 2 ][ i ] = varf[ i ];
+            }
+            if( !lanczos_same( "Test 18: single precision", order,
+                               cases[ ic ].neighb, ndim, flags, out[ 2 ],
+                               out[ 0 ], 0.0 ) ||
+                !lanczos_same( "Test 18: variance, single precision", order,
+                               cases[ ic ].neighb, ndim, flags, var[ 2 ],
+                               var[ 0 ], 0.0 ) ) return;
+         }
+      }
+   }
+}
+
+/* An output pixel at the centre of an input pixel has its value. */
+static void test19( int *status ) {
+   static double out[ NXL*NYL ];
+   const double shift[ 2 ] = { 2.0, -3.0 };
+   const int lbnd[ 2 ] = { 1, 1 }, ubnd[ 2 ] = { NXL, NYL };
+   AstMapping *map;
+   int order, ix, iy;
+
+   if( *status != 0 ) return;
+   lanczos_input();
+   map = (AstMapping *) astShiftMap( 2, shift, " " );
+   for( order = 2; order <= 10; order++ ) {
+      const double params[ 2 ] = { 0.0, order };
+      (void) astResampleD( map, 2, lbnd, ubnd, lz_in, NULL, AST__LANCZOS, NULL,
+                           params, AST__USEBAD, 0.0, 100, LANCZOS_BAD, 2,
+                           lbnd, ubnd, lbnd, ubnd, out, NULL );
+      if( !astOK ) {
+         fail( "Test 19: AST error with LANCZOS" );
+         astClearStatus;
+         return;
+      }
+      for( iy = 0; iy < NYL; iy++ ) {
+         for( ix = 0; ix < NXL; ix++ ) {
+            const int jx = ix - 2, jy = iy + 3;
+            const double expect = ( jx < 0 || jy >= NYL ) ? LANCZOS_BAD :
+                                  lz_in[ jy*NXL + jx ];
+            if( out[ iy*NXL + ix ] != expect ) {
+               char buf[ 128 ];
+               snprintf( buf, sizeof( buf ), "Test 19: order %d, pixel "
+                         "(%d,%d): got %.17g, expected %.17g", order, ix, iy,
+                         out[ iy*NXL + ix ], expect );
+               fail( buf );
+               return;
+            }
+         }
+      }
+   }
+}
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -1202,6 +1425,8 @@ int main( void ) {
    test15( status );
    test16( status );
    test17( status );
+   test18( status );
+   test19( status );
 
    astEnd;
 

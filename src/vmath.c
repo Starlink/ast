@@ -86,6 +86,8 @@
 *        Add a build of the loops for x86-64 processors with AVX-512.
 *     26-DEC-2026 (TIMJ):
 *        Move the macros and functions that choose a build to vmath_build.h.
+*     29-DEC-2026 (TIMJ):
+*        Move KernelSin and KernelCos to vmath_build.h.
 */
 
 /* Include files. */
@@ -352,50 +354,6 @@ static VMATH_INLINE int Atan2Covers( double y, double x ) {
    double ay = fabs( y );
    double ax = fabs( x );
    return ax < TWO_511 && ay < TWO_511 && Atan2InRange( ay, ax );
-}
-
-static VMATH_INLINE double KernelSin( double x, double y, int use_fma ) {
-/*
-*  Name:
-*     KernelSin
-
-*  Purpose:
-*     Return sin( x + y ) for |x + y| <= pi/4, where "y" is the low part of
-*     the reduced argument.
-*/
-   double z = x*x;
-   double w = z*z;
-   double ra = MA( z, 2.75573137070700676789e-06, -1.98412698298579493134e-04 );
-   double rb = MA( z, 1.58969099521155010221e-10, -2.50507602534068634195e-08 );
-   double r = use_fma ? VMATH_FMA( z, VMATH_FMA( w, rb, ra ),
-                                   8.33333333332248946124e-03 ) :
-              8.33333333332248946124e-03 + z*ra + z*w*rb;
-   double v = z*x;
-   double t = MA( z, MA( -v, r, 0.5*y ), -y );
-   return x - MA( v, 1.66666666666666324348e-01, t );
-}
-
-static VMATH_INLINE double KernelCos( double x, double y, int use_fma ) {
-/*
-*  Name:
-*     KernelCos
-
-*  Purpose:
-*     Return cos( x + y ) for |x + y| <= pi/4, where "y" is the low part of
-*     the reduced argument.
-*/
-   double z = x*x;
-   double w = z*z;
-   double ra = MA( z, MA( z, 2.48015872894767294178e-05,
-                          -1.38888888888741095749e-03 ),
-                   4.16666666666666019037e-02 );
-   double rb = MA( z, MA( z, -1.13596475577881948265e-11,
-                          2.08757232129817482790e-09 ),
-                   -2.75573143513906633035e-07 );
-   double r = MA( z, ra, w*w*rb );
-   double hz = 0.5*z;
-   double u = 1.0 - hz;
-   return u + ( ( ( 1.0 - u ) - hz ) + MA( z, r, -( x*y ) ) );
 }
 
 static VMATH_INLINE void SinCosKernel( double x, double *s, double *c,

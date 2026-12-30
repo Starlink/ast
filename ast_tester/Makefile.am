@@ -110,6 +110,7 @@ C_TESTS = \
     testplotclip \
     testplotcopy \
     testvmath \
+    testvlanczos \
     testvpoly \
     testvspline \
     testsphmap \
@@ -219,15 +220,19 @@ testplotclip_SOURCES   = testplotclip.c
 testplotclip_LDADD     = $(CTEST_LDADD)
 testplotcopy_SOURCES   = testplotcopy.c
 testplotcopy_LDADD     = $(CTEST_LDADD)
-# These three compile src/vmath.c, src/vpoly.c and src/vspline.c for themselves,
-# to reach their private kernels, and so need the options the library's copies
-# have.
+# These four compile src/vmath.c, src/vlanczos.c, src/vpoly.c and src/vspline.c
+# for themselves, to reach their private kernels, and so need the options the
+# library's copies have.
 testvmath_SOURCES = testvmath.c
 testvmath_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 # These go after the user's CFLAGS as well: see Makefile.am in the directory
 # above.
 testvmath-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
 testvmath_LDADD = $(LIBM)
+testvlanczos_SOURCES = testvlanczos.c
+testvlanczos_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
+testvlanczos-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)
+testvlanczos_LDADD = $(LIBM)
 testvpoly_SOURCES = testvpoly.c
 testvpoly_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS)
 testvpoly-%.$(OBJEXT): override CFLAGS += $(VMATH_CFLAGS)

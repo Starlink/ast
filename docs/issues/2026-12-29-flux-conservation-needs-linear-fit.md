@@ -34,8 +34,8 @@ These are the times for 1400 by 1400 pixels and the PcdMap of the reproducer, on
 | `AST__LINEAR` | 0 | 0.012 s | 0.066 s | 0.028 s | 0.088 s |
 | `AST__LINEAR` | 1E-4 | 0.072 s | 0.184 s | 0.089 s | 0.208 s |
 | `AST__LINEAR` | 0.01 | 0.014 s | 0.014 s | 0.029 s | 0.030 s |
-| `AST__LANCZOS`, order 3 | 0 | 0.299 s | 0.353 s | 0.411 s | 0.471 s |
-| `AST__LANCZOS`, order 3 | 1E-4 | 0.364 s | 0.480 s | 0.478 s | 0.598 s |
+| `AST__LANCZOS`, order 3 | 0 | 0.067 s | 0.123 s | 0.415 s | 0.477 s |
+| `AST__LANCZOS`, order 3 | 1E-4 | 0.135 s | 0.249 s | 0.480 s | 0.599 s |
 
 If the Mapping has no useful linear approximation, a `tol` of zero is therefore both faster and more accurate than a small value.
 
@@ -149,7 +149,7 @@ It does not distinguish them from pixels whose positions are defined but not lin
    The corners of the pixels in a section of N by M pixels are a grid of N+1 by M+1 points, so this needs one more transformation of about as many points as before.
    In two dimensions the area is half the cross product of the diagonals of the quadrilateral.
    With any number of axes it is the determinant of the mean differences between opposite faces of the pixel.
-   For the distorted image above this took 0.07 s, compared with 0.39 s to resample the image with a third order Lanczos kernel and a `tol` of zero.
+   For the distorted image above this took 0.07 s.
    `tol` could then be zero, as it can without the flag.
 2. Use the same factors for sections that do have a linear approximation, so that `tol` affects only positions.
    This removes the steps, but it transforms every corner, and so loses most of the speed of the linear approximation.
