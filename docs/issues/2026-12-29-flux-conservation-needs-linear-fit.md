@@ -9,7 +9,9 @@
 The first of the possible fixes below is implemented by the new function `PixelAreas` in `src/mapping.c`.
 Where there is no linear approximation, `astResample` and `astRebinSeq` find the area of each pixel from the transformed positions of its corners.
 If a corner is undefined, or the mean position of the corners is further from the position of the centre than a tenth of the size of the pixel, the area comes from a step of 0.05 pixels around the centre instead.
-`tol` can be zero, and only pixels without a defined position or size are left out.
+`tol` can be zero, which means that no linear approximation is used, and only pixels without a defined position or size are left out.
+Pixels that all have the same position, because the Mapping is constant there, have a size of zero.
+An axis that has no effect anywhere in the grid is ignored, as before.
 `astRebinSeq` also reports an error now if a linear Mapping gives the input pixels no size because the matrix is not square; it multiplied the values by about 5E-309.
 
 The reproducer now gives

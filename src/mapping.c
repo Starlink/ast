@@ -529,6 +529,9 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 *        no linear approximation. astResample<X> reported an error for such
 *        sections, and astRebinSeq<X> ignored the input pixels in them. A
 *        "tol" of zero can now be used when conserving flux.
+*        Added VaryingAxes, and use it in MatrixArea, so that pixels to which
+*        the Mapping gives the same position have no size. MatrixDet ignores
+*        the axes that have no effect on them.
 *        astRebinSeq<X>: report an error if flux cannot be conserved because
 *        the input pixels cover a different number of dimensions in the
 *        output array. The input values were multiplied by about 5E-309.
@@ -551,6 +554,16 @@ f     - AST_TRANN: Transform N-dimensional coordinates
 #define GETATTRIB_BUFF_LEN 50
 #define RATEFUN_MAX_CACHE  5
 #define RATE_ORDER 8
+
+/* Values returned by RebinAdaptively, RebinWithBlocking and RebinSection to
+   say if the values of the input pixels in a region could be scaled to
+   conserve flux. The result for a region is the smallest of the results for
+   its parts. */
+#define FLUX_OK 0                /* At least one pixel has a size, or flux is
+                                    not to be conserved */
+#define FLUX_NOSIZE 1            /* No pixel has a size, but at least one has a
+                                    position */
+#define FLUX_NOPOS 2             /* No pixel has a position */
 
 /* Include files. */
 /* ============== */
@@ -817,7 +830,7 @@ static double FindGradient( AstMapping *, double *, int, int, double, double, do
 static double J1Bessel( double, int * );
 static double LocalMaximum( const MapData *, double, double, double [], int * );
 static double MapFunction( const MapData *, const double [], int *, int * );
-static double MatrixArea( int, int, const double *, int * );
+static double MatrixArea( AstMapping *, int, int, const AstDim *, const AstDim *, int, const double *, int **, int * );
 static double MatrixDet( int, int, const double *, int * );
 static double MaxD( double, double, int * );
 static double NewVertex( const MapData *, int, double, double [], double [], int *, double [], int * );
@@ -843,7 +856,7 @@ static AstDim MinI( AstDim, AstDim, int * );
 static int DoNotSimplify( AstMapping *, int * );
 static int QuadApprox( AstMapping *, const double[2], const double[2], int, int, double *, double *, int * );
 static int RebinAdaptively( AstMapping *, int, const AstDim *, const AstDim *, const void *, const void *, DataType, int, const double *, int, double, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, AstDim, void *, void *, double *, int64_t *, int * );
-static void PixelAreas( AstMapping *, int, int, const AstDim *, const AstDim *, int, const double *const *, double *, int * );
+static void PixelAreas( AstMapping *, int, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, int, const double *const *, double *, int * );
 static int RebinWithBlocking( AstMapping *, const double *, int, const AstDim *, const AstDim *, const void *, const void *, DataType, int, const double *, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, AstDim, void *, void *, double *, int64_t *, int * );
 static AstDim ResampleAdaptively( AstMapping *, int, const AstDim *, const AstDim *, const void *, const void *, DataType, int, void (*)( void ), const double *, int, double, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, void *, void *, int * );
 static AstDim ResampleSection( AstMapping *, const double *, int, const AstDim *, const AstDim *, const void *, const void *, DataType, int, void (*)( void ), const double *, double, int, const void *, int, const AstDim *, const AstDim *, const AstDim *, const AstDim *, void *, void *, int * );
@@ -888,6 +901,7 @@ static void TranGridWithBlocking( AstMapping *, const double *, int, const AstDi
 static void TranN( AstMapping *, AstDim, int, AstDim, const double *, int, int, AstDim, double *, int * );
 static void TranP( AstMapping *, AstDim, int, const double *[], int, int, double *[], int * );
 static void ValidateMapping( AstMapping *, int, AstDim, int, int, const char *, int * );
+static int *VaryingAxes( AstMapping *, int, int, const AstDim *, const AstDim *, int, int * );
 
 
 
@@ -8478,65 +8492,147 @@ static int *MapSplit( AstMapping *this, int nin, const int *in,
    return result;
 }
 
-static double MatrixArea( int nrow, int ncol, const double *matrix, int *status ){
+static double MatrixArea( AstMapping *this, int forward, int ndim_in,
+                          const AstDim *lbnd_grid, const AstDim *ubnd_grid,
+                          int ndim_out, const double *matrix, int **varies,
+                          int *status ){
 /*
 *  Name:
 *     MatrixArea
 
 *  Purpose:
-*     Return the absolute value of the determinant of a matrix.
+*     Return the area on another grid of a pixel with given axis vectors.
 
 *  Type:
 *     Private function.
 
 *  Synopsis:
 *     #include "mapping.h"
-*     double MatrixArea( int nrow, int ncol, const double *matrix,
+*     double MatrixArea( AstMapping *this, int forward, int ndim_in,
+*                        const AstDim *lbnd_grid, const AstDim *ubnd_grid,
+*                        int ndim_out, const double *matrix, int **varies,
 *                        int *status )
 
 *  Class Membership:
 *     Mapping member function.
 
 *  Description:
-*     This function returns the absolute value of the determinant returned
-*     by MatrixDet. It avoids the overheads of MatrixDet for a two-dimensional
-*     matrix that has a non-zero determinant, for which no row or column can
-*     hold only zeros.
+*     This function returns the area (or volume, etc.) that a pixel of one
+*     grid covers on a second grid, given the change of the position on the
+*     second grid for a step of one pixel along each axis of the first. This
+*     is the absolute value of the determinant returned by MatrixDet.
+*
+*     MatrixDet ignores rows and columns that hold only zeros. That is right
+*     for an axis of the first grid that has no effect on the position
+*     anywhere, and for a coordinate on the second grid that is the same for
+*     the whole of the first grid. If the axis has an effect elsewhere, or if
+*     the coordinate has other values elsewhere, then several pixels have the
+*     same position here and the area is zero.
+*
+*     The area is also zero if the determinant is no larger than its rounding
+*     error, as for a Mapping that puts all pixels on one line.
 
 *  Parameters:
-*     nrow
-*        The number of rows in the matrix.
-*     ncol
-*        The number of columns in the matrix.
+*     this
+*        Pointer to the Mapping.
+*     forward
+*        A non-zero value indicates that the Mapping's forward transformation
+*        gives positions in the second grid, while a zero value indicates
+*        that the inverse transformation does so.
+*     ndim_in
+*        The number of dimensions in the grid that holds the pixels.
+*     lbnd_grid
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the first pixel in the whole grid.
+*     ubnd_grid
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the last pixel in the whole grid.
+*     ndim_out
+*        The number of dimensions in the second grid.
 *     matrix
-*        The matrix element values. The first row of "ncol" elements
-*        should be supplied first, followed by the second row, etc. There
-*        should be no AST__BAD values.
+*        The matrix element values. The first row of "ndim_in" elements holds
+*        the changes of the first coordinate on the second grid, and is
+*        followed by the second row, etc. There should be no AST__BAD values.
+*     varies
+*        Address of a pointer to the array returned by VaryingAxes. If the
+*        pointer is NULL and the array is needed, then it is created. The
+*        pointer should be initialised to NULL before the first call for a
+*        grid, and the array should be freed using astFree after the last.
 *     status
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     The absolute value of the determinant, or AST__BAD if the determinant
-*     could not be calculated.
+*     The area, or AST__BAD if it could not be determined because the pixel
+*     covers a different number of dimensions in the two grids.
 */
 
+/* Local Constants: */
+#define TINY 1.0E-10             /* Smallest determinant that is not taken for a
+                                    rounding error, as a fraction of the
+                                    product of the lengths of the rows. */
+
 /* Local Variables: */
-   double result;                /* Returned value */
+   double det;                   /* Determinant */
+   double length2;               /* Square of the length of a row */
+   double limit2;                /* Square of the smallest determinant */
+   int axis_in;                  /* Loop counter for axes of the pixel */
+   int axis_out;                 /* Loop counter for coordinates */
 
-/* Initialise. */
-   result = 0.0;
+/* Check the global error status. */
+   if ( !astOK ) return AST__BAD;
 
-/* Handle the two-dimensional case quickly. */
-   if( nrow == 2 && ncol == 2 ) {
-      result = matrix[ 0 ]*matrix[ 3 ] - matrix[ 1 ]*matrix[ 2 ];
+/* Handle the two-dimensional case quickly. If the determinant is not zero, no
+   row or column can hold only zeros. */
+   if( ndim_in == 2 && ndim_out == 2 ) {
+      det = matrix[ 0 ]*matrix[ 3 ] - matrix[ 1 ]*matrix[ 2 ];
+      limit2 = ( matrix[ 0 ]*matrix[ 0 ] + matrix[ 1 ]*matrix[ 1 ] )*
+               ( matrix[ 2 ]*matrix[ 2 ] + matrix[ 3 ]*matrix[ 3 ] )*
+               TINY*TINY;
+      if( det*det > limit2 ) return fabs( det );
    }
 
-/* Otherwise, or if there may be a row and a column to be ignored, use
-   MatrixDet. */
-   if( result == 0.0 ) result = MatrixDet( nrow, ncol, matrix, status );
+/* Look for an axis that has no effect on the position of this pixel, but has
+   one elsewhere in the grid. */
+   for( axis_in = 0; axis_in < ndim_in; axis_in++ ) {
+      for( axis_out = 0; axis_out < ndim_out; axis_out++ ) {
+         if( matrix[ axis_out*ndim_in + axis_in ] != 0.0 ) break;
+      }
+      if( axis_out == ndim_out ) {
+         if( !*varies ) {
+            *varies = VaryingAxes( this, forward, ndim_in, lbnd_grid,
+                                   ubnd_grid, ndim_out, status );
+         }
+         if( *varies && ( *varies )[ axis_in ] ) return 0.0;
+      }
+   }
 
-/* Return the absolute value. */
-   return ( result == AST__BAD ) ? AST__BAD : fabs( result );
+/* Look for a coordinate that is constant within this pixel, but has other
+   values elsewhere. Find the product of the lengths of the other rows. */
+   limit2 = TINY*TINY;
+   for( axis_out = 0; axis_out < ndim_out; axis_out++ ) {
+      length2 = 0.0;
+      for( axis_in = 0; axis_in < ndim_in; axis_in++ ) {
+         length2 += matrix[ axis_out*ndim_in + axis_in ]*
+                    matrix[ axis_out*ndim_in + axis_in ];
+      }
+      if( length2 != 0.0 ) {
+         limit2 *= length2;
+      } else {
+         if( !*varies ) {
+            *varies = VaryingAxes( this, forward, ndim_in, lbnd_grid,
+                                   ubnd_grid, ndim_out, status );
+         }
+         if( *varies && ( *varies )[ ndim_in + axis_out ] ) return 0.0;
+      }
+   }
+
+/* Return the absolute value of the determinant. */
+   det = MatrixDet( ndim_out, ndim_in, matrix, status );
+   if( det == AST__BAD ) return AST__BAD;
+   return ( det*det > limit2 ) ? fabs( det ) : 0.0;
+
+/* Undefine macros local to this function. */
+#undef TINY
 }
 
 static double MatrixDet( int nrow, int ncol, const double *matrix, int *status ){
@@ -8561,7 +8657,8 @@ static double MatrixDet( int nrow, int ncol, const double *matrix, int *status )
 *     This function returns the determinant of the supplied matrix. Any
 *     rows or columns that hold only zeros or AST_BAD values are first
 *     removed from the matrix. If the resulting matrix is not square, a
-*     value of AST__BAD is returned for the determinant.
+*     value of AST__BAD is returned for the determinant. If no rows or
+*     columns are left, the determinant is zero.
 
 *  Parameters:
 *     nrow
@@ -8657,7 +8754,10 @@ static double MatrixDet( int nrow, int ncol, const double *matrix, int *status )
       }
 
 /* Calculate the determinant of the modified matrix */
-      if( ndim == 1 ) {
+      if( ndim == 0 ) {
+         result = 0.0;
+
+      } else if( ndim == 1 ) {
          result = sqmat[ 0 ];
 
       } else if( ndim == 2 ) {
@@ -9433,6 +9533,7 @@ static double Random( long int *seed, int *status ) {
 }
 
 static void PixelAreas( AstMapping *this, int forward, int ndim_in,
+                        const AstDim *lbnd_grid, const AstDim *ubnd_grid,
                         const AstDim *lbnd, const AstDim *ubnd, int ndim_out,
                         const double *const *centre, double *area,
                         int *status ) {
@@ -9450,6 +9551,7 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
 *  Synopsis:
 *     #include "mapping.h"
 *     void PixelAreas( AstMapping *this, int forward, int ndim_in,
+*                      const AstDim *lbnd_grid, const AstDim *ubnd_grid,
 *                      const AstDim *lbnd, const AstDim *ubnd, int ndim_out,
 *                      const double *const *centre, double *area,
 *                      int *status )
@@ -9485,6 +9587,12 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
 *        that the inverse transformation does so.
 *     ndim_in
 *        The number of dimensions in the grid that holds the pixels.
+*     lbnd_grid
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the first pixel in the whole grid.
+*     ubnd_grid
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the last pixel in the whole grid.
 *     lbnd
 *        Pointer to an array with "ndim_in" elements, giving the coordinates
 *        of the first pixel in the section.
@@ -9502,8 +9610,8 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
 *        the same order. The area is AST__BAD if the centre of the pixel has
 *        no valid position, or if the area cannot be determined because there
 *        are no valid positions close to the centre or because the pixel
-*        covers a different number of dimensions in the two grids (see
-*        MatrixDet).
+*        covers a different number of dimensions in the two grids. It is
+*        zero if several pixels have the same position (see MatrixArea).
 *     status
 *        Pointer to the inherited status variable.
 */
@@ -9544,6 +9652,7 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
    double size_hi;               /* Size of a step upwards */
    double size_lo;               /* Size of a step downwards */
    double value;                 /* Coordinate value */
+   int *varies;                  /* Axes that have an effect, if needed */
    int axis_in;                  /* Index of axis in grid of pixels */
    int axis_out;                 /* Index of axis in second grid */
    int bit;                      /* Flag for the upper face on an axis */
@@ -9563,6 +9672,7 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
    matrix = astMalloc( sizeof( double )*(size_t) ( ndim_in*ndim_out ) );
    redo = NULL;
    nredo = 0;
+   varies = NULL;
 
 /* Find the number of pixels, and the size and strides of the grid of pixel
    corners. This has one more point than there are pixels on each axis. */
@@ -9653,7 +9763,9 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
 
 /* Get the area, or remember to use a small step for this pixel. */
             if( ok ) {
-               area[ point ] = MatrixArea( ndim_out, ndim_in, matrix, status );
+               area[ point ] = MatrixArea( this, forward, ndim_in, lbnd_grid,
+                                           ubnd_grid, ndim_out, matrix,
+                                           &varies, status );
             } else {
                redo[ nredo++ ] = point;
             }
@@ -9737,7 +9849,9 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
                }
             }
             if( ok ) {
-               area[ point ] = MatrixArea( ndim_out, ndim_in, matrix, status );
+               area[ point ] = MatrixArea( this, forward, ndim_in, lbnd_grid,
+                                           ubnd_grid, ndim_out, matrix,
+                                           &varies, status );
             }
          }
       }
@@ -9752,6 +9866,7 @@ static void PixelAreas( AstMapping *this, int forward, int ndim_in,
    pos = astFree( pos );
    matrix = astFree( matrix );
    redo = astFree( redo );
+   varies = astFree( varies );
 
 /* Undefine macros local to this function. */
 #undef STEP
@@ -11073,11 +11188,12 @@ static void Rebin##X( AstMapping *this, double wlim, int ndim_in, \
                         ndim_out, lbnd_out, ubnd_out, \
                         lbnd, ubnd, npix_out, \
                         (void *) out, (void *) out_var, work, \
-                        NULL, status ) && astOK ) { \
+                        NULL, status ) == FLUX_NOSIZE && astOK ) { \
       astError( AST__CNFLX, "astRebin"#X"(%s): Flux conservation was " \
                 "requested but could not be performed because the " \
                 "forward transformation of the supplied Mapping " \
-                "is too non-linear.", status, astGetClass( this ) ); \
+                "gives the input pixels no size in the output array.", \
+                status, astGetClass( this ) ); \
    } \
 \
 /* If required set output pixels bad if they have a total weight less \
@@ -11347,10 +11463,11 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
 *        Pointer to the inherited status variable.
 
 *  Returned Value:
-*     A non-zero value is returned if "flags" included AST__CONSERVEFLUX (i.e.
-*     flux conservation was requested), but the forward transformation of the
-*     supplied Mapping had zero determinant everywhere within the region
-*     being binned (no error is reported if this happens). Zero is returned
+*     FLUX_NOSIZE is returned if "flags" included AST__CONSERVEFLUX (i.e.
+*     flux conservation was requested), but no input pixel within the region
+*     being binned has a size in the output grid (no error is reported if this
+*     happens). FLUX_NOPOS is returned if flux conservation was requested and
+*     none of these pixels has a valid output position. FLUX_OK is returned
 *     otherwise.
 
 */
@@ -11372,8 +11489,8 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
    int need_fit;                 /* Do we need to perform a linear fit? */
    int npoint;                   /* Number of points for obtaining a fit */
    int nvertex;                  /* Number of vertices of output section */
-   int res1;                     /* Flux conservation error in 1st section? */
-   int res2;                     /* Flux conservation error in 2nd section? */
+   int res1;                     /* Result for the first section */
+   int res2;                     /* Result for the second section */
    int result;                   /* Returned value */
    int toobig;                   /* Section too big (must sub-divide)? */
    int toosmall;                 /* Section too small to sub-divide? */
@@ -11432,10 +11549,10 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
    fit, or if the accuracy tolerance is zero, we will not
    sub-divide. This means that the Mapping will be used to transform
    each pixel's coordinates and no linear approximation will be
-   used. The exception is if flux is to be conserved, since a linear
-   approximation also gives the size of all the pixels. */
+   used. The exception is if flux is to be conserved in a small section,
+   since a linear approximation also gives the size of all the pixels. */
    if ( toosmall || ( tol == 0.0 ) ) {
-      need_fit = ( flags & AST__CONSERVEFLUX );
+      need_fit = ( flags & AST__CONSERVEFLUX ) && ( tol != 0.0 );
       divide = 0;
 
 /* Otherwise, if the largest input section dimension exceeds the
@@ -11560,12 +11677,12 @@ static int RebinAdaptively( AstMapping *this, int ndim_in,
                                        lo, hi, npix_out, out, out_var, work,
                                        nused, status );
             } else {
-               res2 = 0;
+               res2 = FLUX_NOPOS;
             }
 
 /* If neither section could be rebinned because of an indeterminant
    mapping, return a result indicating this. */
-            result = ( res1 && res2 );
+            result = ( res1 < res2 ) ? res1 : res2;
          }
 
 /* Free the workspace. */
@@ -11774,10 +11891,12 @@ static int RebinSection( AstMapping *this, const double *linear_fit,
 *        number of input values pasted into the output array. Ignored if NULL.
 
 *  Returned Value:
-*     A non-zero value is returned if flux conservation factors were to be
+*     FLUX_NOSIZE is returned if flux conservation factors were to be
 *     found from the Mapping, but no input pixel has one and at least one of
 *     them has a valid output position. This happens if the Mapping has zero
-*     determinant, for instance. Zero is returned otherwise.
+*     determinant, for instance. FLUX_NOPOS is returned if the factors were to
+*     be found and no input pixel has a valid output position. FLUX_OK is
+*     returned otherwise.
 
 *  Notes:
 *     - This function does not take steps to limit memory usage if the
@@ -11823,9 +11942,7 @@ static int RebinSection( AstMapping *this, const double *linear_fit,
    int i2;                       /* Final offset into "accum" array */
    int idim;                     /* Loop counter for dimensions */
    int neighb;                   /* Number of neighbouring pixels */
-   int nofactor;                 /* Are there points without a factor? */
    int result;                   /* Returned value */
-   int somefactor;               /* Are there points with a factor? */
    void (* kernel)( double, const double [], int, double *, int * ); /* Kernel fn. */
 
 /* Initialise. */
@@ -12181,26 +12298,27 @@ static int RebinSection( AstMapping *this, const double *linear_fit,
    this is zero or cannot be determined. */
             if( flags & AST__CONSERVEFLUX ) {
                infacs = astMalloc( sizeof( double )*(size_t) npoint );
-               PixelAreas( this, 1, ndim_in, lbnd, ubnd, ndim_out,
+               PixelAreas( this, 1, ndim_in, lbnd_in, ubnd_in, lbnd, ubnd,
+                           ndim_out,
                            (const double *const *) ptr_out, infacs, status );
                if( astOK ) {
-                  nofactor = 0;
-                  somefactor = 0;
+                  result = FLUX_NOPOS;
                   for( point = 0; point < npoint; point++ ) {
                      if( infacs[ point ] != AST__BAD &&
                          infacs[ point ] != 0.0 ) {
                         infacs[ point ] = 1.0/infacs[ point ];
-                        somefactor = 1;
+                        result = FLUX_OK;
                      } else {
                         for( coord_out = 0; coord_out < ndim_out;
                              coord_out++ ) {
                            if( ptr_out[ coord_out ][ point ] == AST__BAD ) break;
                         }
-                        if( coord_out == ndim_out ) nofactor = 1;
+                        if( coord_out == ndim_out && result == FLUX_NOPOS ) {
+                           result = FLUX_NOSIZE;
+                        }
                         ptr_out[ 0 ][ point ] = AST__BAD;
                      }
                   }
-                  result = nofactor && !somefactor;
                }
             }
          }
@@ -13548,7 +13666,8 @@ static void RebinSeq##X( AstMapping *this, double wlim, int ndim_in, \
                           tol, maxpix, (const void *) &badval, \
                           ndim_out, lbnd_out, ubnd_out, lbnd, \
                           ubnd, npix_out, (void *) out, \
-                          (void *) out_var, weights, nused, status ) ) { \
+                          (void *) out_var, weights, nused, \
+                          status ) == FLUX_NOSIZE && astOK ) { \
          astError( AST__CNFLX, "astRebinSeq"#X"(%s): Flux conservation was " \
                    "requested but could not be performed because the " \
                    "forward transformation of the supplied Mapping " \
@@ -13893,10 +14012,12 @@ static int RebinWithBlocking( AstMapping *this, const double *linear_fit,
 *        number of input values pasted into the output array. Ignored if NULL.
 
 *  Returned Value:
-*     A non-zero value is returned if "flags" included AST__CONSERVEFLUX (i.e.
-*     flux conservation was requested), but the supplied linear fit to the
-*     forward transformation of the Mapping had zero determinant (no error
-*     is reported if this happens). Zero is returned otherwise.
+*     FLUX_NOSIZE is returned if "flags" included AST__CONSERVEFLUX (i.e.
+*     flux conservation was requested), but no input pixel has a size in the
+*     output grid, for instance because the supplied linear fit had zero
+*     determinant (no error is reported if this happens). FLUX_NOPOS is
+*     returned if flux conservation was requested and no input pixel has a
+*     valid output position. FLUX_OK is returned otherwise.
 
 */
 
@@ -13915,8 +14036,10 @@ static int RebinWithBlocking( AstMapping *this, const double *linear_fit,
    AstDim mxdim_block;           /* Maximum block dimension */
    AstDim npix;                  /* Number of pixels in block */
    double factor;                /* Flux conservation factor */
+   int *varies;                  /* Axes that have an effect, if needed */
    int done;                     /* All blocks rebinned? */
    int idim;                     /* Loop counter for dimensions */
+   int res;                      /* Result for a block */
    int result;                   /* Returned value */
 
 /* Initialise */
@@ -14004,12 +14127,14 @@ static int RebinWithBlocking( AstMapping *this, const double *linear_fit,
 /* ----------------------------------------------------------------------- */
       factor = 1.0;
       if( ( flags & AST__CONSERVEFLUX ) && linear_fit ) {
-         factor = MatrixDet( ndim_out, ndim_in, linear_fit + ndim_out,
-                             status );
+         varies = NULL;
+         factor = MatrixArea( this, 1, ndim_in, lbnd_in, ubnd_in, ndim_out,
+                              linear_fit + ndim_out, &varies, status );
+         varies = astFree( varies );
          if( factor != 0.0 && factor != AST__BAD ) {
-            factor = 1.0/fabs( factor );
+            factor = 1.0/factor;
          } else {
-            result = 1;
+            result = FLUX_NOSIZE;
          }
       }
 
@@ -14017,16 +14142,17 @@ static int RebinWithBlocking( AstMapping *this, const double *linear_fit,
 /* --------------------------------- */
 /* Loop to generate the extent of each block of input pixels and to
    rebin them. */
-      done = result;
-      result = 1;
+      done = ( result == FLUX_NOSIZE );
+      if( !done ) result = FLUX_NOPOS;
       while ( !done && astOK ) {
 
 /* Rebin the current block, noting if flux could be conserved in any block. */
-         if( !RebinSection( this, linear_fit, ndim_in, lbnd_in, ubnd_in, in,
-                            in_var, factor, type, spread, params, flags,
-                            badval_ptr, ndim_out, lbnd_out, ubnd_out,
-                            lbnd_block, ubnd_block, npix_out, out, out_var,
-                            work, nused, status ) ) result = 0;
+         res = RebinSection( this, linear_fit, ndim_in, lbnd_in, ubnd_in, in,
+                             in_var, factor, type, spread, params, flags,
+                             badval_ptr, ndim_out, lbnd_out, ubnd_out,
+                             lbnd_block, ubnd_block, npix_out, out, out_var,
+                             work, nused, status );
+         if( res < result ) result = res;
 
 /* Update the block extent to identify the next block of input pixels. */
          idim = 0;
@@ -15740,10 +15866,10 @@ static AstDim ResampleAdaptively( AstMapping *this, int ndim_in,
    fit, or if the accuracy tolerance is zero, we will not
    sub-divide. This means that the Mapping will be used to transform
    each pixel's coordinates and no linear approximation will be
-   used. The exception is if flux is to be conserved, since a linear
-   approximation also gives the size of all the pixels. */
+   used. The exception is if flux is to be conserved in a small section,
+   since a linear approximation also gives the size of all the pixels. */
    if ( toosmall || ( tol == 0.0 ) ) {
-      need_fit = ( flags & AST__CONSERVEFLUX );
+      need_fit = ( flags & AST__CONSERVEFLUX ) && ( tol != 0.0 );
       divide = 0;
 
 /* Otherwise, if the largest output section dimension exceeds the
@@ -16480,7 +16606,8 @@ static AstDim ResampleSection( AstMapping *this, const double *linear_fit,
    be determined. */
             if( conserve ) {
                factors = astMalloc( sizeof( double )*(size_t) npoint );
-               PixelAreas( this, 0, ndim_out, lbnd, ubnd, ndim_in,
+               PixelAreas( this, 0, ndim_out, lbnd_out, ubnd_out, lbnd, ubnd,
+                           ndim_in,
                            (const double *const *) ptr_in, factors, status );
                if( astOK ) {
                   for( point = 0; point < npoint; point++ ) {
@@ -17251,6 +17378,7 @@ static AstDim ResampleWithBlocking( AstMapping *this, const double *linear_fit,
    AstDim npix;                  /* Number of pixels in block */
    AstDim result;                /* Result value to return */
    double factor;                /* Flux conservation factor */
+   int *varies;                  /* Axes that have an effect, if needed */
    int done;                     /* All blocks resampled? */
    int idim;                     /* Loop counter for dimensions */
 
@@ -17337,11 +17465,16 @@ static AstDim ResampleWithBlocking( AstMapping *this, const double *linear_fit,
 /* Determine the flux conservation constant if needed. If there is no linear
    fit, ResampleSection finds a factor for each output pixel. */
 /* ----------------------------------------------------------------------- */
+   factor = 1.0;
    if( ( flags & AST__CONSERVEFLUX ) && linear_fit ) {
-      factor = MatrixDet( ndim_in, ndim_out, linear_fit + ndim_in, status );
-      factor = fabs( factor );
-   } else {
-      factor = 1.0;
+      varies = NULL;
+      factor = MatrixArea( this, 0, ndim_out, lbnd_out, ubnd_out, ndim_in,
+                           linear_fit + ndim_in, &varies, status );
+      varies = astFree( varies );
+
+/* If the size of the pixels is undefined, ignore the fit. ResampleSection then
+   makes them bad. */
+      if( factor == AST__BAD ) linear_fit = NULL;
    }
 
 /* Resample each block of output pixels. */
@@ -24229,6 +24362,150 @@ static void ValidateMapping( AstMapping *this, int forward,
                 "(%" AST__DIMFMT ") is invalid.", status, method,
                 astGetClass( this ), npoint );
    }
+}
+
+static int *VaryingAxes( AstMapping *this, int forward, int ndim_in,
+                         const AstDim *lbnd, const AstDim *ubnd, int ndim_out,
+                         int *status ) {
+/*
+*  Name:
+*     VaryingAxes
+
+*  Purpose:
+*     Find the axes of a grid that have an effect on the transformed position.
+
+*  Type:
+*     Private function.
+
+*  Synopsis:
+*     #include "mapping.h"
+*     int *VaryingAxes( AstMapping *this, int forward, int ndim_in,
+*                       const AstDim *lbnd, const AstDim *ubnd, int ndim_out,
+*                       int *status )
+
+*  Class Membership:
+*     Mapping member function.
+
+*  Description:
+*     This function finds the axes of a grid that have an effect on the
+*     transformed position somewhere in the grid, and the transformed
+*     coordinates that have more than one value in it.
+*
+*     The positions of a number of points on lines parallel to each axis are
+*     compared. A change that is confined to a smaller part of the grid than
+*     the distance of these points can be missed.
+
+*  Parameters:
+*     this
+*        Pointer to the Mapping.
+*     forward
+*        A non-zero value indicates that the forward transformation should be
+*        used, while a zero value indicates that the inverse transformation
+*        should be used.
+*     ndim_in
+*        The number of dimensions in the grid.
+*     lbnd
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the first pixel in the grid.
+*     ubnd
+*        Pointer to an array with "ndim_in" elements, giving the coordinates
+*        of the last pixel in the grid.
+*     ndim_out
+*        The number of transformed coordinates.
+*     status
+*        Pointer to the inherited status variable.
+
+*  Returned Value:
+*     Pointer to a dynamically allocated array with "ndim_in + ndim_out"
+*     elements. The first "ndim_in" elements are non-zero for each axis of the
+*     grid that has an effect. The others are non-zero for each transformed
+*     coordinate that varies. It should be freed using astFree when no longer
+*     needed. NULL is returned if an error has occurred.
+*/
+
+/* Local Constants: */
+#define NLINE 5                  /* Number of lines parallel to each axis */
+#define NSTEP 257                /* Number of points on each line */
+
+/* Local Variables: */
+   AstPointSet *pset1;           /* Positions in the grid */
+   AstPointSet *pset2;           /* Transformed positions */
+   double **ptr1;                /* Pointers to coordinates in "pset1" */
+   double **ptr2;                /* Pointers to coordinates in "pset2" */
+   double first;                 /* First defined coordinate on a line */
+   double frac;                  /* Fractional position along an axis */
+   double value;                 /* Transformed coordinate */
+   int *result;                  /* Returned pointer */
+   int axis;                     /* Index of the axis that a line follows */
+   int axis_in;                  /* Index of axis in the grid */
+   int axis_out;                 /* Index of transformed coordinate */
+   int line;                     /* Index of a line */
+   int point;                    /* Index of a point */
+   int step;                     /* Index of a point on a line */
+
+/* Check the global error status. */
+   if ( !astOK ) return NULL;
+
+/* Store the positions. The points on a line reach from one edge of the grid to
+   the other. The first line goes through the centre of the grid, and the
+   others are spread over it. */
+   pset1 = astPointSet( ndim_in*NLINE*NSTEP, ndim_in, "", status );
+   ptr1 = astGetPoints( pset1 );
+   if( astOK ) {
+      point = 0;
+      for( axis = 0; axis < ndim_in; axis++ ) {
+         for( line = 0; line < NLINE; line++ ) {
+            for( step = 0; step < NSTEP; step++, point++ ) {
+               for( axis_in = 0; axis_in < ndim_in; axis_in++ ) {
+                  if( axis_in == axis ) {
+                     frac = step/( NSTEP - 1.0 );
+                  } else {
+                     frac = fmod( 0.5 + line*( 0.381966 + 0.17*axis_in ),
+                                  1.0 );
+                  }
+                  ptr1[ axis_in ][ point ] = lbnd[ axis_in ] - 0.5 +
+                         frac*(double)( ubnd[ axis_in ] - lbnd[ axis_in ] + 1 );
+               }
+            }
+         }
+      }
+   }
+
+/* Compare the coordinates on each line with the first one that is defined. */
+   pset2 = astTransform( this, pset1, forward, NULL );
+   ptr2 = astGetPoints( pset2 );
+   result = astCalloc( (size_t) ( ndim_in + ndim_out ), sizeof( *result ) );
+   if( astOK ) {
+      for( axis_out = 0; axis_out < ndim_out; axis_out++ ) {
+         point = 0;
+         for( axis = 0; axis < ndim_in; axis++ ) {
+            for( line = 0; line < NLINE; line++ ) {
+               first = AST__BAD;
+               for( step = 0; step < NSTEP; step++, point++ ) {
+                  value = ptr2[ axis_out ][ point ];
+                  if( first == AST__BAD ) {
+                     first = value;
+                  } else if( value != AST__BAD && value != first ) {
+                     result[ axis ] = 1;
+                     result[ ndim_in + axis_out ] = 1;
+                  }
+               }
+            }
+         }
+      }
+   }
+
+/* Free resources. */
+   pset1 = astAnnul( pset1 );
+   pset2 = astAnnul( pset2 );
+   if( !astOK ) result = astFree( result );
+
+/* Return the result. */
+   return result;
+
+/* Undefine macros local to this function. */
+#undef NLINE
+#undef NSTEP
 }
 
 /* Functions which access class attributes. */

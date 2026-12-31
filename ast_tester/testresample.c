@@ -1401,6 +1401,243 @@ static void test19( int *status ) {
    }
 }
 
+/* ------------------------------------------------------------------ */
+/* Tests 20 to 22: Flux conservation for pixels without a size, and     */
+/*                 with a tolerance of zero                           */
+/* ------------------------------------------------------------------ */
+#define T20_N 400
+#define T20_M 7
+
+/* The gradient of the second half of the look-up table made by t20_map. */
+#define T20_GRADIENT 1.5
+
+/* A Mapping of T20_N by T20_M pixels, or of T20_N pixels if "ndim" is one.
+   The first axis has a LutMap with a gradient of one up to pixel 100, of zero
+   up to pixel 200, of one up to pixel 300, and of T20_GRADIENT beyond that.
+   If "constant" is set, the coordinate on the second axis is always 5.
+   Otherwise it is magnified by two. */
+static AstMapping *t20_map( int ndim, int constant ) {
+   const int perm[ 1 ] = { -1 };
+   const double five[ 1 ] = { 5.0 };
+   double lut[ T20_N ];
+   AstMapping *map, *axis2;
+   int i;
+   lut[ 0 ] = 1.0;
+   for( i = 1; i < T20_N; i++ ) {
+      lut[ i ] = lut[ i - 1 ] + ( ( i < 100 ) ? 1.0 : ( i < 200 ) ? 0.0 :
+                                  ( i < 300 ) ? 1.0 : T20_GRADIENT );
+   }
+   map = (AstMapping *) astLutMap( T20_N, lut, 1.0, 1.0, " " );
+   if( ndim == 2 ) {
+      if( constant ) {
+         axis2 = (AstMapping *) astPermMap( 1, perm, 1, perm, five, " " );
+      } else {
+         axis2 = (AstMapping *) astZoomMap( 1, 2.0, " " );
+      }
+      map = (AstMapping *) astCmpMap( map, axis2, 0, " " );
+   }
+   return map;
+}
+
+/* Pixels that have no size because the Mapping gives several of them the same
+   position, and a coordinate that is the same for the whole grid, which is
+   ignored. */
+static void test20( int *status ) {
+   static double big[ T20_N*2*T20_M ], small[ T20_N*T20_M ];
+   static double weights[ T20_N*2*T20_M ];
+   const double tols[] = { 0.0, 0.1 };
+   const int lbnd[ 2 ] = { 1, 1 }, usmall[ 2 ] = { T20_N, T20_M };
+   const int ubig[ 2 ] = { T20_N, 2*T20_M };
+   char buf[ 100 ];
+   int i, icase, nfail0, nsize;
+   int64_t nused;
+   size_t j;
+
+   if( *status != 0 ) return;
+
+   for( icase = 0; icase < 3; icase++ ) {
+      int ndim = ( icase == 0 ) ? 1 : 2;
+      int npix = ( icase == 0 ) ? T20_N : T20_N*T20_M;
+      double scale = ( icase == 1 ) ? 2.0 : 1.0;
+      AstMapping *map = t20_map( ndim, icase == 2 );
+      for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+         for( i = 0; i < T20_N*2*T20_M; i++ ) big[ i ] = 1.0;
+         astInvert( map );
+         (void) astResampleD( map, ndim, lbnd, ubig, big, NULL, AST__NEAREST,
+                              NULL, NULL, AST__CONSERVEFLUX, tols[ j ], 500,
+                              AST__BAD, ndim, lbnd, usmall, lbnd, usmall,
+                              small, NULL );
+         astInvert( map );
+         snprintf( buf, sizeof( buf ), "Test 20: case %d, tol %g", icase,
+                   tols[ j ] );
+         if( !astOK ) {
+            fail( buf );
+            astClearStatus;
+            continue;
+         }
+
+/* Do not look at the pixels at which the gradient changes. */
+         nfail0 = nfail;
+         nsize = 0;
+         for( i = 0; i < npix && nfail == nfail0; i++ ) {
+            int x = i % T20_N + 1;
+            double area = ( x < 100 ) ? 1.0 : ( x < 200 ) ? 0.0 :
+                          ( x < 300 ) ? 1.0 : T20_GRADIENT;
+            if( area != 0.0 || x == 100 ) nsize++;
+            if( x % 100 == 0 || small[ i ] == AST__BAD ) continue;
+            if( area == 0.0 && small[ i ] != 0.0 ) {
+               fail( buf );
+               printf( "  pixel %d without a size is %g\n", x, small[ i ] );
+            } else {
+               check_close( buf, small[ i ], scale*area, 1.0E-9, i );
+            }
+         }
+
+/* The input pixels without a size are not used. */
+         for( i = 0; i < npix; i++ ) small[ i ] = 1.0;
+         nused = 0;
+         astRebinSeqD( map, 0.0, ndim, lbnd, usmall, small, NULL,
+                       AST__NEAREST, NULL,
+                       AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                       tols[ j ], 500, AST__BAD, ndim, lbnd, ubig, lbnd,
+                       usmall, big, NULL, weights, &nused );
+         if( !astOK ) {
+            fail( buf );
+            astClearStatus;
+         } else if( nused > nsize || nused < nsize - 4*( npix/T20_N ) - 
+                                             ( icase ? T20_M : 1 )*50 ) {
+            fail( buf );
+            printf( "  %d input pixels are used and %d have a size\n",
+                    (int) nused, nsize );
+         }
+      }
+   }
+}
+
+/* Mappings for which no pixel has a size. */
+static void test21( int *status ) {
+   static double in[ 45*140 ], out[ 45*140 ], weights[ 45*140 ];
+   const double tols[] = { 0.0, 0.1 };
+   const double sum[ 4 ] = { 1.0, 1.0, 0.0, 0.0 };
+   const double same[ 4 ] = { 1.0, 1.0, 1.0, 1.0 };
+   const double shift[ 2 ] = { 0.0, 5.0 };
+   const double five[ 2 ] = { 5.0, 5.0 };
+   const int perm[ 2 ] = { -1, -1 };
+   const int lbnd[ 2 ] = { 1, 1 }, ubnd[ 2 ] = { 45, 140 };
+   double lut[ 140 ];
+   AstMapping *map;
+   char buf[ 100 ];
+   int i, nbad, size;
+   int64_t nused;
+   size_t j;
+
+   if( *status != 0 ) return;
+
+/* The two axes of an output pixel are on one line in the input array, so the
+   size of the pixel is undefined. This is so for few and for many pixels. */
+   for( i = 0; i < 45*140; i++ ) in[ i ] = 1.0;
+   map = (AstMapping *) astCmpMap( astMatrixMap( 2, 2, 0, sum, " " ),
+                                   astShiftMap( 2, shift, " " ), 1,
+                                   "Invert=1" );
+   for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+      for( size = 5; size <= 30; size += 25 ) {
+         const int upper[ 2 ] = { size, size };
+         for( i = 0; i < 45*140; i++ ) out[ i ] = 0.0;
+         nbad = astResampleD( map, 2, lbnd, ubnd, in, NULL, AST__NEAREST,
+                              NULL, NULL, AST__CONSERVEFLUX, tols[ j ], 500,
+                              AST__BAD, 2, lbnd, upper, lbnd, upper, out,
+                              NULL );
+         snprintf( buf, sizeof( buf ), "Test 21: %d pixels, tol %g",
+                   size*size, tols[ j ] );
+         if( !astOK || nbad != size*size ) fail( buf );
+         for( i = 0; i < size*size; i++ ) {
+            if( out[ i ] != AST__BAD ) {
+               fail( buf );
+               printf( "  pixel %d is %g\n", i, out[ i ] );
+               break;
+            }
+         }
+         astClearStatus;
+      }
+   }
+
+/* All input pixels have the same position in the output array. */
+   for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+      map = (AstMapping *) astPermMap( 2, perm, 2, perm, five, " " );
+      nused = 0;
+      astRebinSeqD( map, 0.0, 2, lbnd, ubnd, in, NULL, AST__NEAREST, NULL,
+                    AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                    tols[ j ], 500, AST__BAD, 2, lbnd, ubnd, lbnd, ubnd, out,
+                    NULL, weights, &nused );
+      if( astStatus != AST__CNFLX ) {
+         fail( "Test 21: no error for a constant Mapping" );
+      }
+      astClearStatus;
+   }
+
+/* A non-linear Mapping for which the input pixels have no size, or have no
+   position. There are more undefined positions than are transformed at once. */
+   for( i = 0; i < 140; i++ ) {
+      lut[ i ] = ( i < 50 ) ? 1.0 + i*i/50.0 : AST__BAD;
+   }
+   map = (AstMapping *) astCmpMap( astUnitMap( 1, " " ),
+                              astLutMap( 140, lut, 1.0, 1.0, " " ), 0, " " );
+   map = (AstMapping *) astCmpMap( map, astMatrixMap( 2, 2, 0, same, " " ),
+                                   1, " " );
+   for( j = 0; j < sizeof( tols )/sizeof( *tols ); j++ ) {
+      nused = 0;
+      astRebinSeqD( map, 0.0, 2, lbnd, ubnd, in, NULL, AST__NEAREST, NULL,
+                    AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND,
+                    tols[ j ], 500, AST__BAD, 2, lbnd, ubnd, lbnd, ubnd, out,
+                    NULL, weights, &nused );
+      if( astStatus != AST__CNFLX ) {
+         snprintf( buf, sizeof( buf ), "Test 21: no error where some pixels "
+                   "have no position, tol %g", tols[ j ] );
+         fail( buf );
+      }
+      astClearStatus;
+   }
+}
+
+/* A tolerance of zero means that there is no linear approximation, also if
+   flux is to be conserved. The Mapping is that of test 13. The approximation
+   to the whole range does not notice the irregularity. */
+static void test22( int *status ) {
+   double lut[ T13_N ], in[ T13_N ], out[ T13_N ], weights[ T13_N ];
+   const int lbnd[ 1 ] = { 1 };
+   const int ubnd[ 1 ] = { T13_N };
+   AstMapping *map;
+   int64_t nused = 0;
+   int i;
+
+   if( *status != 0 ) return;
+
+   for( i = 0; i < T13_N; i++ ) {
+      lut[ i ] = i + 1.0 + ( ( i >= 595 && i < 605 ) ? 5.0 : 0.0 );
+      in[ i ] = i + 1.0;
+   }
+   map = (AstMapping *) astLutMap( T13_N, lut, 1.0, 1.0, " " );
+   astInvert( map );
+   (void) astResampleD( map, 1, lbnd, ubnd, in, NULL, AST__NEAREST, NULL, NULL,
+                        AST__CONSERVEFLUX, 0.0, 2000, AST__BAD, 1, lbnd, ubnd,
+                        lbnd, ubnd, out, NULL );
+   if( !astOK || out[ 599 ] != 605.0 ) {
+      fail( "Test 22: astResampleD: the irregularity was not found" );
+   }
+   astClearStatus;
+   astInvert( map );
+   for( i = 0; i < T13_N; i++ ) in[ i ] = 1.0;
+   astRebinSeqD( map, 0.0, 1, lbnd, ubnd, in, NULL, AST__NEAREST, NULL,
+                 AST__CONSERVEFLUX | AST__REBININIT | AST__REBINEND, 0.0,
+                 2000, AST__BAD, 1, lbnd, ubnd, lbnd, ubnd, out, NULL,
+                 weights, &nused );
+   if( !astOK || out[ 597 ] == 1.0 ) {
+      fail( "Test 22: astRebinSeqD: the irregularity was not found" );
+   }
+   astClearStatus;
+}
+
+
 int main( void ) {
    int status_value = 0;
    int *status = &status_value;
@@ -1427,6 +1664,9 @@ int main( void ) {
    test17( status );
    test18( status );
    test19( status );
+   test20( status );
+   test21( status );
+   test22( status );
 
    astEnd;
 
