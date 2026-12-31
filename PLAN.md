@@ -349,6 +349,8 @@ depending on Starlink libraries (EMS, CHR, PSX). The goal is to:
   It compares every build that the processor can run bit for bit with plain evaluations that round where vpoly.c should.
 - testvspline — the arithmetic of splines in src/vspline.c.
   It compares values and derivatives with the definition of a B-spline for all pairs of orders from one to six, with uneven and repeated knots, and requires the same bits from blocks of every size and every build that the processor can run, except that one without a fused multiply-add is checked by itself.
+- testvlanczos — the arithmetic of Lanczos interpolation in src/vlanczos.c.
+  It compares the weights with the definition of the kernel for all orders from two to ten, and requires values, variances and missing results to have the bits of a plain evaluation, from blocks of every size and every build that the processor can run, with bad values, negative variances, and positions at the edges of the input and outside it.
 - testvmath — the vectorisable arctangent, sine and cosine in src/vmath.c.
   It compares them bit for bit with the Rust port's (fixtures/vmath/kernels.txt) and to 1 ULP with double-double references, and checks the limits of the arguments they accept.
 - testsphmap — a rotation or reflection between two SphMaps must be simplified whenever the PolarLong values allow it.

@@ -747,11 +747,12 @@ libast_la_SOURCES = \
     $(WCSLIB_FILES)
 libast_la_LDFLAGS = -version-info @version_info@
 
-#  The trigonometric, polynomial and spline kernels, which need compiler options of
-#  their own (see configure.ac).  Automake cannot give options to some of the
-#  source files of a library, so they are a convenience library that is folded
-#  into libast.
+#  The trigonometric, polynomial, spline and Lanczos kernels, which need
+#  compiler options of their own (see configure.ac).  Automake cannot give
+#  options to some of the source files of a library, so they are a convenience
+#  library that is folded into libast.
 libast_vmath_la_SOURCES = src/vmath.c src/vmath.h src/vmath_build.h \
+    src/vlanczos.c src/vlanczos.h \
     src/vpoly.c src/vpoly.h src/vspline.c src/vspline.h
 if !NOPIC
 libast_vmath_la_CFLAGS = $(VMATH_CFLAGS) $(AM_CFLAGS) -prefer-pic

@@ -1,0 +1,1 @@
+astRebinSeq<X> now takes account of the maxpix argument if the AST__CONSERVEFLUX flag is used. It was ignored, so irregularities in the Mapping on small scales could be missed.
