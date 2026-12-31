@@ -395,7 +395,9 @@ static VMATH_INLINE void Sums##X( const Xtype *restrict in, \
 /* Add up along the second axis for each pixel on the first. */ \
    for( ix = 0; ix < nx; ix++ ) col[ ix ] = 0.0; \
    if( !known ) for( ix = 0; ix < nx; ix++ ) wcol[ ix ] = 0.0; \
-   if( usevar ) for( ix = 0; ix < nx; ix++ ) vcol[ ix ] = 0.0; \
+\
+/* These are only used with variances, but compilers do not always see that. */ \
+   for( ix = 0; ix < nx; ix++ ) vcol[ ix ] = 0.0; \
    if( anybad ) for( ix = 0; ix < nx; ix++ ) nbad[ ix ] = 0.0; \
    for( iy = 0; iy < ny; iy++ ) { \
       const Xtype *restrict row = in + iy*stride; \
