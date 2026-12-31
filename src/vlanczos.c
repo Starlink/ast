@@ -564,8 +564,8 @@ static VMATH_INLINE void Inner##X( const AstVlanczos *info, int neighb, \
       Point##X( in + off, in_var ? in_var + off : NULL, nx, ntap, \
                 ndim == 2 ? ntap : 1, pts->w[ 0 ][ 0 ] + p, \
                 ndim == 2 ? pts->w[ 1 ][ 0 ] + p : &one, info->usebad, \
-                badval, 1, pts->wtsum[ p ], val + p, var + p, state + p, \
-                use_fma ); \
+                badval, 1, pts->wtsum[ p ], val + p, var ? var + p : NULL, \
+                state + p, use_fma ); \
    } \
 } \
 \
@@ -602,7 +602,7 @@ static VMATH_INLINE void Edge##X( const AstVlanczos *info, int n, \
          Point##X( in + off, in_var ? in_var + off : NULL, nx, tx1 - tx0, \
                    ty1 - ty0, pts->w[ 0 ][ tx0 ] + p, \
                    two ? pts->w[ 1 ][ ty0 ] + p : &one, info->usebad, badval, \
-                   0, 0.0, val + p, var + p, state + p, use_fma ); \
+                   0, 0.0, val + p, var ? var + p : NULL, state + p, use_fma ); \
       } \
    } \
 } \
