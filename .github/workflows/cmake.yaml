@@ -196,7 +196,7 @@ jobs:
         #  against the base repository, which is what covers those commits.
         if: ${{ !cancelled()
           && (env.CODECOV_TOKEN != '' || github.event.pull_request.head.repo.fork) }}
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@v7
         with:
           files: build/junit.xml
           report_type: test_results

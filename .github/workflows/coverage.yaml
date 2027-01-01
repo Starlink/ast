@@ -78,7 +78,7 @@ jobs:
         #  to a fork.  A pull request from a fork still uploads, tokenlessly and
         #  against the base repository, which is what covers those commits.
         if: ${{ env.CODECOV_TOKEN != '' || github.event.pull_request.head.repo.fork }}
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@v7
         with:
           files: build-coverage/coverage/lcov.info
           # Upload only the curated src/*-only lcov.info. Without this the
